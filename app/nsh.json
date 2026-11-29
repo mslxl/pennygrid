@@ -1,0 +1,13 @@
+{
+  "name": "Wealth",
+  "id": "com.mslxl.wealth",
+  "version": "1.0.0",
+  "build": 1,
+  "theme": "theme.json",
+  "appearance": "system",
+  "dependencies": {
+    "wealth-native": {
+      "path": "ext/wealth-native"
+    }
+  }
+}
