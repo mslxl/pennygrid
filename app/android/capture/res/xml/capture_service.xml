@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the payment app packages the user enables. The service reads the
+     success page's text nodes, never input fields, and never performs actions. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/capture_service_description"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:notificationTimeout="300"
+    android:canRetrieveWindowContent="true"
+    android:isAccessibilityTool="false"
+    android:packageNames="com.eg.android.AlipayGphone,com.tencent.mm,com.unionpay,com.icbc,com.chinamworld.main,com.chinamworld.bocmbci,com.android.bankabc,com.bankcomm.Bankcomm,cmb.pb,com.yitong.mbank.psbc" />

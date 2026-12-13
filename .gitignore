@@ -1,2 +1,22 @@
 # Local-markdown issue tracker (see docs/agents/issue-tracker.md)
 .scratch/
+
+# Package/build output written when nsh is run from the repository root
+/.nsh/
+
+# Generated Android bridge artifacts (rebuild with `just capture-aar`)
+/app/android/capture.aar
+/app/android/capture-test.jar
+
+# Local environment and signing material
+.env
+.env.*
+!.env.example
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+*.log
+
+# OS metadata
+.DS_Store

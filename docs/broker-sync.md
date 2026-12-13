@@ -1,0 +1,125 @@
+# Overseas Broker API Read-Only Sync
+
+Use the broker's official API to sync trades, dividends, fees, and cash read-only. Sync
+results go into the existing book and coexist with manual import, manual transactions,
+and manual price adjustments; holdings and cash are only compared, and user changes are
+never overwritten. The provider is only an enhancement channel; if it fails, manual
+import and recording are still available.
+
+## Composition
+
+| Part | Location | Purpose |
+| --- | --- | --- |
+| Broker card | `app/src/broker.tsx`, mounted on the Import page | Select Paper/Live, enter the Key, choose an investment account, sync, and show the result |
+| Provider adapter | Same file | Alpaca Trading API: account, holdings, activities, assets |
+| Import core | `app/ext/wealth-native/src/import.rs` | Generates broker CSV from activities, reusing the existing broker parser, account mapping, and signed submission |
+| Book writing | `app/ext/wealth-native/src/ledger.rs` | `broker_buy/sell/dividend/interest/cash_in/cash_out/fee` go through the existing signed command path |
+| Network authorization | `capabilities.network.hosts` in `app/nsh.json` | Only allow `paper-api.alpaca.markets` and `api.alpaca.markets` |
+
+## Data flow
+
+```
+Alpaca /v2/account + /v2/positions + /v2/account/activities
+  → convert to broker CSV (business type, symbol, market, quantity, price, amount, withholding tax, trade ID)
+  → importPreviewBytes → map the account to the selected investment account
+  → importCommit (chunked signing, difference mode = leave)
+  → Loro book; repeated syncs are deduplicated by activity id
+  → after sync, compare /v2/positions with book holdings, and account cash with this run's activity
+```
+
+The broker CSV is only used to reuse the existing parsing and signing paths; it leaves no
+file on disk or in the book and is released once the batch is committed.
+
+## Configuration
+
+1. Generate an API Key (Paper or Live) in the Alpaca console.
+2. In Import → Overseas Broker API (Read-Only), select Paper/Live and enter the Key ID and Secret.
+3. Choose an existing investment account as the sync target; if there is none, create one on the Home page first.
+4. Click Read-Only Sync.
+
+Paper and Live use different domains, so you need to sync again after switching. By
+default the key only stays in the current app session; it is written to the local
+`Storage` (in plaintext) only after you check Remember Key on This Device.
+nsh 0.7.2 has no cross-platform Keychain interface, so do not enable remembering on
+shared devices; the iOS AI BYOK Key uses the Keychain of the App Intents extension
+itself and is unrelated to this.
+
+## Activity mapping
+
+| Alpaca activity | Business type | Book write |
+| --- | --- | --- |
+| `FILL` (side=buy) | `买入` | Securities buy, negative cash |
+| `FILL` (side=sell) | `卖出` | Securities sell, positive cash |
+| `DIV` | `股息 DIV` | Dividend income; `tax` is recorded as withholding tax |
+| `INT` | `利息 INT` | Interest income |
+| `CSD` | `入金 CSD` | Cash transfer in (opening balance/external cash flow) |
+| `CSW` | `出金 CSW` | Cash transfer out |
+| `FEE` | `费用 FEE` | Investment fee expense (`cat-investment-fee`) |
+
+Options, cryptocurrency, and fills whose direction cannot be identified are skipped, and
+the skipped count is shown in the status. The market for a US stock symbol comes from the
+exchange field of `/v2/assets/{symbol}`; when unavailable, it falls back to `XNAS` with a
+notice.
+
+## Coexistence and reconciliation
+
+- Fills are posted at price × quantity; fees embedded in Alpaca's fill net amount are not
+  charged again on the fill line. If they disagree with account cash, they appear in the
+  reconciliation difference.
+- Each activity uses Alpaca's activity id as `source_key`; the transaction id is generated
+  deterministically from the book, the broker account, and `source_key`. Syncing the same
+  activity again only records it as a duplicate.
+- Manually entered transactions, manual prices, and adjustments are never deleted or
+  rewritten by sync. Sync only adds missing activities.
+- Cash uses `difference mode = leave`: the broker account cash is used as the source
+  ending balance, but no opening balance or adjustment is filled in automatically; the
+  difference is shown as “Broker cash / Net activity for this run / Difference”
+  and the user is prompted to check for missing activity or an opening balance.
+- Holdings are compared read-only: when broker positions differ from the holdings derived
+  by the book, Holding Difference is shown and the book stays unchanged.
+- A notice is also shown when the account status returned by the broker is not `ACTIVE`.
+
+## Errors and rate limiting
+
+- `401`: the Key ID/Secret is invalid; `403`: the key has no read permission.
+- `429`: read `Retry-After` and tell the user how many seconds to wait before retrying;
+  no automatic retry.
+- Network errors, timeouts (20 seconds), non-2xx responses, and unparsable JSON each have
+  their own notice.
+- The status is written to the local `Storage`, so the last sync result remains visible
+  after switching pages or restarting.
+- If parsing or committing fails, the whole batch is cancelled and no partial batch of
+  activity is written.
+
+## Build and verification
+
+- `cargo test`: `parses_a_standalone_broker_fee_as_an_expense` covers standalone fee
+  lines; the existing broker CSV, investment, and import cases continue to pass.
+- `nsh test`:
+  - `syncs Alpaca trades, dividends and cash without overwriting manual edits`:
+    4 activities are posted, cash and activity reconcile, the second sync marks everything
+    as duplicate, and manual prices are preserved;
+  - `shows Alpaca auth and rate-limit errors without writing to the ledger`:
+    401/429 are visible, and the book is still `¥0.00`;
+  - `compares Alpaca positions with the ledger without changing the holding`:
+    when the broker has 12 shares vs. the book's 10 shares, it only shows a notice and
+    does not change the holding.
+- `nsh check` and rustfmt pass; the Android APK and iOS simulator package both build
+  successfully.
+
+## Known limitations
+
+- There is currently only one provider: Alpaca. The integration is implemented against
+  the official Trading API and does not use unofficial scraping.
+- Alpaca API Keys themselves have no read-only scope; this app only sends GET requests,
+  but the key should still be kept safe—generate a dedicated one for Wealth and rotate it
+  regularly.
+- Only US stock/ETF fills, dividends, interest, fees, and cash are handled; options and
+  cryptocurrency fills are skipped.
+- Activities are paginated at 100 per page with a maximum of 50 pages; very long histories
+  (over 5,000 items) will need date-range or incremental cursor support later.
+- Sync is triggered manually by the user; there is no background scheduled task, as
+  background execution on mobile is inherently limited.
+- The account mapping is reselected on each sync; the same broker account must be mapped
+  to the same investment account on the second sync, otherwise everything will be treated
+  as duplicate because the transaction ids already exist.

@@ -1,55 +1,76 @@
-// The app's state: the portfolio from the Loro document (`wealth-native`),
-// shared by every screen. The document lives in Rust; its latest snapshot is
-// kept in `Storage` so the app opens where the user left it.
+// The app's state: the ledger snapshot from `wealth-native`, shared by every
+// screen. The documents live in Rust; the latest snapshot is kept in `Storage`
+// so the app opens where the user left it.
 //
-// Persistence is here, in TSX, because `Storage` is ambient to the engine's
-// JS: Rust code in a module call runs outside the reactive runtime and cannot
-// reach it. TSX reads and writes it on every platform (localStorage on the
-// web), so the desktop, the phone and the browser keep the same data.
+// Persistence stays in TSX because `Storage` is ambient to the engine's JS:
+// Rust module calls cannot reach it. TSX reads and writes it on every platform
+// (localStorage on the web), so desktop, phone and browser keep the same data.
 
 import { Storage, signal } from "nsh";
-import { Wealth, type Snapshot } from "wealth-native";
+import {
+  amountsMasked,
+  decodeValue,
+  resetLocalSecurity,
+  secureGet,
+  secureSet,
+} from "./security";
+import {
+  Wealth,
+  type HealthReport,
+  type ImportPreview,
+  type ImportReport,
+  type ImportTemplate,
+  type InvitePreview,
+  type NetWorthReport,
+  type PlanDue,
+  type RelayStatus,
+  type Snapshot,
+  type SyncStatus,
+} from "wealth-native";
 
-const SNAPSHOT_KEY = "wealth.loro";
+const SNAPSHOT_KEY = "wealth.ledger";
 
-// `null` until the document opens; the shell shows the loading state while
-// it is null.
+// `null` until the ledger opens; the shell shows the loading state while it is
+// null.
 export const portfolio = signal<Snapshot>(null as unknown as Snapshot);
 // A version the user is looking at, without changing the document.
 export const preview = signal<Snapshot | null>(null);
 export const loading = signal(true);
 export const error = signal<string | null>(null);
+export const syncStatus = signal<SyncStatus | null>(null);
+// What the invitation in the input is for, after the user asks to see it.
+export const invitePreview = signal<InvitePreview | null>(null);
 
 let started = false;
 let watching = false;
+let syncWatching = false;
+let lastReceived = 0;
 // The bytes this instance last wrote; a change reporting them is its own, not
 // another window's.
 let lastSaved = "";
 
-/** What the screens show: a previewed version, or the portfolio. */
+/** What the screens show: a previewed version, or the current ledger. */
 export function shown(): Snapshot {
   return preview() ?? portfolio();
 }
 
-/** Opens the document once; later calls share the same run. */
+/** Opens the ledger once; later calls share the same run. */
 export async function start() {
   if (started) return;
   started = true;
-  // The module's document is shared by every engine in a process (a test
-  // run's engines, a preview's surfaces); launch starts from the storage of
-  // this app instance alone.
   Wealth.reset();
   await refresh();
   watchOtherWindows();
 }
 
-/** Reads the document into the screen, from what `Storage` kept. */
+/** Reads the ledger into the screen, from what `Storage` kept. */
 export async function refresh() {
   try {
-    const saved = (await Storage.getItem(SNAPSHOT_KEY)) ?? "";
+    const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
     portfolio.set(Wealth.load(saved));
     preview.set(null);
     error.set(null);
+    catchUpPlans();
   } catch (reason) {
     error.set(String(reason));
   } finally {
@@ -57,10 +78,99 @@ export async function refresh() {
   }
 }
 
-/** Runs a document operation, saves the result and shows it. */
-export function apply(run: () => Snapshot): boolean {
+/** Daily net worth and its attribution for the active book. */
+export function netWorthReport(from: string, to: string): NetWorthReport {
+  return Wealth.netWorthReport(from, to);
+}
+
+/** Runs the read-only data health check over the active book. */
+export function runDataHealth(): HealthReport {
+  return Wealth.dataHealth();
+}
+
+/** Signs and applies one business payload with the active device. */
+export function applyPayload(payload: object): boolean {
+  return apply(
+    JSON.stringify({
+      command_id: nextCommandId(),
+      book_id: shown().bookId,
+      device_id: shown().deviceId,
+      acl_rev: shown().acl.rev,
+      issued_at: new Date().toISOString(),
+      payload,
+    }),
+  );
+}
+
+/** Edits the same category, date or note on several expense/income rows in
+ * one signed command. Returns a message on failure. */
+export function bulkUpdateTransactions(
+  transactionIds: string[],
+  fields: { categoryId?: string; occurredOn?: string; description?: string },
+): string | null {
+  const payload: Record<string, unknown> = {
+    type: "bulk_update_transactions",
+    transaction_ids: transactionIds,
+  };
+  if (fields.categoryId) payload.category_id = fields.categoryId;
+  if (fields.occurredOn) payload.occurred_on = fields.occurredOn;
+  if (fields.description) payload.description = fields.description;
+  if (applyPayload(payload)) return null;
+  return error() ?? "批量修改失败";
+}
+
+/** Reverses several rows in one signed command; the originals stay. */
+export function bulkReverseTransactions(transactionIds: string[]): string | null {
+  if (
+    applyPayload({
+      type: "bulk_reverse_transactions",
+      transaction_ids: transactionIds,
+      occurred_on: today(),
+      description: "批量冲正",
+    })
+  ) {
+    return null;
+  }
+  return error() ?? "批量冲正失败";
+}
+
+/** The last catch-up of recurring plans: what was posted, what waits. */
+export const planDue = signal<PlanDue | null>(null);
+
+/** Materializes due recurring plans through today. A few auto-post
+ * occurrences are posted at once; a long offline gap and confirm-mode plans
+ * wait in the review list. Returns a message on failure. */
+export function catchUpPlans(): string | null {
   try {
-    const next = run();
+    const due = Wealth.planDue(today());
+    planDue.set(due);
+    portfolio.set(due.snapshot);
+    if (due.autoPosted > 0) void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Posts or skips reviewed occurrences, then refreshes the review list. */
+export function resolvePlans(
+  items: { planId: string; scheduledOn: string }[],
+  action: "post" | "skip",
+): string | null {
+  try {
+    portfolio.set(Wealth.planResolve(JSON.stringify(items), action));
+    void save();
+    return catchUpPlans();
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Runs one business command with the active device's signature, saves the
+ * result and shows it. The Rust side also rejects unsigned or altered JSON. */
+export function apply(command: string): boolean {
+  try {
+    const next = Wealth.dispatch(Wealth.sign(command));
     portfolio.set(next);
     preview.set(null);
     error.set(null);
@@ -72,17 +182,609 @@ export function apply(run: () => Snapshot): boolean {
   }
 }
 
-/** Shows an earlier version without changing the document. */
-export function showPreview(version: string): void {
+/** Marks the recovery code as backed up. Returns a message on failure. */
+export function confirmRecovery(): string | null {
   try {
-    preview.set(Wealth.preview(version));
+    const next = Wealth.confirmRecovery();
+    portfolio.set(next);
+    preview.set(null);
     error.set(null);
+    void save();
+    return null;
   } catch (reason) {
-    error.set(String(reason));
+    return String(reason);
   }
 }
 
-/** Returns to the portfolio. */
+/** Restores the user root from a 24-word code and registers this install as a
+ * new device. Returns a message on failure. */
+export function recoverIdentity(phrase: string): string | null {
+  try {
+    const next = Wealth.recoverIdentity(phrase);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Whether the current role may write to the ledger. */
+export function canWrite(): boolean {
+  return portfolio().acl.role === "owner" || portfolio().acl.role === "editor";
+}
+
+/** Adds a local preview member; owner only. Returns a message on failure. */
+export function addLocalMember(name: string, role: string): string | null {
+  try {
+    const next = Wealth.addLocalMember(name, role);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Opens another book this install holds. Direct sync belongs to one book,
+ * so its card is reset when the active book changes. */
+export function switchBook(bookId: string): string | null {
+  try {
+    const next = Wealth.switchBook(bookId);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    syncStatus.set(null);
+    invitePreview.set(null);
+    lastReceived = 0;
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Creates an empty book owned by this identity and opens it. */
+export function createBook(name: string): string | null {
+  try {
+    const next = Wealth.createBook(name);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    syncStatus.set(null);
+    invitePreview.set(null);
+    lastReceived = 0;
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Writes the passphrase-protected `.wealth` package. */
+export function exportWealthPackage(passphrase: string): string {
+  return Wealth.exportWealth(passphrase);
+}
+
+/** Opens a `.wealth` package and replaces the local ledger with it. */
+export function importWealthPackage(
+  passphrase: string,
+  recoveryPhrase: string,
+  packageText: string,
+): string | null {
+  try {
+    const next = Wealth.importWealth(passphrase, recoveryPhrase, packageText);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    syncStatus.set(null);
+    invitePreview.set(null);
+    lastReceived = 0;
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Hands ownership to an existing editor with a new epoch. */
+export function transferOwner(targetUserId: string, oldOwnerRole: string): string | null {
+  try {
+    const next = Wealth.transferOwner(targetUserId, oldOwnerRole);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    invitePreview.set(null);
+    applySyncStatus(Wealth.syncStatus());
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Deletes this device's copy of one book. */
+export function deleteLocalBook(bookId: string): string | null {
+  try {
+    const next = Wealth.deleteLocalBook(bookId);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    syncStatus.set(null);
+    invitePreview.set(null);
+    lastReceived = 0;
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Builds a signed leave request and removes this device's copy. */
+export function leaveBook(bookId: string): { request: string; error: string | null } {
+  try {
+    const receipt = Wealth.leaveBook(bookId);
+    portfolio.set(receipt.snapshot);
+    preview.set(null);
+    error.set(null);
+    syncStatus.set(null);
+    invitePreview.set(null);
+    lastReceived = 0;
+    void save();
+    return { request: receipt.request, error: null };
+  } catch (reason) {
+    return { request: "", error: String(reason) };
+  }
+}
+
+/** The Owner verifies a member's signed leave request and revokes it. */
+export function processLeaveRequest(request: string): string | null {
+  try {
+    const next = Wealth.processLeaveRequest(request);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    invitePreview.set(null);
+    applySyncStatus(Wealth.syncStatus());
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Owner deletes a book after typing its exact name. */
+export function deleteBook(
+  bookId: string,
+  confirmName: string,
+): { tombstone: string; error: string | null } {
+  try {
+    const receipt = Wealth.deleteBook(bookId, confirmName);
+    portfolio.set(receipt.snapshot);
+    preview.set(null);
+    error.set(null);
+    syncStatus.set(null);
+    invitePreview.set(null);
+    lastReceived = 0;
+    void save();
+    return { tombstone: receipt.tombstone, error: null };
+  } catch (reason) {
+    return { tombstone: "", error: String(reason) };
+  }
+}
+
+/** Destroys the local profile and starts a fresh identity with a new code. */
+export async function destroyProfile(): Promise<string | null> {
+  try {
+    const next = Wealth.destroyProfile();
+    await resetLocalSecurity();
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    syncStatus.set(null);
+    invitePreview.set(null);
+    lastReceived = 0;
+    await save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Revokes a member and all its devices; the book key rotates. */
+export function revokeMember(userId: string): string | null {
+  try {
+    const next = Wealth.revokeMember(userId);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    invitePreview.set(null);
+    applySyncStatus(Wealth.syncStatus());
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Revokes one device; the book key rotates. */
+export function revokeDevice(deviceId: string): string | null {
+  try {
+    const next = Wealth.revokeDevice(deviceId);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    invitePreview.set(null);
+    applySyncStatus(Wealth.syncStatus());
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+export interface CrossBookTransferInput {
+  fromAccountId: string;
+  toBookId: string;
+  toAccountId: string;
+  amountMinor: number;
+  currency: string;
+  toCurrency: string;
+  toAmountMinor: number;
+  occurredOn: string;
+  description: string;
+}
+
+/** Moves money between two books this install holds. Both legs share a group
+ * id; a failure after the first leg leaves a repairable orphan. */
+export function postCrossBookTransfer(input: CrossBookTransferInput): string | null {
+  try {
+    const next = Wealth.postCrossBookTransfer(
+      input.fromAccountId,
+      input.toBookId,
+      input.toAccountId,
+      input.amountMinor,
+      input.currency,
+      input.toCurrency,
+      input.toAmountMinor,
+      input.occurredOn,
+      input.description,
+    );
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    try {
+      portfolio.set(Wealth.current());
+    } catch {
+      // The error below is the one worth showing.
+    }
+    return String(reason);
+  }
+}
+
+/** Reverses an orphaned cross-book leg in its own book. */
+export function repairCrossBookTransfer(transactionId: string): string | null {
+  try {
+    const next = Wealth.repairCrossBookTransfer(transactionId);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Makes one of this install's local device keys the signer. */
+export function switchDevice(deviceId: string): string | null {
+  try {
+    const next = Wealth.switchDevice(deviceId);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+/** Retires the active book key and signs the next epoch; owner only. */
+export function rotateEpoch(): string | null {
+  try {
+    const next = Wealth.rotateEpoch();
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    return String(reason);
+  }
+}
+
+function applySyncStatus(status: SyncStatus): void {
+  syncStatus.set(status);
+  lastReceived = status.received;
+  watchSync();
+}
+
+/** The native module throws `Error: …`; the card shows just the message. */
+function syncError(reason: unknown): string {
+  return String(reason).replace(/^Error: /, "");
+}
+
+/** Starts the LAN listener and shows an invitation for another device. */
+export function startSync(): string | null {
+  try {
+    applySyncStatus(Wealth.syncStart());
+    return null;
+  } catch (reason) {
+    return syncError(reason);
+  }
+}
+
+/** Invites a new member user; `role` is `editor` or `viewer`. */
+export function inviteMemberSync(role: string): string | null {
+  try {
+    applySyncStatus(Wealth.syncInviteMember(role));
+    return null;
+  } catch (reason) {
+    return syncError(reason);
+  }
+}
+
+/** Invites another device of the current member user. */
+export function startMemberDeviceSync(): string | null {
+  try {
+    applySyncStatus(Wealth.syncStartMemberDevice());
+    return null;
+  } catch (reason) {
+    return syncError(reason);
+  }
+}
+
+/** Drops the current invitation before it is used. */
+export function revokeSync(): string | null {
+  try {
+    applySyncStatus(Wealth.syncRevoke());
+    return null;
+  } catch (reason) {
+    return syncError(reason);
+  }
+}
+
+/** Reads what an invitation is for, without joining. */
+export function previewSync(invite: string): string | null {
+  try {
+    invitePreview.set(Wealth.syncPreview(invite));
+    return null;
+  } catch (reason) {
+    invitePreview.set(null);
+    return syncError(reason);
+  }
+}
+
+/** Joins the ledger an invitation names, replacing this empty install. */
+export function joinSync(invite: string): string | null {
+  try {
+    const next = Wealth.syncJoin(invite);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    invitePreview.set(null);
+    applySyncStatus(Wealth.syncStatus());
+    void save();
+    return null;
+  } catch (reason) {
+    return syncError(reason);
+  }
+}
+
+/** Saves the relay provider/address and turns the optional relay on or off.
+ * A 256-bit anonymous token is generated locally on first use. */
+export function configureRelay(
+  provider: string,
+  url: string,
+  enabled: boolean,
+): string | null {
+  try {
+    const next = Wealth.relayConfigure(provider, url, enabled);
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    try {
+      portfolio.set(Wealth.current());
+    } catch {
+      // The relay error is the one worth showing.
+    }
+    void save();
+    return syncError(reason);
+  }
+}
+
+/** One store-and-forward exchange with the relay. Returns null on success. */
+export function syncRelay(): string | null {
+  try {
+    const next = Wealth.relaySync();
+    portfolio.set(next);
+    preview.set(null);
+    error.set(null);
+    void save();
+    return null;
+  } catch (reason) {
+    try {
+      portfolio.set(Wealth.current());
+    } catch {
+      // The relay error is the one worth showing.
+    }
+    void save();
+    return syncError(reason);
+  }
+}
+
+/** Parses a Qianji JSON export into an in-memory preview batch. */
+export function previewQianjiImport(
+  fileName: string,
+  contentBase64: string,
+  mappingJson: string,
+  amountMode: string,
+  targetBookId: string,
+  sourceBookId: string,
+): ImportPreview {
+  return Wealth.importPreviewBytes(
+    fileName,
+    contentBase64,
+    mappingJson,
+    amountMode,
+    targetBookId,
+    sourceBookId,
+  );
+}
+
+/** Column mapping templates saved on this device. */
+export function importTemplates(): ImportTemplate[] {
+  return Wealth.importTemplates();
+}
+
+/** Saves the current batch mapping under a name. */
+export function importSaveTemplate(batchId: string, name: string): ImportTemplate {
+  return Wealth.importSaveTemplate(batchId, name);
+}
+
+/** Applies a saved mapping template and re-reads the file. */
+export function importApplyTemplate(batchId: string, templateId: string): ImportPreview {
+  return Wealth.importApplyTemplate(batchId, templateId);
+}
+
+/** Maps one canonical column to a source header (empty clears it). */
+export function importSetMapping(
+  batchId: string,
+  field: string,
+  header: string,
+): ImportPreview {
+  return Wealth.importSetMapping(batchId, field, header);
+}
+
+/** Switches a batch between net and gross amount interpretation. */
+export function importSetAmountMode(batchId: string, amountMode: string): ImportPreview {
+  return Wealth.importSetAmountMode(batchId, amountMode);
+}
+
+/** Reads another page of a remembered import batch. */
+export function importRows(batchId: string, offset: number, limit: number): ImportPreview {
+  return Wealth.importRows(batchId, offset, limit);
+}
+
+/** Switches the source Qianji book inside one export. */
+export function importSelectBook(batchId: string, sourceBookId: string): ImportPreview {
+  return Wealth.importSelectBook(batchId, sourceBookId);
+}
+
+/** Maps a source account id to an existing target account, or to new when empty. */
+export function importMapAccount(
+  batchId: string,
+  sourceId: string,
+  targetAccountId: string,
+): ImportPreview {
+  return Wealth.importMapAccount(batchId, sourceId, targetAccountId);
+}
+
+/** Maps a source category to an existing target category, or to new when empty. */
+export function importMapCategory(
+  batchId: string,
+  categoryName: string,
+  kind: string,
+  targetCategoryId: string,
+): ImportPreview {
+  return Wealth.importMapCategory(batchId, categoryName, kind, targetCategoryId);
+}
+
+/** Includes or skips one source row. */
+export function importSetRow(
+  batchId: string,
+  rowNumber: number,
+  included: boolean,
+): ImportPreview {
+  return Wealth.importSetRow(batchId, rowNumber, included);
+}
+
+/** Commits a preview batch in signed chunks and shows the result. */
+export function commitQianjiImport(
+  batchId: string,
+  balancesJson: string,
+  cutoffOn: string,
+  differenceMode: string,
+): ImportReport {
+  const report = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode);
+  portfolio.set(Wealth.current());
+  preview.set(null);
+  error.set(null);
+  void save();
+  return report;
+}
+
+/** Commits a provider sync batch without touching the manual import preview. */
+export function commitBrokerImport(
+  batchId: string,
+  balancesJson: string,
+  cutoffOn: string,
+  differenceMode: string,
+): ImportReport {
+  const report = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode);
+  portfolio.set(Wealth.current());
+  error.set(null);
+  void save();
+  return report;
+}
+
+/** Drops an uncommitted import batch. */
+export function cancelQianjiImport(batchId: string): void {
+  Wealth.importCancel(batchId);
+}
+
+/** The relay card's current state, read without changing the ledger. */
+export function relayStatus(): RelayStatus {
+  return shown().relay;
+}
+
+/** Refreshes the screen when a peer's commands or ACL revision arrive. */
+function watchSync() {
+  if (syncWatching) return;
+  syncWatching = true;
+  setInterval(() => {
+    try {
+      const status = Wealth.syncStatus();
+      syncStatus.set(status);
+      if (status.received !== lastReceived) {
+        lastReceived = status.received;
+        portfolio.set(Wealth.current());
+        preview.set(null);
+        void save();
+      }
+    } catch (reason) {
+      console.warn("the sync status could not be read", reason);
+    }
+  }, 700);
+}
+
+/** Shows a snapshot without changing the document. */
+export function showPreview(snapshot: Snapshot): void {
+  preview.set(snapshot);
+}
+
+/** Returns to the current ledger. */
 export function showLatest(): void {
   preview.set(null);
 }
@@ -94,62 +796,119 @@ function watchOtherWindows() {
   Storage.on("change", ({ key, value }) => {
     if (!started || !value) return;
     if (key !== null && key !== SNAPSHOT_KEY) return;
-    if (value === lastSaved) return;
+    let decoded: string;
     try {
-      const merged = Wealth.importUpdate(value);
-      lastSaved = value;
+      decoded = decodeValue(value);
+    } catch (reason) {
+      console.warn("a ledger change from another window could not be opened", reason);
+      return;
+    }
+    if (decoded === lastSaved) return;
+    try {
+      const merged = Wealth.importUpdate(decoded);
+      lastSaved = decoded;
       portfolio.set(merged);
       preview.set(null);
     } catch (reason) {
-      console.warn("a portfolio change from another window could not be merged", reason);
+      console.warn("a ledger change from another window could not be merged", reason);
     }
   });
 }
 
-/** Keeps the document's own snapshot, which merges back at launch.
+/** Keeps the documents' snapshot, which merges back at launch.
  *
- * What is stored first is merged into the document, so a change another tab
- * made between this app's last read and this write is not lost: Loro merges
- * the two histories and the result is what gets saved.
+ * What is stored first is merged into the documents, so a change another tab
+ * made between this app's last read and this write is not lost.
  */
 async function save() {
   try {
-    const stored = await Storage.getItem(SNAPSHOT_KEY);
+    const stored = await secureGet(SNAPSHOT_KEY);
     if (stored && stored !== lastSaved) Wealth.importUpdate(stored);
-    const bytes = Wealth.exportUpdate();
-    lastSaved = bytes;
-    await Storage.setItem(SNAPSHOT_KEY, bytes);
+    const snapshot = Wealth.exportUpdate();
+    lastSaved = snapshot;
+    await secureSet(SNAPSHOT_KEY, snapshot);
   } catch (reason) {
-    error.set(`The portfolio could not be saved: ${reason}`);
+    error.set(`The ledger could not be saved: ${reason}`);
   }
 }
 
-export function currency(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
+/** Formats integer minor units as a currency string. */
+export function money(minor: number, scale: number, currency: string): string {
+  if (amountsMasked()) return "••••";
+  const amount = minor / 10 ** scale;
+  return new Intl.NumberFormat("zh-CN", {
     style: "currency",
-    currency: "USD",
-    maximumFractionDigits: Math.abs(amount) >= 1000 ? 0 : 2,
+    currency,
+    currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: scale,
+    maximumFractionDigits: scale,
   }).format(amount);
 }
 
-export function signedCurrency(amount: number): string {
-  return `${amount >= 0 ? "+" : "−"}${currency(Math.abs(amount))}`;
+/** Formats integer minor units with an explicit sign. */
+export function signedMoney(minor: number, scale: number, currency: string): string {
+  return `${minor >= 0 ? "+" : "−"}${money(Math.abs(minor), scale, currency)}`;
 }
 
-export function percent(part: number, whole: number): string {
-  if (!whole) return "0.0%";
-  return `${(part / whole * 100).toFixed(1)}%`;
+let commandCounter = 0;
+
+/** A command id unique within this app run. */
+export function nextCommandId(): string {
+  commandCounter += 1;
+  return `cmd-${Date.now().toString(36)}-${commandCounter}`;
+}
+
+/** Today's calendar day, `YYYY-MM-DD`. */
+export function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Whether `text` is a calendar day in `YYYY-MM-DD` shape. */
+export function validDate(text: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text.trim());
+}
+
+/** Formats integer minor units as an editable decimal string. */
+export function decimalText(minor: number, scale: number): string {
+  const sign = minor < 0 ? "-" : "";
+  const abs = Math.abs(minor);
+  const unit = 10 ** scale;
+  const whole = Math.floor(abs / unit);
+  if (scale === 0) return `${sign}${whole}`;
+  return `${sign}${whole}.${String(abs % unit).padStart(scale, "0")}`;
+}
+
+/** Parses a decimal string into integer minor units; null when it does not fit. */
+export function parseMinor(text: string, scale: number): number | null {
+  const cleaned = text.trim().replace(/[,，\s¥$]/g, "");
+  if (!cleaned) return null;
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(cleaned);
+  if (!match) return null;
+  const fraction = match[3] ?? "";
+  if (fraction.length > scale) return null;
+  const whole = Number(match[2]);
+  if (!Number.isSafeInteger(whole)) return null;
+  const padded = fraction.padEnd(scale, "0");
+  const minor = whole * 10 ** scale + (scale > 0 ? Number(padded || "0") : 0);
+  if (!Number.isSafeInteger(minor)) return null;
+  return (match[1] === "-" ? -1 : 1) * minor;
 }
 
 const KINDS: Record<string, string> = {
-  brokerage: "Brokerage",
-  retirement: "Retirement",
-  cash: "Cash",
-  crypto: "Crypto",
+  cash: "现金",
+  bank: "银行",
+  credit: "信用卡",
+  loan: "贷款",
+  investment: "投资",
+  property: "房产",
+  vehicle: "车辆",
+  collectible: "收藏品",
+  receivable: "应收",
+  payable: "应付",
+  saving: "储蓄",
+  other: "其他",
 };
 
 export function kindLabel(kind: string): string {
   return KINDS[kind] ?? kind;
 }
-
-export const ACCOUNT_KINDS = ["brokerage", "retirement", "cash", "crypto"];

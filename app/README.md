@@ -1,45 +1,67 @@
 # wealth
 
-A local-first portfolio tracker: the UI is [Native Shell](https://nsh.dev) (TSX), and
-every account, holding, transaction and version of the portfolio lives in a
-[Loro](https://loro.dev) CRDT document written in Rust.
+A local-first personal finance app: the UI is [Native Shell](https://nsh.dev)
+(TSX), and the ledger lives in Rust as signed Loro documents. One book holds
+everyday spending, investment holdings and net worth together.
 
 ## What it does
 
-- **Overview**: net worth, gain, holdings and the largest account, computed from the document.
-- **Accounts**: every account with its holdings; add an account or a holding, update a price.
-- **Activity**: record buys, sells, dividends and deposits.
-- **History**: every change to the Loro document, newest first; preview an earlier
-  version, restore it (as a new change — the past is never rewritten).
+- **首页**: net worth, accounts, opening balances, sync/relay state, permissions
+  and a data-health card.
+- **记一笔 / 流水**: record expenses, income, transfers, trades and adjustments;
+  edit, link refunds/reimbursements, reverse mistakes, search, filter and batch
+  edit/reverse without deleting history.
+- **分析**: spending, investment and net-worth dashboards, annual reports and
+  share templates.
+- **计划**: recurring plans, installments, loans, saving plans, budgets and
+  credit-card statements.
+- **导入**: Qianji JSON/CSV/XLSX, Alipay, WeChat and broker CSVs with preview,
+  mapping, opening-balance reconciliation and duplicate detection.
+- **安全与同步**: local identity and recovery code, signed commands,
+  Owner/Editor/Viewer ACLs, end-to-end encryption, LAN pairing and an optional
+  relay; PIN/biometrics, amount masking, encrypted `.wealth` backup, four-level
+  deletion and ownership transfer.
+- **外部录入**: Android accessibility capture with user confirmation, iOS
+  screenshot OCR through App Intents (optional BYOK cloud fallback), read-only
+  Alpaca sync, widgets, reminders and deep links.
 
-The portfolio is kept in the app's own storage on every platform (a file on the
-desktop and the phones, `localStorage` on the web), and a second window or tab
-merges with it. Versions, transactions and balances all come from Loro, so two
-copies of the document can merge instead of overwriting each other.
+The app is Chinese-first. Known limitations and the v1 release scope are in
+[`docs/release-notes-1.0.0.md`](../docs/release-notes-1.0.0.md).
 
 ## Layout
 
 ```text
-flake.nix                 the toolchain: nsh 0.7.2, Rust, wasm-bindgen 0.2.129
-nix/nsh.nix               the nsh package (desktop, web, iOS and Android runtimes)
-nix/android.nix           the Android SDK, emulator and system image
-nix/ios.nix               the iOS simulator launcher
-justfile                  just desktop | web | ios | android
-app/
-  App.tsx                 the shell: sidebar on wide screens, tab bar on phones
-  App.test.tsx            headless tests (`nsh test`), on the real Loro document
-  nsh.json                app id, theme, the ext/ crate
-  theme.json              shadcn-style tokens, light and dark
-  src/
-    state.ts              opens the document, saves it, shows a preview
-    overview.tsx          net worth and accounts
-    accounts.tsx          holdings and the forms
-    activity.tsx          transactions
-    history.tsx           Loro versions, preview and restore
-    ui.tsx                cards, buttons, colors
-  ext/wealth-native/      the Rust module TSX imports as `wealth-native`
-    src/lib.rs            the `Wealth` module: operations, snapshot types
-    src/portfolio.rs      the Loro document: containers, history, merge
+App.tsx                  shell: sidebar on wide screens, tab bar on phones,
+                         reminders and deep links
+App.test.tsx             headless end-to-end tests (`nsh test`)
+nsh.json                 app id, version and platform capabilities
+src/
+  state.ts               ledger snapshot, persistence and local security
+  overview.tsx           net worth, accounts, identity/sync/relay/health
+  record.tsx             the record form
+  activity.tsx           ledger list, detail, search/filter and bulk actions
+  plans.tsx              recurring plans, installments, loans, budgets, cards
+  import.tsx             file import, mapping and reconciliation
+  analytics.tsx          dashboards, reports and share templates
+  reports.ts               report derivation
+  broker.tsx             Alpaca read-only sync
+  capture.tsx            accessibility/OCR candidates awaiting confirmation
+  backup.tsx             encrypted backup, deletion and ownership transfer
+  security-view.tsx      PIN, biometrics and local encryption
+  widgets-view.tsx       widgets and notification settings
+  links.ts               `wealth://` routes and shortcuts
+ext/wealth-native/
+  src/lib.rs             the `Wealth` native module
+  src/ledger.rs          documents, commands, snapshots and imports
+  src/crypto.rs          keys, epochs and AES-256-GCM
+  src/security.rs        PIN, recovery and export wrapping
+  src/sync.rs            LAN pairing and sync transport
+  src/relay*.rs          optional store-and-forward relay
+  src/import.rs          Qianji/Alipay/WeChat/broker parsers
+  src/plan.rs            plan/occurrence materialization
+  src/risk.rs            Risk Lab
+  src/capture.rs         accessibility/OCR candidate handling
+  src/widget.rs          encrypted widget snapshots
 ```
 
 `app/ext/wealth-native` is an nshm: `#[native_module("wealth-native")]` registers
@@ -56,7 +78,8 @@ just desktop      # a native window on this machine
 just web          # in a browser, with hot updates
 just ios          # boots an iPhone simulator, then runs on it
 just android      # starts the Android emulator if needed, then runs on it
-just mobile ios   # the same two, by name: ios or android
+just test         # headless tests on the real documents
+just check        # cargo check + TypeScript
 ```
 
 `just` calls `nix develop`/`nix run` itself, so no shell setup is needed. The
@@ -85,23 +108,28 @@ Outside Nix the same tools work: install `nsh` from nsh.dev, Rust from rustup,
 `wasm-bindgen-cli` 0.2.129 (the version NSH 0.7.2's web runtime links), the
 Android SDK/NDK, and Xcode for iOS.
 
-## Loro in the app
+## Documents and persistence
 
-`portfolio.rs` keeps one `LoroDoc` and applies each UI operation to the same
-containers (`accounts` map → per-account `holdings` map, `transactions` list),
-so concurrent edits merge. Changes carry a message (`Add account Travel fund`,
-`Record a buy`) and a timestamp from NSH's clock, which is read from the page on
-the web; the history screen lists them newest first.
-
-Persistence is in TSX (`src/state.ts`): after each change the app stores Loro's
-own snapshot (`Wealth.exportUpdate()`) in `Storage`, merges anything another
-window wrote, and loads it at launch. Keeping `Storage` out of the Rust module
-means the module runs the same on every host, and a test engine starts from the
-storage the test gives it.
-
-## Notes
-
+- The Rust side keeps three Loro documents: a Profile (local identity, devices
+  and book index), the active Book (accounts, postings, plans, instruments,
+  prices, audit) and an ACL document for shared books. Every mutation is a
+  signed command validated against the ACL and applied by a deterministic
+  reducer; balances are always derived from postings.
+- The latest snapshot and derived view cross the native boundary; TSX never
+  holds a writable document.
+- Persistence is in TSX (`src/state.ts`): after each change the app stores the
+  snapshot in `Storage` (a file on desktop and phones, `localStorage` on the
+  web) and merges anything another copy wrote. Rust module calls cannot reach
+  `Storage`, so the module behaves the same on every host.
+- Sync exchanges signed commands and encrypted updates. Shared books are
+  end-to-end encrypted per epoch; an optional relay only stores opaque sealed
+  packages.
 - `app/nsh.json` uses the id `com.mslxl.wealth`; apps with one id share their
   data, so keep it stable across releases.
-- The document is sent to the UI as a snapshot after each change; the Rust side
-  owns the document, and TSX never holds a writable copy.
+
+## Release
+
+- [Release notes](../docs/release-notes-1.0.0.md)
+- [Release checklist](../docs/release-checklist.md)
+- [Migration drill](../docs/v1-migration-drill.md)
+- [Privacy policy](../docs/privacy-policy.md)

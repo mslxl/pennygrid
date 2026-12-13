@@ -28,9 +28,15 @@ export function deltaColor(amount: number): string {
   return amount >= 0 ? token("up") : token("down");
 }
 
-export function Card(props: { children?: JSX.Element; class?: string; style?: object }) {
+export function Card(props: {
+  children?: JSX.Element;
+  class?: string;
+  style?: object;
+  testID?: string;
+}) {
   return (
     <View
+      testID={props.testID}
       class={`rounded-(--radius) border border-border bg-card p-5 ${props.class ?? ""}`}
       style={props.style}
     >
@@ -80,6 +86,32 @@ export function Button(props: {
       class={`items-center justify-center rounded-(--radius) px-4 py-2.5 active:opacity-80 ${look}`}
     >
       <Text class={`text-sm font-medium ${label}`}>{props.label}</Text>
+    </View>
+  );
+}
+
+/** A selectable rounded option. */
+export function Chip(props: {
+  label: string;
+  selected: boolean;
+  testID: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      role="button"
+      testID={props.testID}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class="rounded-full border px-3 py-1.5 active:opacity-70"
+      classList={{
+        "border-primary bg-muted": props.selected,
+        "border-input": !props.selected,
+        "opacity-40": props.disabled,
+      }}
+    >
+      <Text class="text-xs text-foreground">{props.label}</Text>
     </View>
   );
 }

@@ -1,0 +1,120 @@
+# iOS Screenshot OCR and BYOK Bookkeeping
+
+The iOS channel for "screenshot → on-device Vision OCR → the user's own AI parsing → post after
+confirmation." Both the screenshot and OCR happen on the device; only the OCR text is sent to the
+endpoint the user configured. Parse results only enter pending-confirmation records, and they are
+written to the book only when the user taps "Confirm posting".
+
+## Composition
+
+| Part | Location | Purpose |
+| --- | --- | --- |
+| App Intents extension | `app/ios/capture-extension/` | `Wealth 截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `wealth://` link; `Wealth 配置 AI` stores the endpoint/model/Key in the Keychain |
+| OCR, Keychain, and cloud calls | `CaptureCore.swift` | Runs in the same process as the extension: screenshot bytes never leave the device, and cloud requests are sent on the app's behalf by the App Intent |
+| Pending-confirmation inbox | `app/src/capture.tsx`, mounted on the Importpage | Decodes `{kind, snapshot, cloud}` and enqueues after passing the Rust gate; confirm/ignore both happen on the device |
+| Deterministic rules and cloud gate | `app/ext/wealth-native/src/capture.rs` | `ios.shortcut` is fixed to `iOS 截图` / `ios.ocr`, always requires BYOK, and local confidence is pushed down |
+| Packaging | `ios.extensions` in `app/nsh.json` | Places the prebuilt `.appex` into `PlugIns/`; the simulator uses an ad-hoc signature |
+
+## Data flow
+
+```
+Shortcuts "Take Screenshot" / Control Center / Siri
+  → CaptureScreenshotIntent (App Intents extension)
+  → Vision VNRecognizeTextRequest (on device)
+  → optional: BYOKCloud.parse (the extension calls the user's OpenAI-compatible endpoint directly)
+  → OpenURLIntent: wealth://capture?payload=<base64url(JSON)>
+       { kind: "ios.ocr", snapshot: { package: "ios.shortcut", texts, ... }, cloud?: {...} }
+  → UrlScheme.on("open") → receiveLink
+  → Wealth.captureParse (Rust) → if needed Wealth.captureApplyCloud (revalidated in Rust)
+  → Storage pending-confirmation queue (on device)
+  → user confirms → signed post_expense / post_income → Loro book
+```
+
+The link contains only the OCR text and (optionally) the JSON returned by the AI — no image. `cloud`
+results are never posted directly: they first go through the same Rust validation as the Android cloud
+fallback, apply only to the `ios.ocr` pending-confirmation record, and have their confidence pushed below
+80; cloud results cannot be applied to non-screenshot pages that were recognized locally.
+
+## Shortcut configuration
+
+1. Run **Wealth 配置 AI** (`ConfigureBYOKIntent`) once in Shortcuts:
+   - Enter the full `/chat/completions` URL for the endpoint, such as a self-hosted gateway or an OpenAI-compatible service;
+   - The model name is saved together with the endpoint;
+   - The Key is stored in the Keychain. Running it again with the Key left empty clears the configuration, after which only local candidates are kept and no network is used.
+2. Create a new shortcut: **Take Screenshot** → **Wealth 截图记账**, passing the screenshot from
+   the previous step to the "Screenshot" parameter.
+3. You can add this shortcut to Control Center (Settings → Control Center → Shortcuts), or run it from
+   Shortcuts, Siri, or the share sheet; after it runs, Wealth opens the pending-confirmation record on the Importpage.
+
+When AI is not configured, the extension makes no network requests, and the screenshot still becomes a
+local candidate; in the inbox the user can use "Copy Cloud Recognition Request" to hand the same OCR text to their own AI manually and paste the JSON back.
+
+## Parsing and gates
+
+- The source is fixed to `package = ios.shortcut`, name `iOS 截图`, template `ios.ocr`; screenshot pages are always
+  `needs_cloud`, with local confidence capped at 60.
+- When the extension returns `cloud`, `captureApplyCloud` accepts only `expense`/`income`, a positive amount, and
+  a non-empty description, and maps it to the `cloud.fallback` template; if any field is invalid, the local candidate is kept.
+- A failed cloud call (timeout, HTTP error, model returning non-JSON) does not block the screenshot from being enqueued; the
+  extension drops `cloud` and continues to open the link.
+- The queue is deduplicated by fingerprint; within 24 hours after confirmation, the same page is not added again.
+- The confirm button is the only write path; ignoring only removes the queue item. Writes use the same signed command as manual posting.
+
+## Privacy boundary
+
+- Screenshot bytes are handed to Vision only within the extension process; they are not uploaded or written to disk, and the link contains no image.
+- The extension sends the OCR text to the user's own configured `endpoint` (`http` is allowed for LAN models; `https` is recommended). It accesses no other network.
+- The BYOK Key is stored in the Keychain: service `com.mslxl.wealth.ios.byok`, account `config`,
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`; the TSX app never reads the Key.
+- Cloud requests are sent on the app's behalf by the App Intent extension; the app itself needs neither network permission nor the Key.
+- The pending-confirmation queue lives in `Storage` (on device) and does not enter the shared book; before confirmation it does not appear in the activity list.
+
+## Build
+
+```sh
+just ios-intents     # build the simulator/device .appex, Metadata.appintents, and the macOS test harness
+just ios-package     # nsh package app --target ios-simulator (places the .appex into PlugIns)
+```
+
+Requires Xcode's iOS SDK (iOS 18+). The nix dev shell points `DEVELOPER_DIR` at an apple-sdk that only has the macOS
+SDK, so `build.sh`/`e2e.sh` prefer to switch to `/Applications/Xcode.app/Contents/Developer`.
+
+The extension has no Xcode project; `build.sh` compiles directly with `swiftc` and generates metadata with
+`appintentsmetadataprocessor`:
+
+- `const-protocols.json` lists the App Intents protocols; compilation generates
+  `<source>.swiftconstvalues` (valid only for the compile task, hence `-c` first and then linking);
+- Metadata is written to `CaptureIntents.appex/Metadata.appintents/`, which is how Shortcuts discovers the two intents;
+- `nsh` copies the whole `.appex` into `Wealth.app/PlugIns/` and performs an ad-hoc signature for the simulator.
+
+## Verification
+
+- Rust: `cargo test capture::` includes
+  `capture_always_sends_ios_screenshots_through_byok` (source, template, forced BYOK,
+  confidence, and cloud results mapping to `cloud.fallback`).
+- Headless app test: `nsh test`'s
+  `applies an iOS App Intent cloud answer only to the OCR screenshot` covers
+  "the cloud answer applies only to this screenshot" and "nothing is written to the activity list before confirmation"; pending confirmation, confirmation, and deduplication are covered by the same test group.
+- OCR/link harness: `build/capture-selftest` draws a payment page on macOS, runs Vision OCR with the same
+  `CaptureCore.swift`, and prints the `wealth://` link; the `ocr <png>` mode is also used to
+  read simulator screenshots.
+- Simulator end to end: `just ios-capture-e2e`. The script builds the extension and app, packages the simulator app, installs it on
+  a booted iPhone simulator, runs the harness to generate a link, delivers it with `simctl openurl`, then takes a screenshot and uses
+  Vision OCR to assert that `待确认记录（1）`, `好味道餐厅`, and `iOS 截图` appear.
+  - A headless simulator has no touch API, and the first time iOS opens a custom scheme from another process it shows the
+    "Open in “Wealth”?" prompt. The script pre-writes approval in LaunchServices:
+    the `com.apple.launchservices.schemeapproval` entry
+    `com.apple.CoreSimulator.CoreSimulatorBridge-->wealth = com.mslxl.wealth`.
+  - Tapping the confirm button is covered by `nsh test` and the Android simulator tests; the iOS simulator is only verified up to
+    the appearance of the pending-confirmation record.
+
+## Known limitations
+
+- Requires iOS 18+ (`supportedContentTypes`, `OpenURLIntent`). On a real device, the Shortcuts app needs to
+  index the extension the first time; the simulator e2e does not actually run a shortcut, it only delivers the same link the shortcut would open.
+- The entry point is App Intents/Shortcuts (which can be placed in Control Center, Siri, and the share sheet); there is no separate
+  Share Extension. When sharing a screenshot, you can go through the shortcut's "Take Screenshot" step.
+- Vision is sensitive to screenshot quality and page layout; if no text is recognized, the extension errors out directly and does not create an empty record.
+- BYOK results are candidates, not automatic postings; fields returned by the model are still checked and edited by the user in the inbox.
+- Users may enter an `http` endpoint (for LAN models), but remote services should use `https`; request content contains only
+  OCR text, not images or book data.

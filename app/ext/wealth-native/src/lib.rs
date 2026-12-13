@@ -1,232 +1,2491 @@
-//! The app's portfolio data, kept in a Loro document (`loro.dev`): a JSON
-//! state that merges across devices and keeps every change as history.
+//! The ledger behind the app. TSX imports this module as `wealth-native`; its
+//! TypeScript declarations are generated from the types below.
 //!
-//! TSX (`App.tsx`, `src/`) imports the module as `wealth-native`; its
-//! TypeScript declarations are generated from these types into
-//! `.nsh/types/wealth-native.d.ts`.
+//! The app keeps three Loro documents (Profile, Book, ACL) and routes every
+//! Book write through one signed-command entry point. The Profile holds the
+//! local account-free identity and its P-256 device keys.
 
-mod portfolio;
+mod capture;
+mod crypto;
+mod import;
+mod ledger;
+mod performance;
+mod plan;
+#[cfg(target_arch = "wasm32")]
+mod random_web;
+#[cfg(not(target_arch = "wasm32"))]
+mod relay;
+mod relay_proto;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod relay_server;
+mod risk;
+mod security;
+mod widget;
+#[cfg(target_arch = "wasm32")]
+mod relay {
+    use crate::{RelayStatus, Snapshot};
+
+    const UNSUPPORTED: &str = "网页版暂不支持 relay；请使用桌面或手机端";
+
+    pub(crate) fn configure(
+        _provider: &str,
+        _url: &str,
+        _enabled: bool,
+    ) -> Result<Snapshot, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn sync_now() -> Result<Snapshot, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn status_now() -> RelayStatus {
+        RelayStatus {
+            enabled: false,
+            provider: "official".into(),
+            url: String::new(),
+            token_masked: String::new(),
+            book_mode: "personal".into(),
+            mailbox: String::new(),
+            quota_bytes: 0,
+            retention_days: 0,
+            max_devices: 0,
+            usage_bytes: 0,
+            devices: 0,
+            connected: false,
+            message: UNSUPPORTED.into(),
+            last_sync: String::new(),
+            transport: "不可用".into(),
+        }
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+mod sync;
+/// The web build has no inbound TCP socket; the relay path arrives with the
+/// sync relay ticket. The UI still gets a clear status instead of a panic.
+#[cfg(target_arch = "wasm32")]
+mod sync {
+    use crate::{InvitePreview, Snapshot, SyncStatus};
+
+    const UNSUPPORTED: &str = "网页版暂不支持局域网直连；请使用桌面或手机端，或等待中继同步";
+
+    pub(crate) fn start() -> Result<SyncStatus, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn start_member(_role: &str) -> Result<SyncStatus, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn start_member_device() -> Result<SyncStatus, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn revoke() -> Result<SyncStatus, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn preview(_invite: &str) -> Result<InvitePreview, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn join(_invite: &str) -> Result<Snapshot, String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    pub(crate) fn status_now() -> SyncStatus {
+        SyncStatus {
+            running: false,
+            invite: String::new(),
+            sas: String::new(),
+            invite_kind: String::new(),
+            invite_role: String::new(),
+            peers: Vec::new(),
+            message: "网页版暂不支持局域网直连".into(),
+            received: 0,
+            transport: "不可用".into(),
+        }
+    }
+
+    pub(crate) fn reset_current() {}
+
+    pub(crate) fn membership_changed() {}
+}
 
 use nsh_core::prelude::*;
 
-/// The portfolio document, shared by every screen of the app.
+/// The ledger document, shared by every screen of the app.
 #[native_module("wealth-native")]
 fn native(registry: &mut Registry) {
     registry.module::<Wealth>();
 }
 
-/// The portfolio kept in Loro: accounts, holdings and transactions, with the
-/// document's version history.
+/// The ledger module TSX imports.
 #[module]
 pub struct Wealth;
 
 #[module]
 impl Wealth {
-    /// Empties the document. `open` then starts from the saved data, if the
-    /// app hands it any, or from the starter portfolio.
+    /// Empties the in-memory documents. `load` then starts from Storage, or
+    /// seeds a clean local ledger.
     pub fn reset() {
-        portfolio::reset();
+        ledger::reset();
     }
 
-    /// Reads a saved Loro snapshot (base64, from `exportUpdate`) into the
-    /// document. Called at launch with what the app kept, if anything.
+    /// Opens the ledger saved by `export_update`, or seeds a fresh one when
+    /// Storage is empty or holds the old portfolio demo.
     pub fn load(saved: String) -> Result<Snapshot, String> {
-        if saved.is_empty() {
-            return portfolio::seed();
-        }
-        portfolio::import_update(&saved)
+        ledger::load(&saved)
     }
 
-    /// The current portfolio.
+    /// The current derived snapshot.
     pub fn current() -> Result<Snapshot, String> {
-        portfolio::current()
+        ledger::current()
     }
 
-    /// Adds an account; resolves with the new portfolio.
-    pub fn add_account(name: String, kind: String, currency: String) -> Result<Snapshot, String> {
-        portfolio::mutate(portfolio::Op::AddAccount {
-            name,
-            kind,
-            currency,
+    /// Daily net worth and its attribution between two local days. Valuations
+    /// use the same prices and FX history as investment performance; missing
+    /// data is flagged rather than guessed.
+    pub fn net_worth_report(from: String, to: String) -> Result<NetWorthReport, String> {
+        ledger::net_worth_report(&from, &to)
+    }
+
+    /// Checks the active book for dangling references, unbalanced postings,
+    /// missing FX rates and prices, and ACL states that block signing or sync.
+    /// Each issue carries a suggested repair; nothing is changed.
+    pub fn data_health() -> Result<HealthReport, String> {
+        ledger::data_health()
+    }
+
+    /// Runs Risk Lab for the assumptions in `request_json`. This is a pure
+    /// calculation: it reads no Book container, writes no command, and the
+    /// caller decides whether to cache the result on this install.
+    pub fn risk_lab(request_json: String) -> Result<RiskLabReport, String> {
+        risk::run_json(&request_json)
+    }
+
+    /// A fresh 32-byte key for encrypted widget snapshots, base64. It stays on
+    /// this install and never enters the ledger or the recovery code.
+    pub fn widget_new_key() -> Result<String, String> {
+        widget::new_key()
+    }
+
+    /// Seals a widget snapshot with AES-256-GCM under `key`. A widget renderer
+    /// only opens the envelope; this function reads no ledger and no network.
+    pub fn widget_seal(key: String, snapshot_json: String) -> Result<String, String> {
+        widget::seal(&key, &snapshot_json)
+    }
+
+    /// Opens an envelope `widget_seal` wrote. A wrong key or a tampered
+    /// envelope fails, so the caller shows a placeholder instead of guessing.
+    pub fn widget_open(key: String, sealed: String) -> Result<String, String> {
+        widget::open(&key, &sealed)
+    }
+
+    /// Sets up a 6-digit app-lock PIN. Returns the salt, verifier and wrapped
+    /// local data key that `Storage` keeps; the PIN itself is never stored.
+    pub fn security_setup(pin: String) -> Result<PinSetup, String> {
+        let (salt, verifier, wrapped_key) = security::setup(&pin)?;
+        Ok(PinSetup {
+            salt,
+            verifier,
+            wrapped_key,
         })
     }
 
-    /// Changes an account's name.
-    pub fn rename_account(id: String, name: String) -> Result<Snapshot, String> {
-        portfolio::mutate(portfolio::Op::RenameAccount { id, name })
+    /// Whether `pin` opens the verifier. Wrong PINs fail inside AES-GCM after
+    /// a full Argon2id derivation, so this is not a cheap hash comparison.
+    pub fn security_verify(pin: String, salt: String, verifier: String) -> bool {
+        security::verify(&pin, &salt, &verifier)
     }
 
-    /// Removes an account with everything it holds.
-    pub fn remove_account(id: String) -> Result<Snapshot, String> {
-        portfolio::mutate(portfolio::Op::RemoveAccount { id })
+    /// Opens the wrapped local data key after unlocking. A wrong PIN fails.
+    pub fn security_unwrap_key(
+        pin: String,
+        salt: String,
+        wrapped_key: String,
+    ) -> Result<String, String> {
+        security::unwrap_key(&pin, &salt, &wrapped_key)
     }
 
-    /// Adds a holding; resolves with the new portfolio.
-    #[allow(clippy::too_many_arguments)]
-    pub fn add_holding(
-        account: String,
-        symbol: String,
-        name: String,
-        quantity: f64,
-        cost: f64,
+    /// Re-wraps an unlocked data key under a new PIN, without rewriting the
+    /// locally encrypted data.
+    pub fn security_wrap_key(key: String, pin: String, salt: String) -> Result<String, String> {
+        security::wrap_key(&key, &pin, &salt)
+    }
+
+    /// A fresh 32-byte key for at-rest encryption, base64. It is separate from
+    /// E2EE and never enters the ledger or the recovery code.
+    pub fn security_new_key() -> Result<String, String> {
+        security::new_key()
+    }
+
+    /// Seals one local Storage value with AES-256-GCM (`l1` envelope).
+    pub fn security_seal(key: String, plaintext: String) -> Result<String, String> {
+        security::seal(&key, &plaintext)
+    }
+
+    /// Opens an `l1` envelope. A wrong key or a tampered value fails.
+    pub fn security_open(key: String, sealed: String) -> Result<String, String> {
+        security::open(&key, &sealed)
+    }
+
+    /// Reads one accessibility snapshot of a payment page and returns a
+    /// deterministic candidate record. It never writes the Book: the app keeps
+    /// the result as a pending record until the user confirms it. Unknown
+    /// sources are flagged for the optional cloud fallback.
+    pub fn capture_parse(snapshot_json: String) -> Result<CaptureParse, String> {
+        capture::parse_json(&snapshot_json)
+    }
+
+    /// Builds a request for the user's own cloud helper. It refuses pages the
+    /// local rules already recognized, so the cloud only handles unknown or
+    /// low-confidence pages.
+    pub fn capture_cloud_request(snapshot_json: String) -> Result<CaptureCloudRequest, String> {
+        capture::cloud_request_json(&snapshot_json)
+    }
+
+    /// Turns a cloud helper's JSON answer into a pending candidate. It is only
+    /// accepted for pages the local rules flagged, and it stays low-confidence
+    /// so the user reviews it before writing.
+    pub fn capture_apply_cloud(
+        snapshot_json: String,
+        result_json: String,
+    ) -> Result<CaptureParse, String> {
+        capture::apply_cloud_json(&snapshot_json, &result_json)
+    }
+
+    /// Caches an automatic quote on this install only. It never enters the
+    /// shared Book; only `set_manual_price` does.
+    pub fn cache_quote(
+        instrument_id: String,
+        price_minor: i64,
         currency: String,
-        price: f64,
+        occurred_on: String,
     ) -> Result<Snapshot, String> {
-        portfolio::mutate(portfolio::Op::AddHolding {
-            account,
-            symbol,
-            name,
-            quantity,
-            cost,
-            currency,
-            price,
-        })
+        ledger::cache_quote(&instrument_id, price_minor, &currency, &occurred_on)
     }
 
-    /// Records a transaction; resolves with the new portfolio.
+    /// Signs an unsigned command with the active device key.
+    pub fn sign(command: String) -> Result<String, String> {
+        ledger::sign(&command)
+    }
+
+    /// Applies one signed command. This is the only Book write entry point; UI
+    /// code never touches a Loro container directly.
+    pub fn dispatch(command: String) -> Result<Snapshot, String> {
+        ledger::dispatch(&command)
+    }
+
+    /// Marks the 24-word recovery code as backed up.
+    pub fn confirm_recovery() -> Result<Snapshot, String> {
+        ledger::confirm_recovery()
+    }
+
+    /// Restores the user root from a 24-word code and registers a new device.
+    pub fn recover_identity(phrase: String) -> Result<Snapshot, String> {
+        ledger::recover_identity(&phrase)
+    }
+
+    /// Adds a local preview member and its device key. Owner only. Real
+    /// members join through `sync_invite_member`; this path keeps the local
+    /// role preview.
+    pub fn add_local_member(name: String, role: String) -> Result<Snapshot, String> {
+        ledger::add_local_member(&name, &role)
+    }
+
+    /// Makes one of this install's local device keys the signing device.
+    pub fn switch_device(device_id: String) -> Result<Snapshot, String> {
+        ledger::switch_device(&device_id)
+    }
+
+    /// Retires the current epoch key and creates the next one. Owner only.
+    pub fn rotate_epoch() -> Result<Snapshot, String> {
+        ledger::rotate_epoch()
+    }
+
+    /// Revokes a member and all of its devices, rotating the book key. Owner
+    /// only. Open sync sessions with the revoked install are dropped.
+    pub fn revoke_member(user_id: String) -> Result<Snapshot, String> {
+        let snapshot = ledger::revoke_member(&user_id)?;
+        sync::membership_changed();
+        Ok(snapshot)
+    }
+
+    /// Revokes one device, rotating the book key. Owner only.
+    pub fn revoke_device(device_id: String) -> Result<Snapshot, String> {
+        let snapshot = ledger::revoke_device(&device_id)?;
+        sync::membership_changed();
+        Ok(snapshot)
+    }
+
+    /// Moves money from the active book to an account in another book this
+    /// install holds. Both legs share a group id; the active book is the
+    /// source. `to_amount_minor` may be zero for a same-currency transfer.
     #[allow(clippy::too_many_arguments)]
-    pub fn add_transaction(
-        account: String,
-        kind: String,
-        symbol: String,
-        quantity: f64,
-        price: f64,
-        fee: f64,
-        date: String,
+    pub fn post_cross_book_transfer(
+        from_account_id: String,
+        to_book_id: String,
+        to_account_id: String,
+        amount_minor: i64,
+        currency: String,
+        to_currency: String,
+        to_amount_minor: i64,
+        occurred_on: String,
+        description: String,
     ) -> Result<Snapshot, String> {
-        portfolio::mutate(portfolio::Op::AddTransaction {
-            account,
-            kind,
-            symbol,
-            quantity,
-            price,
-            fee,
-            date,
-        })
+        ledger::post_cross_book_transfer(
+            &from_account_id,
+            &to_book_id,
+            &to_account_id,
+            amount_minor,
+            &currency,
+            &to_currency,
+            to_amount_minor,
+            &occurred_on,
+            &description,
+        )
     }
 
-    /// Sets a holding's latest price.
-    pub fn set_price(symbol: String, price: f64) -> Result<Snapshot, String> {
-        portfolio::mutate(portfolio::Op::SetPrice { symbol, price })
+    /// Reverses an orphaned cross-book leg in its own book.
+    pub fn repair_cross_book_transfer(transaction_id: String) -> Result<Snapshot, String> {
+        ledger::repair_cross_book_transfer(&transaction_id)
     }
 
-    /// Shows the portfolio as it was at `version` (one of the history's
-    /// versions), without changing it.
-    pub fn preview(version: String) -> Result<Snapshot, String> {
-        portfolio::preview(&version)
+    /// Opens another book this install holds. Direct sync invitations are
+    /// tied to the book they were made for, so switching drops them.
+    pub fn switch_book(book_id: String) -> Result<Snapshot, String> {
+        ledger::switch_book(&book_id)
     }
 
-    /// Makes `version` the document's state again, as a new change.
-    pub fn restore(version: String) -> Result<Snapshot, String> {
-        portfolio::restore(&version)
+    /// Creates an empty book owned by this profile and opens it.
+    pub fn create_book(name: String) -> Result<Snapshot, String> {
+        ledger::create_book(&name)
     }
 
-    /// The portfolio as JSON, to keep or move to another device.
-    pub fn export() -> Result<String, String> {
-        portfolio::export_snapshot()
+    /// The relay/observer view: a signed ACL without local secrets, and the
+    /// Book as ciphertext with its public header.
+    pub fn sync_package() -> Result<String, String> {
+        ledger::sync_package()
     }
 
-    /// Merges a JSON snapshot made by `export` into the document. Loro merges
-    /// the two histories; it does not replace what is here.
-    pub fn import(json: String) -> Result<Snapshot, String> {
-        portfolio::import_snapshot(&json)
+    /// Starts the LAN listener and makes a one-time invitation for another
+    /// install of this book.
+    pub fn sync_start() -> Result<SyncStatus, String> {
+        sync::start()
     }
 
-    /// The Loro document as a base64 snapshot, for the app to keep in
-    /// `Storage` and merge back at launch.
+    /// Invites a new member user with an Editor or Viewer role. Owner only.
+    pub fn sync_invite_member(role: String) -> Result<SyncStatus, String> {
+        sync::start_member(&role)
+    }
+
+    /// Invites another device of the current member user.
+    pub fn sync_start_member_device() -> Result<SyncStatus, String> {
+        sync::start_member_device()
+    }
+
+    /// Drops the current invitation before it is used.
+    pub fn sync_revoke() -> Result<SyncStatus, String> {
+        sync::revoke()
+    }
+
+    /// Shows an invitation's book, role and confirmation code without joining.
+    pub fn sync_preview(invite: String) -> Result<InvitePreview, String> {
+        sync::preview(&invite)
+    }
+
+    /// Joins the book an invitation names, replacing this empty install's
+    /// documents with the peer's. A member keeps its own identity; an owner
+    /// sibling adopts the owner's root.
+    pub fn sync_join(invite: String) -> Result<Snapshot, String> {
+        sync::join(&invite)
+    }
+
+    /// The current direct-sync status. `received` changes when remote data was
+    /// applied, so a screen can refresh without polling every document.
+    pub fn sync_status() -> SyncStatus {
+        sync::status_now()
+    }
+
+    /// Enables or disables the optional relay and remembers its provider and
+    /// address. An anonymous 256-bit token is generated on first use.
+    pub fn relay_configure(
+        provider: String,
+        url: String,
+        enabled: bool,
+    ) -> Result<Snapshot, String> {
+        relay::configure(&provider, &url, enabled)
+    }
+
+    /// One store-and-forward exchange: upload this device's ciphertext and
+    /// apply what other devices left at the relay.
+    pub fn relay_sync() -> Result<Snapshot, String> {
+        relay::sync_now()
+    }
+
+    /// The relay card's state: mode, quota, token mask and last message.
+    pub fn relay_status() -> RelayStatus {
+        relay::status_now()
+    }
+
+    /// Materializes due occurrences of recurring plans through `today`. Up to
+    /// 100 auto-post occurrences are posted at once; more than that, and every
+    /// occurrence of a confirm-mode plan, wait for review.
+    pub fn plan_due(today: String) -> Result<PlanDue, String> {
+        ledger::plan_due(&today)
+    }
+
+    /// Posts or skips reviewed occurrences. `items_json` is a JSON array of
+    /// `{ "planId": ..., "scheduledOn": ... }`; `action` is `post` or `skip`.
+    pub fn plan_resolve(items_json: String, action: String) -> Result<Snapshot, String> {
+        ledger::plan_resolve(&items_json, &action)
+    }
+
+    /// Parses a Qianji JSON export and remembers it as an in-memory batch.
+    /// `source_book_id` selects one Qianji book; empty picks the first.
+    pub fn import_preview(
+        file_name: String,
+        json: String,
+        target_book_id: String,
+        source_book_id: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_preview(&file_name, &json, &target_book_id, &source_book_id)
+    }
+
+    /// Parses a picked CSV/XLSX/JSON file from its bytes (base64), so a
+    /// GB18030 export keeps its encoding. `mapping_json` maps canonical fields
+    /// to source headers; `amount_mode` is `net` or `gross`.
+    pub fn import_preview_bytes(
+        file_name: String,
+        content_base64: String,
+        mapping_json: String,
+        amount_mode: String,
+        target_book_id: String,
+        source_book_id: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_preview_bytes(
+            &file_name,
+            &content_base64,
+            &mapping_json,
+            &amount_mode,
+            &target_book_id,
+            &source_book_id,
+        )
+    }
+
+    /// The saved column mapping templates on this device.
+    pub fn import_templates() -> Vec<ImportTemplate> {
+        ledger::import_templates()
+    }
+
+    /// Saves the batch's current column mapping under a name.
+    pub fn import_save_template(batch_id: String, name: String) -> Result<ImportTemplate, String> {
+        ledger::import_save_template(&batch_id, &name)
+    }
+
+    /// Applies a saved template to the batch and re-reads its file.
+    pub fn import_apply_template(
+        batch_id: String,
+        template_id: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_apply_template(&batch_id, &template_id)
+    }
+
+    /// Maps one canonical column to a source header (empty clears it).
+    pub fn import_set_mapping(
+        batch_id: String,
+        field: String,
+        header: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_set_mapping(&batch_id, &field, &header)
+    }
+
+    /// Switches a batch between net and gross amount interpretation.
+    pub fn import_set_amount_mode(
+        batch_id: String,
+        amount_mode: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_set_amount_mode(&batch_id, &amount_mode)
+    }
+
+    /// Reads one page of the remembered batch's preview.
+    pub fn import_rows(batch_id: String, offset: i64, limit: i64) -> Result<ImportPreview, String> {
+        ledger::import_rows(&batch_id, offset, limit)
+    }
+
+    /// Selects a source book when the export contains several.
+    pub fn import_select_book(
+        batch_id: String,
+        source_book_id: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_select_book(&batch_id, &source_book_id)
+    }
+
+    /// Maps one source account id to an existing target account, or to a new
+    /// account when `target_account_id` is empty.
+    pub fn import_map_account(
+        batch_id: String,
+        source_id: String,
+        target_account_id: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_map_account(&batch_id, &source_id, &target_account_id)
+    }
+
+    /// Maps one source category name + kind to an existing target category, or
+    /// to a new category when `target_category_id` is empty.
+    pub fn import_map_category(
+        batch_id: String,
+        category_name: String,
+        kind: String,
+        target_category_id: String,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_map_category(&batch_id, &category_name, &kind, &target_category_id)
+    }
+
+    /// Includes or skips one preview row.
+    pub fn import_set_row(
+        batch_id: String,
+        row_number: i64,
+        included: bool,
+    ) -> Result<ImportPreview, String> {
+        ledger::import_set_row(&batch_id, row_number, included)
+    }
+
+    /// Commits the batch in signed chunks. `balances_json` maps
+    /// `sourceAccountId|CURRENCY` to the source ending balance as a decimal
+    /// string. `difference_mode` is `suspense`, `opening`, or `leave`.
+    pub fn import_commit(
+        batch_id: String,
+        balances_json: String,
+        cutoff_on: String,
+        difference_mode: String,
+    ) -> Result<ImportReport, String> {
+        ledger::import_commit(&batch_id, &balances_json, &cutoff_on, &difference_mode)
+    }
+
+    /// Drops the in-memory batch.
+    pub fn import_cancel(batch_id: String) -> Result<(), String> {
+        ledger::import_cancel(&batch_id)
+    }
+
+    /// The three documents as one Storage value.
     pub fn export_update() -> Result<String, String> {
-        portfolio::export_update()
+        ledger::export_update()
     }
 
-    /// Merges a Loro snapshot made by `exportUpdate`.
-    pub fn import_update(base64: String) -> Result<Snapshot, String> {
-        portfolio::import_update(&base64)
+    /// Merges a value made by `export_update`.
+    pub fn import_update(saved: String) -> Result<Snapshot, String> {
+        ledger::import_update(&saved)
+    }
+
+    /// Writes a passphrase-protected `.wealth` package. The payload contains
+    /// Profile, Book and ACL plus their key material, encrypted under a random
+    /// key wrapped by the recovery root (and the passphrase when given).
+    pub fn export_wealth(passphrase: String) -> Result<String, String> {
+        ledger::export_wealth(&passphrase)
+    }
+
+    /// Opens a `.wealth` package with a passphrase or the 24-word recovery
+    /// code and replaces the local ledger with it.
+    pub fn import_wealth(
+        passphrase: String,
+        recovery_phrase: String,
+        package: String,
+    ) -> Result<Snapshot, String> {
+        ledger::import_wealth(&passphrase, &recovery_phrase, &package)
+    }
+
+    /// Hands ownership to an active editor with a signed ACL revision and a
+    /// new epoch. The old owner becomes `editor`, `viewer`, or `leave`.
+    pub fn transfer_owner(
+        target_user_id: String,
+        old_owner_role: String,
+    ) -> Result<Snapshot, String> {
+        ledger::transfer_owner(&target_user_id, &old_owner_role)
+    }
+
+    /// Deletes this device's copy of one book. Other devices and backups are
+    /// untouched; the Profile and other books stay.
+    pub fn delete_local_book(book_id: String) -> Result<Snapshot, String> {
+        ledger::delete_local_book(&book_id)
+    }
+
+    /// Builds a signed leave request and removes this device's copy. The Owner
+    /// accepts the request with `process_leave_request`.
+    pub fn leave_book(book_id: String) -> Result<LeaveReceipt, String> {
+        ledger::leave_book(&book_id)
+    }
+
+    /// The Owner verifies a member's signed leave request, removes the member
+    /// and rotates the epoch.
+    pub fn process_leave_request(request: String) -> Result<Snapshot, String> {
+        ledger::process_leave_request(&request)
+    }
+
+    /// Owner deletes a book after typing its exact name. Returns the signed
+    /// tombstone package for other devices; this install's copy is gone.
+    pub fn delete_book(
+        book_id: String,
+        confirm_name: String,
+    ) -> Result<DeleteBookReceipt, String> {
+        ledger::delete_book(&book_id, &confirm_name)
+    }
+
+    /// Destroys the local profile after every book is personal and empty or
+    /// has been left, then seeds a fresh identity and recovery code.
+    pub fn destroy_profile() -> Result<Snapshot, String> {
+        ledger::destroy_profile()
     }
 }
 
-/// The portfolio a screen shows, with the document's history.
+/// One source book in a Qianji export.
 #[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct Snapshot {
-    /// The accounts, each with its holdings.
-    pub accounts: Vec<Account>,
-    /// The transactions, newest first.
-    pub transactions: Vec<Transaction>,
-    /// Every change to the document, newest first.
-    pub history: Vec<Version>,
-    /// The version shown: the latest, or the one `preview` asked for.
-    pub version: String,
-    /// The totals derived from the accounts.
-    pub totals: Totals,
+pub struct ImportSourceBook {
+    /// Qianji's book id, or an empty string when the export omits it.
+    pub id: String,
+    /// Qianji's book name.
+    pub name: String,
+    /// Bills in this source book.
+    pub rows: i64,
+    /// Whether this source book is the one the preview currently imports.
+    pub selected: bool,
 }
 
-/// An account.
+/// A source account id and the account it maps to in the target book.
 #[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct Account {
-    /// Stable id, made by the module.
+pub struct ImportAccount {
+    /// Qianji's asset id.
+    pub source_id: String,
+    /// A readable name derived from the id, since the JSON export has no names.
+    pub label: String,
+    /// Rows that use this account.
+    pub rows: i64,
+    /// The most common currency of its rows.
+    pub currency: String,
+    /// The inferred account kind: `cash`, `credit`, or `investment`.
+    pub kind: String,
+    /// The target account id, or empty when a new account will be created.
+    pub mapped_account_id: String,
+    /// The target account's name, or `新建：…`.
+    pub mapped_account_name: String,
+    /// Whether committing creates this account.
+    pub create_new: bool,
+    /// The target account's current balance in `currency`, before import.
+    pub current_minor: i64,
+    /// Decimal places for `current_minor`.
+    pub scale: i64,
+}
+
+/// A source category and the category it maps to.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportCategory {
+    /// The category name written in the export.
+    pub name: String,
+    /// `expense` or `income`.
+    pub kind: String,
+    /// Rows that use it.
+    pub rows: i64,
+    /// The target category id, or empty when a new category will be created.
+    pub mapped_category_id: String,
+    /// The target category's name, or `新建：…`.
+    pub mapped_category_name: String,
+    /// Whether committing creates this category.
+    pub create_new: bool,
+}
+
+/// An existing account a source account can map to.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportAccountOption {
+    /// Stable id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// `cash`, `bank`, `credit`, `investment`, ...
+    pub kind: String,
+    /// Primary currency.
+    pub currency: String,
+}
+
+/// An existing category a source category can map to.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportCategoryOption {
+    /// Stable id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// `expense`, `income`, or `adjustment`.
+    pub kind: String,
+}
+
+/// One account + currency that needs a source ending balance for reconciliation.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportBalance {
+    /// Qianji's asset id.
+    pub source_id: String,
+    /// A readable account label.
+    pub account_label: String,
+    /// ISO currency code.
+    pub currency: String,
+    /// Decimal places for amounts in that currency.
+    pub scale: i64,
+    /// Rows in this bucket.
+    pub rows: i64,
+    /// The target account's balance before import.
+    pub current_minor: i64,
+}
+
+/// One row of the preview.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportRow {
+    /// The row's 1-based position in the source file.
+    pub row_number: i64,
+    /// Local calendar day.
+    pub occurred_on: String,
+    /// The Qianji type as written.
+    pub source_type: String,
+    /// A short description.
+    pub description: String,
+    /// Absolute amount in minor units.
+    pub amount_minor: i64,
+    /// ISO currency code.
+    pub currency: String,
+    /// Decimal places for `amount_minor`.
+    pub scale: i64,
+    /// The source account label.
+    pub account_label: String,
+    /// The target account name, or `新建：…`.
+    pub target_account_name: String,
+    /// The target category name, or empty.
+    pub category_label: String,
+    /// `ready`, `warning`, `duplicate`, `skipped`, or `error`.
+    pub status: String,
+    /// Why it is not ready, or what needs attention.
+    pub message: String,
+    /// Whether committing includes the row.
+    pub included: bool,
+}
+
+/// One canonical column and the source header it maps to.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportMappingField {
+    /// Canonical field (`date`, `amount`, ...).
+    pub field: String,
+    /// The field's Chinese label.
+    pub label: String,
+    /// The mapped header, or empty when the field is not imported.
+    pub header: String,
+    /// Whether the field must be mapped for the file to import.
+    pub required: bool,
+}
+
+/// A saved column mapping for one source format's header row.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportTemplate {
+    /// Identifies the template.
+    pub id: String,
+    /// The name the user gave it.
+    pub name: String,
+    /// `csv` or `xlsx`.
+    pub format: String,
+    /// Canonical field to header, as JSON.
+    pub mapping_json: String,
+    /// `net` or `gross`.
+    pub amount_mode: String,
+    /// When it was last saved.
+    pub updated_at: String,
+}
+
+/// The preview of one Qianji export.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportPreview {
+    /// Identifies the in-memory batch.
+    pub batch_id: String,
+    /// The picked file's name.
+    pub file_name: String,
+    /// The target book.
+    pub book_id: String,
+    /// The target book's name.
+    pub book_name: String,
+    /// The target book's base currency.
+    pub base_currency: String,
+    /// Decimal places of the base currency.
+    pub base_scale: i64,
+    /// Every source book in the file.
+    pub source_books: Vec<ImportSourceBook>,
+    /// The source book currently selected.
+    pub source_book_id: String,
+    /// Total rows in the selected source book.
+    pub total_rows: i64,
+    /// Rows ready to import (warnings included).
+    pub ready_rows: i64,
+    /// Rows already present from an earlier import.
+    pub duplicate_rows: i64,
+    /// Rows that looked like another source's duplicate (kept, not merged).
+    pub candidate_rows: i64,
+    /// Rows the user or the source itself skips.
+    pub skipped_rows: i64,
+    /// Rows that cannot be imported until a problem is fixed.
+    pub error_rows: i64,
+    /// Rows that import with a warning.
+    pub warning_rows: i64,
+    /// Source accounts and their mappings.
+    pub accounts: Vec<ImportAccount>,
+    /// Source categories and their mappings.
+    pub categories: Vec<ImportCategory>,
+    /// Existing accounts in the target book.
+    pub available_accounts: Vec<ImportAccountOption>,
+    /// Existing categories in the target book.
+    pub available_categories: Vec<ImportCategoryOption>,
+    /// Account + currency balances for reconciliation inputs.
+    pub balances: Vec<ImportBalance>,
+    /// The requested page of rows.
+    pub rows: Vec<ImportRow>,
+    /// The page's first index.
+    pub row_offset: i64,
+    /// The page size.
+    pub row_limit: i64,
+    /// The next page's offset, or -1 at the end.
+    pub next_offset: i64,
+    /// Whether at least one included row can be committed and none has an error.
+    pub can_commit: bool,
+    /// A human-readable summary or error.
+    pub message: String,
+    /// `json`, `csv`, or `xlsx`.
+    pub format: String,
+    /// The source header row (empty for JSON).
+    pub headers: Vec<String>,
+    /// Every canonical column and its mapped header.
+    pub mapping: Vec<ImportMappingField>,
+    /// Headers no canonical field claims.
+    pub unknown_columns: Vec<String>,
+    /// `net` or `gross`.
+    pub amount_mode: String,
+}
+
+/// One account + currency's reconciliation result.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportReconcile {
+    /// The target account's name.
+    pub account_name: String,
+    /// ISO currency code.
+    pub currency: String,
+    /// Decimal places for the amounts.
+    pub scale: i64,
+    /// The opening adjustment posted from the source ending balance.
+    pub opening_minor: i64,
+    /// The flow imported by this batch.
+    pub imported_flow_minor: i64,
+    /// The source ending balance the user entered, or 0 when none.
+    pub source_end_minor: i64,
+    /// What still differs after the opening adjustment.
+    pub difference_minor: i64,
+    /// `matched`, `difference`, or `unreconciled`.
+    pub status: String,
+}
+
+/// One row-level problem in the import report.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportIssue {
+    /// The source row number.
+    pub row_number: i64,
+    /// `error`, `warning`, or `pending`.
+    pub level: String,
+    /// What happened.
+    pub message: String,
+}
+
+/// The result of committing an import batch.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportReport {
+    /// The batch that was committed.
+    pub batch_id: String,
+    /// The picked file's name.
+    pub file_name: String,
+    /// The target book.
+    pub book_id: String,
+    /// The target book's name.
+    pub book_name: String,
+    /// Rows in the selected source book.
+    pub total_rows: i64,
+    /// Rows newly written.
+    pub imported_rows: i64,
+    /// Rows skipped by the user or the source.
+    pub skipped_rows: i64,
+    /// Rows already present from an earlier import.
+    pub duplicate_rows: i64,
+    /// Rows that looked like another source's duplicate (kept, not merged).
+    pub candidate_rows: i64,
+    /// Imported rows that still need an explanation (unlinked recoveries).
+    pub pending_rows: i64,
+    /// Rows that could not be written.
+    pub failed_rows: i64,
+    /// Per account + currency reconciliation.
+    pub reconcile: Vec<ImportReconcile>,
+    /// Row-level errors, warnings and pending explanations (first 200).
+    pub issues: Vec<ImportIssue>,
+    /// A human-readable summary.
+    pub message: String,
+    /// Unix seconds when the commit finished.
+    pub finished_at: String,
+}
+
+/// A recurring plan and what it has materialized so far.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Plan {
+    /// Identifies the plan.
     pub id: String,
     /// What the user calls it.
     pub name: String,
-    /// `brokerage`, `retirement`, `cash` or `crypto`.
+    /// `expense`, `income` or `transfer`.
     pub kind: String,
-    /// Its currency (`USD`, `CNY`, …).
+    /// The account money leaves (expense/transfer) or enters (income).
+    pub account_id: String,
+    /// That account's name.
+    pub account_name: String,
+    /// A transfer's destination, or empty.
+    pub to_account_id: String,
+    /// The destination's name, or empty.
+    pub to_account_name: String,
+    /// The category of an expense or income, or empty.
+    pub category_id: String,
+    /// The category's name, or empty.
+    pub category_name: String,
+    /// Amount in minor units.
+    pub amount_minor: i64,
+    /// ISO currency code.
     pub currency: String,
-    /// What it holds, the newest first.
-    pub holdings: Vec<Holding>,
-    /// The holdings' market value.
-    pub value: f64,
-    /// The holdings' cost.
-    pub cost: f64,
+    /// Decimal places for `amount_minor`.
+    pub scale: i64,
+    /// The description each transaction gets.
+    pub description: String,
+    /// `daily`, `weekly`, `monthly` or `yearly`.
+    pub frequency: String,
+    /// Every this many periods.
+    pub interval: i64,
+    /// The first occurrence day.
+    pub start_on: String,
+    /// The last day occurrences may fall on, or empty.
+    pub end_on: String,
+    /// Post due occurrences automatically; false: each waits for review.
+    pub auto_post: bool,
+    /// The day the plan was paused, or empty while it runs.
+    pub paused_on: String,
+    /// The plan's revision; occurrences name the revision they used.
+    pub rev: i64,
+    /// Occurrences posted as transactions.
+    pub posted_count: i64,
+    /// Occurrences skipped.
+    pub skipped_count: i64,
+    /// Occurrences two devices materialized differently (posted won).
+    pub conflict_count: i64,
+    /// The latest materialized occurrence day, or empty.
+    pub last_on: String,
+    /// `recurring` or `installment`.
+    pub plan_type: String,
+    /// `merchant` or `bill` for an installment, otherwise empty.
+    pub installment_kind: String,
+    /// Installment periods; 0 for a recurring plan.
+    pub periods: i64,
+    /// Total installment fee in minor units; 0 otherwise.
+    pub fee_minor: i64,
+    /// `spread` over the periods or `first` (charged up front).
+    pub fee_mode: String,
+    /// The merchant-installment purchase day, or empty.
+    pub purchase_on: String,
+    /// `annuity` or `equal_principal` for a loan, otherwise empty.
+    pub loan_method: String,
+    /// The loan's base annual interest rate in basis points (490 = 4.9%).
+    pub annual_rate_bps: i64,
+    /// Rate revisions, earliest first.
+    pub rate_revisions: Vec<LoanRateRevision>,
+    /// The loan's amortization schedule, earliest first.
+    pub loan_schedule: Vec<LoanPayment>,
+    /// The day an early repayment settled the loan, or empty.
+    pub settled_on: String,
+    /// A saving plan's target amount, or 0.
+    pub target_minor: i64,
+    /// A saving plan's target day, or empty.
+    pub target_on: String,
+    /// The saving account's current balance in the plan currency.
+    pub saved_minor: i64,
+    /// The goal a saving plan belongs to, or empty.
+    pub goal_id: String,
 }
 
-/// A position in an account.
+/// One change to a loan's annual rate.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LoanRateRevision {
+    /// The first period (1-based) the new rate applies to.
+    pub from_period: i64,
+    /// Annual interest rate in basis points (490 = 4.9%).
+    pub annual_rate_bps: i64,
+}
+
+/// One row of a loan's amortization schedule.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LoanPayment {
+    /// The period, 0-based.
+    pub sequence: i64,
+    /// The day the payment is due.
+    pub scheduled_on: String,
+    /// Principal plus interest.
+    pub payment_minor: i64,
+    /// The part that reduces the loan.
+    pub principal_minor: i64,
+    /// The part that is interest expense.
+    pub interest_minor: i64,
+    /// The remaining principal after this payment.
+    pub balance_minor: i64,
+    /// The annual rate in basis points used for this period.
+    pub annual_rate_bps: i64,
+    /// `posted`, `skipped` or `planned`.
+    pub status: String,
+}
+
+/// One due occurrence waiting for review.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PlanOccurrence {
+    /// The deterministic occurrence id.
+    pub id: String,
+    /// The plan it belongs to.
+    pub plan_id: String,
+    /// The plan's name.
+    pub plan_name: String,
+    /// The occurrence's day.
+    pub scheduled_on: String,
+    /// `expense`, `income` or `transfer`.
+    pub kind: String,
+    /// Amount in minor units.
+    pub amount_minor: i64,
+    /// ISO currency code.
+    pub currency: String,
+    /// Decimal places for `amount_minor`.
+    pub scale: i64,
+}
+
+/// What catching up on due plans did, and what still needs review.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PlanDue {
+    /// Occurrences posted automatically by this call.
+    pub auto_posted: i64,
+    /// Due occurrences in total that wait for review.
+    pub review_count: i64,
+    /// The first ones waiting for review, oldest first.
+    pub review: Vec<PlanOccurrence>,
+    /// A human-readable summary.
+    pub message: String,
+    /// The ledger after any automatic posting.
+    pub snapshot: Snapshot,
+}
+
+/// A credit card's current statement, derived from its account postings.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CreditCardBill {
+    /// The credit card account.
+    pub account_id: String,
+    /// The account's name.
+    pub account_name: String,
+    /// ISO currency code.
+    pub currency: String,
+    /// Decimal places for the amounts.
+    pub scale: i64,
+    /// The latest statement day on or before today.
+    pub statement_on: String,
+    /// When the billed amount is due.
+    pub due_on: String,
+    /// The last day of the grace period.
+    pub grace_until: String,
+    /// Spending in the statement cycle, as a positive amount due.
+    pub billed_minor: i64,
+    /// Spending after the statement day, as a positive amount.
+    pub unbilled_minor: i64,
+    /// Repayments made after the statement day.
+    pub paid_minor: i64,
+    /// Billed minus paid, never below zero.
+    pub remaining_minor: i64,
+    /// The card's current signed balance (negative while owed).
+    pub balance_minor: i64,
+    /// `无账单`, `待还`, `已到期`, `已过宽限期`, or `已还`.
+    pub status: String,
+}
+
+/// One budget target and its actual spending for the period.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BudgetTarget {
+    /// `total`, `category` or `group`.
+    pub scope: String,
+    /// The category or account group id; empty for `total`.
+    pub target_id: String,
+    /// The category or group name, or `全部支出`.
+    pub name: String,
+    /// The target in the book's base currency.
+    pub amount_minor: i64,
+    /// Unused budget carried in from the previous period.
+    pub carry_minor: i64,
+    /// Spending derived from the period's postings.
+    pub actual_minor: i64,
+    /// Effective budget minus actual, clamped at zero.
+    pub remaining_minor: i64,
+    /// Actual as a rounded percentage of the effective budget.
+    pub used_percent: i64,
+    /// `normal`, `warning` (a threshold crossed) or `over`.
+    pub state: String,
+    /// The book's base currency.
+    pub currency: String,
+    /// Decimal places for the amounts.
+    pub scale: i64,
+    /// Whether a posting in this target had no FX rate and was excluded.
+    pub missing_fx: bool,
+}
+
+/// A budget for one concrete period. Actuals are derived, never stored.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Budget {
+    /// Stable id.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+    /// `month`, `quarter` or `year`.
+    pub period: String,
+    /// `2026-01`, `2026-Q1` or `2026`.
+    pub period_key: String,
+    /// The period's first day.
+    pub period_start: String,
+    /// The day after the period's last day.
+    pub period_end: String,
+    /// Whether unused amounts carry into the next period's matching budget.
+    pub rollover: bool,
+    /// Percentages at which the budget changes state.
+    pub alert_thresholds: Vec<i64>,
+    /// Targets and their derived actuals.
+    pub targets: Vec<BudgetTarget>,
+    /// Sum of effective targets.
+    pub total_budget_minor: i64,
+    /// Sum of actual spending.
+    pub total_actual_minor: i64,
+    /// Sum of remaining amounts.
+    pub total_remaining_minor: i64,
+    /// Whether any target has an unconverted amount.
+    pub missing_fx: bool,
+    /// The book's base currency.
+    pub currency: String,
+    /// Decimal places for the amounts.
+    pub scale: i64,
+}
+
+/// A tradable instrument. Identity is ticker + MIC + type.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Instrument {
+    /// Stable id.
+    pub id: String,
+    /// The exchange ticker.
+    pub ticker: String,
+    /// ISO 10383 market identifier code, or empty.
+    pub mic: String,
+    /// What the user calls it.
+    pub name: String,
+    /// `stock`, `etf`, `fund`, `crypto`, `option` or `bond`.
+    pub instrument_type: String,
+    /// Units of the underlying represented by one unit, e.g. 100 for an
+    /// option contract. Non-derivatives use 1.
+    pub multiplier: i64,
+    /// The underlying instrument of an option, or empty.
+    pub underlying_instrument_id: String,
+    /// `call` or `put` for an option, or empty.
+    pub option_kind: String,
+    /// Option strike per underlying unit, or 0.
+    pub strike_minor: i64,
+    /// Option expiry day, or empty.
+    pub expiry_on: String,
+    /// Face value per bond unit, or 0.
+    pub face_value_minor: i64,
+    /// Annual coupon in basis points, or 0.
+    pub coupon_rate_bps: i64,
+    /// Coupon payments per year, or 0.
+    pub coupon_frequency: i64,
+    /// Bond maturity day, or empty.
+    pub maturity_on: String,
+    /// The stock a convertible bond converts into, or empty.
+    pub conversion_instrument_id: String,
+    /// Conversion units of stock per bond unit.
+    pub conversion_ratio_num: i64,
+    /// Conversion denominator.
+    pub conversion_ratio_den: i64,
+    /// The price currency.
+    pub currency: String,
+    /// Decimal places of the price currency.
+    pub scale: i64,
+    /// The latest price in minor units, or 0 when none is known.
+    pub price_minor: i64,
+    /// The latest price's currency, or empty.
+    pub price_currency: String,
+    /// The latest price's decimal places.
+    pub price_scale: i64,
+    /// The day of the latest price, or empty.
+    pub price_on: String,
+    /// `manual` (in the book), `local` (device quote cache) or empty.
+    pub price_source: String,
+    /// Whether no usable price is known for this instrument.
+    pub missing_price: bool,
+}
+
+/// A long position in one account and instrument, with WAC cost.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Holding {
-    /// The ticker.
-    pub symbol: String,
-    /// Its display name.
+    /// The investment account.
+    pub account_id: String,
+    /// That account's name.
+    pub account_name: String,
+    /// The instrument.
+    pub instrument_id: String,
+    /// The exchange ticker.
+    pub ticker: String,
+    /// The instrument's name.
     pub name: String,
-    /// The units held.
-    pub quantity: f64,
-    /// The price paid per unit.
-    pub cost: f64,
-    /// The latest price per unit.
-    pub price: f64,
-    /// Its currency.
+    /// `stock`, `etf`, `fund`, `crypto`, `option` or `bond`.
+    pub instrument_type: String,
+    /// The instrument's price currency.
     pub currency: String,
-    /// `quantity × price`.
-    pub value: f64,
-    /// `value − quantity × cost`.
-    pub pnl: f64,
+    /// Decimal places of the price currency.
+    pub scale: i64,
+    /// Signed units scaled by 1e8; negative for a short position.
+    pub quantity_scaled: i64,
+    /// Whether the position is short.
+    pub short: bool,
+    /// Units of the underlying represented by one unit, e.g. 100 for options.
+    pub multiplier: i64,
+    /// Weighted-average cost per unit in minor units, or 0.
+    pub wac_minor: i64,
+    /// Remaining cost basis in minor units.
+    pub cost_minor: i64,
+    /// `wac`, `fifo`, `lifo` or `hifo`; the account's cost-basis method.
+    pub cost_basis: String,
+    /// The price used for valuation, or 0.
+    pub price_minor: i64,
+    /// The price's currency, or empty.
+    pub price_currency: String,
+    /// The price's decimal places.
+    pub price_scale: i64,
+    /// The day of the price, or empty.
+    pub price_on: String,
+    /// `manual`, `local` or empty.
+    pub price_source: String,
+    /// Quantity times price, in the instrument currency.
+    pub market_value_minor: i64,
+    /// Market value converted to the book's base currency.
+    pub market_value_base_minor: i64,
+    /// Market value minus remaining cost, in the instrument currency.
+    pub unrealized_minor: i64,
+    /// Whether the position has no usable price.
+    pub missing_price: bool,
+    /// Whether the market value has no FX rate to the base currency.
+    pub missing_fx: bool,
 }
 
-/// A recorded trade or payment.
+/// One remaining acquisition lot. A sell consumes lots according to the
+/// account's cost-basis method; `transaction_id` points at the buy (or
+/// reinvestment) that created the lot.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Lot {
+    /// The investment account.
+    pub account_id: String,
+    /// The instrument.
+    pub instrument_id: String,
+    /// The buy or reinvestment transaction that opened this lot, or a
+    /// corporate action for a bonus/rights lot.
+    pub transaction_id: String,
+    /// The day the lot was acquired.
+    pub acquired_on: String,
+    /// Units the lot originally held, scaled by 1e8.
+    pub quantity_scaled: i64,
+    /// Units still held, scaled by 1e8.
+    pub remaining_scaled: i64,
+    /// Cost of the original units in minor units.
+    pub cost_minor: i64,
+    /// Cost still attached to the remaining units.
+    pub remaining_cost_minor: i64,
+    /// Acquisition price per unit in minor units.
+    pub price_minor: i64,
+    /// The instrument's currency.
+    pub currency: String,
+}
+
+/// Performance of one investment account over its daily valuation window.
+/// Missing prices or FX rates produce partial results with explicit flags;
+/// foreign values are never converted at 1:1.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AccountPerformance {
+    /// The investment account.
+    pub account_id: String,
+    /// That account's name.
+    pub account_name: String,
+    /// The base currency the ratios and values use.
+    pub currency: String,
+    /// Decimal places of the base currency.
+    pub scale: i64,
+    /// First valuation day.
+    pub start_on: String,
+    /// Last valuation day.
+    pub end_on: String,
+    /// Calendar days in the window.
+    pub days: i64,
+    /// Days with enough data to form a return.
+    pub observations: i64,
+    /// Base-currency value on the first day.
+    pub start_value_minor: i64,
+    /// Base-currency value on the last day.
+    pub end_value_minor: i64,
+    /// External contributions minus withdrawals over the window.
+    pub net_flow_minor: i64,
+    /// Time-weighted return.
+    pub twr: f64,
+    /// TWR annualized over the window.
+    pub annualized_return: f64,
+    /// Money-weighted annual return.
+    pub irr: f64,
+    /// Largest peak-to-trough fall of the TWR index.
+    pub max_drawdown: f64,
+    /// Annualized standard deviation of daily returns.
+    pub volatility: f64,
+    /// Return from asset prices with FX held at the window start.
+    pub asset_return: f64,
+    /// The FX contribution: total / asset - 1.
+    pub fx_return: f64,
+    /// The selected benchmark instrument, or empty.
+    pub benchmark_instrument_id: String,
+    /// The benchmark's ticker and name, or empty.
+    pub benchmark_name: String,
+    /// Benchmark price return in the base currency.
+    pub benchmark_return: f64,
+    /// TWR minus benchmark return.
+    pub excess_return: f64,
+    /// Whether an IRR could be solved.
+    pub has_irr: bool,
+    /// Whether a benchmark return could be computed.
+    pub has_benchmark: bool,
+    /// Whether any valuation used incomplete data.
+    pub partial: bool,
+    /// Whether a held position had no price on some day.
+    pub missing_prices: bool,
+    /// Whether a currency had no FX rate on some day.
+    pub missing_fx: bool,
+    /// Whether a rate before the first recorded history point was estimated
+    /// from the latest rate.
+    pub estimated_fx: bool,
+}
+
+/// One day's closing balance-sheet totals in the book's base currency.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NetWorthPoint {
+    /// Local calendar day, `YYYY-MM-DD`.
+    pub day: String,
+    /// Positive balances plus positive holdings.
+    pub assets_minor: i64,
+    /// Negative balances and short holdings, as a positive number.
+    pub liabilities_minor: i64,
+    /// Assets minus liabilities.
+    pub net_worth_minor: i64,
+}
+
+/// How the net worth changed over a report window. `investment_pnl`,
+/// `fx_minor`, `net_flow_minor` and `other_minor` add up to `change_minor`;
+/// `asset_change_minor` and `liability_change_minor` break out the two sides
+/// of the balance sheet for context.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NetWorthAttribution {
+    /// The base currency all amounts use.
+    pub currency: String,
+    /// Decimal places for the amounts.
+    pub scale: i64,
+    /// Net worth at the day before the window started.
+    pub start_minor: i64,
+    /// Net worth at the window's last day.
+    pub end_minor: i64,
+    /// `end_minor - start_minor`.
+    pub change_minor: i64,
+    /// Assets at the end minus assets at the start.
+    pub asset_change_minor: i64,
+    /// Liabilities at the end minus liabilities at the start.
+    pub liability_change_minor: i64,
+    /// Investment value change not explained by external flows or FX.
+    pub investment_pnl_minor: i64,
+    /// The FX effect on end-of-window cash and holdings.
+    pub fx_minor: i64,
+    /// Opening balances, cross-book legs and other external cash in/out.
+    pub net_flow_minor: i64,
+    /// The rest: operating income/expense, valuations and adjustments.
+    pub other_minor: i64,
+    /// Whether a holding had no price on a valued day.
+    pub missing_prices: bool,
+    /// Whether a currency had no FX rate on a valued day.
+    pub missing_fx: bool,
+    /// Whether a rate before the first history point was estimated from the
+    /// latest rate.
+    pub estimated_fx: bool,
+}
+
+/// A net-worth series and its attribution over one window.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NetWorthReport {
+    /// The base currency all amounts use.
+    pub currency: String,
+    /// Decimal places for the amounts.
+    pub scale: i64,
+    /// First day with data in the series, or empty.
+    pub start_on: String,
+    /// Last valued day.
+    pub end_on: String,
+    /// Daily closing points, at most 3650 days.
+    pub points: Vec<NetWorthPoint>,
+    /// How net worth moved over the requested window.
+    pub attribution: NetWorthAttribution,
+    /// Whether any point lacked a price.
+    pub missing_prices: bool,
+    /// Whether any point lacked an FX rate.
+    pub missing_fx: bool,
+    /// Whether any point estimated an FX rate from the latest one.
+    pub estimated_fx: bool,
+}
+
+/// A savings goal and its derived progress. Goals never post transactions or
+/// change account ownership; every number is derived from linked balances.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Goal {
+    /// Stable id.
+    pub id: String,
+    /// `retirement`, `education`, `wedding`, `home`, `car` or `custom`.
+    pub goal_type: String,
+    /// What the user calls it.
+    pub name: String,
+    /// Free-form note, or empty.
+    pub note: String,
+    /// The goal's currency.
+    pub currency: String,
+    /// Decimal places for the goal's amounts.
+    pub scale: i64,
+    /// The target in today's purchasing power, in the goal's currency.
+    pub target_minor: i64,
+    /// `real` (today's purchasing power) or `nominal` (the target date's money).
+    pub amount_mode: String,
+    /// The day the goal should be reached.
+    pub target_on: String,
+    /// Linked asset accounts in this book.
+    pub linked_account_ids: Vec<String>,
+    /// Linked account groups ("portfolios") in this book.
+    pub linked_group_ids: Vec<String>,
+    /// Linked saving plans; their saving account counts once.
+    pub linked_saving_plan_ids: Vec<String>,
+    /// A manual monthly contribution in the goal's currency.
+    pub monthly_contribution_minor: i64,
+    /// Annual expected return in basis points (600 = 6%).
+    pub expected_return_bps: i64,
+    /// Annual inflation in basis points (250 = 2.5%).
+    pub inflation_bps: i64,
+    /// `active`, `completed` or `archived`.
+    pub status: String,
+    /// The day the user completed it, or empty.
+    pub completed_on: String,
+    /// Current linked value in today's purchasing power.
+    pub current_minor: i64,
+    /// The target expressed in today's purchasing power.
+    pub target_real_minor: i64,
+    /// Current value expressed in the target date's money.
+    pub current_nominal_minor: i64,
+    /// The target expressed in the target date's money.
+    pub target_nominal_minor: i64,
+    /// Current divided by target, as a rounded percentage.
+    pub progress_percent: i64,
+    /// Planned monthly contributions from linked plans and the manual amount.
+    pub planned_monthly_minor: i64,
+    /// Monthly contribution needed to reach the target, in today's money.
+    pub required_monthly_minor: i64,
+    /// The part of the required contribution that is not planned.
+    pub monthly_gap_minor: i64,
+    /// The monthly gap expressed in the target date's money.
+    pub monthly_gap_nominal_minor: i64,
+    /// Whole months left until the target date; 0 once it has passed.
+    pub months_left: i64,
+    /// `on_track`, `at_risk`, `off_track`, `completed` or `archived`.
+    pub state: String,
+    /// Whether a linked balance or contribution had no FX rate.
+    pub missing_fx: bool,
+    /// Whether a linked holding had no price.
+    pub missing_prices: bool,
+}
+
+/// One recurring retirement income, in today's purchasing power.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FireIncomeStream {
+    /// Stable id inside the plan.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+    /// `pension`, `rental`, `part_time`, `annuity` or `other`.
+    pub stream_type: String,
+    /// Annual amount in the book's base currency.
+    pub annual_amount_minor: i64,
+    /// The age it starts.
+    pub start_age: i64,
+    /// The last age it pays, or 0 for life.
+    pub end_age: i64,
+    /// Whether the amount grows with inflation.
+    pub inflation_adjusted: bool,
+    /// Whether the effective tax rate applies to it.
+    pub taxable: bool,
+}
+
+/// One point on the way to the FI target.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FireMilestone {
+    /// 25, 50, 75 or 100.
+    pub percent: i64,
+    /// The milestone amount in today's purchasing power.
+    pub target_minor: i64,
+    /// The milestone amount at retirement.
+    pub target_nominal_minor: i64,
+    /// Whether the current liquid portfolio already covers it.
+    pub reached: bool,
+    /// The day it was reached, or empty.
+    pub reached_on: String,
+    /// The projected day at the planned contribution rate, or empty when the
+    /// milestone is not reached before retirement.
+    pub projected_on: String,
+}
+
+/// Lean, Standard or Fat retirement spending scenario.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FireScenario {
+    /// `lean`, `standard` or `fat`.
+    pub id: String,
+    /// What the user sees.
+    pub name: String,
+    /// Share of the standard retirement spending.
+    pub percent: i64,
+    /// Annual retirement spending in today's purchasing power.
+    pub annual_spending_minor: i64,
+    /// The same spending at retirement.
+    pub annual_spending_nominal_minor: i64,
+    /// Spending divided by the withdrawal rate.
+    pub fi_target_minor: i64,
+    /// The same target at retirement.
+    pub fi_target_nominal_minor: i64,
+    /// Projected withdrawal plus income over the scenario spending.
+    pub coverage_percent: i64,
+    /// Whether coverage reaches 100%.
+    pub on_track: bool,
+}
+
+/// A FIRE plan embedded in a retirement goal. All inputs are in today's
+/// purchasing power; the nominal fields only convert them to retirement money.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FirePlan {
+    /// The retirement goal it belongs to.
+    pub goal_id: String,
+    /// That goal's name.
+    pub goal_name: String,
+    /// The book's base currency; FIRE always reports in it.
+    pub currency: String,
+    /// Decimal places for the plan's amounts.
+    pub scale: i64,
+    /// The user's birth year.
+    pub birth_year: i64,
+    /// The age contributions stop.
+    pub retirement_age: i64,
+    /// The age the plan stops.
+    pub end_age: i64,
+    /// Whole years since the birth year.
+    pub current_age: i64,
+    /// Standard annual retirement spending in today's purchasing power.
+    pub retirement_spending_minor: i64,
+    /// Current annual spending, or 0.
+    pub current_spending_minor: i64,
+    /// Annual expected nominal return in basis points.
+    pub expected_return_bps: i64,
+    /// Annual inflation in basis points.
+    pub inflation_bps: i64,
+    /// Annual return volatility in basis points, used by Risk Lab.
+    pub volatility_bps: i64,
+    /// Annual fee in basis points, deducted from the return.
+    pub fee_bps: i64,
+    /// Effective tax rate on taxable income and withdrawals.
+    pub effective_tax_bps: i64,
+    /// Safe withdrawal rate in basis points.
+    pub withdrawal_bps: i64,
+    /// Lean spending as a percentage of standard.
+    pub lean_percent: i64,
+    /// Fat spending as a percentage of standard.
+    pub fat_percent: i64,
+    /// Retirement income streams.
+    pub income_streams: Vec<FireIncomeStream>,
+    /// Liquid linked value: investments, savings, cash and bank accounts.
+    pub current_liquid_minor: i64,
+    /// Linked property, vehicles and collectibles, excluded from FIRE.
+    pub current_illiquid_minor: i64,
+    /// Standard spending divided by the withdrawal rate.
+    pub fi_target_minor: i64,
+    /// The FI target in retirement money.
+    pub fi_target_nominal_minor: i64,
+    /// FI target after guaranteed retirement income, in today's money.
+    pub net_fi_target_minor: i64,
+    /// Today's amount that grows to the FI target by retirement.
+    pub coast_fi_minor: i64,
+    /// Coast FI in retirement money.
+    pub coast_fi_nominal_minor: i64,
+    /// After-tax annual income at retirement, in today's money.
+    pub guaranteed_income_minor: i64,
+    /// The same income at retirement.
+    pub guaranteed_income_nominal_minor: i64,
+    /// Linked liquid portfolio projected to retirement, in today's money.
+    pub projected_portfolio_minor: i64,
+    /// The same portfolio at retirement.
+    pub projected_portfolio_nominal_minor: i64,
+    /// Projected withdrawal plus guaranteed income over standard spending.
+    pub coverage_percent: i64,
+    /// Monthly contribution needed for the FI target, in today's money.
+    pub required_monthly_minor: i64,
+    /// Contributions already planned through the goal, in today's money.
+    pub planned_monthly_minor: i64,
+    /// The part of the required contribution that is not planned.
+    pub monthly_gap_minor: i64,
+    /// The monthly gap at retirement.
+    pub monthly_gap_nominal_minor: i64,
+    /// `on_track`, `at_risk` or `off_track`, by retirement coverage.
+    pub state: String,
+    /// Lean, Standard and Fat scenarios.
+    pub scenarios: Vec<FireScenario>,
+    /// 25%, 50%, 75% and 100% of the FI target.
+    pub milestones: Vec<FireMilestone>,
+    /// Whether a linked balance or contribution had no FX rate.
+    pub missing_fx: bool,
+    /// Whether a linked holding had no price.
+    pub missing_prices: bool,
+}
+
+/// Terminal and yearly portfolio percentiles from a Monte Carlo run.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskPercentiles {
+    /// 10th percentile.
+    pub p10: i64,
+    /// 25th percentile.
+    pub p25: i64,
+    /// 50th percentile (median).
+    pub p50: i64,
+    /// 75th percentile.
+    pub p75: i64,
+    /// 90th percentile.
+    pub p90: i64,
+}
+
+/// One age's portfolio percentile band.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskBand {
+    /// The age at the end of this year.
+    pub age: i64,
+    /// Whether withdrawals have started.
+    pub retirement: bool,
+    /// 10th percentile in nominal money.
+    pub p10: i64,
+    /// 25th percentile in nominal money.
+    pub p25: i64,
+    /// Median in nominal money.
+    pub p50: i64,
+    /// 75th percentile in nominal money.
+    pub p75: i64,
+    /// 90th percentile in nominal money.
+    pub p90: i64,
+}
+
+/// One deterministic stress scenario.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskStressScenario {
+    /// `base`, `crash_year_1`, `crash_year_5`, `double_crash`,
+    /// `lost_decade` or `after_fee`.
+    pub id: String,
+    /// What the user sees.
+    pub name: String,
+    /// Whether the portfolio survived to the end age.
+    pub success: bool,
+    /// Terminal portfolio in nominal money; 0 after depletion.
+    pub terminal_minor: i64,
+    /// The age the portfolio ran out, or 0 when it survived.
+    pub depletion_age: i64,
+}
+
+/// One side of the sequence-of-returns comparison.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskSorrSide {
+    /// Share of paths that survived, as a rounded percentage.
+    pub success_percent: i64,
+    /// Median terminal portfolio in nominal money.
+    pub median_terminal_minor: i64,
+}
+
+/// Early versus late crash sequence risk.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskSorr {
+    /// A -30% return in the first retirement year.
+    pub early: RiskSorrSide,
+    /// A -30% return in the fifth retirement year.
+    pub late: RiskSorrSide,
+    /// Early minus late success, in percentage points.
+    pub delta_success: i64,
+    /// Early minus late median terminal portfolio.
+    pub delta_median_minor: i64,
+}
+
+/// One cell of the sensitivity grid.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskSensitivityCell {
+    /// Zero-based column in the grid.
+    pub column: i64,
+    /// The column's value, as a short label.
+    pub label: String,
+    /// Share of paths that survived, as a rounded percentage.
+    pub success_percent: i64,
+    /// Whether this is the user's baseline cell.
+    pub baseline: bool,
+}
+
+/// One row of the sensitivity grid.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskSensitivityRow {
+    /// Zero-based row in the grid.
+    pub index: i64,
+    /// The row's value, as a short label.
+    pub label: String,
+    /// Five cells, one per column.
+    pub cells: Vec<RiskSensitivityCell>,
+}
+
+/// A 5x5 success-rate grid around the plan's assumptions.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskSensitivity {
+    /// `return_spending` or `inflation_withdrawal`.
+    pub mode: String,
+    /// The five column values, as short labels.
+    pub column_labels: Vec<String>,
+    /// Five rows, each with five cells.
+    pub rows: Vec<RiskSensitivityRow>,
+}
+
+/// A reproducible Risk Lab result. It is a pure calculation: nothing here is
+/// written to the Book, and the UI may cache it on this install only.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RiskLabReport {
+    /// A hash of every assumption except the nonce.
+    pub input_hash: String,
+    /// The exact seed derived from the hash and nonce.
+    pub seed: String,
+    /// The local nonce used for this run.
+    pub nonce: i64,
+    /// Monte Carlo paths, normally 10,000.
+    pub paths: i64,
+    /// Wall-clock time of the whole run.
+    pub elapsed_ms: i64,
+    /// The age at the start of the projection.
+    pub current_age: i64,
+    /// The age contributions stop.
+    pub retirement_age: i64,
+    /// The age the projection stops.
+    pub end_age: i64,
+    /// The FI target shown on the fan chart, in nominal money.
+    pub fi_target_minor: i64,
+    /// Share of Monte Carlo paths that survived, as a rounded percentage.
+    pub success_percent: i64,
+    /// Terminal portfolio percentiles in nominal money.
+    pub terminal: RiskPercentiles,
+    /// Yearly percentile bands from the start age to the end age.
+    pub bands: Vec<RiskBand>,
+    /// Base, crash, lost-decade and after-fee scenarios.
+    pub stress: Vec<RiskStressScenario>,
+    /// Early versus late crash comparison.
+    pub sorr: RiskSorr,
+    /// 5x5 success-rate grid.
+    pub sensitivity: RiskSensitivity,
+    /// Missing-data and assumption hints.
+    pub warnings: Vec<String>,
+}
+
+/// A record read from one payment page, before the user confirms it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CaptureCandidate {
+    /// `expense` or `income`.
+    pub kind: String,
+    /// The amount in minor units.
+    pub amount_minor: i64,
+    /// The currency the page shows, normally CNY.
+    pub currency: String,
+    /// The merchant or payee the page names, empty when it names none.
+    pub merchant: String,
+    /// The local day of the snapshot, empty when it has none.
+    pub occurred_on: String,
+    /// A local category hint, empty when no keyword matched.
+    pub category_hint: String,
+    /// A payment-method hint such as 零钱 or 信用卡, not a ledger account.
+    pub payment_hint: String,
+    /// The receipt or order number the page shows, when it does.
+    pub order_id: String,
+    /// A description pre-filled for the confirmation form.
+    pub description: String,
+}
+
+/// What an app-lock PIN leaves on this install: a salt, a verifier and the
+/// local data key wrapped under the PIN. None of it reveals the PIN.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PinSetup {
+    /// The per-install Argon2id salt, base64.
+    pub salt: String,
+    /// An AES-GCM envelope a correct PIN opens.
+    pub verifier: String,
+    /// The 32-byte local data key, base64, wrapped under the PIN.
+    pub wrapped_key: String,
+}
+
+/// The deterministic result of reading one accessibility snapshot. It is local
+/// data: nothing here is written to the Book or sent anywhere automatically.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CaptureParse {
+    /// The candidate, or none when the page is not a payment or is a refund.
+    pub candidate: Option<CaptureCandidate>,
+    /// Local-rule confidence, from 0 to 99.
+    pub confidence: i64,
+    /// Whether the optional cloud fallback may handle this page.
+    pub needs_cloud: bool,
+    /// Why the cloud is needed, empty when it is not.
+    pub cloud_reason: String,
+    /// A stable key for de-duplicating repeated reads of one page.
+    pub fingerprint: String,
+    /// The source package the snapshot came from.
+    pub source_package: String,
+    /// The source app's display name, empty for unknown packages.
+    pub source_name: String,
+    /// The local template that matched, or `cloud.fallback`.
+    pub template: String,
+    /// The lines that supported the result, for the confirmation card.
+    pub evidence: Vec<String>,
+    /// What the user should check or what the rules could not read.
+    pub warnings: Vec<String>,
+}
+
+/// A request for the user's own cloud helper, built only for unknown or
+/// low-confidence pages.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CaptureCloudRequest {
+    /// Whether the request may be sent; always true when it is returned.
+    pub allowed: bool,
+    /// Why the local rules asked for help.
+    pub reason: String,
+    /// Instructions for the helper.
+    pub system_prompt: String,
+    /// The page text and the JSON schema, as a JSON string.
+    pub payload_json: String,
+    /// The output schema alone, as a JSON string.
+    pub schema_json: String,
+}
+
+/// One problem the data health check found, with a suggested repair.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct HealthIssue {
+    /// Stable id derived from the category and subject.
+    pub id: String,
+    /// `reference`, `balance`, `fx`, `price` or `acl`.
+    pub category: String,
+    /// `error` or `warning`.
+    pub severity: String,
+    /// What is wrong, in one line.
+    pub title: String,
+    /// The affected ids, amounts and dates.
+    pub detail: String,
+    /// What the user can do about it.
+    pub suggestion: String,
+    /// The book the issue belongs to.
+    pub book_id: String,
+}
+
+/// The result of one data health check over the active book.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct HealthReport {
+    /// The day the check ran, `YYYY-MM-DD`.
+    pub checked_at: String,
+    /// The book that was checked.
+    pub book_id: String,
+    /// Every issue, errors first.
+    pub issues: Vec<HealthIssue>,
+    /// Number of `error` issues.
+    pub errors: i64,
+    /// Number of `warning` issues.
+    pub warnings: i64,
+    /// Whether no issue was found.
+    pub healthy: bool,
+}
+
+/// What a member gets after asking to leave a shared book.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LeaveReceipt {
+    /// A signed request the Owner can paste into their install.
+    pub request: String,
+    /// The ledger after this device's copy has been removed.
+    pub snapshot: Snapshot,
+}
+
+/// What the Owner gets back after deleting a book: the signed tombstone
+/// package and the remaining ledger.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DeleteBookReceipt {
+    /// Sync package containing the ACL revision that signs the deletion.
+    pub tombstone: String,
+    /// The ledger after the local copy has been removed.
+    pub snapshot: Snapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Snapshot {
+    /// The active book.
+    pub book_id: String,
+    /// The book's display name.
+    pub book_name: String,
+    /// Every book this install holds, active first.
+    pub books: Vec<BookSummary>,
+    /// The local device that opens this snapshot.
+    pub device_id: String,
+    /// The book's base currency.
+    pub base_currency: String,
+    /// Decimal places of the base currency.
+    pub base_scale: i64,
+    /// Currencies the book knows.
+    pub currencies: Vec<Currency>,
+    /// Accounts with their derived currency buckets.
+    pub accounts: Vec<Account>,
+    /// Account groups, in display order.
+    pub groups: Vec<AccountGroup>,
+    /// The latest rate of each currency pair.
+    pub fx_rates: Vec<FxRate>,
+    /// Categories with the totals derived from their postings.
+    pub categories: Vec<Category>,
+    /// Transactions, newest first.
+    pub transactions: Vec<Transaction>,
+    /// Recurring plans, by name.
+    pub plans: Vec<Plan>,
+    /// Configured credit cards and their current statements.
+    pub credit_cards: Vec<CreditCardBill>,
+    /// Budgets with derived actual spending.
+    pub budgets: Vec<Budget>,
+    /// Savings goals with derived progress.
+    pub goals: Vec<Goal>,
+    /// FIRE plans, one per configured retirement goal.
+    pub fire_plans: Vec<FirePlan>,
+    /// Instruments the book can hold.
+    pub instruments: Vec<Instrument>,
+    /// Long positions derived from security postings.
+    pub holdings: Vec<Holding>,
+    /// Remaining acquisition lots behind the holdings.
+    pub lots: Vec<Lot>,
+    /// Per-account investment performance.
+    pub performance: Vec<AccountPerformance>,
+    /// The instrument compared against, or empty.
+    pub benchmark_instrument_id: String,
+    /// Totals in the base currency.
+    pub totals: Totals,
+    /// The local profile and its device keys.
+    pub identity: Identity,
+    /// The signed access-control document and this device's role.
+    pub acl: AclSummary,
+    /// Owner actions recorded in the signed ACL, newest first.
+    pub audit: Vec<AuditEntry>,
+    /// Cross-book legs whose other book or other leg is missing.
+    pub orphans: Vec<CrossBookOrphan>,
+    /// Accounts of the other books, for the cross-book transfer form.
+    pub other_accounts: Vec<BookAccounts>,
+    /// Accepted signed commands, newest first.
+    pub commands: Vec<CommandRecord>,
+    /// Every change to the Book document, newest first.
+    pub history: Vec<Version>,
+    /// The optional relay's local state and quota.
+    pub relay: RelayStatus,
+    /// `latest` in M0.
+    pub version: String,
+}
+
+/// One book this install holds, for the switcher. The active book's role is
+/// resolved from its ACL; the others use the Profile's cached summary.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BookSummary {
+    /// Stable book id.
+    pub id: String,
+    /// The book's display name.
+    pub name: String,
+    /// Base currency code.
+    pub base_currency: String,
+    /// This install's role in the book.
+    pub role: String,
+    /// Whether this is the book screens currently show.
+    pub active: bool,
+    /// When the book was last opened, `YYYY-MM-DD`.
+    pub last_opened_at: String,
+}
+
+/// The local, account-free identity. The 24-word phrase is shown only until
+/// the user confirms it has been backed up.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Identity {
+    /// Stable id derived from the user root key.
+    pub user_id: String,
+    /// The device signing this install's commands.
+    pub device_id: String,
+    /// A human-readable name for the current device.
+    pub device_name: String,
+    /// The 24-word recovery code, or empty after backup confirmation.
+    pub recovery_phrase: String,
+    /// Whether the user has confirmed the recovery code.
+    pub recovery_confirmed: bool,
+    /// Every device this profile knows, active first.
+    pub devices: Vec<Device>,
+}
+
+/// One device key known to the profile.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Device {
+    /// Stable device id.
+    pub id: String,
+    /// The user this device belongs to.
+    pub user_id: String,
+    /// A human-readable name.
+    pub name: String,
+    /// `active` or `replaced`.
+    pub status: String,
+    /// Base64 SEC1 public key. Never the secret.
+    pub public_key: String,
+    /// Whether this install holds the secret and can sign with it.
+    pub local: bool,
+    /// When the device was registered.
+    pub created_at: String,
+    /// The time of its most recent accepted command, or empty.
+    pub last_command_at: String,
+    /// When a recovery retired it, or empty.
+    pub replaced_at: String,
+}
+
+/// The signed ACL, flattened for screens: the current revision, this device's
+/// role, and the members with their local device keys.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AclSummary {
+    /// The current signed ACL revision.
+    pub rev: i64,
+    /// This device's role: `owner`, `editor`, `viewer`, or `none`.
+    pub role: String,
+    /// The active encryption epoch.
+    pub epoch: i64,
+    /// The id of the active epoch key. Safe to show; the key itself never is.
+    pub key_id: String,
+    /// The user that owns the book.
+    pub owner_user_id: String,
+    /// Active members, owner first.
+    pub members: Vec<AclMember>,
+}
+
+/// A cross-book transfer leg that cannot find its other half: the peer book
+/// is gone, the peer leg was reversed, or the peer leg never arrived.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CrossBookOrphan {
+    /// The local transaction that needs repair.
+    pub transaction_id: String,
+    /// The id both legs share.
+    pub group_id: String,
+    /// The other book's id.
+    pub peer_book_id: String,
+    /// What the user sees in the list.
+    pub description: String,
+    /// The local leg's amount in `currency` minor units.
+    pub amount_minor: i64,
+    /// The local leg's display currency.
+    pub currency: String,
+    /// Decimal places for `amount_minor`.
+    pub scale: i64,
+    /// The book the local leg lives in.
+    pub book_id: String,
+}
+
+/// The accounts of a non-active book, so a cross-book transfer can name its
+/// destination without opening that book first.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BookAccounts {
+    /// The book's id.
+    pub book_id: String,
+    /// The book's display name.
+    pub book_name: String,
+    /// Its visible accounts.
+    pub accounts: Vec<BookAccount>,
+}
+
+/// One account of another book.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BookAccount {
+    /// Stable account id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Primary currency code.
+    pub currency: String,
+    /// Decimal places for amounts in that currency.
+    pub scale: i64,
+}
+
+/// One signed record of a member, device, invite, role or epoch change.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AuditEntry {
+    /// The ACL revision that recorded it.
+    pub rev: i64,
+    /// `member_added`, `member_role_changed`, `member_revoked`,
+    /// `device_added`, `device_revoked`, `invite_created`, `invite_revoked`,
+    /// or `epoch_rotated`.
+    pub action: String,
+    /// The user that acted.
+    pub actor_user_id: String,
+    /// A display name for the actor, when the ACL knows one.
+    pub actor_name: String,
+    /// The device that signed the revision.
+    pub actor_device_id: String,
+    /// The affected member or device id, when there is one.
+    pub target: String,
+    /// A short human-readable detail, such as the role.
+    pub detail: String,
+    /// When the change was recorded.
+    pub at: String,
+}
+
+/// One member of the book's ACL.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AclMember {
+    /// The member's stable user id.
+    pub user_id: String,
+    /// A display name.
+    pub name: String,
+    /// `owner`, `editor`, or `viewer`.
+    pub role: String,
+    /// `active` while the member can act.
+    pub status: String,
+    /// Devices the ACL accepts for this member.
+    pub devices: Vec<AclMemberDevice>,
+}
+
+/// The direct-sync card's state: whether the listener runs, the current
+/// invitation and the peers seen on the LAN.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SyncStatus {
+    /// Whether the LAN listener is running.
+    pub running: bool,
+    /// The invitation for another device, or empty.
+    pub invite: String,
+    /// The short code both screens show, or empty.
+    pub sas: String,
+    /// `device`, `member`, `member-device`, or empty.
+    pub invite_kind: String,
+    /// The role the invitation grants, or empty.
+    pub invite_role: String,
+    /// Peers that paired or reconnected.
+    pub peers: Vec<SyncPeer>,
+    /// A human-readable state or error.
+    pub message: String,
+    /// Counts remote changes applied; the UI refreshes when it grows.
+    pub received: i64,
+    /// The transport in use, such as `LAN TCP`.
+    pub transport: String,
+}
+
+/// The relay card's state. The token is never exposed in full; only its last
+/// six characters identify which anonymous profile the relay sees.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RelayStatus {
+    /// Whether the user turned the relay on.
+    pub enabled: bool,
+    /// `official`, `self-hosted`, or `custom`.
+    pub provider: String,
+    /// The relay's host and port, or empty before configuration.
+    pub url: String,
+    /// A non-secret mask of the anonymous access token.
+    pub token_masked: String,
+    /// `shared` (capability checked) or `personal` (opaque mailbox).
+    pub book_mode: String,
+    /// The opaque mailbox id used by a personal book.
+    pub mailbox: String,
+    /// Ciphertext bytes included in the free quota.
+    pub quota_bytes: i64,
+    /// Days an offline package stays queued.
+    pub retention_days: i64,
+    /// Publishing devices allowed per book.
+    pub max_devices: i64,
+    /// Ciphertext bytes this profile currently uses.
+    pub usage_bytes: i64,
+    /// Publishing devices the relay last reported.
+    pub devices: i64,
+    /// Whether the last exchange reached the relay.
+    pub connected: bool,
+    /// A human-readable state or error.
+    pub message: String,
+    /// When the last successful exchange happened.
+    pub last_sync: String,
+    /// The transport, such as `TCP relay`.
+    pub transport: String,
+}
+
+/// What an invitation is for, read before joining anything.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct InvitePreview {
+    /// `device`, `member`, or `member-device`.
+    pub kind: String,
+    /// The role the invitation grants: `owner`, `editor`, or `viewer`.
+    pub role: String,
+    /// The shared book's display name.
+    pub book_name: String,
+    /// The confirmation code to compare with the other screen.
+    pub sas: String,
+    /// When the invitation stops working, Unix seconds.
+    pub expires_at: i64,
+    /// Whether this install can join: its book is empty and matches.
+    pub can_join: bool,
+    /// A human-readable reason when `can_join` is false.
+    pub message: String,
+}
+
+/// One peer of the direct-sync session.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SyncPeer {
+    /// The peer's device id.
+    pub device_id: String,
+    /// Its display name.
+    pub name: String,
+    /// Its socket address.
+    pub address: String,
+    /// `incoming` for the listener's peer, `outgoing` for the joiner.
+    pub direction: String,
+    /// Whether the socket is currently open.
+    pub connected: bool,
+}
+
+/// One device certificate inside an ACL member.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AclMemberDevice {
+    /// Stable device id.
+    pub id: String,
+    /// The local profile's name for the device, when known.
+    pub name: String,
+    /// `active` or `replaced`.
+    pub status: String,
+    /// Whether this install holds the secret and can switch to it.
+    pub local: bool,
+}
+
+/// One accepted command in the audit log.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CommandRecord {
+    /// The command id.
+    pub id: String,
+    /// The payload type, such as `post_expense`.
+    pub kind: String,
+    /// The device that signed it.
+    pub device_id: String,
+    /// The ACL revision the sender signed against.
+    pub acl_rev: i64,
+    /// The time the sender put in the envelope.
+    pub issued_at: String,
+}
+
+/// An account and its derived balances. There is no stored balance field.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Account {
+    /// Stable id.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+    /// `cash`, `bank`, `credit`, `loan`, `investment`, ...
+    pub kind: String,
+    /// The account's primary currency.
+    pub primary_currency: String,
+    /// Decimal places of the primary currency.
+    pub primary_scale: i64,
+    /// One bucket per currency that has postings.
+    pub balances: Vec<Balance>,
+    /// The group this account belongs to, or empty.
+    pub group_id: String,
+    /// Whether the account is archived.
+    pub archived: bool,
+    /// Whether the account is hidden from the home summary.
+    pub hidden: bool,
+    /// A credit card's statement day (1-31), or 0 when not configured.
+    pub statement_day: i64,
+    /// A credit card's due day (1-31), or 0 when not configured.
+    pub due_day: i64,
+    /// Days after the due day before the bill is late, or 0.
+    pub grace_days: i64,
+    /// `wac` (default), `fifo`, `lifo` or `hifo` for investment accounts.
+    pub cost_basis: String,
+}
+
+/// A currency the book can hold.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Currency {
+    /// ISO code.
+    pub code: String,
+    /// Decimal places for amounts in this currency.
+    pub scale: i64,
+    /// The symbol to show before an amount.
+    pub symbol: String,
+}
+
+/// A user-defined account group.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AccountGroup {
+    /// Stable id.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+}
+
+/// One conversion rate, scaled by 100,000,000.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FxRate {
+    /// The currency being converted.
+    pub from_currency: String,
+    /// The currency it converts to.
+    pub to_currency: String,
+    /// `to` units per `from` unit, multiplied by 100,000,000.
+    pub rate_scaled: i64,
+    /// Decimal places for `rate_scaled`.
+    pub scale: i64,
+}
+
+/// A category and the amount attributed to it by postings.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Category {
+    /// Stable id.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+    /// `expense`, `income`, or `adjustment`.
+    pub kind: String,
+    /// Positive in the category's direction: spent for expense, earned for
+    /// income. In `currency` minor units.
+    pub total_minor: i64,
+    /// The book's base currency.
+    pub currency: String,
+    /// Decimal places for `total_minor`.
+    pub scale: i64,
+    /// Whether a posting in this category has no FX rate and was excluded.
+    pub missing_fx: bool,
+}
+
+/// One currency bucket of an account.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Balance {
+    /// ISO currency code.
+    pub currency: String,
+    /// Signed integer minor units.
+    pub amount_minor: i64,
+    /// Decimal places for `amount_minor`.
+    pub scale: i64,
+}
+
+/// A transaction row, with the amount derived from its account postings.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Transaction {
     /// Stable id.
     pub id: String,
-    /// The account's id.
-    pub account: String,
-    /// `buy`, `sell`, `dividend` or `deposit`.
-    pub kind: String,
-    /// The ticker, empty for a deposit.
-    pub symbol: String,
-    /// The units traded.
-    pub quantity: f64,
-    /// The price per unit.
-    pub price: f64,
-    /// The fee paid.
-    pub fee: f64,
-    /// The day, `YYYY-MM-DD`.
-    pub date: String,
-    /// `quantity × price`.
-    pub amount: f64,
+    /// `expense`, `income`, `transfer`, `trade`, or `adjustment`.
+    pub primitive: String,
+    /// Local calendar day, `YYYY-MM-DD`.
+    pub occurred_on: String,
+    /// What the user sees in the list.
+    pub description: String,
+    /// Absolute amount in `currency` minor units.
+    pub amount_minor: i64,
+    /// The transaction's display currency.
+    pub currency: String,
+    /// Decimal places for `amount_minor`.
+    pub scale: i64,
+    /// The account leg's id.
+    pub account_id: String,
+    /// The account leg's display name.
+    pub account_name: String,
+    /// The destination account's id, for transfers.
+    pub to_account_id: String,
+    /// The destination account's display name, for transfers.
+    pub to_account_name: String,
+    /// The amount that entered the destination, for transfers.
+    pub to_amount_minor: i64,
+    /// The destination currency, for transfers.
+    pub to_currency: String,
+    /// Decimal places for `to_amount_minor`.
+    pub to_scale: i64,
+    /// The category leg's id, if any.
+    pub category_id: String,
+    /// The category leg's display name, if any.
+    pub category_name: String,
+    /// The category leg's kind, if any.
+    pub category_kind: String,
+    /// `refund` or `reimbursement` for a recovery, otherwise empty.
+    pub recovery_kind: String,
+    /// The expense a recovery points at, or empty when it is unexplained.
+    pub recovers: String,
+    /// The transaction this one reverses, or empty.
+    pub reverses: String,
+    /// The reversal that canceled this transaction, or empty.
+    pub reversed_by: String,
+    /// How much of an expense was refunded by active linked refunds.
+    pub refunded_minor: i64,
+    /// How much of an expense was reimbursed by active linked reimbursements.
+    pub reimbursed_minor: i64,
+    /// `none`, `partial` or `full` for an expense; empty otherwise.
+    pub reimbursement_status: String,
+    /// `posted` or `voided`.
+    pub status: String,
+    /// The book on the other leg of a cross-book transfer, or empty.
+    pub peer_book_id: String,
+    /// The peer book's transaction id, or empty.
+    pub peer_tx_id: String,
+    /// The id both legs of a cross-book transfer share, or empty.
+    pub cross_book_group_id: String,
+    /// Whether the other book or the other leg is missing or reversed.
+    pub orphan: bool,
+    /// Whether reports leave this transaction out of income/expense totals.
+    pub exclude_from_income_expense: bool,
+    /// Whether budgets leave this transaction out of actual spending.
+    pub exclude_from_budget: bool,
+    /// The import source, such as `qianji-json`, or empty.
+    pub import_source: String,
+    /// The source system's stable row key, or empty.
+    pub import_source_key: String,
+    /// The local import batch that wrote the row, or empty.
+    pub import_batch: String,
+    /// The recurring plan that materialized it, or empty.
+    pub plan_id: String,
+    /// The plan occurrence it materialized, or empty.
+    pub occurrence_id: String,
 }
 
-/// One change of the document's history.
+/// The balance-sheet totals in the book's base currency.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Totals {
+    /// Base currency code.
+    pub currency: String,
+    /// Decimal places of the base currency.
+    pub scale: i64,
+    /// Sum of positive account balances.
+    pub assets_minor: i64,
+    /// Sum of negative account balances, as a positive number.
+    pub liabilities_minor: i64,
+    /// Assets minus liabilities.
+    pub net_worth_minor: i64,
+    /// Whether at least one balance has no FX rate and was excluded.
+    pub missing_fx: bool,
+    /// Whether at least one holding has no price and was excluded.
+    pub missing_prices: bool,
+}
+
+/// One change of the Book document's history.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Version {
-    /// The change's Loro id (`peer@counter`), to pass to `preview` or
-    /// `restore`.
+    /// The change's Loro id (`peer@counter`).
     pub id: String,
     /// What the change did.
     pub message: String,
@@ -234,26 +2493,4 @@ pub struct Version {
     pub timestamp: f64,
     /// Whether this is the document's current state.
     pub current: bool,
-}
-
-/// The portfolio's totals, in US dollars.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct Totals {
-    /// `USD`.
-    pub currency: String,
-    /// The value of every holding.
-    pub value: f64,
-    /// The cost of every holding.
-    pub cost: f64,
-    /// `value − cost`.
-    pub pnl: f64,
-    /// The account with the largest value.
-    #[prop(skip_none)]
-    pub top_account: Option<String>,
-    /// How many accounts hold something.
-    pub account_count: usize,
-    /// Every holding, whatever its account.
-    pub holding_count: usize,
-    /// Whether these totals are of an earlier version (`preview`).
-    pub preview: bool,
 }

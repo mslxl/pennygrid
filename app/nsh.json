@@ -9,5 +9,42 @@
     "wealth-native": {
       "path": "ext/wealth-native"
     }
+  },
+  "schemes": [
+    "wealth"
+  ],
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "paper-api.alpaca.markets",
+        "api.alpaca.markets"
+      ]
+    },
+    "clipboard": true,
+    "picker": true,
+    "fs": {
+      "read": ["${dataDir}"],
+      "write": ["${dataDir}"]
+    },
+    "openUrl": true,
+    "share": true,
+    "notifications": true
+  },
+  "ios": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "配对同一局域网内的设备以同步账本；账本内容端到端加密，不经过开发者服务器。"
+    },
+    "extensions": [
+      {
+        "path": "ios/capture-extension/build/iphoneos/CaptureIntents.appex",
+        "simulatorPath": "ios/capture-extension/build/iphonesimulator/CaptureIntents.appex"
+      }
+    ]
+  },
+  "android": {
+    "targetSdk": 35,
+    "libraries": [
+      "android/capture.aar"
+    ]
   }
 }

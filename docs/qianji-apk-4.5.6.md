@@ -1,56 +1,59 @@
-# 钱迹 (Qianji) Android 4.5.6 逆向分析报告
+# Qianji Android 4.5.6 Reverse Engineering Analysis Report
 
-> 目标 APK：`qianji_456_1256_gw.apk`（官网渠道包，版本名 4.5.6 / versionCode 1256）
-> 证据来源：`/tmp/qianji2/apktool_out/`（反编译资源与清单）与 `/tmp/qianji2/jadx_out/sources/`（JADX 1.5.6 反编译 Java）
-> 分析方式：纯静态分析。**本报告不对任何运行时行为做断言**，凡属推断处均已标注。
-> 配套文档：**`qianji-4.5.6-implementation.md`** —— 代码级实现流程、UI 结构线框、图表类型与交互参数总表。本文回答「有什么」，配套文档回答「怎么做的 / 长什么样 / 怎么交互」。
-> 覆盖面与缺口：**`qianji-4.5.6-gaps.md`** —— 差集核对的结果与仍未查清的部分。
-> 全量可达性扫描：**`qianji-4.5.6-reachability.md`** —— 96 个界面/12 个 Fragment/86 个接口/29 个功能开关的机械枚举，以及「0 个死界面」的证明。
+> Target APK: `qianji_456_1256_gw.apk` (official website channel build, version name 4.5.6 / versionCode 1256)
+> Evidence sources: `/tmp/qianji2/apktool_out/` (decompiled resources and manifest) and `/tmp/qianji2/jadx_out/sources/` (JADX 1.5.6 decompiled Java)
+> Analysis method: purely static analysis. **This report makes no assertions about any runtime behavior**; anything that is inference is marked as such.
+> Companion documents: **`qianji-4.5.6-implementation.md`** — code-level implementation flows, UI structure wireframes, and the master tables of chart types and interaction parameters. This document answers "what exists", while the companion document answers "how it is done / what it looks like / how it is interacted with".
+> Coverage and gaps: **`qianji-4.5.6-gaps.md`** — the results of the difference check and the parts still not clarified.
+> Full reachability scan: **`qianji-4.5.6-reachability.md`** — the mechanical enumeration of 96 screens / 12 Fragments / 86 interfaces / 29 feature switches, and the proof of "0 dead screens".
+> Multi-user permissions: **`qianji-4.5.6-multiuser-permissions.md`** — the two-role model of the shared book, same-device multi-account isolation, and Android multi-user handling.
+
+> smali supplementary reading: **`qianji-4.5.6-smali-recovery.md`** — the attribution of 43 decompilation failures (coroutine shells), the recovery of 23 business methods, and the exact order of the filter chain and OCR flow.
 
 ---
 
-## 1. 概览
+## 1. Overview
 
-### 1.1 应用身份
+### 1.1 App Identity
 
-| 项目 | 值 | 证据 |
+| Item | Value | Evidence |
 |---|---|---|
-| 应用名 | 钱迹记账（简称「钱迹」） | `res/values/strings.xml` → `app_name`、`app_name_short` |
-| 包名 | `com.mutangtech.qianji` | `apktool_out/AndroidManifest.xml:1` |
+| App name | Qianji Bookkeeping (abbreviated "Qianji") | `res/values/strings.xml` → `app_name`, `app_name_short` |
+| Package name | `com.mutangtech.qianji` | `apktool_out/AndroidManifest.xml:1` |
 | versionName / versionCode | 4.5.6 / 1256 | `apktool_out/apktool.yml` |
-| minSdk / targetSdk / compileSdk | 26 / 35 / 35 | `apktool.yml`、`AndroidManifest.xml:1` |
-| 渠道标识 | `APP_MARKET_NAME = guanwang`（官网包） | `AndroidManifest.xml` `<meta-data>` |
-| 默认语言 | `zh-CN` | `res/xml/_generated_res_locale_config.xml` |
-| Application 类 | `com.mutangtech.qianji.app.CoreApp` | `AndroidManifest.xml` `<application android:name>` |
-| 主题 | `@style/MyTheme.Default`；启动页 `MyTheme.Launch` | `AndroidManifest.xml` |
-| 备份 | `android:allowBackup="false"` | 同上 |
-| 明文流量 | `android:usesCleartextTraffic="true"` | 同上 |
+| minSdk / targetSdk / compileSdk | 26 / 35 / 35 | `apktool.yml`, `AndroidManifest.xml:1` |
+| Channel identifier | `APP_MARKET_NAME = guanwang` (official website build) | `AndroidManifest.xml` `<meta-data>` |
+| Default language | `zh-CN` | `res/xml/_generated_res_locale_config.xml` |
+| Application class | `com.mutangtech.qianji.app.CoreApp` | `AndroidManifest.xml` `<application android:name>` |
+| Theme | `@style/MyTheme.Default`; launch screen `MyTheme.Launch` | `AndroidManifest.xml` |
+| Backup | `android:allowBackup="false"` | Same as above |
+| Cleartext traffic | `android:usesCleartextTraffic="true"` | Same as above |
 
-locale 配置共声明 12 个 locale：`zh-CN, en, zh-HK, zh-TW, es, fr, hi, ja, ko, ms, zh`。`res/values-*` 目录数量远超此列表（含 `values-af`、`values-ar`、`values-bg` 等），说明大量翻译来自第三方库（AndroidX / ML Kit / Play Services）而非本应用自维护。
+The locale configuration declares 12 locales in total: `zh-CN, en, zh-HK, zh-TW, es, fr, hi, ja, ko, ms, zh`. The number of `res/values-*` directories far exceeds this list (including `values-af`, `values-ar`, `values-bg`, etc.), indicating that a large number of translations come from third-party libraries (AndroidX / ML Kit / Play Services) rather than being maintained by this app.
 
-### 1.2 加固 / 混淆 / 签名观察
+### 1.2 Hardening / Obfuscation / Signing Observations
 
-- **未发现商业加固壳**：无 `libjiagu`、`libDexHelper`、`libshell` 等常见加固 so；`lib/` 下仅有 `libmmkv.so`、`libweibosdkcore.so`、`libmlkit_google_ocr_pipeline.so`、`libbitmap_native.so`、`libconscrypt_jni.so`、`libfabricsuffer.so`（`apktool_out/lib/arm64-v8a/`、`arm64-v8a` 与 `armeabi-v7a` 两套 ABI）。
-- **R8 混淆充分**：业务包 `com.mutangtech.qianji.*` 的**包名与类名基本保留**（如 `AddBillActivity`、`SingleStatAct`、`BudgetManageAct`），但**方法名与字段名被混淆**（大量 `a()`、`b()`、`f33653a1` 式字段），且**大量支撑类被重命名到无意义短包**（`sg`、`dh`、`rg`、`vg`、`xg`、`tc`、`ie`、`tb`、`ub`、`vb`、`x3`、`m5`、`l5`、`q5`、`u5`、`v5` 等）。全包共 674 个顶层短包目录。
-- **资源名保留**：`res/layout/*.xml` 文件名可读（849 个布局），`android:id` 与 `@string/` 引用可读；这是本次分析最重要的抓手。
-- **签名**：本次仅解包，未执行 `apksigner verify`，**签名证书信息未能确定**（不做断言）。
-- **反编译完整度**：JADX 处理 10198 个类，日志末尾为 `ERROR - finished with errors, count: 43`（`/tmp/qianji/jadx.log`）。即约 0.42% 的类反编译失败；本报告涉及的类均成功产出。
-- **代码规模**：`jadx_out/sources` 共 15123 个 `.java`；其中 `com/mutangtech/qianji/` 业务代码 554 个文件（为排除短包后的保守计数，业务逻辑亦大量散落在短包中，如 `ud/o.java` 即首页账单列表）。
+- **No commercial hardening shell found**: no common hardening .so such as `libjiagu`, `libDexHelper`, `libshell`; under `lib/` there are only `libmmkv.so`, `libweibosdkcore.so`, `libmlkit_google_ocr_pipeline.so`, `libbitmap_native.so`, `libconscrypt_jni.so`, `libfabricsuffer.so` (`apktool_out/lib/arm64-v8a/`, two ABI sets: `arm64-v8a` and `armeabi-v7a`).
+- **R8 obfuscation is thorough**: the **package and class names** of the business package `com.mutangtech.qianji.*` are **largely preserved** (e.g. `AddBillActivity`, `SingleStatAct`, `BudgetManageAct`), but **method names and field names are obfuscated** (a large number of `a()`, `b()`, `f33653a1`-style fields), and **a large number of supporting classes were renamed into meaningless short packages** (`sg`, `dh`, `rg`, `vg`, `xg`, `tc`, `ie`, `tb`, `ub`, `vb`, `x3`, `m5`, `l5`, `q5`, `u5`, `v5`, etc.). Across the whole package there are 674 top-level short package directories.
+- **Resource names preserved**: `res/layout/*.xml` filenames are readable (849 layouts), and `android:id` and `@string/` references are readable; this is the most important handle for this analysis.
+- **Signing**: this time only unpacking was performed; `apksigner verify` was not run, so **signing certificate information could not be determined** (no assertion is made).
+- **Decompilation completeness**: JADX processed 10198 classes, and the end of the log reads `ERROR - finished with errors, count: 43` (`/tmp/qianji/jadx.log`). That is, about 0.42% of classes failed to decompile; all classes involved in this report were produced successfully.
+- **Code scale**: `jadx_out/sources` contains 15123 `.java` files in total; of these, the `com/mutangtech/qianji/` business code is 554 files (a conservative count after excluding short packages; business logic is also heavily scattered across short packages, e.g. `ud/o.java` is the home bill list).
 
-### 1.3 技术栈（逐项在源码树中验证）
+### 1.3 Technology Stack (verified item by item in the source tree)
 
-**语言与构建**
+**Language and build**
 
-| 项目 | 值 | 证据 |
+| Item | Value | Evidence |
 |---|---|---|
 | Kotlin | 2.0.0 | `apktool_out/unknown/kotlin-tooling-metadata.json` → `buildPluginVersion: "2.0.0"` |
-| Gradle | 8.11.1 | 同上 `buildSystemVersion` |
-| Java 兼容级别 | source/target 17 | 同上 `sourceCompatibility: "17"` |
-| Kotlin 协程 | kotlinx-coroutines-core / android 1.10.2 | `unknown/META-INF/kotlinx_coroutines_core.version` 等 |
+| Gradle | 8.11.1 | Same as above, `buildSystemVersion` |
+| Java compatibility level | source/target 17 | Same as above, `sourceCompatibility: "17"` |
+| Kotlin coroutines | kotlinx-coroutines-core / android 1.10.2 | `unknown/META-INF/kotlinx_coroutines_core.version`, etc. |
 
-**AndroidX / Material**（版本取自 `unknown/META-INF/*.version`）
+**AndroidX / Material** (versions taken from `unknown/META-INF/*.version`)
 
-| 库 | 版本 |
+| Library | Version |
 |---|---|
 | androidx.appcompat | 1.7.0 |
 | androidx.core / core-ktx | 1.13.0 |
@@ -63,442 +66,443 @@ locale 配置共声明 12 个 locale：`zh-CN, en, zh-HK, zh-TW, es, fr, hi, ja,
 | androidx.profileinstaller | 1.4.0 |
 | com.google.android.material | 1.11.0 |
 
-**网络与序列化**
+**Networking and serialization**
 
-- **Volley**（`com.android.volley.*`，含 `AsyncRequestQueue`、`CacheDispatcher`、`ExecutorDelivery`）—— 主 HTTP 栈。业务 API 封装在 `com.mutangtech.qianji.network.api.*`，全部继承 `ua.c`，用 `gl.c().path(...)` 构造请求（例：`network/api/bill/a.java`）。
-- **Gson**（`com/google/gson/Gson.java` 源码存在）—— JSON 解析，广泛使用 `@SerializedName`（如 `ef/a.java`）。
-- **OkHttp 实际不存在**：`okhttp3/` 目录仅剩 `okhttp3/internal/publicsuffix/PublicSuffixDatabase.java` 一个文件，无 `OkHttpClient`。仅 `com/qiniu/android/http/request/httpclient/SystemHttpClient.java` 引用了 okhttp3 类名（七牛 SDK 的可选后端）。**所以「OkHttp」不应被列为本应用主网络库**。
+- **Volley** (`com.android.volley.*`, including `AsyncRequestQueue`, `CacheDispatcher`, `ExecutorDelivery`) — the primary HTTP stack. Business APIs are wrapped in `com.mutangtech.qianji.network.api.*`, all inheriting from `ua.c`, constructing requests with `gl.c().path(...)` (e.g. `network/api/bill/a.java`).
+- **Gson** (`com/google/gson/Gson.java` source present) — JSON parsing, extensively using `@SerializedName` (e.g. `ef/a.java`).
+- **OkHttp does not actually exist**: the `okhttp3/` directory has only one file left, `okhttp3/internal/publicsuffix/PublicSuffixDatabase.java`, with no `OkHttpClient`. Only `com/qiniu/android/http/request/httpclient/SystemHttpClient.java` references an okhttp3 class name (an optional backend of the Qiniu SDK). **Therefore "OkHttp" should not be listed as the app's primary network library.**
 
-**本地存储**
+**Local storage**
 
-- **GreenDAO**（`org.greenrobot.greendao.*`，`com/mutangtech/qianji/data/model/DaoMaster.java`、`DaoSession.java`），数据库名 `qianjiapp`（`se/a.java`）。
-- **MMKV**（`com/tencent/mmkv/MMKV.java`，native `libmmkv.so`），通过 `xa.c` / `xa.d` 封装为键值层。
+- **GreenDAO** (`org.greenrobot.greendao.*`, `com/mutangtech/qianji/data/model/DaoMaster.java`, `DaoSession.java`), database name `qianjiapp` (`se/a.java`).
+- **MMKV** (`com/tencent/mmkv/MMKV.java`, native `libmmkv.so`), wrapped as a key-value layer via `xa.c` / `xa.d`.
 
-**第三方 SDK（均已验证类存在）**
+**Third-party SDKs (class presence all verified)**
 
-| SDK | 包路径 | 用途 |
+| SDK | Package path | Purpose |
 |---|---|---|
-| 微博 SDK | `com/sina/weibo/sdk/**`（`share`、`auth`、`openapi`、`web`）+ `libweibosdkcore.so` + assets `libwbsafeedit*` | 微博登录 / 分享 |
-| 支付宝 SDK | `com/alipay/sdk/app/**`（`H5PayActivity`、`H5AuthActivity`、`PayResultActivity`…） | 会员支付宝支付 |
-| 腾讯开放平台 | `com/tencent/open/**`、`com/tencent/connect/**`、`com/tencent/tauth/**` + assets `com.tencent.open.config.json` | QQ / 微信登录分享（`WXEntryActivity`） |
-| 腾讯 MMKV | `com/tencent/mmkv/**` | KV 存储 |
-| ML Kit 文字识别（中文） | `com/google/mlkit/vision/text/**`；`com/mutangtech.qianji.auto.ocr` 调 `TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build())`（`id/d.java:345`） | 账单截图 OCR |
-| ML Kit 公共 / Play Services | `play-services-base 18.5.0`、`play-services-basement 18.4.0`、`play-services-mlkit-text-recognition-chinese 16.0.1`、`text-recognition-chinese 16.0.1`、`text-recognition-bundled-common 17.0.0` | OCR 依赖链 |
-| Firebase（仅子模块） | `firebase-components 16.1.0`、`firebase-annotations 16.0.0`、`firebase-encoders 16.1.0`、`firebase-encoders-json 17.1.0`；datatransport `transport-runtime 2.2.6` | 随 ML Kit 引入的依赖，**无 Firebase Analytics / Crashlytics / Messaging 痕迹** |
-| 七牛云存储 | `com/qiniu/android/**`（`storage`、`http`、`dns`、`common`） | 账单图片 / 头像上传 |
-| Glide | `com/bumptech/glide/**` | 图片加载 |
+| Weibo SDK | `com/sina/weibo/sdk/**` (`share`, `auth`, `openapi`, `web`) + `libweibosdkcore.so` + assets `libwbsafeedit*` | Weibo login / sharing |
+| Alipay SDK | `com/alipay/sdk/app/**` (`H5PayActivity`, `H5AuthActivity`, `PayResultActivity`…) | Membership Alipay payment |
+| Tencent Open Platform | `com/tencent/open/**`, `com/tencent/connect/**`, `com/tencent/tauth/**` + assets `com.tencent.open.config.json` | QQ / WeChat login and sharing (`WXEntryActivity`) |
+| Tencent MMKV | `com/tencent/mmkv/**` | KV storage |
+| ML Kit text recognition (Chinese) | `com/google/mlkit/vision/text/**`; `com/mutangtech.qianji.auto.ocr` calls `TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build())` (`id/d.java:345`) | Bill screenshot OCR |
+| ML Kit common / Play Services | `play-services-base 18.5.0`, `play-services-basement 18.4.0`, `play-services-mlkit-text-recognition-chinese 16.0.1`, `text-recognition-chinese 16.0.1`, `text-recognition-bundled-common 17.0.0` | OCR dependency chain |
+| Firebase (submodules only) | `firebase-components 16.1.0`, `firebase-annotations 16.0.0`, `firebase-encoders 16.1.0`, `firebase-encoders-json 17.1.0`; datatransport `transport-runtime 2.2.6` | Dependency pulled in with ML Kit, **no trace of Firebase Analytics / Crashlytics / Messaging** |
+| Qiniu Cloud Storage | `com/qiniu/android/**` (`storage`, `http`, `dns`, `common`) | Bill image / avatar upload |
+| Glide | `com/bumptech/glide/**` | Image loading |
 | GreenDAO | `org/greenrobot/greendao/**` | ORM |
-| Apache POI | `org/apache/poi/**`、`org/openxmlformats/**` | XLSX 导入 / 导出（代码中可见 `org.apache.poi.ss.usermodel.DateUtil.SECONDS_PER_DAY`、`PackagingURIHelper.FORWARD_SLASH_STRING`） |
-| Apache Commons Math3 | `org/apache/commons/math3/**` + assets `org/apache/commons/math3/random/new-joe-kuo-6.1000` | 数值计算（多为依赖传递） |
-| iText（PDF） | `unknown/font_metrics.properties`、`Log4j-charsets.properties` | 由 POI 依赖链引入 |
-| Material Dialogs | `com/afollestad/materialdialogs/**` | 对话框 |
-| AndroidSVG | `com/caverock/androidsvg/**` | SVG 渲染 |
-| Rebound | `com/facebook/rebound/**` | 弹簧动画 |
-| Flask ColorPicker | `com/flask/colorpicker/**` | 取色器（主题 / 分类颜色） |
-| AndroidCalendarView | `com/haibin/calendarview/**` | 日历控件（`CalendarHubPage`） |
-| 自研 UI 库 | `com/swordbearer/easyandroid/**`（`pulltorefresh`、`swipeback`、`photopicker`、`update`、`slidemenu`、`lineview`、`progress`）、`com/swordbearer/free2017/view/slidemenu/**` | 下拉刷新、侧滑菜单、图片选择 |
-| FeedMatter 客服/FAQ | `com/feedmatter/sdk/**` + 表 `feedmatter_faq`（`hj/d.java`） | 帮助中心 / FAQ |
-| Conscrypt | `org/conscrypt/**` + `libconscrypt_jni.so` | TLS 提供者 |
-| Lucode hackware | `net/lucode/hackware/**` | 可能是图片预览/手势库 |
+| Apache POI | `org/apache/poi/**`, `org/openxmlformats/**` | XLSX import / export (`org.apache.poi.ss.usermodel.DateUtil.SECONDS_PER_DAY`, `PackagingURIHelper.FORWARD_SLASH_STRING` are visible in the code) |
+| Apache Commons Math3 | `org/apache/commons/math3/**` + assets `org/apache/commons/math3/random/new-joe-kuo-6.1000` | Numeric computation (mostly transitive dependencies) |
+| iText (PDF) | `unknown/font_metrics.properties`, `Log4j-charsets.properties` | Pulled in by the POI dependency chain |
+| Material Dialogs | `com/afollestad/materialdialogs/**` | Dialogs |
+| AndroidSVG | `com/caverock/androidsvg/**` | SVG rendering |
+| Rebound | `com/facebook/rebound/**` | Spring animation |
+| Flask ColorPicker | `com/flask/colorpicker/**` | Color picker (theme / category colors) |
+| AndroidCalendarView | `com/haibin/calendarview/**` | Calendar widget (`CalendarHubPage`) |
+| In-house UI library | `com/swordbearer/easyandroid/**` (`pulltorefresh`, `swipeback`, `photopicker`, `update`, `slidemenu`, `lineview`, `progress`), `com/swordbearer/free2017/view/slidemenu/**` | Pull-to-refresh, slide menu, image picker |
+| FeedMatter customer service/FAQ | `com/feedmatter/sdk/**` + table `feedmatter_faq` (`hj/d.java`) | Help center / FAQ |
+| Conscrypt | `org/conscrypt/**` + `libconscrypt_jni.so` | TLS provider |
+| Lucode hackware | `net/lucode/hackware/**` | Possibly an image preview/gesture library |
 
-**图表库（详见第 4 节）**
+**Chart libraries (see section 4 for details)**
 
-- **MPAndroidChart**（`com.github.mikephil.charting.**`）：`charts/` 下 `BarChart`、`LineChart`、`PieChart`、`RadarChart`、`BubbleChart`、`CandleStickChart`、`CombinedChart`、`HorizontalBarChart`、`ScatterChart` 全在；`data/` 下 `Entry`、`BarEntry`、`PieEntry`、`RadarEntry`、`BubbleEntry`、`CandleEntry`。**版本未能从元数据确定**（该库不写 `.version` 文件）；从 API 形态（`setDrawMarkers`/`setMarker` 并用 `l5.d` 作为 Marker 基类、`Chart#setRenderer` 可替换渲染器）判断属于 v3.x 系列，`v3.1.0` 最吻合，但**是推断而非观测**。
-- **AndroidPlot**（`x3/**`、`t3/**`、`u3/**`、`w3/**`，属性前缀 `xy_XYPlot_*`，见 `x3/b0.java:596`）：**仅用于「每日柱状图」桌面小组件**（`vb/e.java`）。版本未能确定；`res/values/public.xml` 中已无 `xy_*` 属性条目（R8 已把 `R.styleable` 索引内联，`t3/d.java` 里是一组 `public static final int Plot_*` 常量），说明该库资源在裁剪期被合并。
+- **MPAndroidChart** (`com.github.mikephil.charting.**`): under `charts/`, `BarChart`, `LineChart`, `PieChart`, `RadarChart`, `BubbleChart`, `CandleStickChart`, `CombinedChart`, `HorizontalBarChart`, `ScatterChart` are all present; under `data/`, `Entry`, `BarEntry`, `PieEntry`, `RadarEntry`, `BubbleEntry`, `CandleEntry`. **The version could not be determined from metadata** (the library does not write a `.version` file); judging from the API shape (`setDrawMarkers`/`setMarker` plus `l5.d` as the Marker base class, and `Chart#setRenderer` allowing a replaceable renderer), it belongs to the v3.x series, with `v3.1.0` the best fit, but **this is inference rather than observation**.
+- **AndroidPlot** (`x3/**`, `t3/**`, `u3/**`, `w3/**`, attribute prefix `xy_XYPlot_*`, see `x3/b0.java:596`): **used only for the "daily bar chart" home-screen widget** (`vb/e.java`). The version could not be determined; `res/values/public.xml` no longer contains `xy_*` attribute entries (R8 has inlined the `R.styleable` indices, and `t3/d.java` holds a set of `public static final int Plot_*` constants), indicating that the library's resources were merged during pruning.
 
 ---
 
-## 2. 功能清单
+## 2. Feature Inventory
 
-> 说明：`路径:行号` 均相对于 `/tmp/qianji/jadx_out/sources/`，除非另注 `apktool_out`。类名后括号内为混淆后的实际文件名。
+> Note: `path:line` is relative to `/tmp/qianji/jadx_out/sources/` unless `apktool_out` is noted otherwise. The parenthesized text after a class name is the obfuscated actual filename.
 
-### 2.1 记账核心
+### 2.1 Core Bookkeeping
 
-- **新增账单（支出/收入/转账）** — `com/mutangtech.qianji.bill.add.AddBillActivity`（2465 行）。布局 `act_add_bill`；内部有 `TransferPresenterImpl`（`bill/transfer/`）处理转账、`AddBillImagePresenter`（`bill/add/image/`）处理凭证图片、`CateInitPresenterImpl`（`bill/add/category/`）预置分类。
-- **编辑账单 / 账单详情 / 账单列表弹层** — `com/mutangtech.qianji.bill.billlistsheet.BillPreviewPresenter`（`bill/billlistsheet/`）；首页列表 `com.mutangtech.qianji.bill.mainlist.MainBillPresenterImpl`（`bill/mainlist/`）。
-- **收入 / 支出 / 转账判定** — `AddBillActivity` 的 `addType` extra（`0`=支出、`1`=收入，见 `res/xml/static_shortcuts.xml`）；转账走 `bill/transfer/TransferPresenterImpl.java`。
-- **账单类型实为 12 类**（`data/model/Bill.java:1810-1845`）：0 支出、1 收入、2 转账、3 信用卡还款、4 债务收款、5 报销子单、6 借入、7 借出、9 债务还款、10 债务利息支出、11 债务利息收入、20 退款、21 额度报销、22 报销包。另有「来源」维度 6 种（0 手动 / 1 旧周期 / 2 导入 / 120 周期 / 121 分期 / 122 自动记账），见 `BILL_PLATFORM_*`。
-- **分类管理（一级/二级）** — `com.mutangtech.qianji.ui.category.manage.CategoryManageActivity`（`act_category_manage`）、`ui/category/submit/SubmitCateAct`（复用 `CommonFragActivity`，实际 UI 为 `ui/category/submit/w.java`，布局 `frag_category_submit`）；图标选择 `ui/category/submit/c.java`（`listitem_cate_icon`）、`h.java`（`dialog_category_icon_mode`）、`a.java`（`listitem_cate_icon_group`）。
-- **标签** — `com.mutangtech.qianji.tag.manage.TagsManageAct`（`act_tags_manage`）；标签分组排序 `lh.r`（`tag_group_sort_title`）、标签排序 `lh.k0`（`tag_sort_title`），见 `sj/c.java` 映射表。
-- **资产 / 账户** — 提交 `com.mutangtech.qianji.asset.submit.mvp.SubmitAssetActivity`（`act_asset_submit`）；详情 `asset.detail.AssetDetailAct`（`act_asset_detail`，借贷视图 `asset/detail/loan/h.java`，布局 `frag_asset_detail_loan`）；排序 `asset.sort.AssetSortPage`（`asset_sort_page`）；资产类型选择 `asset/submit/mvp/AssetTypeSheet.java`（`bottom_sheet_asset_type`）；通用/借贷两套表单 `SubmitCommonAssetViewImpl`（`include_submit_asset_common`）、`SubmitLoanViewImpl`（`include_submit_asset_loan`）。
-- **资产分组** — `com.mutangtech.qianji.assetgroup.manage.AssetGroupManageAct`（`asset_group_manage_act`）、`assetgroup.sort.AssetGroupSortPage`（`asset_group_sort_page`）。
-- **多账本** — 管理 `book.manager.BookManageAct`（`act_book_manage`）、新建/编辑 `book.submit.BookSubmitAct`（`act_book_submit`）、详情 `book.detail.BookDetailAct`（`act_book_detail`）、删除 `book.detail.BookDeleteAct`（`act_delete_book`）、合并 `book/merge/MergeBookStepperView.java`（`merge_book_stepper`）+ 注册在 `sj/c.java` 的 `ee.j`（`merge_book_title`）。
-- **账本加入 / 分享（邀请码）** — `com.mutangtech.qianji.book.join.JoinBookAct`（`act_join_book`）；成员管理在 `book/detail/b.java`（`listitem_book_member`、`listitem_book_member_invite`）。
-- **报销** — 管理 `com.mutangtech.qianji.bill.baoxiao.BaoxiaoManageAct`（`BaoxiaoManageAct.java`）+ `BxPresenterImpl`；报销包列表 `qd.b`（`title_baoxiao_pack`）；接口 `network/api/bill/a.java` 的 `baoxiao/cancelbaoxiao/upgradev2`。
-- **退款** — `com.mutangtech.qianji.bill.refund.RefundPresenterImpl`（`bill/refund/`）；列表页 `wd.m`（`title_refund`，`sj/c.java`）。
-- **账单搜索** — `com.mutangtech.qianji.bill.search.SearchActivity`（1477 行，`act_search`），深链 `qianji://com.mutangtech.qianji/common/search`。
-- **批量修改 / 批量删除** — `com.mutangtech.qianji.ui.bill.batch.BillBatchModifyActivity`（750 行，`activity_bill_batch_modify`）、`ui.bill.batch.BillBatchDeleteActivity`（564 行，`activity_bill_batch_delete`）。首页入口控件 `batch_operation_container`（`ud/o.java`）。
-- **账单图片 / 拍照凭证** — `bill.imagegallery.BillImageGalleryActivity`（`act_bill_image_gallery`）、`BillImagePreviewActivity`（`act_bill_image_preview`）、缩放视图 `bill/imagegallery/BillImageZoomView.java`；通用预览 `ui.imagepreview.ImagePreviewActivity`（`act_image_preview`）；裁剪 `ui.base.view.image.crop.CropImageActivity`（`act_crop_image`）。
-- **周期记账（Repeat）** — 入口 `repeat.RepeatHomeAct`（`act_repeat_home`）、任务提交 `repeat.repeattask.submit.RepeatTaskSubmitAct`（1740 行，`repeat_task_submit_act`、`repeat_task_repeat_picker`）、任务账单列表 `dg.a`（`repeat_task_bill_list_title`）。
-- **分期 / 信用卡** — 分期列表 `repeat/installment/list/InstallmentListPresenterImpl.java`、分期账单 `repeat/installment/billlist/InstallmentBillListPresenterImpl.java`；提交 `ag.f0`（`title_installment_submit`）、详情 `wf.f`（`title_installment_detail`）、提前还款 `zf.n`（`installment_pre_pay`）——均注册于 `sj/c.java`。信用卡管理 `ui.card.manage.CardManageAct`（`card_manage_act`）、卡片提交 `ui.card.submit.CardSubmitActivity`（`card_add_act`）。
-- **预算** — `com.mutangtech.qianji.budget.BudgetManageAct`（1348 行，`act_budget_manage`），深链 `qianji://com.mutangtech.qianji/common/budget`；列表项 `budget/b.java`（`listitem_budget_category`、`listitem_budget_chart`、`listitem_budget_full`）。
-- **存钱计划（SavingPlan）** — 首页 `savingplan.ui.home.SavingPlanHomePage`（`act_saving_plan_home`）、排序 `savingplan.ui.sort.SavingPlanSortPage`（`saving_plan_sort_page`）、详情 `savingplan.ui.detail.SavingPlanDetailAct`（`act_saving_plan_detail`）、存入 `savingplan.ui.deposit.SavingPlanDepositAct`（`act_saving_plan_deposit`）；三种新建计划：`SubmitCustomSavingPlanAct`（`include_saving_plan_submit_custom`）、`SubmitIncreaseSavingPlanAct`（`include_saving_plan_submit_increase`）、`SubmitFixedAmountSavingPlanAct`（`include_saving_plan_submit_fixed_amount`）；利息规则 `savingplan/deposit/rules/`。
-- **资产负债表 / 净资产** — `assetrecord.balancesheet.BalanceSheetDetailAct`（`act_balance_sheet_detail`），行项 `listitem_balance_sheet_detail_{group,header,item,sub_group}`、`listitem_month_balance_sheet`；引导页 `assetrecord.guide.AssetRecordGuideAct`（`act_asset_record_guide`）、初始化页 `page_asset_record_init_balancesheet`。
-- **资产趋势（AssetTrend）** — `assetrecord.trend.AssetTrendAct`（529 行，`act_asset_trend`）+ `AssetTrendPresenterImpl`（434 行）；骨架屏 `assetrecord.assetline.AssetLineAct`（587 行，`act_asset_line`）+ `AssetLinePresenterImpl`。
-- **资产对账 / 平账（AssetDiff）** — `com.mutangtech.qianji.asset.diff.AssetDiffAct`（465 行，`frag_asset_diff`）。
-- **借贷（LoanPay）** — `com.mutangtech.qianji.asset.loanpay.LoanPayAct`（808 行，`act_loan_pay`）。
+- **Add bill (expense/income/transfer)** — `com.mutangtech.qianji.bill.add.AddBillActivity` (2465 lines). Layout `act_add_bill`; internally there is `TransferPresenterImpl` (`bill/transfer/`) handling transfers, `AddBillImagePresenter` (`bill/add/image/`) handling receipt images, and `CateInitPresenterImpl` (`bill/add/category/`) presetting categories.
+- **Edit bill / bill details / bill list sheet** — `com.mutangtech.qianji.bill.billlistsheet.BillPreviewPresenter` (`bill/billlistsheet/`); home list `com.mutangtech.qianji.bill.mainlist.MainBillPresenterImpl` (`bill/mainlist/`).
+- **Income / expense / transfer determination** — `AddBillActivity`'s `addType` extra (`0`=expense, `1`=income, see `res/xml/static_shortcuts.xml`); transfers go through `bill/transfer/TransferPresenterImpl.java`.
+- **Bill types are actually 12 kinds** (`data/model/Bill.java:1810-1845`): 0 expense, 1 income, 2 transfer, 3 credit-card repayment, 4 debt collection, 5 reimbursement sub-bill, 6 borrow-in, 7 lend-out, 9 debt repayment, 10 debt interest expense, 11 debt interest income, 20 refund, 21 quota reimbursement, 22 reimbursement package. There is also a "source" dimension with 6 kinds (0 manual / 1 old recurring / 2 import / 120 recurring / 121 installment / 122 auto-record), see `BILL_PLATFORM_*`.
+- **Category management (level 1/level 2)** — `com.mutangtech.qianji.ui.category.manage.CategoryManageActivity` (`act_category_manage`), `ui/category/submit/SubmitCateAct` (reuses `CommonFragActivity`; the actual UI is `ui/category/submit/w.java`, layout `frag_category_submit`); icon selection `ui/category/submit/c.java` (`listitem_cate_icon`), `h.java` (`dialog_category_icon_mode`), `a.java` (`listitem_cate_icon_group`).
+- **Tags** — `com.mutangtech.qianji.tag.manage.TagsManageAct` (`act_tags_manage`); tag group sorting `lh.r` (`tag_group_sort_title`), tag sorting `lh.k0` (`tag_sort_title`), see the mapping table in `sj/c.java`.
+- **Assets / accounts** — submit `com.mutangtech.qianji.asset.submit.mvp.SubmitAssetActivity` (`act_asset_submit`); details `asset.detail.AssetDetailAct` (`act_asset_detail`, loan view `asset/detail/loan/h.java`, layout `frag_asset_detail_loan`); sorting `asset.sort.AssetSortPage` (`asset_sort_page`); asset type selection `asset/submit/mvp/AssetTypeSheet.java` (`bottom_sheet_asset_type`); two sets of forms, common/loan: `SubmitCommonAssetViewImpl` (`include_submit_asset_common`), `SubmitLoanViewImpl` (`include_submit_asset_loan`).
+- **Asset groups** — `com.mutangtech.qianji.assetgroup.manage.AssetGroupManageAct` (`asset_group_manage_act`), `assetgroup.sort.AssetGroupSortPage` (`asset_group_sort_page`).
+- **Multiple books** — manage `book.manager.BookManageAct` (`act_book_manage`), create/edit `book.submit.BookSubmitAct` (`act_book_submit`), details `book.detail.BookDetailAct` (`act_book_detail`), delete `book.detail.BookDeleteAct` (`act_delete_book`), merge `book/merge/MergeBookStepperView.java` (`merge_book_stepper`) + `ee.j` registered in `sj/c.java` (`merge_book_title`).
+- **Join book / share (invitation code)** — `com.mutangtech.qianji.book.join.JoinBookAct` (`act_join_book`); member management in `book/detail/b.java` (`listitem_book_member`, `listitem_book_member_invite`).
+- **Reimbursement** — manage `com.mutangtech.qianji.bill.baoxiao.BaoxiaoManageAct` (`BaoxiaoManageAct.java`) + `BxPresenterImpl`; reimbursement package list `qd.b` (`title_baoxiao_pack`); interface `network/api/bill/a.java`'s `baoxiao/cancelbaoxiao/upgradev2`.
+- **Refund** — `com.mutangtech.qianji.bill.refund.RefundPresenterImpl` (`bill/refund/`); list page `wd.m` (`title_refund`, `sj/c.java`).
+- **Bill search** — `com.mutangtech.qianji.bill.search.SearchActivity` (1477 lines, `act_search`), deep link `qianji://com.mutangtech.qianji/common/search`.
+- **Batch modify / batch delete** — `com.mutangtech.qianji.ui.bill.batch.BillBatchModifyActivity` (750 lines, `activity_bill_batch_modify`), `ui.bill.batch.BillBatchDeleteActivity` (564 lines, `activity_bill_batch_delete`). Home entry control `batch_operation_container` (`ud/o.java`).
+- **Bill images / photo receipts** — `bill.imagegallery.BillImageGalleryActivity` (`act_bill_image_gallery`), `BillImagePreviewActivity` (`act_bill_image_preview`), zoom view `bill/imagegallery/BillImageZoomView.java`; generic preview `ui.imagepreview.ImagePreviewActivity` (`act_image_preview`); cropping `ui.base.view.image.crop.CropImageActivity` (`act_crop_image`).
+- **Recurring bookkeeping (Repeat)** — entry `repeat.RepeatHomeAct` (`act_repeat_home`), task submit `repeat.repeattask.submit.RepeatTaskSubmitAct` (1740 lines, `repeat_task_submit_act`, `repeat_task_repeat_picker`), task bill list `dg.a` (`repeat_task_bill_list_title`).
+- **Installments / credit cards** — installment list `repeat/installment/list/InstallmentListPresenterImpl.java`, installment bills `repeat/installment/billlist/InstallmentBillListPresenterImpl.java`; submit `ag.f0` (`title_installment_submit`), details `wf.f` (`title_installment_detail`), early repayment `zf.n` (`installment_pre_pay`) — all registered in `sj/c.java`. Credit-card management `ui.card.manage.CardManageAct` (`card_manage_act`), card submit `ui.card.submit.CardSubmitActivity` (`card_add_act`).
+- **Budget** — `com.mutangtech.qianji.budget.BudgetManageAct` (1348 lines, `act_budget_manage`), deep link `qianji://com.mutangtech.qianji/common/budget`; list items `budget/b.java` (`listitem_budget_category`, `listitem_budget_chart`, `listitem_budget_full`).
+- **Saving plan (SavingPlan)** — home `savingplan.ui.home.SavingPlanHomePage` (`act_saving_plan_home`), sorting `savingplan.ui.sort.SavingPlanSortPage` (`saving_plan_sort_page`), details `savingplan.ui.detail.SavingPlanDetailAct` (`act_saving_plan_detail`), deposit `savingplan.ui.deposit.SavingPlanDepositAct` (`act_saving_plan_deposit`); three kinds of new plan: `SubmitCustomSavingPlanAct` (`include_saving_plan_submit_custom`), `SubmitIncreaseSavingPlanAct` (`include_saving_plan_submit_increase`), `SubmitFixedAmountSavingPlanAct` (`include_saving_plan_submit_fixed_amount`); interest rules `savingplan/deposit/rules/`.
+- **Balance sheet / net worth** — `assetrecord.balancesheet.BalanceSheetDetailAct` (`act_balance_sheet_detail`), row items `listitem_balance_sheet_detail_{group,header,item,sub_group}`, `listitem_month_balance_sheet`; guide page `assetrecord.guide.AssetRecordGuideAct` (`act_asset_record_guide`), initialization page `page_asset_record_init_balancesheet`.
+- **Asset trend (AssetTrend)** — `assetrecord.trend.AssetTrendAct` (529 lines, `act_asset_trend`) + `AssetTrendPresenterImpl` (434 lines); skeleton screen `assetrecord.assetline.AssetLineAct` (587 lines, `act_asset_line`) + `AssetLinePresenterImpl`.
+- **Asset reconciliation / balancing (AssetDiff)** — `com.mutangtech.qianji.asset.diff.AssetDiffAct` (465 lines, `frag_asset_diff`).
+- **Loans (LoanPay)** — `com.mutangtech.qianji.asset.loanpay.LoanPayAct` (808 lines, `act_loan_pay`).
 
-### 2.2 自动记账
+### 2.2 Auto-Recording
 
-- **无障碍自动记账服务** — 实现类放在 Google 同名包下：`com.google.android.accessibility.selecttospeak.SelectToSpeakService`（`AndroidManifest.xml` `<service>`；实现见 `com/google/android/accessibility/selecttospeak/SelectToSpeakService.java`，继承 `android.accessibilityservice.AccessibilityService`；`android:label="@string/auto_service_name"` =「❤️钱迹-自动记账」，能力声明见 `res/xml/accessibility_service_config.xml`：`typeWindowStateChanged|typeWindowContentChanged`，`canRetrieveWindowContent="true"`，`canTakeScreenshot="true"`，`notificationTimeout="10"`，flag 含 `flagRetrieveInteractiveWindows`、`flagReportViewIds`）。
-- **监听应用白名单** — `accessibility_service_config.xml` 的 `android:packageNames="@string/auto_accessibility_app_packages"`，值为：`com.eg.android.AlipayGphone, com.tencent.mm, cn.gov.pbc.dcep, com.unionpay, com.ss.android.ugc.aweme, com.sankuai.meituan, com.sankuai.meituan.takeoutnew, com.xunmeng.pinduoduo, com.jingdong.app.mall, com.taobao.taobao, me.ele`（支付宝、微信、数字人民币、云闪付、抖音、美团、美团外卖、拼多多、京东、淘宝、饿了么）。
-- **浮动确认窗** — `com.mutangtech.qianji.auto.floatview.AutoBillFloatingService`（`foregroundServiceType="specialUse"`），用 `WindowManager.LayoutParams(-1, -2, 2038, 134480160, -3)` 添加悬浮层，`2038 = TYPE_APPLICATION_OVERLAY`，`gravity = 80`（底部）（`AutoBillFloatingService.java:393-394`）；配套视图 `AutoBillFloatingView`、`AutoBillFloatingCardView`、`DuplicateBillPromptView`（重复账单提示）。
-- **AI 智能匹配** — `auto/floatview/fillmode/AiBillFillMode.java` 实现 `ed.b` 接口，调用 `wc.h.matchA11yTextSync`（`wc/h.java:185`），请求 `mb.d.getCurrentHost() + "emmav2/a11y2billv2"`，body 含 `userId/bookId/billType/text(截断 4096)/categories/assets/sourceApp/appSystem/quotaMode=month`；带自定义鉴权头 `X-Api-Key`、`X-Timestamp`、`X-Signature = HMAC-SHA256(固定密钥, timestamp+json)`（`wc/h.java` 内硬编码，具体值已脱敏，见 6.4 第 7 条）。
-- **通知栏状态与开关** — `auto/notification/AutoRecordToggleReceiver`，action `com.mutangtech.qianji.auto.TOGGLE_AUTO_RECORD`、`com.mutangtech.qianji.auto.NotificationUpdate`；通知渠道 `auto_record_notification_channel_name`（「自动记账状态」），文案含「今日已识别 %d 笔账单」。
-- **自动记账主页 / 设置** — `auto.QianjiAutoHomeActivity`（1411 行，`activity_qianji_auto_home`，含支持应用列表 `auto_record_support_app_list`、开机引导 `dialog_qianji_auto_start_guide`、FAQ `listitem_auto_record_faq`）、`auto.AutoRecordSettingsActivity`（475 行，`activity_auto_record_settings`）。
-- **OCR 识别（截图/分享图片）** — 设置页 `auto.ocr.OcrAutoRecordSettingsActivity`（`activity_ocr_auto_record_settings`）；识别页 `auto.ocr.OcrShareActivity`（1011 行，`act_ocr_share`），接收 `ACTION_SEND`/`ACTION_SEND_MULTIPLE` 的 `image/*`；ML Kit 中文识别调用点 `id/d.java:345`。
-- **截图记账磁贴** — `quicksetting.ScreenshotBillTileService`（QS Tile，label `tile_label_screenshot_bill`「截图记账」）→ `quicksetting.ScreenshotBillActivity`（195 行），走无障碍 `takeScreenshot`/`takeScreenshotOfWindow`（`com/google/android/accessibility/selecttospeak/a.java:277,294`）。
-- **自动记账日志** — `auto.log.AutoBillLogListActivity`（`act_auto_bill_log_list`）、`auto.log.AutoBillLogDetailActivity`（`act_auto_bill_log_detail`），表 `auto_task_log`，实体 `AutoTaskLogDao`。
-- **对外查询接口** — `auto.AutoRecordGetBillInfoReceiver`，导出的 receiver，action `com.mutangtech.qianji.auto.GET_BILL_INFO`。
-- **保活引导** — 字符串组 `auto_record_keep_alive_*`：忽略电池优化、自启动（含 Honor/OPPO/vivo 分机型文案）、悬浮窗、从多任务隐藏。
+- **Accessibility auto-recording service** — the implementation class is placed under a Google package of the same name: `com.google.android.accessibility.selecttospeak.SelectToSpeakService` (`AndroidManifest.xml` `<service>`; implementation in `com/google/android/accessibility/selecttospeak/SelectToSpeakService.java`, extending `android.accessibilityservice.AccessibilityService`; `android:label="@string/auto_service_name"` = "❤️Qianji-Auto Recording", capability declarations in `res/xml/accessibility_service_config.xml`: `typeWindowStateChanged|typeWindowContentChanged`, `canRetrieveWindowContent="true"`, `canTakeScreenshot="true"`, `notificationTimeout="10"`, flags include `flagRetrieveInteractiveWindows`, `flagReportViewIds`).
+- **Monitored app whitelist** — `accessibility_service_config.xml`'s `android:packageNames="@string/auto_accessibility_app_packages"`, with value: `com.eg.android.AlipayGphone, com.tencent.mm, cn.gov.pbc.dcep, com.unionpay, com.ss.android.ugc.aweme, com.sankuai.meituan, com.sankuai.meituan.takeoutnew, com.xunmeng.pinduoduo, com.jingdong.app.mall, com.taobao.taobao, me.ele` (Alipay, WeChat, digital RMB, UnionPay QuickPass, Douyin, Meituan, Meituan Waimai, Pinduoduo, JD, Taobao, Ele.me).
+- **Floating confirmation window** — `com.mutangtech.qianji.auto.floatview.AutoBillFloatingService` (`foregroundServiceType="specialUse"`), using `WindowManager.LayoutParams(-1, -2, 2038, 134480160, -3)` to add the floating layer, where `2038 = TYPE_APPLICATION_OVERLAY`, `gravity = 80` (bottom) (`AutoBillFloatingService.java:393-394`); accompanying views `AutoBillFloatingView`, `AutoBillFloatingCardView`, `DuplicateBillPromptView` (duplicate bill prompt).
+- **AI smart matching** — `auto/floatview/fillmode/AiBillFillMode.java` implements the `ed.b` interface, calling `wc.h.matchA11yTextSync` (`wc/h.java:185`), requesting `mb.d.getCurrentHost() + "emmav2/a11y2billv2"`, with body containing `userId/bookId/billType/text(truncated to 4096)/categories/assets/sourceApp/appSystem/quotaMode=month`; with custom auth headers `X-Api-Key`, `X-Timestamp`, `X-Signature = HMAC-SHA256(fixed key, timestamp+json)` (hardcoded inside `wc/h.java`; the specific values are redacted, see section 6.4 item 7).
+- **Notification status and toggle** — `auto/notification/AutoRecordToggleReceiver`, action `com.mutangtech.qianji.auto.TOGGLE_AUTO_RECORD`, `com.mutangtech.qianji.auto.NotificationUpdate`; notification channel `auto_record_notification_channel_name` ("Auto-recording status"), with text including "Today %d bills recognized".
+- **Auto-recording home / settings** — `auto.QianjiAutoHomeActivity` (1411 lines, `activity_qianji_auto_home`, including supported app list `auto_record_support_app_list`, boot guide `dialog_qianji_auto_start_guide`, FAQ `listitem_auto_record_faq`), `auto.AutoRecordSettingsActivity` (475 lines, `activity_auto_record_settings`).
+- **OCR recognition (screenshot/shared image)** — settings page `auto.ocr.OcrAutoRecordSettingsActivity` (`activity_ocr_auto_record_settings`); recognition page `auto.ocr.OcrShareActivity` (1011 lines, `act_ocr_share`), receiving `image/*` from `ACTION_SEND`/`ACTION_SEND_MULTIPLE`; ML Kit Chinese recognition call site `id/d.java:345`.
+- **Screenshot recording tile** — `quicksetting.ScreenshotBillTileService` (QS Tile, label `tile_label_screenshot_bill` "Screenshot recording") → `quicksetting.ScreenshotBillActivity` (195 lines), going through accessibility `takeScreenshot`/`takeScreenshotOfWindow` (`com/google/android/accessibility/selecttospeak/a.java:277,294`).
+- **Auto-recording logs** — `auto.log.AutoBillLogListActivity` (`act_auto_bill_log_list`), `auto.log.AutoBillLogDetailActivity` (`act_auto_bill_log_detail`), table `auto_task_log`, entity `AutoTaskLogDao`.
+- **External query interface** — `auto.AutoRecordGetBillInfoReceiver`, an exported receiver, action `com.mutangtech.qianji.auto.GET_BILL_INFO`.
+- **Keep-alive guidance** — string group `auto_record_keep_alive_*`: ignore battery optimizations, autostart (including Honor/OPPO/vivo model-specific text), floating window, hide from recents.
 
-### 2.3 统计与图表
+### 2.3 Statistics and Charts
 
-- **统计主页** — `com.mutangtech.qianji.statistics.bill.ui.StatisticsActivity`（`act_statistics`，容器）→ 实际内容为 Fragment `vg.q`（933 行，布局 `frag_bill_statistics`）。深链 `qianji://com.mutangtech.qianji/common/stats`、`/honor/stats`。顶部有月/年切换 `include_month_year_switch`、日期快切 `include_date_quick_switch`、筛选抽屉 `include_stat_filter_panel`。
-- **单分类/单标签统计** — `com.mutangtech.qianji.statistics.singlestat.SingleStatAct`（1476 行，`act_single_stat`），数据加工 `CategoryStatPresenterImpl`。**这是 App 内图表最密集的界面**。
-- **统计全屏预览** — `statistics.fullscreen.StatFullScreenPreviewAct`（94 行，`act_stat_fullscreen`），宿主 `sg.h`。
-- **日历 / 日历热力图** — `com.mutangtech.qianji.ui.calendar.CalendarHubPage`（861 行，`act_calendar_hub`）+ `CalendarHubPresenterImpl`（379 行）+ `ui/calendar/a.java`、`b.java`；自绘月份视图 `ui/view/calendarview/QJMonthView.java`（268 行）。
-- **成员/多人账本统计** — `bh.d`（`bh/d.java`，`listitem_member_statictics_header` + `member_stat_pie_chart`）。
-- **首页「最近 N 日汇总」卡片** — `listitem_bill_main_stat_entry.xml` + `listitem_bill_daily_stat.xml`，绑定 `hi/a.java`；N 由设置项 `weekly_chart_view_title`（首页本周汇总）控制，可选 7 日 / 15 日 / 不显示 / 本周汇总（字符串 `weekly_stat_day_count_7/15/hide/this_week`）。
-- **年度卡片** — `year_card_entry_button`（`header_month_statistics.xml`），页面 `xj.i`（`year_card_title`）。
+- **Statistics home** — `com.mutangtech.qianji.statistics.bill.ui.StatisticsActivity` (`act_statistics`, container) → actual content is Fragment `vg.q` (933 lines, layout `frag_bill_statistics`). Deep links `qianji://com.mutangtech.qianji/common/stats`, `/honor/stats`. At the top there is a month/year switch `include_month_year_switch`, date quick switch `include_date_quick_switch`, and filter drawer `include_stat_filter_panel`.
+- **Single-category/single-tag statistics** — `com.mutangtech.qianji.statistics.singlestat.SingleStatAct` (1476 lines, `act_single_stat`), data processing `CategoryStatPresenterImpl`. **This is the most chart-dense screen in the app**.
+- **Statistics full-screen preview** — `statistics.fullscreen.StatFullScreenPreviewAct` (94 lines, `act_stat_fullscreen`), host `sg.h`.
+- **Calendar / calendar heatmap** — `com.mutangtech.qianji.ui.calendar.CalendarHubPage` (861 lines, `act_calendar_hub`) + `CalendarHubPresenterImpl` (379 lines) + `ui/calendar/a.java`, `b.java`; custom-drawn month view `ui/view/calendarview/QJMonthView.java` (268 lines).
+- **Member/multi-person book statistics** — `bh.d` (`bh/d.java`, `listitem_member_statictics_header` + `member_stat_pie_chart`).
+- **Home "recent N days summary" card** — `listitem_bill_main_stat_entry.xml` + `listitem_bill_daily_stat.xml`, bound by `hi/a.java`; N is controlled by the setting `weekly_chart_view_title` (home this-week summary), with options of 7 days / 15 days / do not show / this-week summary (strings `weekly_stat_day_count_7/15/hide/this_week`).
+- **Year card** — `year_card_entry_button` (`header_month_statistics.xml`), page `xj.i` (`year_card_title`).
 
-### 2.4 数据
+### 2.4 Data
 
-- **导入** — `com.mutangtech.qianji.dataimport.home.ImportHomeAct`（`act_import`，继承 `CommonFragActivity`），平台选择 `dataimport/home/b.java`（`frag_import_platforms`）+ `c.java`（`listitem_import_platform`），文件导入 `dataimport/importfile/a.java`（`frag_import_file`），已导入管理 `dataimport/manage/`（`import_manage` = `df.i`）。支持的 MIME：`text/csv`、`text/comma-separated-values`、`text/plain`、`application/vnd.ms-excel`、`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`（manifest 中 `ImportHomeAct` 的 intent-filter）。平台模型 `ef/a.java` 有 `isAlipay()`（id==66）、`isWeiXin()`（id==102）。
-- **导出** — 工厂 `dataexport/exportor/BillExportorFactory.java`：`FORMAT_CSV=1` → `BillCsvExportor`；`FORMAT_JSON=2` → `BillJsonExportor`；`FORMAT_XLSX=3` → `BillXlsxExportor`（依赖 Apache POI）；配套 `XlsxSheetDataWriter`、`BillImageDownloader`、`ExportImageCacheCleaner`。导出页面 `ve.z`（`title_export_bill`）。
-- **备份 / 恢复 / 同步** — 抽屉入口 `user_center_sync_layout` / `user_center_sync_title`（`title_sync_by_user`），未同步列表 `yj.h`（`title_unsync_list`）；同步完成广播 `syncv2.sync_finished`（`vg/q.java`、`SingleStatAct` 均监听）。本地数据库迁移版本号已到 **128**（`data/db/dbhelper/w.java` 的 `onUpgrade` 分支最大为 `i10 < 128`）。
-- **多币种** — 管理 `currency.manage.CurrencyManageAct`（`act_currency_manage`），设置内文案「汇率每半小时自动更新」（`currency_money_set_sub_title`）；本位币 `base_currency_title`，默认货币 `default_currency_title`；表 `currency7`。
-- **账本加入 / 分享** — 见 2.1 `JoinBookAct`。
+- **Import** — `com.mutangtech.qianji.dataimport.home.ImportHomeAct` (`act_import`, extending `CommonFragActivity`), platform selection `dataimport/home/b.java` (`frag_import_platforms`) + `c.java` (`listitem_import_platform`), file import `dataimport/importfile/a.java` (`frag_import_file`), imported management `dataimport/manage/` (`import_manage` = `df.i`). Supported MIME types: `text/csv`, `text/comma-separated-values`, `text/plain`, `application/vnd.ms-excel`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (the manifest's intent-filter for `ImportHomeAct`). The platform model `ef/a.java` has `isAlipay()` (id==66), `isWeiXin()` (id==102).
+- **Export** — factory `dataexport/exportor/BillExportorFactory.java`: `FORMAT_CSV=1` → `BillCsvExportor`; `FORMAT_JSON=2` → `BillJsonExportor`; `FORMAT_XLSX=3` → `BillXlsxExportor` (depends on Apache POI); accompanying `XlsxSheetDataWriter`, `BillImageDownloader`, `ExportImageCacheCleaner`. Export page `ve.z` (`title_export_bill`).
+- **Backup / restore / sync** — drawer entry `user_center_sync_layout` / `user_center_sync_title` (`title_sync_by_user`), unsynced list `yj.h` (`title_unsync_list`); sync-completed broadcast `syncv2.sync_finished` (listened to by both `vg/q.java` and `SingleStatAct`). The local database migration version has reached **128** (the largest branch in `onUpgrade` in `data/db/dbhelper/w.java` is `i10 < 128`).
+- **Multi-currency** — manage `currency.manage.CurrencyManageAct` (`act_currency_manage`), settings text "FX rates update automatically every half hour" (`currency_money_set_sub_title`); base currency `base_currency_title`, default currency `default_currency_title`; table `currency7`.
+- **Join book / share** — see section 2.1 `JoinBookAct`.
 
-### 2.5 个性化
+### 2.5 Personalization
 
-- **主题** — `com.mutangtech.qianji.theme.ThemesActivity`（115 行，`act_themes`），主题应用链路 `oh.b.INSTANCE.applyTheme(this)`、`switchTheme`、`markAutoDarkTheme`（`ThemesActivity.java:15-38,74`）。
-- **头像设置** — `title_headimage_setting`（`include_setting_group_theme`）。
-- **桌面小组件** — 共 **6 类业务小组件**（预算 2x2、每日信息 2x2、完整 2x2、热力图 2x2、最近 X 天 4x2、月度柱状 4x2），每类有 **MIUI 版 + Honor 版**两个 provider（共 12 个 receiver）；另有 **免息期** 2 个（小 / 中）与 **旧版 mini** 2 个（3x1 / 4x1），合计 **16 个 appwidget receiver、18 个 `app_widget_*_info*.xml`**。详见 2.5.1。
-- **快捷设置磁贴** — `quicksetting.QuickSettingsServiceCommon`（label `tile_label` = 应用名）与 `quicksetting.ScreenshotBillTileService`（label「截图记账」），均声明 `android.permission.BIND_QUICK_SETTINGS_TILE` 且 `exported="true"`。
-- **悬浮窗** — 见 2.2 `AutoBillFloatingService`。
+- **Themes** — `com.mutangtech.qianji.theme.ThemesActivity` (115 lines, `act_themes`), theme application chain `oh.b.INSTANCE.applyTheme(this)`, `switchTheme`, `markAutoDarkTheme` (`ThemesActivity.java:15-38,74`).
+- **Avatar settings** — `title_headimage_setting` (`include_setting_group_theme`).
+- **Home-screen widgets** — **6 categories of business widgets** in total (budget 2x2, daily info 2x2, full 2x2, heatmap 2x2, recent X days 4x2, monthly bar 4x2), each with **MIUI version + Honor version** two providers (12 receivers in total); plus **2 grace-period** widgets (small / medium) and **2 old mini** widgets (3x1 / 4x1), totaling **16 appwidget receivers, 18 `app_widget_*_info*.xml`**. See 2.5.1 for details.
+- **Quick Settings tiles** — `quicksetting.QuickSettingsServiceCommon` (label `tile_label` = app name) and `quicksetting.ScreenshotBillTileService` (label "Screenshot recording"), both declaring `android.permission.BIND_QUICK_SETTINGS_TILE` and `exported="true"`.
+- **Floating window** — see section 2.2 `AutoBillFloatingService`.
 
-#### 2.5.1 桌面小组件清单（16 个 appwidget receiver / 9 个形态目录）
+#### 2.5.1 Home-Screen Widget Inventory (16 appwidget receivers / 9 form directories)
 
-| 形态 | 尺寸 | 说明文案（`app_widget_desc_*`） | Provider 类 | 布局 | 配置 Activity |
+| Form | Size | Description text (`app_widget_desc_*`) | Provider class | Layout | Configure Activity |
 |---|---|---|---|---|---|
-| 预算 | 2x2 | 预算信息 `widget2x2` | `appwidget.budget2x2.AppWidgetBudget2x2MIUI` / `…Honor` | `app_widget_budget2x2` | `AppWidgetBudget2x2ConfigureActivity` |
-| 每日信息 | 2x2 | 当天和当月数据 `daily_info2x2` | `appwidget.dailyinfo2x2.AppWidgetDailyInfo2x2MIUI` / `…Honor` | `app_widget_daily_info2x2` | `AppWidgetDailyInfo2x2ConfigureActivity` |
-| 完整（当月汇总） | 2x2 | 当月汇总 `full2x2` | `appwidget.full2x2.AppWidgetFull2x1MIUI` / `…Honor` | `app_widget_full2x2` | `AppWidgetFull2x2ConfigureActivity` |
-| 热力图 | 2x2 | 热力图 `hotmap2x2` | `appwidget.heatmap2x2.AppWidgetHeatmap2x2MIUI` / `…Honor` | `app_widget_hotmap2x2` | `AppWidgetHeatmap2x2ConfigureActivity` |
-| 最近 X 天 | 4x2 | 最近七日汇总 `latestxdays4x2` | `appwidget.latestxdays4x2.AppWidgetLatestXDays4x2MIUI` / `…Honor` | `app_widget_latestxdays_4x2` | `AppWidgetLatestXDaysConfigureActivity` |
-| 月度柱状 | 4x2 | 每日柱状图 `monthbar` | `appwidget.monthbar.AppWidgetMonthBar4x2MIUI` / `…Honor` | `app_widget_month_bar4x2` | `AppWidgetMonthBar4x2ConfigureActivity` |
-| 免息期 | 2x2 / 4x2 | 免息期-小 / 免息期-中 | `appwidget.graceperiod.GracePeriodSmallProvider` / `…MediumProvider` | `app_widget_grace_period_small` / `_medium` | 无（`resizeMode="none"`） |
-| mini（旧版） | 3x1 / 4x1 | — | `widget.core.LauncherWidgetPro4x1`、`widget.full.AppWidgetFull3x1` | `app_widget_mini` | `widget.WidgetSettingAct` |
+| Budget | 2x2 | Budget info `widget2x2` | `appwidget.budget2x2.AppWidgetBudget2x2MIUI` / `…Honor` | `app_widget_budget2x2` | `AppWidgetBudget2x2ConfigureActivity` |
+| Daily info | 2x2 | Today and current-month data `daily_info2x2` | `appwidget.dailyinfo2x2.AppWidgetDailyInfo2x2MIUI` / `…Honor` | `app_widget_daily_info2x2` | `AppWidgetDailyInfo2x2ConfigureActivity` |
+| Full (current-month summary) | 2x2 | Current-month summary `full2x2` | `appwidget.full2x2.AppWidgetFull2x1MIUI` / `…Honor` | `app_widget_full2x2` | `AppWidgetFull2x2ConfigureActivity` |
+| Heatmap | 2x2 | Heatmap `hotmap2x2` | `appwidget.heatmap2x2.AppWidgetHeatmap2x2MIUI` / `…Honor` | `app_widget_hotmap2x2` | `AppWidgetHeatmap2x2ConfigureActivity` |
+| Recent X days | 4x2 | Recent seven-day summary `latestxdays4x2` | `appwidget.latestxdays4x2.AppWidgetLatestXDays4x2MIUI` / `…Honor` | `app_widget_latestxdays_4x2` | `AppWidgetLatestXDaysConfigureActivity` |
+| Monthly bar | 4x2 | Daily bar chart `monthbar` | `appwidget.monthbar.AppWidgetMonthBar4x2MIUI` / `…Honor` | `app_widget_month_bar4x2` | `AppWidgetMonthBar4x2ConfigureActivity` |
+| Grace period | 2x2 / 4x2 | Grace period - small / grace period - medium | `appwidget.graceperiod.GracePeriodSmallProvider` / `…MediumProvider` | `app_widget_grace_period_small` / `_medium` | None (`resizeMode="none"`) |
+| mini (old) | 3x1 / 4x1 | — | `widget.core.LauncherWidgetPro4x1`, `widget.full.AppWidgetFull3x1` | `app_widget_mini` | `widget.WidgetSettingAct` |
 
-证据：`AndroidManifest.xml` 的 `<receiver>` 段、`res/xml/app_widget_*_info*.xml`、`res/layout/app_widget_*.xml`。另有 `AppWidgetClickReceiverAct`（点击跳转中转，`exported="true"`）；各 widget 支持 `qianji://com.mutangtech.qianji/appwidget/<形态>` 编辑深链（见 `appwidget/b.java` 常量，如 `MIUI_WIDGET_EDIT_SCHEMA_Hotmap_2x2`）。所有带配置的小组件都声明 `android:widgetFeatures="reconfigurable"`；刷新间隔取自 `@integer/app_widget_refresh_interval`（免息期为固定 1800000ms = 30 分钟，mini 为 7200000ms = 2 小时）。
+Evidence: the `<receiver>` section of `AndroidManifest.xml`, `res/xml/app_widget_*_info*.xml`, `res/layout/app_widget_*.xml`. There is also `AppWidgetClickReceiverAct` (a click-navigation relay, `exported="true"`); each widget supports a `qianji://com.mutangtech.qianji/appwidget/<form>` edit deep link (see the constants in `appwidget/b.java`, e.g. `MIUI_WIDGET_EDIT_SCHEMA_Hotmap_2x2`). All widgets with configuration declare `android:widgetFeatures="reconfigurable"`; the refresh interval is taken from `@integer/app_widget_refresh_interval` (fixed at 1800000ms = 30 minutes for grace period, 7200000ms = 2 hours for mini).
 
-### 2.6 其他
+### 2.6 Other
 
-- **反馈系统** — 列表 `ui.feedback.home.FeedbackListActivity`（`act_feedback_list`）、提交 `ui.feedback.submit.FeedbackSubmitActivity`（964 行，`act_feedback_submit`）、详情 `ui.feedback.detail.FeedbackDetailActivity`（1181 行，`act_feedback_detail`）；条目 Fragment `ui/feedback/home/a.java`（`extends androidx.fragment.app.Fragment`）。
-- **深链接** — `deeplink.AndroidAppLinkActivity`（`https://qianjiapp.com/open`、`qianji://qianji.app/open`、`qianji://qianji.app/appstore/iae`）与 `schema.AppSchemaAct`（`qianji://publicapi/entry?type=1` → 跳 `WidgetSettingAct`）。
-- **每日账单分享** — `share.daily.ShareBillActivity`（214 行，`act_share_bill`），通过 `ph.a.INSTANCE.shareImage(...)` 分享图片。
-- **卡片管理** — 见 2.1 `CardManageAct`；另 `title_card_manage` = **「卡片备份」**，是离线卡包（bank/cardNo/holder/images，禁止给信用卡存照），与记账账户无关，入口在设置「插件」组。
-- **年度报告** — 统计页 `year_card_entry_button` → `xj.i`（`year_card_title`），4 个 Tab（数据/保存/分享/主题），见补充文档 2.10。
-- **密码锁 / 生物识别** — `ui.permit.PermitActivity`（`act_permit`）、`ui.permit.SetPermitActivity`（`act_set_permit`）；生物识别依赖 `androidx.biometric 1.1.0` 与 `USE_BIOMETRIC`/`USE_FINGERPRINT` 权限；文案 `bio_verify_failed_title`「解锁失败」。
-- **账户体系** — `ui.user.LoginActivity`（1035 行，`act_login`）、`RegisterActivity`（`act_register`）、`FindPasswordActivity`（`act_find_password`）、`BindPhoneOrEmailAct`、`EditUserProfileActivity`（`act_edit_user_profile`）、`cancelaccount.CancelAccountAct`、`loginrecord.LoginRecordAct`、`CrackNoticeActivity`（`act_crack_notice`，非官方包提示）。
-- **会员 / 支付** — `ui.user.vip.VipInfoActivity`（619 行，`act_vip_info`）；支付方式由服务端 `VipConfig.enableAlipay` / `enableGoogle` 开关决定，选项为「使用激活码 / 支付宝支付 / 微信支付 / Google Play 购买」（`charge_by_code/alipay/weixin/play`）；激活码对话框 `ui/user/vip/pay/VipCodeDialog`（`vip_code_dialog`）；实物兑换地址 `ui.user.vip.gift.UserAddressAct`（`act_user_address`）。
-- **网页容器 / 视频** — `ui.webview.WebViewActivity`（`act_webview`）、`ui.video.VideoPlayerActivity`（564 行，`activity_video_player`）。
-- **引导** — `ui.guide.GuideHomeActivity`（`act_guide_home`）。
-- **实验特性（Lab，`sj.x` / `title_lab`＝「实验室」）** — 实际条目：同步重置（`sync_reset` 三态 idle/loading/finished，确认后重建同步）、地区切换（中国/海外 `location_china/overseas`）、未同步列表（`yj.h`）、错误日志（`uj.b`）、崩溃日志（`tj.c`）、用户日志（`wj.d`）、图片上传日志（`vj.b`）、自动记账接口调试（`od.v`）、「新图片上传」开关、升级提醒开关，以及 `weekly_chart_view_*`（首页本周汇总）、`stat_sequential_switch_title` 等实验开关。
+- **Feedback system** — list `ui.feedback.home.FeedbackListActivity` (`act_feedback_list`), submit `ui.feedback.submit.FeedbackSubmitActivity` (964 lines, `act_feedback_submit`), details `ui.feedback.detail.FeedbackDetailActivity` (1181 lines, `act_feedback_detail`); entry Fragment `ui/feedback/home/a.java` (`extends androidx.fragment.app.Fragment`).
+- **Deep links** — `deeplink.AndroidAppLinkActivity` (`https://qianjiapp.com/open`, `qianji://qianji.app/open`, `qianji://qianji.app/appstore/iae`) and `schema.AppSchemaAct` (`qianji://publicapi/entry?type=1` → jumps to `WidgetSettingAct`).
+- **Daily bill sharing** — `share.daily.ShareBillActivity` (214 lines, `act_share_bill`), sharing images via `ph.a.INSTANCE.shareImage(...)`.
+- **Card management** — see section 2.1 `CardManageAct`; also `title_card_manage` = **"Card backup"**, an offline card wallet (bank/cardNo/holder/images; storing photos of credit cards is prohibited), unrelated to bookkeeping accounts, with the entry in the settings "Plugins" group.
+- **Annual report** — statistics page `year_card_entry_button` → `xj.i` (`year_card_title`), 4 tabs (data/save/share/theme), see supplementary document 2.10.
+- **Password lock / biometrics** — `ui.permit.PermitActivity` (`act_permit`), `ui.permit.SetPermitActivity` (`act_set_permit`); biometrics depend on `androidx.biometric 1.1.0` and the `USE_BIOMETRIC`/`USE_FINGERPRINT` permissions; text `bio_verify_failed_title` "Unlock failed".
+- **Account system** — `ui.user.LoginActivity` (1035 lines, `act_login`), `RegisterActivity` (`act_register`), `FindPasswordActivity` (`act_find_password`), `BindPhoneOrEmailAct`, `EditUserProfileActivity` (`act_edit_user_profile`), `cancelaccount.CancelAccountAct`, `loginrecord.LoginRecordAct`, `CrackNoticeActivity` (`act_crack_notice`, unofficial-build notice).
+- **Membership / payment** — `ui.user.vip.VipInfoActivity` (619 lines, `act_vip_info`); payment methods are determined by the server-side `VipConfig.enableAlipay` / `enableGoogle` switches, with options "Use activation code / Alipay payment / WeChat payment / Google Play purchase" (`charge_by_code/alipay/weixin/play`); activation code dialog `ui/user/vip/pay/VipCodeDialog` (`vip_code_dialog`); physical gift address `ui.user.vip.gift.UserAddressAct` (`act_user_address`). **This version does not integrate Play Billing**: across all 35,480 smali files there are zero hits for `com/android/billingclient`.
+- **Actual membership benefits list (10 items)** — recovered from the smali of `fk.c.H` (`VipItem` row binding): `repeat_task` recurring bookkeeping, `advance_export` advanced export, `cross_platforms` cross-platform, `card_image` card photos, `instalment` installments, `themes` themes, `multibook` multiple books, `auto_record` auto-recording, `budget` budget, `sharebook` book sharing, `asset_record` balance sheet.
+- **Web container / video** — `ui.webview.WebViewActivity` (`act_webview`), `ui.video.VideoPlayerActivity` (564 lines, `activity_video_player`).
+- **Guide** — `ui.guide.GuideHomeActivity` (`act_guide_home`).
+- **Experimental features (Lab, `sj.x` / `title_lab` = "Lab")** — actual entries: sync reset (`sync_reset` three states idle/loading/finished, rebuilding sync after confirmation), region switch (China/overseas `location_china/overseas`), unsynced list (`yj.h`), error log (`uj.b`), crash log (`tj.c`), user log (`wj.d`), image upload log (`vj.b`), auto-recording API debugging (`od.v`), "new image upload" toggle, upgrade reminder toggle, as well as experimental switches such as `weekly_chart_view_*` (home this-week summary) and `stat_sequential_switch_title`.
 
 ---
 
-## 3. UI 界面清单
+## 3. UI Screen Inventory
 
-> 布局名均来自 `apktool_out/res/layout/`。类路径前缀 `com.mutangtech.qianji.` 已省略。
-> 「关键控件」只列代码/布局中实际出现过的 id 或字符串。
+> Layout names all come from `apktool_out/res/layout/`. The class path prefix `com.mutangtech.qianji.` is omitted.
+> "Key controls" lists only ids or strings that actually appear in the code/layouts.
 
-### 3.1 主框架
+### 3.1 Main Framework
 
-| 界面名称 | Activity/Fragment 类 | 布局文件 | 关键控件 / 交互 | 证据来源 |
+| Screen name | Activity/Fragment class | Layout file | Key controls / interactions | Evidence source |
 |---|---|---|---|---|
-| 主界面（账单 Tab） | `ud.o`（`extends sa.a`，`MainActivity` 的 ViewPager 第 0 页） | `frag_main_bill` | `main_recyclerview`、`main_fab_add`（FAB，长按可切收入）、`main_toolbar_current_month`、`batch_operation_container`、`tips_layout_main_asset_viewstub`、`action_calendar`、`action_month_statistics`、`action_asset_manage` | `ui/main/MainActivity.java`；`ud/o.java`；`lj/i.java` |
-| 主界面（资产 Tab，可选） | `yb.h`（`extends wh.c`） | （`yh` 系列，见 `yb/h.java` 字段 `f35708e1`） | `SwipeRefreshLayout`、`PtrRecyclerView`、`ProgressButton`、FAB；条目点击进 `AssetDetailAct` / `AssetTrendAct` | `lj/i.java`（`i10==1` 时建 `yb.h`）、`yb/h.java` |
-| 侧滑抽屉导航 | `ui.maindrawer.MainDrawerLayout` | `frag_main_drawer` → `layout_main_drawer` | `user_center_multi_book`、`user_center_budget`、`user_center_baoxiao`、`user_center_installment`、`main_drawer_saving_plan`、`user_center_search`、`user_center_sync_layout`、`user_center_feedback`、`user_center_settings`、`user_center_bank` | `res/layout/layout_main_drawer.xml` |
+| Main screen (Bills tab) | `ud.o` (`extends sa.a`, page 0 of `MainActivity`'s ViewPager) | `frag_main_bill` | `main_recyclerview`, `main_fab_add` (FAB; long-press toggles income), `main_toolbar_current_month`, `batch_operation_container`, `tips_layout_main_asset_viewstub`, `action_calendar`, `action_month_statistics`, `action_asset_manage` | `ui/main/MainActivity.java`; `ud/o.java`; `lj/i.java` |
+| Main screen (Assets tab, optional) | `yb.h` (`extends wh.c`) | (`yh` series, see the field `f35708e1` in `yb/h.java`) | `SwipeRefreshLayout`, `PtrRecyclerView`, `ProgressButton`, FAB; tapping an entry opens `AssetDetailAct` / `AssetTrendAct` | `lj/i.java` (creates `yb.h` when `i10==1`), `yb/h.java` |
+| Sliding drawer navigation | `ui.maindrawer.MainDrawerLayout` | `frag_main_drawer` → `layout_main_drawer` | `user_center_multi_book`, `user_center_budget`, `user_center_baoxiao`, `user_center_installment`, `main_drawer_saving_plan`, `user_center_search`, `user_center_sync_layout`, `user_center_feedback`, `user_center_settings`, `user_center_bank` | `res/layout/layout_main_drawer.xml` |
 
-> 注：`MainActivity` 用 `SlideMenuLayout` + `ViewPager`，**不是** BottomNavigationView；`lj.i` 的 `getCount()` 由 `ue.c.isAssetOpened()` 决定为 2 或 1。
+> Note: `MainActivity` uses `SlideMenuLayout` + `ViewPager`, **not** BottomNavigationView; `lj.i`'s `getCount()` is determined by `ue.c.isAssetOpened()` as either 2 or 1.
 
-### 3.2 记账与账单
+### 3.2 Bookkeeping and Bills
 
-| 界面名称 | Activity/Fragment 类 | 布局文件 | 关键控件 / 交互 | 证据来源 |
+| Screen name | Activity/Fragment class | Layout file | Key controls / interactions | Evidence source |
 |---|---|---|---|---|
-| 记一笔（新增/编辑账单） | `bill.add.AddBillActivity` | `act_add_bill`、`switcher_add_bill_slide_button_textview` | 数字键盘、分类选择、账户选择、日期选择、标签、备注、图片 | `AddBillActivity.java:2465 行` |
-| 外部调用记账 | `bill.auto.AddBillIntentAct` | `act_auto_intent` | 主题 `MyTheme.AutoIntent_Dark`；深链 `qianji://publicapi/addbill` | manifest |
-| 账单搜索 | `bill.search.SearchActivity` | `act_search`、`listitem_search_header` | 搜索框 + 结果分组 | `SearchActivity.java` |
-| 批量修改 | `ui.bill.batch.BillBatchModifyActivity` | `activity_bill_batch_modify`、`tag_list_item_normal` | 批量改分类/账户/日期/标签 | 同名类 |
-| 批量删除 | `ui.bill.batch.BillBatchDeleteActivity` | `activity_bill_batch_delete` | 确认删除 | 同名类 |
-| 账单图片墙 | `bill.imagegallery.BillImageGalleryActivity` | `act_bill_image_gallery` | 网格、`bill_image_gallery_subtitle`（共 N 张） | 同名类 |
-| 账单图片预览 | `bill.imagegallery.BillImagePreviewActivity` | `act_bill_image_preview` | 缩放、翻页、`BillImageZoomView` | 同名类 |
-| 图片通用预览 | `ui.imagepreview.ImagePreviewActivity` | `act_image_preview` | 单图全屏 | manifest |
-| 图片裁剪 | `ui.base.view.image.crop.CropImageActivity` | `act_crop_image` | 手势裁剪框 | manifest |
-| 报销管理 | `bill.baoxiao.BaoxiaoManageAct` | （`baoxiao_*`，见 `BxPresenterImpl`） | 按报销包分组，`baoxiao_group_subtitle`（共 N 笔，总计 X） | 同名类 |
-| 日报分享 | `share.daily.ShareBillActivity` | `act_share_bill` | 生成图片分享 | 同名类 |
-| 账单详情弹层（BottomSheet） | `sd.o.a`（`BillPreviewPresenter` 系） | — | tag `bill_list_sheet_by_flag` | `SingleStatAct.java:93,129` |
-| 分类统计列表 BottomSheet | `tg/e` | `bottom_sheet_cate_stat_list` | `cate_stat_sheet_pie_chart_mp` | `tg/e.java:166` |
+| Record (add/edit bill) | `bill.add.AddBillActivity` | `act_add_bill`, `switcher_add_bill_slide_button_textview` | Numeric keypad, category selection, account selection, date selection, tags, notes, images | `AddBillActivity.java:2465 lines` |
+| External-invocation recording | `bill.auto.AddBillIntentAct` | `act_auto_intent` | Theme `MyTheme.AutoIntent_Dark`; deep link `qianji://publicapi/addbill` | manifest |
+| Bill search | `bill.search.SearchActivity` | `act_search`, `listitem_search_header` | Search box + grouped results | `SearchActivity.java` |
+| Batch modify | `ui.bill.batch.BillBatchModifyActivity` | `activity_bill_batch_modify`, `tag_list_item_normal` | Batch change category/account/date/tags | Same-named class |
+| Batch delete | `ui.bill.batch.BillBatchDeleteActivity` | `activity_bill_batch_delete` | Confirm deletion | Same-named class |
+| Bill image wall | `bill.imagegallery.BillImageGalleryActivity` | `act_bill_image_gallery` | Grid, `bill_image_gallery_subtitle` (N images total) | Same-named class |
+| Bill image preview | `bill.imagegallery.BillImagePreviewActivity` | `act_bill_image_preview` | Zoom, paging, `BillImageZoomView` | Same-named class |
+| Generic image preview | `ui.imagepreview.ImagePreviewActivity` | `act_image_preview` | Single-image full screen | manifest |
+| Image cropping | `ui.base.view.image.crop.CropImageActivity` | `act_crop_image` | Gesture crop box | manifest |
+| Reimbursement management | `bill.baoxiao.BaoxiaoManageAct` | (`baoxiao_*`, see `BxPresenterImpl`) | Grouped by reimbursement package, `baoxiao_group_subtitle` (N entries, total X) | Same-named class |
+| Daily report sharing | `share.daily.ShareBillActivity` | `act_share_bill` | Generate an image to share | Same-named class |
+| Bill details sheet (BottomSheet) | `sd.o.a` (`BillPreviewPresenter` family) | — | tag `bill_list_sheet_by_flag` | `SingleStatAct.java:93,129` |
+| Category statistics list BottomSheet | `tg/e` | `bottom_sheet_cate_stat_list` | `cate_stat_sheet_pie_chart_mp` | `tg/e.java:166` |
 
-### 3.3 统计
+### 3.3 Statistics
 
-| 界面名称 | Activity/Fragment 类 | 布局文件 | 关键控件 / 交互 | 证据来源 |
+| Screen name | Activity/Fragment class | Layout file | Key controls / interactions | Evidence source |
 |---|---|---|---|---|
-| 统计（月/年） | `statistics.bill.ui.StatisticsActivity` → `vg.q` | `act_statistics` / `frag_bill_statistics` | `month_statistics_recyclerview`、`month_year_switch`、`date_quick_switch_left/center/right`、`stat_filter_drawer`、`action_filter`、`action_currency` | `StatisticsActivity.java`、`vg/q.java` |
-| 统计预览卡片区 | `vg.q` 的 header | `header_month_statistics` | `preview_item_rv`（`xg.w` 三列网格）、`year_card_entry_button`、`include_char_view_month`、`listitem_member_statictics_header` | `header_month_statistics.xml` |
-| 单分类/标签统计 | `statistics.singlestat.SingleStatAct` | `act_single_stat`、`listitem_category_stat_header` | `category_stat_header_rv`（3 列指标）、`category_stat_bar_chart`、`stub_category_stat_header_pie`、`category_switch_button`、`single_stat_bar_switch_button` | `SingleStatAct.java` |
-| 统计全屏 | `statistics.fullscreen.StatFullScreenPreviewAct` | `act_stat_fullscreen` | `static_mp_chart_bar`、`static_mp_chart_line`、`preview_btn_mode`（柱/线切换）、`chat_view_month_switch_button`、`chat_view_year_switch_button` | 同名类 |
-| 日历总览 | `ui.calendar.CalendarHubPage` | `act_calendar_hub` | `haiBin CalendarView`、`PtrRecyclerView`、两个 FAB、`ChooseMonthDialog`、模式 `calendar_hub_mode`（0 默认/1 余额/2 支出/3 收入） | `CalendarHubPage.java` |
-| 资产趋势 | `assetrecord.trend.AssetTrendAct` | `act_asset_trend`、`listitem_asset_trend_chart` | `asset_trend_chart_switch`（3 段：剩余/总资产/总负债）、`asset_trend_chart_line`、`include_asset_trend_filter_panel` | 同名类 |
-| 资产流水表 | `assetrecord.assetline.AssetLineAct` | `act_asset_line`、`listitem_asset_line_header` | `include_asset_line_action_panel` | 同名类 |
-| 资产负债表 | `assetrecord.balancesheet.BalanceSheetDetailAct` | `act_balance_sheet_detail`、`listitem_balance_sheet_detail_*` | 分组账目，`asset_line_stat_end_title` | 同名类 |
-| 资产对账/平账 | `asset.diff.AssetDiffAct` | `frag_asset_diff` | 差异列表 | 同名类 |
-| 资产记录引导 | `assetrecord.guide.AssetRecordGuideAct` | `act_asset_record_guide` | 说明页 | 同名类 |
-| 预算 | `budget.BudgetManageAct` + `budget/b.java`、`budget/c.java` | `act_budget_manage`、`listitem_budget_category`、`listitem_budget_chart`、`listitem_budget_full` | `budget_chart_compare`、`budget_chart_average`、`budget_action_copy_rules`、`budget_action_copy_other` | 同名类 |
+| Statistics (month/year) | `statistics.bill.ui.StatisticsActivity` → `vg.q` | `act_statistics` / `frag_bill_statistics` | `month_statistics_recyclerview`, `month_year_switch`, `date_quick_switch_left/center/right`, `stat_filter_drawer`, `action_filter`, `action_currency` | `StatisticsActivity.java`, `vg/q.java` |
+| Statistics preview card area | `vg.q`'s header | `header_month_statistics` | `preview_item_rv` (`xg.w` three-column grid), `year_card_entry_button`, `include_char_view_month`, `listitem_member_statictics_header` | `header_month_statistics.xml` |
+| Single-category/tag statistics | `statistics.singlestat.SingleStatAct` | `act_single_stat`, `listitem_category_stat_header` | `category_stat_header_rv` (three-column metrics), `category_stat_bar_chart`, `stub_category_stat_header_pie`, `category_switch_button`, `single_stat_bar_switch_button` | `SingleStatAct.java` |
+| Full-screen statistics | `statistics.fullscreen.StatFullScreenPreviewAct` | `act_stat_fullscreen` | `static_mp_chart_bar`, `static_mp_chart_line`, `preview_btn_mode` (bar/line toggle), `chat_view_month_switch_button`, `chat_view_year_switch_button` | Same-named class |
+| Calendar overview | `ui.calendar.CalendarHubPage` | `act_calendar_hub` | `haiBin CalendarView`, `PtrRecyclerView`, two FABs, `ChooseMonthDialog`, mode `calendar_hub_mode` (0 default / 1 balance / 2 expense / 3 income) | `CalendarHubPage.java` |
+| Asset trend | `assetrecord.trend.AssetTrendAct` | `act_asset_trend`, `listitem_asset_trend_chart` | `asset_trend_chart_switch` (3 segments: remaining/total assets/total liabilities), `asset_trend_chart_line`, `include_asset_trend_filter_panel` | Same-named class |
+| Asset ledger table | `assetrecord.assetline.AssetLineAct` | `act_asset_line`, `listitem_asset_line_header` | `include_asset_line_action_panel` | Same-named class |
+| Balance sheet | `assetrecord.balancesheet.BalanceSheetDetailAct` | `act_balance_sheet_detail`, `listitem_balance_sheet_detail_*` | Grouped accounts, `asset_line_stat_end_title` | Same-named class |
+| Asset reconciliation / balancing | `asset.diff.AssetDiffAct` | `frag_asset_diff` | Difference list | Same-named class |
+| Asset record guide | `assetrecord.guide.AssetRecordGuideAct` | `act_asset_record_guide` | Explanatory page | Same-named class |
+| Budget | `budget.BudgetManageAct` + `budget/b.java`, `budget/c.java` | `act_budget_manage`, `listitem_budget_category`, `listitem_budget_chart`, `listitem_budget_full` | `budget_chart_compare`, `budget_chart_average`, `budget_action_copy_rules`, `budget_action_copy_other` | Same-named class |
 
-### 3.4 资产、账本、卡片
+### 3.4 Assets, Books, Cards
 
-| 界面名称 | Activity/Fragment 类 | 布局文件 | 关键控件 / 交互 | 证据来源 |
+| Screen name | Activity/Fragment class | Layout file | Key controls / interactions | Evidence source |
 |---|---|---|---|---|
-| 资产提交（新增/编辑） | `asset.submit.mvp.SubmitAssetActivity` | `act_asset_submit`、`include_submit_asset_common`、`include_submit_asset_loan` | 按资产类型切换表单 | 同名类 |
-| 资产类型选择 | `asset.submit.mvp.AssetTypeSheet` | `bottom_sheet_asset_type` | BottomSheet | 同名类 |
-| 资产详情 | `asset.detail.AssetDetailAct` | `act_asset_detail`、`frag_asset_detail_loan`、`listitem_asset_detail_loan_header` | 余额、流水、借贷明细 | 同名类 |
-| 借贷收付款 | `asset.loanpay.LoanPayAct` | `act_loan_pay` | `loan_pay_book_layout`、`loan_pay_account_layout`、`loan_pay_date_layout` | 同名类 |
-| 资产排序 | `asset.sort.AssetSortPage` | `asset_sort_page` | 拖拽排序 | 同名类 |
-| 资产分组管理 | `assetgroup.manage.AssetGroupManageAct` | `asset_group_manage_act`、`asset_group_list_item`、`listitem_asset_for_asset_group` | — | 同名类 |
-| 资产分组排序 | `assetgroup.sort.AssetGroupSortPage` | `asset_group_sort_page` | — | 同名类 |
-| 账本管理 | `book.manager.BookManageAct` | `act_book_manage`、`listitem_book`、`listitem_book_search` | 账本列表 + 搜索 | 同名类 |
-| 账本新建/编辑 | `book.submit.BookSubmitAct` | `act_book_submit` | 账本类型/封面/权限 | 同名类 |
-| 账本详情 | `book.detail.BookDetailAct` | `act_book_detail`、`listitem_book_detail_header`、`listitem_book_member` | 成员与邀请 | 同名类 |
-| 账本删除 | `book.detail.BookDeleteAct` | `act_delete_book` | 二次确认 | 同名类 |
-| 加入账本 | `book.join.JoinBookAct` | `act_join_book` | 邀请码输入 | 同名类 |
-| 账本合并 | `ee.j` + `book.merge.MergeBookStepperView` | `merge_book_stepper` | 分步向导 | `sj/c.java` |
-| 信用卡管理 | `ui.card.manage.CardManageAct` | `card_manage_act`、`listitem_card_group` | 卡片分组/账单日 | 同名类 |
-| 卡片编辑 | `ui.card.submit.CardSubmitActivity` | `card_add_act` | — | 同名类 |
-| 分期列表 | `repeat.installment.list.InstallmentListPresenterImpl` | — | — | 同名类 |
-| 分期详情 | `wf.f` | — | — | `sj/c.java` |
-| 周期记账主页 | `repeat.RepeatHomeAct` | `act_repeat_home` | 任务列表 | 同名类 |
-| 周期任务编辑 | `repeat.repeattask.submit.RepeatTaskSubmitAct` | `repeat_task_submit_act`、`repeat_task_repeat_picker`、`view_common_time_picker` | 重复规则选择器 | 同名类 |
-| 存钱计划主页 | `savingplan.ui.home.SavingPlanHomePage` | `act_saving_plan_home` | 计划卡片列表 | 同名类 |
-| 存钱计划详情 | `savingplan.ui.detail.SavingPlanDetailAct` | `act_saving_plan_detail` | 进度、存入记录 | 同名类 |
-| 存钱计划存入 | `savingplan.ui.deposit.SavingPlanDepositAct` | `act_saving_plan_deposit` | 金额输入 | 同名类 |
-| 新建存钱计划（3 种） | `SubmitCustomSavingPlanAct` / `SubmitIncreaseSavingPlanAct` / `SubmitFixedAmountSavingPlanAct` | `include_saving_plan_submit_custom` / `_increase` / `_fixed_amount` | — | 同名类 |
-| 存钱计划排序 | `savingplan.ui.sort.SavingPlanSortPage` | `saving_plan_sort_page` | — | 同名类 |
+| Asset submit (add/edit) | `asset.submit.mvp.SubmitAssetActivity` | `act_asset_submit`, `include_submit_asset_common`, `include_submit_asset_loan` | Switch forms by asset type | Same-named class |
+| Asset type selection | `asset.submit.mvp.AssetTypeSheet` | `bottom_sheet_asset_type` | BottomSheet | Same-named class |
+| Asset details | `asset.detail.AssetDetailAct` | `act_asset_detail`, `frag_asset_detail_loan`, `listitem_asset_detail_loan_header` | Balance, ledger, loan details | Same-named class |
+| Loan payment/receipt | `asset.loanpay.LoanPayAct` | `act_loan_pay` | `loan_pay_book_layout`, `loan_pay_account_layout`, `loan_pay_date_layout` | Same-named class |
+| Asset sorting | `asset.sort.AssetSortPage` | `asset_sort_page` | Drag sorting | Same-named class |
+| Asset group management | `assetgroup.manage.AssetGroupManageAct` | `asset_group_manage_act`, `asset_group_list_item`, `listitem_asset_for_asset_group` | — | Same-named class |
+| Asset group sorting | `assetgroup.sort.AssetGroupSortPage` | `asset_group_sort_page` | — | Same-named class |
+| Book management | `book.manager.BookManageAct` | `act_book_manage`, `listitem_book`, `listitem_book_search` | Book list + search | Same-named class |
+| Book create/edit | `book.submit.BookSubmitAct` | `act_book_submit` | Book type/cover/permissions | Same-named class |
+| Book details | `book.detail.BookDetailAct` | `act_book_detail`, `listitem_book_detail_header`, `listitem_book_member` | Members and invitations | Same-named class |
+| Book deletion | `book.detail.BookDeleteAct` | `act_delete_book` | Second confirmation | Same-named class |
+| Join book | `book.join.JoinBookAct` | `act_join_book` | Invitation code input | Same-named class |
+| Book merge | `ee.j` + `book.merge.MergeBookStepperView` | `merge_book_stepper` | Step-by-step wizard | `sj/c.java` |
+| Credit-card management | `ui.card.manage.CardManageAct` | `card_manage_act`, `listitem_card_group` | Card groups/statement day | Same-named class |
+| Card editing | `ui.card.submit.CardSubmitActivity` | `card_add_act` | — | Same-named class |
+| Installment list | `repeat.installment.list.InstallmentListPresenterImpl` | — | — | Same-named class |
+| Installment details | `wf.f` | — | — | `sj/c.java` |
+| Recurring bookkeeping home | `repeat.RepeatHomeAct` | `act_repeat_home` | Task list | Same-named class |
+| Recurring task editing | `repeat.repeattask.submit.RepeatTaskSubmitAct` | `repeat_task_submit_act`, `repeat_task_repeat_picker`, `view_common_time_picker` | Repeat rule selector | Same-named class |
+| Saving plan home | `savingplan.ui.home.SavingPlanHomePage` | `act_saving_plan_home` | Plan card list | Same-named class |
+| Saving plan details | `savingplan.ui.detail.SavingPlanDetailAct` | `act_saving_plan_detail` | Progress, deposit records | Same-named class |
+| Saving plan deposit | `savingplan.ui.deposit.SavingPlanDepositAct` | `act_saving_plan_deposit` | Amount input | Same-named class |
+| Create saving plan (3 types) | `SubmitCustomSavingPlanAct` / `SubmitIncreaseSavingPlanAct` / `SubmitFixedAmountSavingPlanAct` | `include_saving_plan_submit_custom` / `_increase` / `_fixed_amount` | — | Same-named class |
+| Saving plan sorting | `savingplan.ui.sort.SavingPlanSortPage` | `saving_plan_sort_page` | — | Same-named class |
 
-### 3.5 分类、标签、货币、主题
+### 3.5 Categories, Tags, Currency, Themes
 
-| 界面名称 | Activity/Fragment 类 | 布局文件 | 关键控件 / 交互 | 证据来源 |
+| Screen name | Activity/Fragment class | Layout file | Key controls / interactions | Evidence source |
 |---|---|---|---|---|
-| 分类管理 | `ui.category.manage.CategoryManageActivity` | `act_category_manage` | 一级/二级分类、拖拽 | 同名类 |
-| 分类编辑 | `ui.category.submit.SubmitCateAct` → `ui/category/submit/w.java` | `frag_category_submit` | 名称、图标、颜色 | 同名类 |
-| 图标选择 | `ui/category/submit/c.java` | `listitem_cate_icon`、`listitem_cate_icon_group` | 图标网格 | 同名类 |
-| 图标颜色模式 | `ui/category/submit/h.java` | `dialog_category_icon_mode` | 对话框 | 同名类 |
-| 标签管理 | `tag.manage.TagsManageAct` | `act_tags_manage` | 标签分组 | 同名类 |
-| 标签排序 / 分组排序 | `lh.k0` / `lh.r` | — | — | `sj/c.java` |
-| 货币管理 | `currency.manage.CurrencyManageAct` | `act_currency_manage` | 币种列表、汇率 | 同名类 |
-| 主题选择 | `theme.ThemesActivity` | `act_themes` | 主题网格 + 自动深色 | 同名类 |
+| Category management | `ui.category.manage.CategoryManageActivity` | `act_category_manage` | Level 1/level 2 categories, drag | Same-named class |
+| Category editing | `ui.category.submit.SubmitCateAct` → `ui/category/submit/w.java` | `frag_category_submit` | Name, icon, color | Same-named class |
+| Icon selection | `ui/category/submit/c.java` | `listitem_cate_icon`, `listitem_cate_icon_group` | Icon grid | Same-named class |
+| Icon color mode | `ui/category/submit/h.java` | `dialog_category_icon_mode` | Dialog | Same-named class |
+| Tag management | `tag.manage.TagsManageAct` | `act_tags_manage` | Tag groups | Same-named class |
+| Tag sorting / group sorting | `lh.k0` / `lh.r` | — | — | `sj/c.java` |
+| Currency management | `currency.manage.CurrencyManageAct` | `act_currency_manage` | Currency list, FX rates | Same-named class |
+| Theme selection | `theme.ThemesActivity` | `act_themes` | Theme grid + auto dark | Same-named class |
 
-### 3.6 设置（`SettingsActivity` → `sj.p0`，布局 `frag_settings`）
+### 3.6 Settings (`SettingsActivity` → `sj.p0`, layout `frag_settings`)
 
-`frag_settings.xml` 由 8 个 include 组构成，逐组条目如下（`res/layout/include_setting_group_*.xml`）：
+`frag_settings.xml` is composed of 8 include groups, with entries per group as follows (`res/layout/include_setting_group_*.xml`):
 
-| 分组 | 条目（字符串名） |
+| Group | Entries (string names) |
 |---|---|
-| 主题 `include_setting_group_theme` | 头像设置 `title_headimage_setting`、主题设置 `title_theme_setting`、小组件设置 `title_widget_setting` |
-| 资产 `include_setting_group_asset` | 资产管理 `title_asset_manage`、多币种 `title_multiple_currency`、默认货币 `default_currency_title`、货币符号前缀 `title_show_currency_symbol_prefix` |
-| 账单 `include_setting_group_bill` | 账单显示样式 `bill_display_style`、记账键盘管理 `bill_keyboard_manage` |
-| 标签 `include_setting_group_tags` | 标签管理 `tag_manage_title` |
-| 数据 `include_setting_group_data` | 导出 `title_export_bill`、导入 `title_import_bill`、清空数据 `title_clear_data` |
-| 插件 `include_setting_group_plugins` | **卡片备份** `title_card_manage`、实验特性 `title_lab`（实验室）、权限 `title_permit`、语言 `language_settings_title` |
-| 个性化 `include_setting_group_gxh` | 展开二级分类、金额分隔符、快速记账、预算显示在首页、红绿配色、资产显示、震动、统计顺序切换、首页本周汇总 |
-| 关于 `include_setting_group_about` | 版本信息 `str_version_info`、隐私政策 `title_privacy`、使用指南 `title_user_guide`、备案号 `app_beian_title` |
+| Theme `include_setting_group_theme` | Avatar settings `title_headimage_setting`, theme settings `title_theme_setting`, widget settings `title_widget_setting` |
+| Assets `include_setting_group_asset` | Asset management `title_asset_manage`, multi-currency `title_multiple_currency`, default currency `default_currency_title`, currency symbol prefix `title_show_currency_symbol_prefix` |
+| Bills `include_setting_group_bill` | Bill display style `bill_display_style`, bookkeeping keyboard management `bill_keyboard_manage` |
+| Tags `include_setting_group_tags` | Tag management `tag_manage_title` |
+| Data `include_setting_group_data` | Export `title_export_bill`, import `title_import_bill`, clear data `title_clear_data` |
+| Plugins `include_setting_group_plugins` | **Card backup** `title_card_manage`, experimental features `title_lab` (Lab), permissions `title_permit`, language `language_settings_title` |
+| Personalization `include_setting_group_gxh` | Expand second-level categories, amount separator, quick record, show budget on home, red-green color scheme, show assets, vibration, statistics order toggle, home this-week summary |
+| About `include_setting_group_about` | Version info `str_version_info`, privacy policy `title_privacy`, user guide `title_user_guide`, registration number `app_beian_title` |
 
-另有独立入口：自动记账 `auto_record_entry`（含 `auto_record_status`）、跨平台 `viewstub_cross_platform`、社交平台 `viewstub_include_social_platforms`、设备信息 `setting_device_info`。
+There are also separate entries: auto-record `auto_record_entry` (including `auto_record_status`), cross-platform `viewstub_cross_platform`, social platforms `viewstub_include_social_platforms`, device info `setting_device_info`.
 
-**设置二级页（由 `sj.c` 的 `Map<R.string, Fragment>` 决定）共 28 项**：导出 `ve.z`、Lab `sj.x`、删除分类 `ti.i`、导入 `bf.f`、导入管理 `df.i`、隐藏资产 `hc.j`、清空数据 `xi.g`、自动记账调试 `od.v`、周期任务账单 `dg.a`、分期提交 `ag.f0`、分期详情 `wf.f`、报销包 `qd.b`、导入包 `af.b`、退款 `wd.m`、全平台 `yi.e`、年度卡片 `xj.i`、未同步 `yj.h`、错误日志 `uj.b`、用户日志 `wj.d`、图片上传日志 `vj.b`、合并账本 `ee.j`、标签分组排序 `lh.r`、标签排序 `lh.k0`、分期提前还款 `zf.n`、崩溃日志 `tj.c`、账单显示样式 `ji.d`、记账键盘 `ii.i`、资产管理 `sh.g`（完整列表见 `sj/c.java:9-35`）。
+**Settings secondary pages (determined by `sj.c`'s `Map<R.string, Fragment>`) total 28**: export `ve.z`, Lab `sj.x`, delete category `ti.i`, import `bf.f`, import management `df.i`, hidden assets `hc.j`, clear data `xi.g`, auto-recording debugging `od.v`, recurring task bills `dg.a`, installment submit `ag.f0`, installment details `wf.f`, reimbursement package `qd.b`, import package `af.b`, refund `wd.m`, all platforms `yi.e`, year card `xj.i`, unsynced `yj.h`, error log `uj.b`, user log `wj.d`, image upload log `vj.b`, merge books `ee.j`, tag group sorting `lh.r`, tag sorting `lh.k0`, installment early repayment `zf.n`, crash log `tj.c`, bill display style `ji.d`, bookkeeping keyboard `ii.i`, asset management `sh.g` (full list in `sj/c.java:9-35`).
 
-### 3.7 自动记账
+### 3.7 Auto-Recording
 
-| 界面名称 | Activity/Fragment 类 | 布局文件 | 关键控件 / 交互 | 证据来源 |
+| Screen name | Activity/Fragment class | Layout file | Key controls / interactions | Evidence source |
 |---|---|---|---|---|
-| 自动记账主页 | `auto.QianjiAutoHomeActivity` | `activity_qianji_auto_home`、`auto_record_support_app_list`、`dialog_qianji_auto_start_guide`、`listitem_auto_record_faq` | 开关、权益、April 权限状态、保活项 | 同名类 |
-| 自动记账设置 | `auto.AutoRecordSettingsActivity` | `activity_auto_record_settings` | 无障碍、通知、OCR 入口 | 同名类 |
-| OCR 设置 | `auto.ocr.OcrAutoRecordSettingsActivity` | `activity_ocr_auto_record_settings` | OCR 开关、试用 | 同名类 |
-| OCR 识别（分享收图） | `auto.ocr.OcrShareActivity` | `act_ocr_share` | `ocr_progress`、`ocr_status`、`ocr_error`、`ocr_action` | 同名类 |
-| 自动记账日志 | `auto.log.AutoBillLogListActivity` | `act_auto_bill_log_list`、`listitem_auto_bill_log` | 时间线列表 | 同名类 |
-| 日志详情 | `auto.log.AutoBillLogDetailActivity` | `act_auto_bill_log_detail` | 原始文本 / 解析结果 | 同名类 |
-| 悬浮确认窗 | `auto.floatview.AutoBillFloatingView`（Service 内） | 代码构造 | 确认/编辑/忽略 | 同名类 |
-| 重复账单提示 | `auto.floatview.DuplicateBillPromptView` | — | 「已存在相似账单」 | 同名类 |
-| 截图记账 | `quicksetting.ScreenshotBillActivity` | （主题 `MyTheme.ScreenshotBill`） | 前台截屏 → OCR | 同名类 |
+| Auto-recording home | `auto.QianjiAutoHomeActivity` | `activity_qianji_auto_home`, `auto_record_support_app_list`, `dialog_qianji_auto_start_guide`, `listitem_auto_record_faq` | Switch, benefits, April permission status, keep-alive items | Same-named class |
+| Auto-recording settings | `auto.AutoRecordSettingsActivity` | `activity_auto_record_settings` | Accessibility, notifications, OCR entry | Same-named class |
+| OCR settings | `auto.ocr.OcrAutoRecordSettingsActivity` | `activity_ocr_auto_record_settings` | OCR switch, trial | Same-named class |
+| OCR recognition (shared image in) | `auto.ocr.OcrShareActivity` | `act_ocr_share` | `ocr_progress`, `ocr_status`, `ocr_error`, `ocr_action` | Same-named class |
+| Auto-recording logs | `auto.log.AutoBillLogListActivity` | `act_auto_bill_log_list`, `listitem_auto_bill_log` | Timeline list | Same-named class |
+| Log details | `auto.log.AutoBillLogDetailActivity` | `act_auto_bill_log_detail` | Raw text / parse result | Same-named class |
+| Floating confirmation window | `auto.floatview.AutoBillFloatingView` (inside the Service) | Constructed in code | Confirm/edit/ignore | Same-named class |
+| Duplicate bill prompt | `auto.floatview.DuplicateBillPromptView` | — | "A similar bill already exists" | Same-named class |
+| Screenshot recording | `quicksetting.ScreenshotBillActivity` | (theme `MyTheme.ScreenshotBill`) | Foreground screenshot → OCR | Same-named class |
 
-### 3.8 账号、会员、反馈、其他
+### 3.8 Accounts, Membership, Feedback, Other
 
-| 界面名称 | Activity/Fragment 类 | 布局文件 | 关键控件 / 交互 | 证据来源 |
+| Screen name | Activity/Fragment class | Layout file | Key controls / interactions | Evidence source |
 |---|---|---|---|---|
-| 登录 | `ui.user.LoginActivity` | `act_login`、`dialog_user_account_banned` | 手机/邮箱、第三方登录 | 同名类 |
-| 注册 | `ui.user.RegisterActivity` | `act_register` | — | 同名类 |
-| 找回密码 | `ui.user.FindPasswordActivity` | `act_find_password` | — | 同名类 |
-| 绑定手机/邮箱 | `ui.user.BindPhoneOrEmailAct` | — | — | manifest |
-| 编辑资料 | `ui.user.EditUserProfileActivity` | `act_edit_user_profile` | 头像、昵称 | 同名类 |
-| 注销账号 | `ui.user.cancelaccount.CancelAccountAct` | — | — | manifest |
-| 登录记录 | `ui.user.loginrecord.LoginRecordAct` | — | — | manifest |
-| 会员中心 | `ui.user.vip.VipInfoActivity` | `act_vip_info` | 套餐、`vip_charge_sheet` | 同名类 |
-| 激活码 | `ui.user.vip.pay.VipCodeDialog` | `vip_code_dialog` | — | 同名类 |
-| 实物地址 | `ui.user.vip.gift.UserAddressAct` | `act_user_address` | — | 同名类 |
-| 非官方包提示 | `ui.user.CrackNoticeActivity` | `act_crack_notice` | 「请从应用商店安装正式版」 | 同名类 |
-| 意见反馈列表 | `ui.feedback.home.FeedbackListActivity` | `act_feedback_list` | — | 同名类 |
-| 反馈提交 | `ui.feedback.submit.FeedbackSubmitActivity` | `act_feedback_submit` | 图片、日志附件 | 同名类 |
-| 反馈详情 | `ui.feedback.detail.FeedbackDetailActivity` | `act_feedback_detail` | 对话流 | 同名类 |
-| 密码锁 | `ui.permit.PermitActivity` | `act_permit` | 数字键盘 / 生物识别 | 同名类 |
-| 设置密码 | `ui.permit.SetPermitActivity` | `act_set_permit` | — | 同名类 |
-| 引导页 | `ui.guide.GuideHomeActivity` | `act_guide_home` | — | 同名类 |
-| 网页容器 | `ui.webview.WebViewActivity` | `act_webview` | — | 同名类 |
-| 视频播放 | `ui.video.VideoPlayerActivity` | `activity_video_player` | — | 同名类 |
-| 通用 Fragment 容器 | `ui.settings.CommonFragActivity` | `act_common_frag_container` | 承载 `sj.c` 中 28 个设置二级页 | 同名类 |
-| 小组件设置 | `widget.WidgetSettingAct` | `act_launcher_widget_setting` | — | manifest |
-| 控件设置（深链入口） | `schema.AppSchemaAct` | `act_common_frag_container` | `type=1` → `WidgetSettingAct` | 同名类 |
+| Login | `ui.user.LoginActivity` | `act_login`, `dialog_user_account_banned` | Phone/email, third-party login | Same-named class |
+| Registration | `ui.user.RegisterActivity` | `act_register` | — | Same-named class |
+| Password recovery | `ui.user.FindPasswordActivity` | `act_find_password` | — | Same-named class |
+| Bind phone/email | `ui.user.BindPhoneOrEmailAct` | — | — | manifest |
+| Edit profile | `ui.user.EditUserProfileActivity` | `act_edit_user_profile` | Avatar, nickname | Same-named class |
+| Cancel account | `ui.user.cancelaccount.CancelAccountAct` | — | — | manifest |
+| Login records | `ui.user.loginrecord.LoginRecordAct` | — | — | manifest |
+| Membership center | `ui.user.vip.VipInfoActivity` | `act_vip_info` | Plans, `vip_charge_sheet` | Same-named class |
+| Activation code | `ui.user.vip.pay.VipCodeDialog` | `vip_code_dialog` | — | Same-named class |
+| Physical gift address | `ui.user.vip.gift.UserAddressAct` | `act_user_address` | — | Same-named class |
+| Unofficial-build notice | `ui.user.CrackNoticeActivity` | `act_crack_notice` | "Please install the official version from an app store" | Same-named class |
+| Feedback list | `ui.feedback.home.FeedbackListActivity` | `act_feedback_list` | — | Same-named class |
+| Feedback submit | `ui.feedback.submit.FeedbackSubmitActivity` | `act_feedback_submit` | Images, log attachments | Same-named class |
+| Feedback details | `ui.feedback.detail.FeedbackDetailActivity` | `act_feedback_detail` | Conversation thread | Same-named class |
+| Password lock | `ui.permit.PermitActivity` | `act_permit` | Numeric keypad / biometrics | Same-named class |
+| Set password | `ui.permit.SetPermitActivity` | `act_set_permit` | — | Same-named class |
+| Guide pages | `ui.guide.GuideHomeActivity` | `act_guide_home` | — | Same-named class |
+| Web container | `ui.webview.WebViewActivity` | `act_webview` | — | Same-named class |
+| Video playback | `ui.video.VideoPlayerActivity` | `activity_video_player` | — | Same-named class |
+| Generic Fragment container | `ui.settings.CommonFragActivity` | `act_common_frag_container` | Hosts the 28 settings secondary pages in `sj.c` | Same-named class |
+| Widget settings | `widget.WidgetSettingAct` | `act_launcher_widget_setting` | — | manifest |
+| Control settings (deep-link entry) | `schema.AppSchemaAct` | `act_common_frag_container` | `type=1` → `WidgetSettingAct` | Same-named class |
 
-### 3.9 Dialog / BottomSheet 汇总
+### 3.9 Dialog / BottomSheet Summary
 
-| 名称 | 类 | 布局 |
+| Name | Class | Layout |
 |---|---|---|
-| 分类统计 BottomSheet | `tg/e` | `bottom_sheet_cate_stat_list` |
-| 资产类型 BottomSheet | `asset/submit/mvp/AssetTypeSheet.java` | `bottom_sheet_asset_type` |
-| 通用列表 BottomSheet | `dataimport/home/a.java` | `bottom_sheet_choose_common_list` |
-| 周期分类 BottomSheet | `ui/category/submit/k.java` | `bottom_sheet_repeat_category` |
-| 月份选择 | `ui.choosemonth.ChooseMonthDialog` | — |
-| 会员支付方式 | `xh.e` | `title_vip_charge_sheet` |
-| 激活码 | `ui/user/vip/pay/VipCodeDialog` | `vip_code_dialog` |
-| 图标颜色模式 | `ui/category/submit/h.java` | `dialog_category_icon_mode` |
-| 账单预览弹层 | `sd.o.a` | — |
-| 重复账单提示 | `auto/floatview/DuplicateBillPromptView` | — |
-| 小组件背景选择 | 各 widget configure | `app_widget_choose_bg_sheet` |
+| Category statistics BottomSheet | `tg/e` | `bottom_sheet_cate_stat_list` |
+| Asset type BottomSheet | `asset/submit/mvp/AssetTypeSheet.java` | `bottom_sheet_asset_type` |
+| Generic list BottomSheet | `dataimport/home/a.java` | `bottom_sheet_choose_common_list` |
+| Recurring category BottomSheet | `ui/category/submit/k.java` | `bottom_sheet_repeat_category` |
+| Month selection | `ui.choosemonth.ChooseMonthDialog` | — |
+| Membership payment method | `xh.e` | `title_vip_charge_sheet` |
+| Activation code | `ui/user/vip/pay/VipCodeDialog` | `vip_code_dialog` |
+| Icon color mode | `ui/category/submit/h.java` | `dialog_category_icon_mode` |
+| Bill preview sheet | `sd.o.a` | — |
+| Duplicate bill prompt | `auto/floatview/DuplicateBillPromptView` | — |
+| Widget background selection | Each widget configure | `app_widget_choose_bg_sheet` |
 
 ---
 
-## 4. 图表（Charts）
+## 4. Charts
 
-这是本报告的核心。全应用的可视化可归为 **4 组**：① MPAndroidChart 的柱状图 / 折线图 / 饼图（绝大多数界面图表）；② Canvas 自绘热力图（桌面小组件）；③ Canvas 自绘日历热力格（日历页）；④ AndroidPlot 柱状图（仅「每日柱状图」小组件）。下文按此顺序展开，共列出 **5 个折线图位点（L1–L4，另 L6 为遗留资源）、9 个柱状图位点（B1–B9）、4 个饼图位点（P1–P4）**。
+This is the core of this report. The app's visualizations can be grouped into **4 groups**: (1) MPAndroidChart bar / line / pie charts (the vast majority of on-screen charts); (2) Canvas custom-drawn heatmaps (home-screen widgets); (3) Canvas custom-drawn calendar heat cells (calendar page); (4) AndroidPlot bar charts (only the "daily bar chart" widget). The following sections expand in this order, listing **5 line-chart sites (L1–L4, plus L6 as a legacy resource), 9 bar-chart sites (B1–B9), and 4 pie-chart sites (P1–P4)**.
 
-### 4.1 图表库与封装层
+### 4.1 Chart Libraries and Wrapper Layers
 
-| 层 | 类 | 说明 |
+| Layer | Class | Description |
 |---|---|---|
-| 图表库 A | `com.github.mikephil.charting.charts.{BarChart, LineChart, PieChart, …}` | 主图表库，全应用 UI 图表几乎都基于它 |
-| 图表库 B | `x3.b0`（AndroidPlot `XYPlot`）、`x3.y`、`u3.*`、`t3.*` | 仅小组件「每日柱状图」使用 |
-| 定制子类 | `com.mutangtech.qianji.statistics.widget.MPFixBarChart` | `extends BarChart`，覆写 `b(Canvas)` 用 try/catch 包住 Marker 绘制，避免崩溃（`MPFixBarChart.java:9-15`） |
-| 定制子类 | `com.mutangtech.qianji.statistics.widget.MPFixLineChart` | `extends LineChart`，同上；另加手势：缩放 >1.2 倍或存在高亮点时 `requestDisallowInterceptTouchEvent(true)`，防止父容器抢走手势（`MPFixLineChart.java:47-49,76-78`） |
-| 统一绘制器 | `sg.a`（726 行） | 饼图/柱状图/折线图的核心入口 |
-| 单月/单年绘制器 | `dh.c`（223 行） | `SingleStatAct` 用 |
-| 年度绘制器 | `rg.f`（436 行） | 12 个月对比 |
-| 预算绘制器 | `ie.c`、`ie.d` | 预算页 |
-| 图表宿主控制器 | `sg.h`（676 行） | 不是绘制器，而是图表容器控制器：持有 `LineChart`/`BarChart` 引用、按柱/线模式互斥显隐、装载 `Week/Year` 数据；`StatisticsActivity`（经 `vg.q`）与 `StatFullScreenPreviewAct` 共用 |
-| 自定义渲染器 | `wk.a`（`extends u5.b`，圆角柱 + 高亮） | 柱状图圆角 |
-| 自定义渲染器 | `ch.a`（`extends u5.m`，饼图小占比聚合） | `setMinPercent(2.0f)`，占比 <2% 的扇区合并 |
-| 自定义 Marker | `rg.d`（`extends l5.h`） | 气泡提示，`4 秒` 后自动 `highlightValue(null)` 消失 |
-| 数值格式化 | `zg.a/b/c/d/e/f/g` | 轴标签与金额格式化 |
-| 位图化（小组件） | `ub.g`、`vb/e` | 把图表离屏 `draw(Canvas)` 到 Bitmap |
+| Chart library A | `com.github.mikephil.charting.charts.{BarChart, LineChart, PieChart, …}` | Primary chart library; almost all on-screen UI charts are based on it |
+| Chart library B | `x3.b0` (AndroidPlot `XYPlot`), `x3.y`, `u3.*`, `t3.*` | Used only by the "daily bar chart" widget |
+| Custom subclass | `com.mutangtech.qianji.statistics.widget.MPFixBarChart` | `extends BarChart`, overriding `b(Canvas)` to wrap Marker drawing in try/catch to avoid crashes (`MPFixBarChart.java:9-15`) |
+| Custom subclass | `com.mutangtech.qianji.statistics.widget.MPFixLineChart` | `extends LineChart`, same as above; plus a gesture: when zoom >1.2x or a highlight exists, `requestDisallowInterceptTouchEvent(true)` to prevent the parent container from stealing the gesture (`MPFixLineChart.java:47-49,76-78`) |
+| Unified renderer | `sg.a` (726 lines) | Core entry point for pie/bar/line charts |
+| Single-month/single-year renderer | `dh.c` (223 lines) | Used by `SingleStatAct` |
+| Year renderer | `rg.f` (436 lines) | 12-month comparison |
+| Budget renderer | `ie.c`, `ie.d` | Budget page |
+| Chart host controller | `sg.h` (676 lines) | Not a renderer but a chart container controller: holds `LineChart`/`BarChart` references, mutually toggles bar/line mode visibility, and loads `Week/Year` data; shared by `StatisticsActivity` (via `vg.q`) and `StatFullScreenPreviewAct` |
+| Custom renderer | `wk.a` (`extends u5.b`, rounded bars + highlight) | Rounded bars for bar charts |
+| Custom renderer | `ch.a` (`extends u5.m`, small-slice aggregation for pie charts) | `setMinPercent(2.0f)`; slices below 2% are merged |
+| Custom Marker | `rg.d` (`extends l5.h`) | Bubble tooltip; automatically disappears via `highlightValue(null)` after `4 seconds` |
+| Numeric formatting | `zg.a/b/c/d/e/f/g` | Axis label and amount formatting |
+| Bitmap conversion (widgets) | `ub.g`, `vb/e` | Off-screen `draw(Canvas)` of charts into a Bitmap |
 
-### 4.2 折线图（LineChart）
+### 4.2 Line Charts (LineChart)
 
-| # | 图表用途 | 数据 | 出现界面 / 类 | 库与类 | 轴 / 手势 / 动画 |
+| # | Chart purpose | Data | Screen / class | Library and class | Axis / gestures / animation |
 |---|---|---|---|---|---|
-| L1 | **每日支出/收入趋势（月视图）** | `gVar.dayStatistics`，每点 `totalSpend()` 或 `totalIncome()`；缺失日期补 0 | 统计主页 `sg.h` → `sg.a.showDateLineChart`（`sg/a.java:443`） | `MPFixLineChart` / `LineChart` + `m5.m` 数据集 | X 轴 `xAxis.b0(true)` 居中、`U(3,true)` 每 3 天一个标签；Y 轴 `axisLeft.L(0.0f)` 从 0 起；`animateXY(600,600)`；可缩放（`setupScale`） |
-| L2 | **资产趋势（剩余/总资产/总负债）** | `kg`(netValue) 逐日 | 资产页 → `AssetTrendAct`，`listitem_asset_trend_chart`，绑定 `tc/m.java:60` | `MPFixLineChart`（`asset_trend_chart_line`，高 200dp），数据 `m5.m` | 3 段开关 `Switch3Button`（`asset_shengyu`/`total_asset`/`total_fuzhai`）；`animateXY(600,600)`；`setDrawMarkers(true)` |
-| L3 | **12 个月收支折线（年度）** | `gVar.monthStatistics`，12 点，含「结余」模式 | 统计主页切换年 → `sg.h.q` → `rg.f.showDateLineChart`（`rg/f.java:74`） | `LineChart` + `m5.l` | X 轴 `U(12,true)`（12 个标签位、强制全部显示，`l5/a.java:142-158`）、`O(true)`（`l5/a.java:125` 置 `f19381t`；该字段在 `u5/q.java:116` 被用于首/末标签贴边时做半宽偏移，功能上等同 MPAndroidChart 的 avoid-first-last-clipping；因混淆无法读到原始方法名），`rg.f.d` 输出「N月」；`lineChart.setScaleEnabled(false)`；`animateXY(600,600)` |
-| L4 | **预算：每日支出 vs 剩余预算** | 双线：`totalSpend` 与 `d10 - totalSpend` | 预算页 `budget/c.java` → `ie.d.showDailyCompareLineChart`（`ie/d.java:52`） | `LineChart` + `m5.l`（两条 `m5.m`） | 图例右上横排（`l5.e.d.RIGHT / f.TOP / HORIZONTAL`）；`xAxis.U(3,true)`；`resetScale`；Marker `ie.a`（带预算总额）；`animateXY(600,600)` |
-| L6 | **（疑似废弃）成员柱图容器** | 无 | 布局 `include_member_stat_bar_chart_view.xml` 内含 `MPFixLineChart`（id `preview_bar_chart`，高 ≥220dp） | `MPFixLineChart` | **该布局未被任何其他布局 `<include>`，`preview_bar_chart` 在全部 Java 中也无引用 —— 属未启用/遗留资源**，故不构成实际图表位点 |
+| L1 | **Daily expense/income trend (month view)** | `gVar.dayStatistics`, each point `totalSpend()` or `totalIncome()`; missing dates filled with 0 | Statistics home `sg.h` → `sg.a.showDateLineChart` (`sg/a.java:443`) | `MPFixLineChart` / `LineChart` + `m5.m` data set | X axis `xAxis.b0(true)` centered, `U(3,true)` one label every 3 days; Y axis `axisLeft.L(0.0f)` starts from 0; `animateXY(600,600)`; zoomable (`setupScale`) |
+| L2 | **Asset trend (remaining/total assets/total liabilities)** | `kg`(netValue) day by day | Assets page → `AssetTrendAct`, `listitem_asset_trend_chart`, bound by `tc/m.java:60` | `MPFixLineChart` (`asset_trend_chart_line`, height 200dp), data `m5.m` | 3-segment switch `Switch3Button` (`asset_shengyu`/`total_asset`/`total_fuzhai`); `animateXY(600,600)`; `setDrawMarkers(true)` |
+| L3 | **12-month income/expense line (year)** | `gVar.monthStatistics`, 12 points, including "balance" mode | Statistics home year toggle → `sg.h.q` → `rg.f.showDateLineChart` (`rg/f.java:74`) | `LineChart` + `m5.l` | X axis `U(12,true)` (12 label slots, forced to all display, `l5/a.java:142-158`), `O(true)` (`l5/a.java:125` sets `f19381t`; this field is used at `u5/q.java:116` to apply a half-width offset when the first/last labels hug the edge, functionally equivalent to MPAndroidChart's avoid-first-last-clipping; the original method name cannot be read due to obfuscation), `rg.f.d` outputs "Month N"; `lineChart.setScaleEnabled(false)`; `animateXY(600,600)` |
+| L4 | **Budget: daily spend vs remaining budget** | Two lines: `totalSpend` and `d10 - totalSpend` | Budget page `budget/c.java` → `ie.d.showDailyCompareLineChart` (`ie/d.java:52`) | `LineChart` + `m5.l` (two `m5.m`) | Legend horizontally arranged at top right (`l5.e.d.RIGHT / f.TOP / HORIZONTAL`); `xAxis.U(3,true)`; `resetScale`; Marker `ie.a` (with total budget); `animateXY(600,600)` |
+| L6 | **(Likely abandoned) member bar chart container** | None | Layout `include_member_stat_bar_chart_view.xml` contains `MPFixLineChart` (id `preview_bar_chart`, height ≥220dp) | `MPFixLineChart` | **This layout is not `<include>`d by any other layout, and `preview_bar_chart` has no references in any Java either — it is an unused/legacy resource**, so it does not constitute an actual chart site |
 
-> L1/L3 的「结余」分支：`i10 == -404` 时使用 `statSet.getJieYu()`，轴右侧用 `rg.f.c` 在 0 值显示 `"0.0"`（`rg/f.java:41-48`）。
+> The "balance" branch of L1/L3: when `i10 == -404`, `statSet.getJieYu()` is used, and the right side of the axis uses `rg.f.c` to display `"0.0"` at value 0 (`rg/f.java:41-48`).
 
-### 4.3 柱状图（BarChart）
+### 4.3 Bar Charts (BarChart)
 
-| # | 图表用途 | 数据 | 出现界面 / 类 | 库与类 | 轴 / 手势 / 动画 |
+| # | Chart purpose | Data | Screen / class | Library and class | Axis / gestures / animation |
 |---|---|---|---|---|---|
-| B1 | **单月每日柱状图** | `dayStatistics` 逐日 `totalSpend/totalIncome` | `SingleStatAct` → `dh.c.showMonthData`（`dh/c.java:35`）；布局 `listitem_category_stat_header` 的 `category_stat_bar_chart`（minHeight 120dp） | `MPFixBarChart` / `BarChart` + `m5.a` | `xAxis.K(iN+1.0f)` 固定范围、`T(15)` 15 个刻度、`X(new dh.c.a(map))` 自定义标签；`barChart.setScaleEnabled(false)`；`setMarker(rg.d)`；`animateXY(600,600)` |
-| B2 | **单年 12 月柱状图** | `monthStatistics`，1–12 月 | `SingleStatAct` → `dh.c.showYearData`（`dh/c.java:148`） | `BarChart` + 单一 `m5.b` | `xAxis.K(13)`、`U(14,true)`、`X(new zg.d())`（N 月）；`animateXY(600,600)` |
-| B3 | **统计主页每日/每月柱状图** | `dayStatistics` 或 `monthStatistics` | `sg.h` → `sg.a.showDailyBarChart`（`sg/a.java:301`）/ `rg.f.showYearBarChart`（`rg/f.java:187`）；布局 `include_char_view_month` 的 `static_mp_chart_bar`（minHeight 200dp） | `BarChart` + 双 `m5.b`（支出红 / 收入绿） | **分组柱**：`groupBars(0.0f, groupSpace, 0.04f)`，`getGroupSpace(0.3f, 0.04f, n)`；`setFitBars(true)`；`setRenderer(new wk.a(...))` 圆角柱；`animateXY(600,600)`；可缩放（`setupScale`） |
-| B4 | **首页「最近 N 日」迷你柱状图** | `dayStatistics`（7 或 15 天） | 首页卡片 `listitem_bill_daily_stat` → `hi/a.java:17` → `sg.a.showDailyBarChart`（重载，`sg/a.java:579`） | `MPFixBarChart`（minHeight 120dp） | 数据点 >15 时 `size = 6` 压缩标签；`i10==7/77` 时 X 轴用星期名（`jb.a.getWeekdays`）；`animateXY(600,600)` |
-| B5 | **全屏统计柱状图** | 同 B3 | `StatFullScreenPreviewAct` → `sg.h` | `MPFixBarChart`（`static_mp_chart_bar`，match_parent） | 与 B3 同，但高度铺满 |
-| B6 | **年度「月度对比」柱状图** | 12 月支出/收入/结余 | `sg.h.q`（年模式）→ `rg.f.showYearBarChart` | `BarChart` + `m5.a` | `xAxis.K(13)`（轴上限 13）、`T(12)`（12 个标签位）、`M(false)`；结余模式允许负值：`axisLeft.K(max(f10, abs(f11)))`；`groupBars(0, groupSpace, 0.01f)`；`setFitBars(true)`；`animateXY(600,600)` |
-| B7 | **预算平均柱状图** | `getSpend()` / `getTotalSpend()` | 预算页 `budget/c.java:bind` → `ie.c.showDailyAverageBudgetStat`（`ie/c.java:53`）；布局 `listitem_budget_chart` 的 `budget_chart_average`（minHeight 220dp） | `BarChart` + `m5.a` | `animateXY(600,600)` |
-| B8 | **小组件「每日柱状图」(AndroidPlot)** | 当月起每日 `totalSpend/totalIncome`，外加一条 `d10`（最大值）参考线 | `appwidget.monthbar` → `vb/e.createBarChartBitmap`（`vb/e.java:4`） | `x3.b0`(XYPlot) + `x3.r`(XYSeries) + 自定义 `vb.i`(圆角柱 Renderer) + `vb.j`(填充) | 离屏 `measure/layout` 后 `draw(new Canvas(bitmap))`；`x3.d.FIXED` 固定域 `-0.5 ~ size-0.5`；半径 16px 圆角（`setBarGroupWidth(FIXED_WIDTH, 16.0f)`）；无手势（位图） |
-| B9 | **小组件「最近 X 天」(MPAndroidChart)** | 最近 7 天 `dayStatistics` | `appwidget.latestxdays4x2` → `ub/g.createChartBitmap`（`ub/g.java:4`） | **`MPFixBarChart` 离屏渲染**：`new MPFixBarChart(context)` → `measure` → `layout` → `draw(Canvas)` | 宽 = 屏幕宽 ×0.8（≤1280），高 = 宽/4；无交互 |
+| B1 | **Single-month daily bar chart** | `dayStatistics` day by day `totalSpend/totalIncome` | `SingleStatAct` → `dh.c.showMonthData` (`dh/c.java:35`); layout `listitem_category_stat_header`'s `category_stat_bar_chart` (minHeight 120dp) | `MPFixBarChart` / `BarChart` + `m5.a` | `xAxis.K(iN+1.0f)` fixed range, `T(15)` 15 ticks, `X(new dh.c.a(map))` custom labels; `barChart.setScaleEnabled(false)`; `setMarker(rg.d)`; `animateXY(600,600)` |
+| B2 | **Single-year 12-month bar chart** | `monthStatistics`, months 1–12 | `SingleStatAct` → `dh.c.showYearData` (`dh/c.java:148`) | `BarChart` + single `m5.b` | `xAxis.K(13)`, `U(14,true)`, `X(new zg.d())` (Month N); `animateXY(600,600)` |
+| B3 | **Statistics home daily/monthly bar chart** | `dayStatistics` or `monthStatistics` | `sg.h` → `sg.a.showDailyBarChart` (`sg/a.java:301`) / `rg.f.showYearBarChart` (`rg/f.java:187`); layout `include_char_view_month`'s `static_mp_chart_bar` (minHeight 200dp) | `BarChart` + two `m5.b` (expense red / income green) | **Grouped bars**: `groupBars(0.0f, groupSpace, 0.04f)`, `getGroupSpace(0.3f, 0.04f, n)`; `setFitBars(true)`; `setRenderer(new wk.a(...))` rounded bars; `animateXY(600,600)`; zoomable (`setupScale`) |
+| B4 | **Home "recent N days" mini bar chart** | `dayStatistics` (7 or 15 days) | Home card `listitem_bill_daily_stat` → `hi/a.java:17` → `sg.a.showDailyBarChart` (overload, `sg/a.java:579`) | `MPFixBarChart` (minHeight 120dp) | When data points >15, `size = 6` compresses labels; when `i10==7/77`, X axis uses weekday names (`jb.a.getWeekdays`); `animateXY(600,600)` |
+| B5 | **Full-screen statistics bar chart** | Same as B3 | `StatFullScreenPreviewAct` → `sg.h` | `MPFixBarChart` (`static_mp_chart_bar`, match_parent) | Same as B3, but fills the height |
+| B6 | **Annual "monthly comparison" bar chart** | 12 months expense/income/balance | `sg.h.q` (year mode) → `rg.f.showYearBarChart` | `BarChart` + `m5.a` | `xAxis.K(13)` (axis upper limit 13), `T(12)` (12 label slots), `M(false)`; balance mode allows negative values: `axisLeft.K(max(f10, abs(f11)))`; `groupBars(0, groupSpace, 0.01f)`; `setFitBars(true)`; `animateXY(600,600)` |
+| B7 | **Budget average bar chart** | `getSpend()` / `getTotalSpend()` | Budget page `budget/c.java:bind` → `ie.c.showDailyAverageBudgetStat` (`ie/c.java:53`); layout `listitem_budget_chart`'s `budget_chart_average` (minHeight 220dp) | `BarChart` + `m5.a` | `animateXY(600,600)` |
+| B8 | **Widget "daily bar chart" (AndroidPlot)** | Daily `totalSpend/totalIncome` from the start of the month, plus a `d10` (maximum) reference line | `appwidget.monthbar` → `vb/e.createBarChartBitmap` (`vb/e.java:4`) | `x3.b0`(XYPlot) + `x3.r`(XYSeries) + custom `vb.i` (rounded-bar Renderer) + `vb.j` (fill) | Off-screen `measure/layout` then `draw(new Canvas(bitmap))`; `x3.d.FIXED` fixed domain `-0.5 ~ size-0.5`; 16px rounded corners (`setBarGroupWidth(FIXED_WIDTH, 16.0f)`); no gestures (bitmap) |
+| B9 | **Widget "recent X days" (MPAndroidChart)** | Last 7 days `dayStatistics` | `appwidget.latestxdays4x2` → `ub/g.createChartBitmap` (`ub/g.java:4`) | **`MPFixBarChart` off-screen rendering**: `new MPFixBarChart(context)` → `measure` → `layout` → `draw(Canvas)` | Width = screen width ×0.8 (≤1280), height = width/4; no interaction |
 
-### 4.4 饼图 / 环形图（PieChart）
+### 4.4 Pie / Donut Charts (PieChart)
 
-| # | 图表用途 | 数据 | 出现界面 / 类 | 库与类 | 细节 |
+| # | Chart purpose | Data | Screen / class | Library and class | Details |
 |---|---|---|---|---|---|
-| P1 | **单分类统计饼图** | `CategoryStat` 列表，分「支出/收入」两态；父分类用 `getSelfvalue()`，子分类用 `getValue()` | `SingleStatAct.b.q/r`（`SingleStatAct.java:363,393`）→ `sg.a.showCategoryStatSheetPieChart`（`sg/a.java:243`）；布局 `viewstub_category_stat_piechart` 的 `cate_stat_pie_chart`（高 150dp） | `PieChart` + `m5.p`(`PieDataSet`) + `ch.a` 渲染器 | `setUsePercentValues(true)`；`setDrawHoleEnabled(true)`、`setHoleColor(0)`（透明环）；`setDrawCenterText(true)`、`setCenterTextSize(10f)`、中心文案「支出占比/收入占比」（`spend_percent`/`income_percent`）；`setExtraOffsets(20,0,20,0)`；`setEntryLabelColor(-65536)` 红色、`setEntryLabelTextSize(9f)`；`setRotationAngle(0f)`；`animateXY(600,600)`；点击扇区改中心文字（`sg.a.f` 监听器） |
-| P2 | **分类统计饼图（统计主页）** | `gVar.spendCategoryStatistics` / `incomeCategoryStatistics` | `tg/j.java:70` → `sg.a.showCategoryPieChart`（`sg/a.java:275`）；布局 `listitem_category_statictics_header` 的 `preview_pie_chart_mp`（高 `@dimen/pie_chart_height`） | 同上 | 同上；占位提示 `tips_category_chart` |
-| P3 | **成员占比饼图** | `gVar.memberStats`，`eVar.getValue(i10)` | 统计主页 `bh.d`（`bh/d.java:140`）→ `sg.a.showMemberPieChart`（`sg/a.java:560`）；布局 `listitem_member_statictics_header` 的 `member_stat_pie_chart` | 同上；配色取 `jb.b.getMemberColor(i)` | `animateXY(600,600)`；有支出/收入切换 `member_switch_button` |
-| P4 | **分类统计弹层饼图** | 单个 `CategoryStat` 的 `getValue()` | `tg/e.java:166` → `sg.a.showCategoryStatSheetPieChart(..., z11=true)`；布局 `bottom_sheet_cate_stat_list` 的 `cate_stat_sheet_pie_chart_mp`（高 120dp） | 同上 | 与 P1 同参；`z11=true` 时无数据直接 `setVisibility(8)` |
+| P1 | **Single-category statistics pie chart** | `CategoryStat` list, with "expense/income" two states; parent categories use `getSelfvalue()`, child categories use `getValue()` | `SingleStatAct.b.q/r` (`SingleStatAct.java:363,393`) → `sg.a.showCategoryStatSheetPieChart` (`sg/a.java:243`); layout `viewstub_category_stat_piechart`'s `cate_stat_pie_chart` (height 150dp) | `PieChart` + `m5.p`(`PieDataSet`) + `ch.a` renderer | `setUsePercentValues(true)`; `setDrawHoleEnabled(true)`, `setHoleColor(0)` (transparent ring); `setDrawCenterText(true)`, `setCenterTextSize(10f)`, center text "Expense share/Income share" (`spend_percent`/`income_percent`); `setExtraOffsets(20,0,20,0)`; `setEntryLabelColor(-65536)` red, `setEntryLabelTextSize(9f)`; `setRotationAngle(0f)`; `animateXY(600,600)`; tapping a slice changes the center text (`sg.a.f` listener) |
+| P2 | **Category statistics pie chart (statistics home)** | `gVar.spendCategoryStatistics` / `incomeCategoryStatistics` | `tg/j.java:70` → `sg.a.showCategoryPieChart` (`sg/a.java:275`); layout `listitem_category_statictics_header`'s `preview_pie_chart_mp` (height `@dimen/pie_chart_height`) | Same as above | Same as above; placeholder hint `tips_category_chart` |
+| P3 | **Member share pie chart** | `gVar.memberStats`, `eVar.getValue(i10)` | Statistics home `bh.d` (`bh/d.java:140`) → `sg.a.showMemberPieChart` (`sg/a.java:560`); layout `listitem_member_statictics_header`'s `member_stat_pie_chart` | Same as above; colors from `jb.b.getMemberColor(i)` | `animateXY(600,600)`; has expense/income toggle `member_switch_button` |
+| P4 | **Category statistics sheet pie chart** | A single `CategoryStat`'s `getValue()` | `tg/e.java:166` → `sg.a.showCategoryStatSheetPieChart(..., z11=true)`; layout `bottom_sheet_cate_stat_list`'s `cate_stat_sheet_pie_chart_mp` (height 120dp) | Same as above | Same parameters as P1; when `z11=true`, `setVisibility(8)` directly if there is no data |
 
-饼图公共参数集中定义在 `sg/a.java:162-195`：`qVar.F0(0.0f)`（扇区间距 0）、`E0(5.0f)`、`J0(OUTSIDE_SLICE)`（标签外置）、`H0(0.5f)`、`D0(true)`、`I0(0.8f)`，`aVar.setMinPercent(2.0f)` 用于聚合小扇区。
+The common pie-chart parameters are defined centrally in `sg/a.java:162-195`: `qVar.F0(0.0f)` (slice spacing 0), `E0(5.0f)`, `J0(OUTSIDE_SLICE)` (labels outside), `H0(0.5f)`, `D0(true)`, `I0(0.8f)`, and `aVar.setMinPercent(2.0f)` is used to aggregate small slices.
 
-### 4.5 热力图（自绘，非图表库）
+### 4.5 Heatmap (Custom-Drawn, Not a Chart Library)
 
-| 项目 | 内容 |
+| Item | Content |
 |---|---|
-| 用途 | 2x2 桌面小组件「消费热力图」：把当月每一天画成一个圆角方块，颜色深浅表示支出/收入金额 |
-| 入口 | `appwidget.heatmap2x2.AppWidgetHeatmap2x2MIUI` / `…Honor` → `tb.a.onUpdate` → `tb.f.updateHotmap2x2Widget`（`tb/f.java:39`） |
-| 数据 | 当月 `dayStatistics`；`dMax/dMax2` 分别为最大支出/收入 |
-| 渲染 | `tb.e.createHotMapBitmap(...)`（`tb/e.java:91`）：新建 `Bitmap.createBitmap(w, h, ARGB_8888)`，用 `new bi.b(context, new Canvas(bitmap), 7, days, w, margin, radius, offset, callback).draw()` 逐格绘制 |
-| 绘制细节 | `bi/b.java:50-90`：`canvas.drawRoundRect(...)` 两次（支出层 + 收入层），颜色来自回调 `bi.c.getColor(index)`；底部 `canvas.drawText(...)` 画 7 个星期标签，颜色 `R.color.app_widget_heatmap_label_text_color`、字号 14sp |
-| 色阶 | 6 级：`d11 = dMax/6`、`d12 = dMax2/6`、`d13 = 255/6`（`tb/e.java:129-132`），即透明度按金额线性分 6 档 |
-| 输出 | `RemoteViews.setImageViewBitmap(R.id.app_widget_chart_view, bitmap)`（`tb/f.java`）——**是位图，不可交互** |
-| 配置 | Gson 持久化到 MMKV key `app_widget_hotmap2x2_config<widgetId>`（`tb/e.java:156-180`） |
+| Purpose | 2x2 home-screen widget "spending heatmap": draws each day of the current month as a rounded square, with color depth indicating expense/income amount |
+| Entry | `appwidget.heatmap2x2.AppWidgetHeatmap2x2MIUI` / `…Honor` → `tb.a.onUpdate` → `tb.f.updateHotmap2x2Widget` (`tb/f.java:39`) |
+| Data | Current month's `dayStatistics`; `dMax/dMax2` are the maximum expense/income respectively |
+| Rendering | `tb.e.createHotMapBitmap(...)` (`tb/e.java:91`): creates `Bitmap.createBitmap(w, h, ARGB_8888)` and draws cell by cell with `new bi.b(context, new Canvas(bitmap), 7, days, w, margin, radius, offset, callback).draw()` |
+| Drawing details | `bi/b.java:50-90`: `canvas.drawRoundRect(...)` twice (expense layer + income layer), colors from the callback `bi.c.getColor(index)`; at the bottom `canvas.drawText(...)` draws 7 weekday labels, color `R.color.app_widget_heatmap_label_text_color`, font size 14sp |
+| Color scale | 6 levels: `d11 = dMax/6`, `d12 = dMax2/6`, `d13 = 255/6` (`tb/e.java:129-132`), i.e. alpha is linearly divided into 6 bands by amount |
+| Output | `RemoteViews.setImageViewBitmap(R.id.app_widget_chart_view, bitmap)` (`tb/f.java`) — **it is a bitmap and not interactive** |
+| Configuration | Gson persisted to MMKV key `app_widget_hotmap2x2_config<widgetId>` (`tb/e.java:156-180`) |
 
-### 4.6 日历热力格（自绘）
+### 4.6 Calendar Heat Cells (Custom-Drawn)
 
-| 项目 | 内容 |
+| Item | Content |
 |---|---|
-| 用途 | 日历视图中每个日期格显示当日金额摘要，并按模式着色（默认/余额/支出/收入） |
-| 入口 | `ui.calendar.CalendarHubPage`（`MODE_DEFAULT=0, MODE_BALANCE=1, MODE_SPEND=2, MODE_INCOME=3`），模式持久化于 MMKV `calendar_hub_mode` |
-| 绘制 | `ui/view/calendarview/QJMonthView.java`：`B(Canvas, Calendar, ...)` 画日期数字（第 97 行起）、`drawStatOrLunar(...)` 画下方数值行（第 135 行起）；`A(Canvas, ...)` 用 `canvas.drawRoundRect(...)` 画选中/今日背景（第 85-93 行） |
-| 数据注入 | 通过 `com.haibin.calendarview` 的 `Calendar#getSchemes()`，把 `li.u`（`CalendarItemSchema`）+ `li.v`（值项，含 `getValue()`/`getValueColor()`）挂到日期上；`QJMonthView.java:142-167`（`drawStatOrLunar` 内）读取并逐行 `canvas.drawText`（实际绘制在第 157 行） |
-| 着色 | 文本色 `jb.b` + `vVar.getValueColor()`；选中态统一用 `mSelectedLunarTextPaint` |
-| 交互 | 点选日期 → `CalendarHubPage.b.onCalendarSelect` → 切换月份或刷新当日账单列表 |
+| Purpose | In the calendar view, each date cell shows a summary of that day's amount and is colored by mode (default/balance/expense/income) |
+| Entry | `ui.calendar.CalendarHubPage` (`MODE_DEFAULT=0, MODE_BALANCE=1, MODE_SPEND=2, MODE_INCOME=3`), mode persisted in MMKV `calendar_hub_mode` |
+| Drawing | `ui/view/calendarview/QJMonthView.java`: `B(Canvas, Calendar, ...)` draws the date number (from line 97), `drawStatOrLunar(...)` draws the value line below (from line 135); `A(Canvas, ...)` draws the selected/today background with `canvas.drawRoundRect(...)` (lines 85-93) |
+| Data injection | Through `com.haibin.calendarview`'s `Calendar#getSchemes()`, `li.u` (`CalendarItemSchema`) + `li.v` (value items, containing `getValue()`/`getValueColor()`) are attached to the date; `QJMonthView.java:142-167` (inside `drawStatOrLunar`) reads them and calls `canvas.drawText` line by line (actual drawing at line 157) |
+| Coloring | Text color `jb.b` + `vVar.getValueColor()`; selected state uniformly uses `mSelectedLunarTextPaint` |
+| Interaction | Tapping a date → `CalendarHubPage.b.onCalendarSelect` → switch month or refresh that day's bill list |
 
-### 4.7 图表宿主页面汇总
+### 4.7 Chart Host Page Summary
 
-| 页面 | 承载图表 |
+| Page | Charts hosted |
 |---|---|
-| 首页（账单 Tab） | B4（最近 N 日柱状图，ViewStub 按需加载） |
-| 统计主页 `StatisticsActivity`/`vg.q` | B3、L1、L3、B6、P1(P2)、P3 |
-| 单分类统计 `SingleStatAct` | B1、B2、P1 |
-| 统计全屏 `StatFullScreenPreviewAct` | B5 + L1/L3（柱/线互斥切换，`stat_chart_mode` 记忆） |
-| 资产 Tab / 资产趋势 `AssetTrendAct` | L2 |
-| 预算 `BudgetManageAct` | L4 + B7 |
-| 分类统计 BottomSheet `tg/e` | P4 |
-| 日历 `CalendarHubPage` | 4.6 日历热力格 |
-| 桌面小组件「热力图」 | 4.5 热力图 |
-| 桌面小组件「每日柱状图」 | B8（AndroidPlot） |
-| 桌面小组件「最近 X 天」 | B9（MPAndroidChart 离屏） |
+| Home (Bills tab) | B4 (recent N days bar chart, ViewStub loaded on demand) |
+| Statistics home `StatisticsActivity`/`vg.q` | B3, L1, L3, B6, P1(P2), P3 |
+| Single-category statistics `SingleStatAct` | B1, B2, P1 |
+| Full-screen statistics `StatFullScreenPreviewAct` | B5 + L1/L3 (bar/line mutually exclusive toggle, remembered in `stat_chart_mode`) |
+| Assets tab / asset trend `AssetTrendAct` | L2 |
+| Budget `BudgetManageAct` | L4 + B7 |
+| Category statistics BottomSheet `tg/e` | P4 |
+| Calendar `CalendarHubPage` | 4.6 calendar heat cells |
+| Home-screen widget "heatmap" | 4.5 heatmap |
+| Home-screen widget "daily bar chart" | B8 (AndroidPlot) |
+| Home-screen widget "recent X days" | B9 (MPAndroidChart off-screen) |
 
-### 4.8 交互与动画的共性约定
+### 4.8 Common Conventions for Interaction and Animation
 
-- **动画**：所有 MPAndroidChart 图表统一调用 `animateXY(600, 600)`（即 X/Y 各 600ms）。仅在首次加载时播放（`z10/z11` 标志位控制）。
-- **手势**：`MPFixLineChart` 在缩放倍率 >1.2 或存在高亮点时禁止父 ViewPager/RecyclerView 拦截触摸（`MPFixLineChart.java:47-49`）。`sg.a.setupScale` 里 `setAutoScaleMinMaxEnabled(true)` + `sg.b.resetScale(...)`。
-- **Marker**：统一用 `rg.d`，`getOffset()` 为 `(-width/2, -height)`（气泡居上），`refreshContent` 委托 `rg.e.buildContent()`；`4 秒` 后自动清除高亮。
-- **圆角柱**：`wk.a`（`u5.b` 子类），`isFullRound` 标志位在 `groupBars` 后按需切换。
-- **无数据**：统一 `setNoDataText(getString(R.string.chart_no_data_text))`（「无数据」），颜色 `jb.b.getTextColorSecondary(...)`。
+- **Animation**: all MPAndroidChart charts uniformly call `animateXY(600, 600)` (i.e. 600ms each for X/Y). It plays only on first load (controlled by the `z10/z11` flags).
+- **Gestures**: `MPFixLineChart` disallows the parent ViewPager/RecyclerView from intercepting touch when the zoom factor >1.2 or a highlight exists (`MPFixLineChart.java:47-49`). In `sg.a.setupScale`, `setAutoScaleMinMaxEnabled(true)` + `sg.b.resetScale(...)`.
+- **Marker**: uniformly `rg.d`, `getOffset()` is `(-width/2, -height)` (bubble sits on top), `refreshContent` delegates to `rg.e.buildContent()`; the highlight is automatically cleared after `4 seconds`.
+- **Rounded bars**: `wk.a` (a `u5.b` subclass), with the `isFullRound` flag toggled as needed after `groupBars`.
+- **No data**: uniformly `setNoDataText(getString(R.string.chart_no_data_text))` ("No data"), color `jb.b.getTextColorSecondary(...)`.
 
 ---
 
-## 5. 数据与网络
+## 5. Data and Network
 
-### 5.1 本地存储
+### 5.1 Local Storage
 
 **SQLite / GreenDAO**
 
-- 库名：`qianjiapp`（`se/a.java`：`new w(context, "qianjiapp", null).getWritableDatabase()`）。
-- 当前 schema 版本：**128**（`data/db/dbhelper/w.java` 中 `onUpgrade` 的最大分支 `if (i10 < 128)`）。
-- 表（`TABLENAME` 常量汇总，共 23 张）：
+- Database name: `qianjiapp` (`se/a.java`: `new w(context, "qianjiapp", null).getWritableDatabase()`).
+- Current schema version: **128** (the largest branch in `onUpgrade` in `data/db/dbhelper/w.java`, `if (i10 < 128)`).
+- Tables (summary of `TABLENAME` constants, 23 in total):
 
-| 表 | 实体 DAO |
+| Table | Entity DAO |
 |---|---|
 | `user_bill` | `BillDao` |
 | `user_book` | `BookDao` |
@@ -514,291 +518,291 @@ locale 配置共声明 12 个 locale：`zh-CN, en, zh-HK, zh-TW, es, fr, hi, ja,
 | `auto_task_log` | `AutoTaskLogDao` |
 | `error_log` / `crash_log` / `user_log2` / `upload_file_log` | `ErrorLogDao` / `CrashLogDao` / `UserLogDao` / `UploadFileLogEntityDao` |
 | `grace_period_disable` | `GracePeriodDisableDao` |
-| `feedmatter_faq`（原生建表，非 GreenDAO） | `hj/d.java` 的 `CREATE TABLE IF NOT EXISTS feedmatter_faq (title, answer, url, keywords, platforms)` |
+| `feedmatter_faq` (native table creation, not GreenDAO) | `hj/d.java`'s `CREATE TABLE IF NOT EXISTS feedmatter_faq (title, answer, url, keywords, platforms)` |
 
 **MMKV**
 
-- 初始化：`com.tencent.mmkv.MMKV.s(context)`（`xa/c.java:106`）；多实例 `MMKV.v(str, 2)`（`xa/d.java:8`，`2` = `MULTI_PROCESS` 模式）。
-- 实例划分：`kv_system`（系统级，`xa/c.java`），以及按登录用户 ID 派生的用户级实例（`xa.c.isLogin()` 判定后取 `d(1)`）。
-- 已观测到的键（36 个，`grep -rho 'xa\.c\.[a-z]("..."'`）：
+- Initialization: `com.tencent.mmkv.MMKV.s(context)` (`xa/c.java:106`); multi-instance `MMKV.v(str, 2)` (`xa/d.java:8`, where `2` = `MULTI_PROCESS` mode).
+- Instance division: `kv_system` (system level, `xa/c.java`), plus user-level instances derived from the logged-in user ID (`d(1)` after `xa.c.isLogin()` determines the state).
+- Observed keys (36, `grep -rho 'xa\.c\.[a-z]("..."'`):
 
-| 分类 | 键 |
+| Category | Keys |
 |---|---|
-| 自动记账 | `auto_record_switch`、`auto_task_last_time`、`auto_task_alert_success`、`auto_click_auto_start` |
-| 统计/图表 | `stat_chart_mode`、`calendar_hub_mode`、`weekly_chart_view_*`（在 Lab 中）、`date_view_mode_number` |
-| 资产 | `asset_record_init`、`assettrend_tips_tryv3`、`assettrend_tips_debt`、`assettrend_tips_try_will_expired`、`show_asset_guide`、`choose_asset_sort2`、`choose_asset_tips` |
-| 账单 | `baoxiao_last_in_asset`、`baoxiao_upgradev2`、`bill_image_gallery_columns`、`bill_image_upload_token_value`、`bill_image_upload_token_expire_at`、`clear_image_cache_3_1_2` |
-| 引导/提示（一次性） | `budget_save_tips`、`budget_show_tips`、`expand_sub_cate`、`show_calendar_slide_guide2`、`show_coupon_guide`、`show_transfer_fee_guide2`、`sort_cate_tips` |
-| 排序 | `install_sort_type`、`repeattask_sort_type`、`search_group_type` |
-| 其他 | `category_icon_follow_theme`、`last_login_id`、`open_upgrade_alert`、`feedmatter_faq_version`、`feedmatter_project_config` |
+| Auto-recording | `auto_record_switch`, `auto_task_last_time`, `auto_task_alert_success`, `auto_click_auto_start` |
+| Statistics/charts | `stat_chart_mode`, `calendar_hub_mode`, `weekly_chart_view_*` (in Lab), `date_view_mode_number` |
+| Assets | `asset_record_init`, `assettrend_tips_tryv3`, `assettrend_tips_debt`, `assettrend_tips_try_will_expired`, `show_asset_guide`, `choose_asset_sort2`, `choose_asset_tips` |
+| Bills | `baoxiao_last_in_asset`, `baoxiao_upgradev2`, `bill_image_gallery_columns`, `bill_image_upload_token_value`, `bill_image_upload_token_expire_at`, `clear_image_cache_3_1_2` |
+| Onboarding/hints (one-time) | `budget_save_tips`, `budget_show_tips`, `expand_sub_cate`, `show_calendar_slide_guide2`, `show_coupon_guide`, `show_transfer_fee_guide2`, `sort_cate_tips` |
+| Sorting | `install_sort_type`, `repeattask_sort_type`, `search_group_type` |
+| Other | `category_icon_follow_theme`, `last_login_id`, `open_upgrade_alert`, `feedmatter_faq_version`, `feedmatter_project_config` |
 
-- 另有按 widgetId 动态拼接的小组件配置键：`app_widget_hotmap2x2_config<id>`、`app_widget_latestxdays4x2<id>`（`tb/e.java`、`ub/g.java`）。
-- 运行时还可见 `config_res_host`（`mb/d.java:63`，配置资源 CDN 域名）。
+- There are also widget configuration keys dynamically concatenated by widgetId: `app_widget_hotmap2x2_config<id>`, `app_widget_latestxdays4x2<id>` (`tb/e.java`, `ub/g.java`).
+- At runtime, `config_res_host` is also visible (`mb/d.java:63`, the CDN domain for configuration resources).
 
 **SharedPreferences**
 
-未在业务代码中发现 `getSharedPreferences(...)` 调用；KV 层统一走 MMKV（`xa.c` / `xa.d`）。`androidx.appcompat` 的 `AppLocalesMetadataHolderService` 在 manifest 中声明了 `autoStoreLocales=true`，即语言偏好由 AndroidX 自行持久化（该 service `android:enabled="false"`）。
+No `getSharedPreferences(...)` calls were found in the business code; the KV layer uniformly uses MMKV (`xa.c` / `xa.d`). `androidx.appcompat`'s `AppLocalesMetadataHolderService` declares `autoStoreLocales=true` in the manifest, i.e. the language preference is persisted by AndroidX itself (that service has `android:enabled="false"`).
 
-### 5.2 网络
+### 5.2 Network
 
-**基址（`mb/d.java`）**
+**Base addresses (`mb/d.java`)**
 
-| 常量 | 值 |
+| Constant | Value |
 |---|---|
 | `HOST_DEFAULT` | `https://api.qianjiapp.com/` |
-| `HOST_DEFAULT2` | `https://qianji.xxoojoke.com/`（备用/容灾） |
-| `HOST_DEFAULT_OVERSEA` | `https://qianjiga.litangkj.com/`（海外版，`ue.b.isOverseas()` 切换） |
-| `DEFAULT_RES_HOST` | `http://res.qianjiapp.com/`（**HTTP 明文**图片 CDN） |
+| `HOST_DEFAULT2` | `https://qianji.xxoojoke.com/` (fallback/disaster recovery) |
+| `HOST_DEFAULT_OVERSEA` | `https://qianjiga.litangkj.com/` (overseas build, toggled by `ue.b.isOverseas()`) |
+| `DEFAULT_RES_HOST` | `http://res.qianjiapp.com/` (**HTTP cleartext** image CDN) |
 
-**已观测到的主机名 / URL**
+**Observed hostnames / URLs**
 
-| 用途 | 地址 |
+| Purpose | Address |
 |---|---|
-| 业务 API | `https://api.qianjiapp.com/` |
-| 备用 API | `https://qianji.xxoojoke.com/` |
-| 海外 API | `https://qianjiga.litangkj.com/` |
-| AI 账单匹配 | `{currentHost}emmav2/a11y2billv2`（`wc/h.java:197`） |
-| 版本介绍 | `https://api.qianjiapp.com/clientweb/versionintro`（`nj/e.java:23`） |
-| 资源 CDN | `http://res.qianjiapp.com/`、`http://res3.qianjiapp.com/` |
-| 帮助文档 | `https://docs.qianjiapp.com/{assetrecord/asset_line, assetrecord/balance_sheet, assets/group, auto/adb_grant/qianji_auto_android_adb_grant, auto/qianji_auto_android, other/crack_notice, saving/saving_plan, vip/vip_tags}.html` |
-| 其他 | `https://mp.weixin.qq.com/s/sHFb6Cg9_3O4KJyOphv_1A`、`https://wj.qq.com/s2/7950448/d12a/`（问卷） |
+| Business API | `https://api.qianjiapp.com/` |
+| Fallback API | `https://qianji.xxoojoke.com/` |
+| Overseas API | `https://qianjiga.litangkj.com/` |
+| AI bill matching | `{currentHost}emmav2/a11y2billv2` (`wc/h.java:197`) |
+| Version introduction | `https://api.qianjiapp.com/clientweb/versionintro` (`nj/e.java:23`) |
+| Resource CDN | `http://res.qianjiapp.com/`, `http://res3.qianjiapp.com/` |
+| Help documents | `https://docs.qianjiapp.com/{assetrecord/asset_line, assetrecord/balance_sheet, assets/group, auto/adb_grant/qianji_auto_android_adb_grant, auto/qianji_auto_android, other/crack_notice, saving/saving_plan, vip/vip_tags}.html` |
+| Other | `https://mp.weixin.qq.com/s/sHFb6Cg9_3O4KJyOphv_1A`, `https://wj.qq.com/s2/7950448/d12a/` (survey) |
 
-**API 路径结构**：`gl.c().path(模块, 动作)`，例如 `path("baoxiao","baoxiao")`、`path("baoxiao","cancelbaoxiao")`、`path("baoxiao","upgradev2")`（`network/api/bill/a.java`）。业务模块目录共 18 个：`account, asset, assetline, bill, book, budget, card, category, currency, dataimport, installment, repeattask, saving, tag, user`（`network/api/`）。公共参数常量 `ua.c.PARAM_USER_ID`、`PARAM_USER_NAME`、`PARAM_REMARK`、`PARAM_TAGS`。
+**API path structure**: `gl.c().path(module, action)`, e.g. `path("baoxiao","baoxiao")`, `path("baoxiao","cancelbaoxiao")`, `path("baoxiao","upgradev2")` (`network/api/bill/a.java`). There are 18 business module directories in total: `account, asset, assetline, bill, book, budget, card, category, currency, dataimport, installment, repeattask, saving, tag, user` (`network/api/`). Common parameter constants `ua.c.PARAM_USER_ID`, `PARAM_USER_NAME`, `PARAM_REMARK`, `PARAM_TAGS`.
 
-**明文流量**
+**Cleartext traffic**
 
-`AndroidManifest.xml` 的 `<application android:usesCleartextTraffic="true">`。这与 `DEFAULT_RES_HOST = "http://res.qianjiapp.com/"`、`"http://res3.qianjiapp.com/"`（分类图标、分享星标图等硬编码于 `ji/d.java:120`、`fi/c.java:56`、`data/model/BudgetSet.java:24`）一致——图片资源走 HTTP。
+`AndroidManifest.xml`'s `<application android:usesCleartextTraffic="true">`. This is consistent with `DEFAULT_RES_HOST = "http://res.qianjiapp.com/"` and `"http://res3.qianjiapp.com/"` (category icons, share star images, etc. hardcoded in `ji/d.java:120`, `fi/c.java:56`, `data/model/BudgetSet.java:24`) — image resources go over HTTP.
 
-**请求伪装 / 脱敏**
+**Request disguise / redaction**
 
-`kl/n.java` 在日志与 JSON 脱敏时把 `api.qianjiapp.com` 替换为 `api.*p.com`、`qianji.xxoojoke.com` 替换为 `qianji*.e.com`（`kl/n.java:54,94`），说明存在**日志/反馈中接口域名脱敏**机制。
+`kl/n.java` replaces `api.qianjiapp.com` with `api.*p.com` and `qianji.xxoojoke.com` with `qianji*.e.com` when redacting logs and JSON (`kl/n.java:54,94`), indicating that **API domain redaction exists in logs/feedback**.
 
-**腾讯开放平台配置**
+**Tencent Open Platform configuration**
 
-`assets/com.tencent.open.config.json`：
+`assets/com.tencent.open.config.json`:
 ```json
 { "Common_ta_enable": 1, "Common_frequency": 24 }
 ```
-（腾讯 SDK 的 TA 统计开关与上报频次。）
+(The Tencent SDK's TA analytics switch and reporting frequency.)
 
-### 5.3 第三方 SDK 集成点小结
+### 5.3 Summary of Third-Party SDK Integration Points
 
-| SDK | 接入位置 / 证据 |
+| SDK | Integration location / evidence |
 |---|---|
-| 微信登录/分享 | `wxapi.WXEntryActivity`（`exported=true`，`singleTask`，透明主题）；`<queries>` 声明 `com.tencent.mm`、`com.tencent.mobileqq`、`com.tencent.tim` 等 |
-| 微博 | `com.sina.weibo.sdk.share.ShareTransActivity`（`exported=true`，action `com.sina.weibo.sdk.action.ACTION_SDK_REQ_ACTIVITY`）、`com.sina.weibo.sdk.web.WebActivity`、`com.sina.weibo.sdk.content.FileProvider`（与钱迹共用 `com.mutangtech.qianji.fileprovider` 授权） |
-| 支付宝 | `com.alipay.sdk.app.{H5PayActivity, PayResultActivity, AlipayResultActivity, H5AuthActivity, APayEntranceActivity, H5OpenAuthActivity}`；`PayResultActivity` 与 `AlipayResultActivity` 均 `exported=true` |
-| Google Play 结算 | manifest 声明 `com.android.vending.BILLING` 权限；VIP 购买选项有 `charge_by_play`。**未在源码中找到 `com.android.billingclient` 类**——结算实现可能被 R8 内联/裁剪或位于未反编译的类中，**未能确定具体实现类** |
-| ML Kit 中文 OCR | `id/d.java:345` `TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build())`；assets `mlkit-google-ocr-models/{aksara,gocr,taser}`；native `libmlkit_google_ocr_pipeline.so` |
-| 七牛 | `com/qiniu/android/**`；账单图片/头像上传（`bill_image_upload_token_*` 键） |
-| FeedMatter | `com/feedmatter/sdk/**`；表 `feedmatter_faq`（`hj/d.java`）；键 `feedmatter_faq_version`、`feedmatter_project_config` |
+| WeChat login/sharing | `wxapi.WXEntryActivity` (`exported=true`, `singleTask`, transparent theme); `<queries>` declares `com.tencent.mm`, `com.tencent.mobileqq`, `com.tencent.tim`, etc. |
+| Weibo | `com.sina.weibo.sdk.share.ShareTransActivity` (`exported=true`, action `com.sina.weibo.sdk.action.ACTION_SDK_REQ_ACTIVITY`), `com.sina.weibo.sdk.web.WebActivity`, `com.sina.weibo.sdk.content.FileProvider` (shares the `com.mutangtech.qianji.fileprovider` authorization with Qianji) |
+| Alipay | `com.alipay.sdk.app.{H5PayActivity, PayResultActivity, AlipayResultActivity, H5AuthActivity, APayEntranceActivity, H5OpenAuthActivity}`; both `PayResultActivity` and `AlipayResultActivity` are `exported=true` |
+| Google Play Billing | The manifest declares the `com.android.vending.BILLING` permission; the VIP purchase options include `charge_by_play`. **No `com.android.billingclient` class was found in the source** — the billing implementation may have been inlined/pruned by R8 or may reside in classes that failed to decompile, so **the specific implementation class could not be determined** |
+| ML Kit Chinese OCR | `id/d.java:345` `TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build())`; assets `mlkit-google-ocr-models/{aksara,gocr,taser}`; native `libmlkit_google_ocr_pipeline.so` |
+| Qiniu | `com/qiniu/android/**`; bill image/avatar upload (`bill_image_upload_token_*` keys) |
+| FeedMatter | `com/feedmatter/sdk/**`; table `feedmatter_faq` (`hj/d.java`); keys `feedmatter_faq_version`, `feedmatter_project_config` |
 
 ---
 
-## 6. 权限与组件
+## 6. Permissions and Components
 
-### 6.1 权限（14 个 uses-permission，含 1 个自定义）
+### 6.1 Permissions (14 uses-permission, including 1 custom)
 
-| # | 权限 | 用途（映射到代码/配置） |
+| # | Permission | Purpose (mapped to code/configuration) |
 |---|---|---|
-| 1 | `INTERNET` | 全部 API 与资源加载（Volley、Glide、七牛） |
-| 2 | `ACCESS_NETWORK_STATE` | 网络可用性判断、请求重试 |
-| 3 | `ACCESS_WIFI_STATE` | 网络类型判定（Wi-Fi/移动网络策略） |
-| 4 | `CAMERA` | 拍照记账 / 凭证拍摄（`AddBillActivity` 图片模块、`CropImageActivity`）；manifest 另有 `<uses-feature android:name="android.hardware.camera" android:required="false"/>` |
-| 5 | `USE_BIOMETRIC` | `ui.permit.PermitActivity` 生物识别解锁；依赖 `androidx.biometric 1.1.0` |
-| 6 | `USE_FINGERPRINT` | 旧版指纹 API 兼容（同一解锁流程） |
-| 7 | `POST_NOTIFICATIONS` | Android 13+ 通知权限；自动记账状态通知（`auto_record_notification_permission_*`）与同步/提醒通知 |
-| 8 | `FOREGROUND_SERVICE` | 前台服务基础权限 |
-| 9 | `FOREGROUND_SERVICE_SPECIAL_USE` | `AutoBillFloatingService` 声明 `foregroundServiceType="specialUse"` |
-| 10 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | 自动记账保活「忽略电池优化(必须)」（`auto_record_keep_alive_battery*`） |
-| 11 | `SYSTEM_ALERT_WINDOW` | 自动记账悬浮确认窗（`AutoBillFloatingService` 用 `TYPE_APPLICATION_OVERLAY=2038`） |
-| 12 | `WRITE_SECURE_SETTINGS` | 自动记账「高级修复」：无障碍被系统关闭时尝试自动恢复（`auto_record_secure_settings_*`）；属**签名/ADB 级**权限，普通安装无法获得 |
-| 13 | `com.android.vending.BILLING` | Google Play 内购（VIP） |
-| 14 | `com.mutangtech.qianji.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | 自定义 `signature` 级权限，AndroidX 动态注册 receiver 用（`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`） |
+| 1 | `INTERNET` | All API and resource loading (Volley, Glide, Qiniu) |
+| 2 | `ACCESS_NETWORK_STATE` | Network availability checks, request retries |
+| 3 | `ACCESS_WIFI_STATE` | Network type determination (Wi-Fi/mobile network policy) |
+| 4 | `CAMERA` | Photo bookkeeping / receipt capture (`AddBillActivity` image module, `CropImageActivity`); the manifest also has `<uses-feature android:name="android.hardware.camera" android:required="false"/>` |
+| 5 | `USE_BIOMETRIC` | Biometric unlock in `ui.permit.PermitActivity`; depends on `androidx.biometric 1.1.0` |
+| 6 | `USE_FINGERPRINT` | Legacy fingerprint API compatibility (same unlock flow) |
+| 7 | `POST_NOTIFICATIONS` | Android 13+ notification permission; auto-recording status notifications (`auto_record_notification_permission_*`) and sync/reminder notifications |
+| 8 | `FOREGROUND_SERVICE` | Base foreground service permission |
+| 9 | `FOREGROUND_SERVICE_SPECIAL_USE` | `AutoBillFloatingService` declares `foregroundServiceType="specialUse"` |
+| 10 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Auto-recording keep-alive "ignore battery optimizations (required)" (`auto_record_keep_alive_battery*`) |
+| 11 | `SYSTEM_ALERT_WINDOW` | Auto-recording floating confirmation window (`AutoBillFloatingService` uses `TYPE_APPLICATION_OVERLAY=2038`) |
+| 12 | `WRITE_SECURE_SETTINGS` | Auto-recording "advanced repair": attempts automatic recovery when accessibility has been disabled by the system (`auto_record_secure_settings_*`); it is a **signature/ADB-level** permission that a normal installation cannot obtain |
+| 13 | `com.android.vending.BILLING` | Google Play in-app purchase (VIP) |
+| 14 | `com.mutangtech.qianji.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Custom `signature`-level permission, used by AndroidX dynamically registered receivers (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`) |
 
-manifest 中另出现（**非** `uses-permission`，而是组件上的 `android:permission` 或 service 的绑定要求）：
+The manifest also contains the following (**not** `uses-permission`, but `android:permission` on components or service binding requirements):
 
-| 名称 | 出现位置 | 含义 |
+| Name | Location | Meaning |
 |---|---|---|
-| `android.permission.BIND_ACCESSIBILITY_SERVICE` | `SelectToSpeakService` 的 `android:permission` | 只有系统可绑定该无障碍服务 |
-| `android.permission.BIND_QUICK_SETTINGS_TILE` | 两个 QS Tile service | 只有系统可绑定磁贴 |
-| `android.permission.BIND_JOB_SERVICE` | `JobInfoSchedulerService` | JobScheduler 绑定 |
-| `android.permission.DUMP` | `androidx.profileinstaller.ProfileInstallReceiver` 的 `android:permission`（`AndroidManifest.xml:496`） | AndroidX 用 `DUMP` 保护基线配置安装入口，仅 `adb shell dumpsys`/shell 可触发 |
+| `android.permission.BIND_ACCESSIBILITY_SERVICE` | `SelectToSpeakService`'s `android:permission` | Only the system can bind this accessibility service |
+| `android.permission.BIND_QUICK_SETTINGS_TILE` | Two QS Tile services | Only the system can bind the tiles |
+| `android.permission.BIND_JOB_SERVICE` | `JobInfoSchedulerService` | JobScheduler binding |
+| `android.permission.DUMP` | `androidx.profileinstaller.ProfileInstallReceiver`'s `android:permission` (`AndroidManifest.xml:496`) | AndroidX uses `DUMP` to protect the baseline profile installation entry; only `adb shell dumpsys`/shell can trigger it |
 
-### 6.2 导出组件（`exported="true"`）
+### 6.2 Exported Components (`exported="true"`)
 
-**Activity（30 个 exported=true，其中 25 个为钱迹自有、5 个为第三方 SDK）**
+**Activities (30 exported=true, of which 25 are Qianji's own and 5 are third-party SDKs)**
 
-| 组件 | 触发方式 | 说明 |
+| Component | Trigger | Description |
 |---|---|---|
-| `ui.main.MainActivity` | `MAIN`/`LAUNCHER` + `QS_TILE_PREFERENCES` | 桌面入口；同时是磁贴的「偏好设置」目标 |
-| `deeplink.AndroidAppLinkActivity` | `VIEW` + `https://qianjiapp.com/open`、`qianji://qianji.app/open`、`qianji://qianji.app/appstore/iae` | App Links 中转，`Theme.NoDisplay`，直接转发到 `MainActivity` |
-| `bill.add.AddBillActivity` | `qianji://com.mutangtech.qianji/{honor,common}/addbill` | 外部/小组件调起记账 |
-| `bill.auto.AddBillIntentAct` | `qianji://publicapi/addbill` | 第三方 App 记账接口 |
-| `statistics.bill.ui.StatisticsActivity` | `qianji://com.mutangtech.qianji/{honor,common}/stats` | 统计页 |
-| `bill.search.SearchActivity` | `qianji://com.mutangtech.qianji/common/search` | 搜索页 |
-| `budget.BudgetManageAct` | `qianji://com.mutangtech.qianji/common/budget` | 预算页 |
-| `schema.AppSchemaAct` | `qianji://publicapi/entry?type=1` | 通用 schema 入口 |
-| `dataimport.home.ImportHomeAct` | `SEND`/`VIEW` + CSV/XLS/XLSX MIME | **从文件管理器分享表格直接导入** |
-| `auto.ocr.OcrShareActivity` | `SEND`/`SEND_MULTIPLE` + `image/*` | **从相册/其他 App 分享图片直接 OCR 记账** |
-| `auto.QianjiAutoHomeActivity` | 无 intent-filter，仅 `exported=true` | 可被任意 App 拉起（自动记账主页） |
-| `wxapi.WXEntryActivity` | 无 filter，`singleTask` | 微信回调约定 |
-| `appwidget.*ConfigureActivity`（6 个 + 6 个 Honor 版） | `APPWIDGET_CONFIGURE` + `qianji://.../appwidget/<type>` | 小组件配置 |
-| `appwidget.AppWidgetClickReceiverAct` | 无 filter，`singleTask` | 小组件点击中转 |
-| `com.alipay.sdk.app.PayResultActivity` | 无 filter，`singleInstance` | 支付宝回调（SDK 要求） |
-| `com.alipay.sdk.app.AlipayResultActivity` | 无 filter，`singleTask` | 支付宝回调 |
-| `com.sina.weibo.sdk.share.ShareTransActivity` | `com.sina.weibo.sdk.action.ACTION_SDK_REQ_ACTIVITY` | 微博分享中转 |
-| `com.tencent.tauth.AuthActivity` | `android.intent.action.VIEW` + `tencent*` scheme | QQ/腾讯登录回调 |
-| `com.tencent.connect.common.AssistActivity` | 无 filter，`singleTask` | QQ 分享/登录辅助页 |
+| `ui.main.MainActivity` | `MAIN`/`LAUNCHER` + `QS_TILE_PREFERENCES` | Launcher entry; also the tile's "preferences" target |
+| `deeplink.AndroidAppLinkActivity` | `VIEW` + `https://qianjiapp.com/open`, `qianji://qianji.app/open`, `qianji://qianji.app/appstore/iae` | App Links relay, `Theme.NoDisplay`, forwards directly to `MainActivity` |
+| `bill.add.AddBillActivity` | `qianji://com.mutangtech.qianji/{honor,common}/addbill` | External/widget invocation of recording |
+| `bill.auto.AddBillIntentAct` | `qianji://publicapi/addbill` | Third-party app recording interface |
+| `statistics.bill.ui.StatisticsActivity` | `qianji://com.mutangtech.qianji/{honor,common}/stats` | Statistics page |
+| `bill.search.SearchActivity` | `qianji://com.mutangtech.qianji/common/search` | Search page |
+| `budget.BudgetManageAct` | `qianji://com.mutangtech.qianji/common/budget` | Budget page |
+| `schema.AppSchemaAct` | `qianji://publicapi/entry?type=1` | Generic schema entry |
+| `dataimport.home.ImportHomeAct` | `SEND`/`VIEW` + CSV/XLS/XLSX MIME | **Import directly by sharing a spreadsheet from a file manager** |
+| `auto.ocr.OcrShareActivity` | `SEND`/`SEND_MULTIPLE` + `image/*` | **OCR-record directly by sharing an image from the gallery/other apps** |
+| `auto.QianjiAutoHomeActivity` | No intent-filter, only `exported=true` | Can be launched by any app (auto-recording home) |
+| `wxapi.WXEntryActivity` | No filter, `singleTask` | WeChat callback convention |
+| `appwidget.*ConfigureActivity` (6 + 6 Honor versions) | `APPWIDGET_CONFIGURE` + `qianji://.../appwidget/<type>` | Widget configuration |
+| `appwidget.AppWidgetClickReceiverAct` | No filter, `singleTask` | Widget click relay |
+| `com.alipay.sdk.app.PayResultActivity` | No filter, `singleInstance` | Alipay callback (SDK requirement) |
+| `com.alipay.sdk.app.AlipayResultActivity` | No filter, `singleTask` | Alipay callback |
+| `com.sina.weibo.sdk.share.ShareTransActivity` | `com.sina.weibo.sdk.action.ACTION_SDK_REQ_ACTIVITY` | Weibo share relay |
+| `com.tencent.tauth.AuthActivity` | `android.intent.action.VIEW` + `tencent*` scheme | QQ/Tencent login callback |
+| `com.tencent.connect.common.AssistActivity` | No filter, `singleTask` | QQ share/login helper page |
 
-**Service（8 个中 3 个 exported=true）**
+**Services (3 of 8 exported=true)**
 
-| 组件 | 说明 |
+| Component | Description |
 |---|---|
-| `quicksetting.QuickSettingsServiceCommon` | QS 磁贴，`BIND_QUICK_SETTINGS_TILE` 保护 |
-| `quicksetting.ScreenshotBillTileService` | QS 磁贴「截图记账」，同上保护 |
-| `com.google.android.accessibility.selecttospeak.SelectToSpeakService` | 无障碍服务，`BIND_ACCESSIBILITY_SERVICE` 保护，`foregroundServiceType="specialUse"` |
+| `quicksetting.QuickSettingsServiceCommon` | QS tile, protected by `BIND_QUICK_SETTINGS_TILE` |
+| `quicksetting.ScreenshotBillTileService` | QS tile "Screenshot recording", protected as above |
+| `com.google.android.accessibility.selecttospeak.SelectToSpeakService` | Accessibility service, protected by `BIND_ACCESSIBILITY_SERVICE`, `foregroundServiceType="specialUse"` |
 
-**Receiver（20 个中 18 个 exported=true）**
+**Receivers (18 of 20 exported=true)**
 
-| 组件 | 说明 |
+| Component | Description |
 |---|---|
-| `auto.AutoRecordGetBillInfoReceiver` | **action `com.mutangtech.qianji.auto.GET_BILL_INFO`，无权限保护**——任意 App 可发此广播查询账单信息（潜在信息暴露面） |
-| `appwidget.{monthbar,budget2x2,full2x2,dailyinfo2x2,heatmap2x2,latestxdays4x2}.AppWidget*MIUI` / `*Honor`（12 个） | 小组件更新（`APPWIDGET_UPDATE` + `miui.appwidget.action.APPWIDGET_UPDATE`） |
-| `widget.core.LauncherWidgetPro4x1`、`widget.full.AppWidgetFull3x1` | 旧版小组件 |
-| `appwidget.graceperiod.GracePeriodSmallProvider` / `GracePeriodMediumProvider` | 免息期小组件 |
-| `androidx.profileinstaller.ProfileInstallReceiver` | AndroidX 基线配置安装（唯一非钱迹自有且 exported 的 receiver） |
+| `auto.AutoRecordGetBillInfoReceiver` | **action `com.mutangtech.qianji.auto.GET_BILL_INFO`, with no permission protection** — any app can send this broadcast to query bill information (a potential information exposure surface) |
+| `appwidget.{monthbar,budget2x2,full2x2,dailyinfo2x2,heatmap2x2,latestxdays4x2}.AppWidget*MIUI` / `*Honor` (12) | Widget updates (`APPWIDGET_UPDATE` + `miui.appwidget.action.APPWIDGET_UPDATE`) |
+| `widget.core.LauncherWidgetPro4x1`, `widget.full.AppWidgetFull3x1` | Legacy widgets |
+| `appwidget.graceperiod.GracePeriodSmallProvider` / `GracePeriodMediumProvider` | Grace-period widgets |
+| `androidx.profileinstaller.ProfileInstallReceiver` | AndroidX baseline profile installation (the only exported receiver not owned by Qianji) |
 
-**Provider（5 条声明，均 exported=false，对应 3 个 authority）**
+**Providers (5 declarations, all exported=false, corresponding to 3 authorities)**
 
-| authority | 实现类 |
+| authority | Implementation class |
 |---|---|
-| `com.mutangtech.qianji.fileprovider` | 同时由 `androidx.core.content.FileProvider`、`android.support.v4.content.FileProvider`、`com.sina.weibo.sdk.content.FileProvider` 三个类声明（同一 authority，`exported=false`，`grantUriPermissions=true`） |
+| `com.mutangtech.qianji.fileprovider` | Declared simultaneously by three classes: `androidx.core.content.FileProvider`, `android.support.v4.content.FileProvider`, `com.sina.weibo.sdk.content.FileProvider` (same authority, `exported=false`, `grantUriPermissions=true`) |
 | `com.mutangtech.qianji.mlkitinitprovider` | `com.google.mlkit.common.internal.MlKitInitProvider` |
 | `com.mutangtech.qianji.androidx-startup` | `androidx.startup.InitializationProvider` |
 
-`res/xml/file_paths.xml` 暴露的路径：`<root-path path=".">`（**整个根文件系统**）、`external-files-path`、`cache-path`、`files-path`。
+Paths exposed by `res/xml/file_paths.xml`: `<root-path path=".">` (**the entire root filesystem**), `external-files-path`, `cache-path`, `files-path`.
 
-### 6.3 深链接一览
+### 6.3 Deep Link Overview
 
-| Scheme / Host / Path | 目标 |
+| Scheme / Host / Path | Target |
 |---|---|
-| `https://qianjiapp.com/open` | `AndroidAppLinkActivity`（App Links） |
-| `qianji://qianji.app/open`、`qianji://qianji.app/appstore/iae` | 同上 |
+| `https://qianjiapp.com/open` | `AndroidAppLinkActivity` (App Links) |
+| `qianji://qianji.app/open`, `qianji://qianji.app/appstore/iae` | Same as above |
 | `qianji://publicapi/entry?type=1` | `AppSchemaAct` → `WidgetSettingAct` |
 | `qianji://publicapi/addbill` | `AddBillIntentAct` |
-| `qianji://com.mutangtech.qianji/common/addbill`、`/honor/addbill` | `AddBillActivity` |
-| `qianji://com.mutangtech.qianji/common/stats`、`/honor/stats` | `StatisticsActivity` |
+| `qianji://com.mutangtech.qianji/common/addbill`, `/honor/addbill` | `AddBillActivity` |
+| `qianji://com.mutangtech.qianji/common/stats`, `/honor/stats` | `StatisticsActivity` |
 | `qianji://com.mutangtech.qianji/common/search` | `SearchActivity` |
 | `qianji://com.mutangtech.qianji/common/budget` | `BudgetManageAct` |
-| `qianji://com.mutangtech.qianji/appwidget/{budget2x2, dailyinfo2x2, full2x2, heatmap2x2, latestxdays4x2, monthbar4x2}` | 各小组件配置页 |
-| `qjgoto://qianji.app/open_vip` | 会员页（`qjgoto` scheme 在代码中出现，未在 manifest filter 中，推断为内部跳转） |
+| `qianji://com.mutangtech.qianji/appwidget/{budget2x2, dailyinfo2x2, full2x2, heatmap2x2, latestxdays4x2, monthbar4x2}` | Each widget configuration page |
+| `qjgoto://qianji.app/open_vip` | Membership page (`qjgoto` scheme appears in the code but not in a manifest filter; inferred to be an internal navigation) |
 
-### 6.4 风险提示
+### 6.4 Risk Notes
 
-1. **`WRITE_SECURE_SETTINGS`**：属 `signature|privileged` 级权限，正常情况下无法通过 `pm grant` 以外的方式授予。应用在 `da/k.java:82` 生成 `adb shell pm grant <pkg> android.permission.WRITE_SECURE_SETTINGS` 并引导用户复制执行（`auto_record_secure_settings_copy` → `auto_record_secure_settings_copied`）。一旦授予，应用即获得**修改系统安全设置**（如重新开启自身无障碍服务）的能力。这是本应用权限面中风险最高的一项，且实现手段（引导 ADB 提权）在应用商店合规上属敏感做法。
-2. **`SYSTEM_ALERT_WINDOW` + 无障碍**：组合可形成「读取任意受支持 App 界面内容 → 悬浮窗覆盖显示」的能力。`AutoBillFloatingService` 用 `WindowManager.LayoutParams(-1, -2, 2038, 134480160, -3)` + `gravity = 80`（底部），即**贴底、全屏宽、自适应高**的 `TYPE_APPLICATION_OVERLAY` 浮层（`AutoBillFloatingService.java:393-394`）。
-3. **无障碍服务类放在 Google 命名空间下**：钱迹自己的自动记账无障碍服务实现被放在 `com.google.android.accessibility.selecttospeak.SelectToSpeakService`（`selecttospeak/SelectToSpeakService.java:3` `extends AccessibilityService`），该包名与 Android 官方 Select-to-Speak 无障碍服务相同。应用通过 `da/e.java:42` 以 `new ComponentName(packageName, <该类全名>)` 显式启用它，说明这是应用自有代码，而非引入 Google 库。系统「无障碍」列表展示的是 `android:label="@string/auto_service_name"` → **「❤️钱迹-自动记账」**（`strings.xml:543`），描述为 `accessibility_service_description`（「用于自动捕获微信和支付宝等应用的支付信息，提取账单内容。」），因此**用户可见名称并未伪装成 Google 服务**；命名空间的借用更可能用于规避部分 ROM 对第三方无障碍服务的扫描/限制。此判断为推断，依据见 7.2。
-4. **`AutoRecordGetBillInfoReceiver` 无权限保护且导出**：任意应用可发送 `com.mutangtech.qianji.auto.GET_BILL_INFO` 广播。广播回调内容是否包含账单数据，**静态分析无法确认**（需运行验证）。
-5. **`file_paths.xml` 的 `<root-path path=".">`**：FileProvider 的作用域被设为文件系统根。虽然 `FileProvider` 本身 `exported=false` 且需 `grantUriPermissions`，但一旦通过 `Intent.FLAG_GRANT_READ_URI_PERMISSION` 把某个 URI 授予外部应用，该授权范围理论上可达任意路径。是否实际这样用，需动态验证。
-6. **明文 HTTP 资源**：`usesCleartextTraffic=true` 且资源 CDN 为 `http://`，可被中间人替换图片内容（图标、分享素材）。业务 API 走 HTTPS。
-7. **AI 接口硬编码密钥**：`wc/h.java` 内 `X-Api-Key` 与 HMAC 密钥以**静态字面量硬编码**（`X-Signature` 由 `wc.k.hmacSha256HexLower(<32 字节密钥>, timestamp + json)` 计算），可被提取用于仿冒调用。**具体密钥值本报告不予转录**；如需复核，直接查看 `wc/h.java:229`、`wc/h.java:320`。
-8. **导出 Activity 面较大**：`QianjiAutoHomeActivity`、`AppWidgetClickReceiverAct` 等无 intent-filter 但 `exported=true`，可被任意应用直接拉起。
+1. **`WRITE_SECURE_SETTINGS`**: it is a `signature|privileged`-level permission and normally cannot be granted by any means other than `pm grant`. At `da/k.java:82` the app generates `adb shell pm grant <pkg> android.permission.WRITE_SECURE_SETTINGS` and guides the user to copy and execute it (`auto_record_secure_settings_copy` → `auto_record_secure_settings_copied`). Once granted, the app gains the ability to **modify system security settings** (e.g. re-enable its own accessibility service). This is the highest-risk item in the app's permission surface, and the implementation method (guiding ADB privilege escalation) is a sensitive practice with respect to app-store compliance.
+2. **`SYSTEM_ALERT_WINDOW` + accessibility**: the combination can form the ability to "read the UI content of any supported app → display it in a floating overlay". `AutoBillFloatingService` uses `WindowManager.LayoutParams(-1, -2, 2038, 134480160, -3)` + `gravity = 80` (bottom), i.e. a `TYPE_APPLICATION_OVERLAY` overlay that is **bottom-aligned, full-screen wide, and self-sizing in height** (`AutoBillFloatingService.java:393-394`).
+3. **Accessibility service class placed under the Google namespace**: Qianji's own auto-recording accessibility service implementation is placed under `com.google.android.accessibility.selecttospeak.SelectToSpeakService` (`selecttospeak/SelectToSpeakService.java:3` `extends AccessibilityService`), the same package name as Android's official Select-to-Speak accessibility service. The app explicitly enables it via `new ComponentName(packageName, <fully qualified class name>)` at `da/e.java:42`, indicating that this is the app's own code rather than an imported Google library. The system "Accessibility" list displays `android:label="@string/auto_service_name"` → **"❤️Qianji-Auto Recording"** (`strings.xml:543`), with the description `accessibility_service_description` ("Used to automatically capture payment information from apps such as WeChat and Alipay, and extract bill content."), so **the user-visible name is not disguised as a Google service**; the namespace borrowing is more likely used to circumvent some ROMs' scanning/restrictions on third-party accessibility services. This judgment is inference; the basis is in 7.2.
+4. **`AutoRecordGetBillInfoReceiver` is exported with no permission protection**: any application can send the `com.mutangtech.qianji.auto.GET_BILL_INFO` broadcast. Whether the broadcast callback contains bill data **cannot be confirmed by static analysis** (runtime verification is needed).
+5. **`file_paths.xml`'s `<root-path path=".">`**: the FileProvider's scope is set to the filesystem root. Although `FileProvider` itself is `exported=false` and requires `grantUriPermissions`, once a URI is granted to an external app via `Intent.FLAG_GRANT_READ_URI_PERMISSION`, the grant scope can theoretically reach any path. Whether it is actually used this way requires dynamic verification.
+6. **Cleartext HTTP resources**: `usesCleartextTraffic=true` and the resource CDN is `http://`, so image content (icons, share assets) can be replaced by a man-in-the-middle. The business API uses HTTPS.
+7. **AI interface hardcoded keys**: in `wc/h.java`, the `X-Api-Key` and HMAC key are **hardcoded as static literals** (`X-Signature` is computed by `wc.k.hmacSha256HexLower(<32-byte key>, timestamp + json)`), and can be extracted for impersonated calls. **This report does not transcribe the specific key values**; to review them, look directly at `wc/h.java:229`, `wc/h.java:320`.
+8. **Large exported Activity surface**: `QianjiAutoHomeActivity`, `AppWidgetClickReceiverAct`, etc. have no intent-filter but are `exported=true`, so they can be launched directly by any app.
 
 ---
 
-## 7. 证据与局限
+## 7. Evidence and Limitations
 
-### 7.1 实际检查过的内容
+### 7.1 What Was Actually Inspected
 
-**输入（只读）**
+**Inputs (read-only)**
 
-| 路径 | 用途 |
+| Path | Purpose |
 |---|---|
-| `/tmp/qianji/apktool_out/apktool.yml` | 版本、SDK、doNotCompress 列表 |
-| `/tmp/qianji/apktool_out/AndroidManifest.xml` | 权限、105 个 activity、service、receiver、provider、intent-filter |
-| `/tmp/qianji/apktool_out/res/values/strings.xml` | 2945 条中文字符串 |
-| `/tmp/qianji/apktool_out/res/values/arrays.xml` | `auto_record_support_app_list` 等 |
-| `/tmp/qianji/apktool_out/res/xml/*` | `accessibility_service_config.xml`、18 个 `app_widget_*_info*.xml`、`static_shortcuts.xml`（4 个快捷方式）、`file_paths.xml`、`_generated_res_locale_config.xml` |
-| `/tmp/qianji/apktool_out/res/layout/*.xml`（849 个） | 重点读了 20+ 个与图表/统计/设置相关的布局 |
-| `/tmp/qianji/apktool_out/lib/{arm64-v8a,armeabi-v7a}/` | 6 个 so |
-| `/tmp/qianji/apktool_out/assets/` | `com.tencent.open.config.json`、`mlkit-google-ocr-models/*` |
-| `/tmp/qianji/apktool_out/unknown/META-INF/*.version`（54 个）、`unknown/*.properties` | 库版本 |
-| `/tmp/qianji/apktool_out/unknown/kotlin-tooling-metadata.json` | Kotlin / Gradle / Java 版本 |
-| `/tmp/qianji/jadx.log` | 反编译完成状态与 43 个错误 |
+| `/tmp/qianji/apktool_out/apktool.yml` | Version, SDK, doNotCompress list |
+| `/tmp/qianji/apktool_out/AndroidManifest.xml` | Permissions, 105 activities, services, receivers, providers, intent-filters |
+| `/tmp/qianji/apktool_out/res/values/strings.xml` | 2945 Chinese strings |
+| `/tmp/qianji/apktool_out/res/values/arrays.xml` | `auto_record_support_app_list`, etc. |
+| `/tmp/qianji/apktool_out/res/xml/*` | `accessibility_service_config.xml`, 18 `app_widget_*_info*.xml`, `static_shortcuts.xml` (4 shortcuts), `file_paths.xml`, `_generated_res_locale_config.xml` |
+| `/tmp/qianji/apktool_out/res/layout/*.xml` (849) | Read 20+ layouts related to charts/statistics/settings in depth |
+| `/tmp/qianji/apktool_out/lib/{arm64-v8a,armeabi-v7a}/` | 6 .so files |
+| `/tmp/qianji/apktool_out/assets/` | `com.tencent.open.config.json`, `mlkit-google-ocr-models/*` |
+| `/tmp/qianji/apktool_out/unknown/META-INF/*.version` (54), `unknown/*.properties` | Library versions |
+| `/tmp/qianji/apktool_out/unknown/kotlin-tooling-metadata.json` | Kotlin / Gradle / Java versions |
+| `/tmp/qianji/jadx.log` | Decompilation completion status and 43 errors |
 
-**主要 grep 命令（可复现）**
+**Main grep commands (reproducible)**
 
 ```bash
-# 图表库与用法
-grep -rln "mikephil" --include=*.java .                      # → 37 个文件
-grep -rn "onDraw(" --include=*.java com/mutangtech/          # → 7 处
+# Chart libraries and usage
+grep -rln "mikephil" --include=*.java .                      # → 37 files
+grep -rn "onDraw(" --include=*.java com/mutangtech/          # → 7 occurrences
 grep -rn "showCategoryPieChart\|showMemberPieChart\|showDailyBarChart\|showDateLineChart\|showCategoryStatSheetPieChart\|showMonthData\|showYearData" --include=*.java .
-# 图表布局
-grep -l "Chart" apktool_out/res/layout/*.xml                 # → 16 个布局
-# 存储
+# Chart layouts
+grep -l "Chart" apktool_out/res/layout/*.xml                 # → 16 layouts
+# Storage
 grep -rh 'TABLENAME = "' com/mutangtech/qianji/data/model/*Dao.java com/mutangtech/qianji/savingplan/data/*Dao.java
-grep -rho 'xa\.c\.[a-z]\("[a-zA-Z_0-9]*"' --include=*.java com/mutangtech/ | sort -u   # → 36 个键
-# 网络
+grep -rho 'xa\.c\.[a-z]\("[a-zA-Z_0-9]*"' --include=*.java com/mutangtech/ | sort -u   # → 36 keys
+# Network
 grep -rho '"[a-z]*://[a-zA-Z0-9./?=&_%-]*"' --include=*.java com/mutangtech/
 grep -rho '"[a-zA-Z0-9.]*qianji[a-zA-Z0-9.]*"' --include=*.java .
-# 权限
+# Permissions
 grep -o 'android.permission.[A-Z_]*' apktool_out/AndroidManifest.xml | sort -u
 ```
 
-**逐类抽样阅读的关键源码**（均完整读过并引用行号）
+**Key source files read by sampled class** (all read in full, with line numbers cited)
 
-- 图表：`dh/c.java`(223)、`sg/a.java`(726)、`sg/h.java`、`rg/f.java`(436)、`rg/d.java`、`ie/c.java`(193)、`ie/d.java`(222)、`wk/a.java`(156)、`ch/a.java`、`tc/m.java`(171)、`bi/b.java`(120)、`vb/e.java`、`ub/g.java`、`tb/e.java`、`tb/f.java`、`com/github/mikephil/charting/charts/{PieChart,Chart}.java`
-- 统计：`SingleStatAct.java`(1476)、`StatisticsActivity.java`(72)、`StatFullScreenPreviewAct.java`(94)、`vg/q.java`(部分)、`xg/w.java`、`bh/d.java`(152)
-- 日历：`CalendarHubPage.java`(部分)、`QJMonthView.java`(268)
-- 自动记账：`SelectToSpeakService.java`、`AutoBillFloatingService.java`(部分)、`AiBillFillMode.java`(340)、`wc/h.java`(部分)、`OcrShareActivity.java`(部分)、`ScreenshotBillActivity.java`
-- 数据：`se/a.java`、`data/db/dbhelper/w.java`、`hj/d.java`、`xa/c.java`、`xa/d.java`、`mb/d.java`、`kl/n.java`、`BillExportorFactory.java`、`ef/a.java`、`dataimport/home/{b,c}.java`
-- 设置：`sj/c.java`(57)、`sj/p0.java`(631)、`SettingsActivity.java`、`CommonFragActivity.java`、`include_setting_group_*.xml`(8 个)
-- 小组件：`ob/a.java`、`tb/{a,e,f,g}.java`、`ub/{a,b,f,g,i}.java`、`vb/{a,d,e,i,j}.java`
+- Charts: `dh/c.java`(223), `sg/a.java`(726), `sg/h.java`, `rg/f.java`(436), `rg/d.java`, `ie/c.java`(193), `ie/d.java`(222), `wk/a.java`(156), `ch/a.java`, `tc/m.java`(171), `bi/b.java`(120), `vb/e.java`, `ub/g.java`, `tb/e.java`, `tb/f.java`, `com/github/mikephil/charting/charts/{PieChart,Chart}.java`
+- Statistics: `SingleStatAct.java`(1476), `StatisticsActivity.java`(72), `StatFullScreenPreviewAct.java`(94), `vg/q.java`(partial), `xg/w.java`, `bh/d.java`(152)
+- Calendar: `CalendarHubPage.java`(partial), `QJMonthView.java`(268)
+- Auto-recording: `SelectToSpeakService.java`, `AutoBillFloatingService.java`(partial), `AiBillFillMode.java`(340), `wc/h.java`(partial), `OcrShareActivity.java`(partial), `ScreenshotBillActivity.java`
+- Data: `se/a.java`, `data/db/dbhelper/w.java`, `hj/d.java`, `xa/c.java`, `xa/d.java`, `mb/d.java`, `kl/n.java`, `BillExportorFactory.java`, `ef/a.java`, `dataimport/home/{b,c}.java`
+- Settings: `sj/c.java`(57), `sj/p0.java`(631), `SettingsActivity.java`, `CommonFragActivity.java`, `include_setting_group_*.xml`(8)
+- Widgets: `ob/a.java`, `tb/{a,e,f,g}.java`, `ub/{a,b,f,g,i}.java`, `vb/{a,d,e,i,j}.java`
 
-### 7.2 观测 vs 推断
+### 7.2 Observation vs Inference
 
-**明确观测到的事实（可直接复核）**
+**Explicitly observed facts (directly verifiable)**
 
-1. 包名、版本、minSdk 26 / targetSdk 35、`usesCleartextTraffic="true"`、`allowBackup="false"` —— 均在 `AndroidManifest.xml` 与 `apktool.yml` 明文中。
-2. 105 个 `<activity>`、8 个 `<service>`、20 个 `<receiver>`、5 条 `<provider>` 声明 —— XML 计数。
-3. 14 条 `uses-permission` —— XML 枚举。
-4. 图表由 MPAndroidChart 渲染 —— `com/mutangtech/qianji/statistics/widget/MPFixBarChart.java:3` 明写 `extends com.github.mikephil.charting.charts.BarChart`；`sg/a.java:276` 等处的 `PieEntry`/`BarEntry`/`Entry` 构造。
-5. 热力图与日历是 Canvas 自绘 —— `bi/b.java:80-90` 的 `canvas.drawRoundRect`、`QJMonthView.java:91,126,157` 的 `canvas.drawRoundRect` / `canvas.drawText`。
-6. 小组件「每日柱状图」用 AndroidPlot —— `x3/b0.java:596` 引用 `t3.d.xy_XYPlot_previewMode` 等属性。
-7. 数据库名 `qianjiapp`、schema 版本 128、23 张表 —— `se/a.java`、`data/db/dbhelper/w.java`、`TABLENAME` 常量。
-8. MMKV 多进程模式、36 个业务键 —— `xa/d.java:8`（`MMKV.v(str, 2)`）、grep 结果。
-9. 主网络库是 Volley 而非 OkHttp —— `com/android/volley/*` 存在完整实现，`okhttp3/` 仅剩 1 个 stub 文件。
-10. 自动记账无障碍服务放在 `com.google.android.accessibility.selecttospeak` 包下，但由应用自己的 `da/e.java:42` 以 `new ComponentName(packageName, …)` 启用，且 manifest 的 `android:label` 为 `@string/auto_service_name`（「❤️钱迹-自动记账」）—— 三者互证该类为应用自有代码，_系统设置里显示的名称是钱迹自己的品牌名_，命名空间借用不等于用户可见的伪装（该动机判断属推断）。
-11. AI 接口 URL、请求体结构、硬编码 `X-Api-Key` 与 HMAC 密钥 —— `wc/h.java:197-225`。
-12. 16 个 appwidget receiver、18 个 `app_widget_*_info*.xml`、9 个形态目录（`budget2x2, core, dailyinfo2x2, full, full2x2, graceperiod, heatmap2x2, latestxdays4x2, monthbar`）—— manifest receiver 枚举 + `res/xml/` 文件计数。
+1. Package name, version, minSdk 26 / targetSdk 35, `usesCleartextTraffic="true"`, `allowBackup="false"` — all in plain text in `AndroidManifest.xml` and `apktool.yml`.
+2. 105 `<activity>`, 8 `<service>`, 20 `<receiver>`, 5 `<provider>` declarations — XML counts.
+3. 14 `uses-permission` entries — XML enumeration.
+4. Charts are rendered by MPAndroidChart — `com/mutangtech/qianji/statistics/widget/MPFixBarChart.java:3` explicitly writes `extends com.github.mikephil.charting.charts.BarChart`; `PieEntry`/`BarEntry`/`Entry` constructions at `sg/a.java:276` etc.
+5. The heatmap and calendar are Canvas custom-drawn — `canvas.drawRoundRect` in `bi/b.java:80-90`, `canvas.drawRoundRect` / `canvas.drawText` in `QJMonthView.java:91,126,157`.
+6. The "daily bar chart" widget uses AndroidPlot — `x3/b0.java:596` references attributes such as `t3.d.xy_XYPlot_previewMode`.
+7. Database name `qianjiapp`, schema version 128, 23 tables — `se/a.java`, `data/db/dbhelper/w.java`, `TABLENAME` constants.
+8. MMKV multi-process mode, 36 business keys — `xa/d.java:8` (`MMKV.v(str, 2)`), grep results.
+9. The primary network library is Volley, not OkHttp — `com/android/volley/*` has a complete implementation, while `okhttp3/` has only 1 stub file left.
+10. The auto-recording accessibility service is placed under the `com.google.android.accessibility.selecttospeak` package, but is enabled by the app's own `da/e.java:42` with `new ComponentName(packageName, …)`, and the manifest's `android:label` is `@string/auto_service_name` ("❤️Qianji-Auto Recording") — the three corroborate each other that this class is the app's own code, _the name displayed in system settings is Qianji's own brand name_, and borrowing the namespace does not equal user-visible disguise (the judgment about motive is inference).
+11. AI interface URL, request body structure, hardcoded `X-Api-Key` and HMAC key — `wc/h.java:197-225`.
+12. 16 appwidget receivers, 18 `app_widget_*_info*.xml`, 9 form directories (`budget2x2, core, dailyinfo2x2, full, full2x2, graceperiod, heatmap2x2, latestxdays4x2, monthbar`) — manifest receiver enumeration + `res/xml/` file counts.
 
-**推断（基于命名/结构，未动态验证）**
+**Inferences (based on naming/structure, not dynamically verified)**
 
-1. **MPAndroidChart 版本为 v3.x（很可能是 3.1.0）** —— 依据是 `setDrawMarkers`/`setMarker` 双 API 共存、`Chart#setRenderer` 可替换、`PieRadarChartBase` 的泛型形态。该库不写版本元数据，**无法精确确定**。
-2. **AndroidPlot 版本** —— 完全无法确定；R8 已把 `R.styleable` 索引内联（`t3/d.java` 是一组裸 int 常量），连属性名都从 `public.xml` 里消失了。
-3. **`vg.q` 就是「统计」界面的实际 Fragment** —— 依据：`StatisticsActivity` 用 `new vg.q()` 装入 `fragment_container`，且 `vg.q.getLayout()` 返回 `frag_bill_statistics`。类名被混淆，无直接命名证据。
-4. **`ud.o` 是首页账单 Tab、`yb.h` 是资产 Tab** —— 依据：`lj/i.createFragment(int)` 返回 `i10==1 ? new yb.h() : new ud.o()`，且 `ud.o` 引用了 `frag_main_bill` 的全部 id。方向明确但「哪个是 Tab 0」由 `isAssetOpened()` 决定，具体顺序依赖运行时配置。
-5. **各权限的「用途」归因** —— 权限声明是硬事实，但「哪个功能真正触发该权限」多数由代码调用点反推。例如 `ACCESS_WIFI_STATE` 在业务代码中未见直接调用，归因为「网络类型判定」属常规推断。
-6. **`android.permission.DUMP` 的归属** —— 已确认它是 `androidx.profileinstaller.ProfileInstallReceiver` 的 `android:permission` 保护值（`AndroidManifest.xml:496`），**不是** `uses-permission`，也不代表应用自身持有该权限。属 AndroidX 库行为，与钱迹业务无关。
-7. **Google Play 结算的具体实现类** —— 权限 `com.android.vending.BILLING` 已声明、UI 有 `charge_by_play` 选项，但源码树中无 `com.android.billingclient.**`。可能被 R8 裁剪进短包，也可能在 43 个反编译失败的类中。**未能确定**。
+1. **MPAndroidChart version is v3.x (very likely 3.1.0)** — based on the coexistence of the `setDrawMarkers`/`setMarker` dual APIs, replaceable `Chart#setRenderer`, and the generic shape of `PieRadarChartBase`. The library does not write version metadata, so **it cannot be determined precisely**.
+2. **AndroidPlot version** — completely undeterminable; R8 has inlined the `R.styleable` indices (`t3/d.java` is a set of bare int constants), and even the attribute names have disappeared from `public.xml`.
+3. **`vg.q` is the actual Fragment of the "Statistics" screen** — basis: `StatisticsActivity` loads `new vg.q()` into `fragment_container`, and `vg.q.getLayout()` returns `frag_bill_statistics`. The class name is obfuscated, with no direct naming evidence.
+4. **`ud.o` is the home Bills tab and `yb.h` is the Assets tab** — basis: `lj/i.createFragment(int)` returns `i10==1 ? new yb.h() : new ud.o()`, and `ud.o` references all the ids of `frag_main_bill`. The direction is clear, but "which is Tab 0" is determined by `isAssetOpened()`, so the specific order depends on runtime configuration.
+5. **The "purpose" attribution of each permission** — the permission declarations are hard facts, but "which feature actually triggers the permission" is mostly reverse-inferred from code call sites. For example, `ACCESS_WIFI_STATE` has no direct call visible in the business code; attributing it to "network type determination" is a conventional inference.
+6. **The ownership of `android.permission.DUMP`** — it has been confirmed to be the `android:permission` protection value of `androidx.profileinstaller.ProfileInstallReceiver` (`AndroidManifest.xml:496`), **not** a `uses-permission`, and it does not mean the app itself holds this permission. It is AndroidX library behavior, unrelated to Qianji's business.
+7. **The specific implementation class of Google Play Billing** — the `com.android.vending.BILLING` permission is declared and the UI has a `charge_by_play` option, but there is no `com.android.billingclient.**` in the source tree. It may have been pruned by R8 into short packages, or it may be in the 43 classes that failed to decompile. **Could not be determined.**
 
-### 7.3 局限
+### 7.3 Limitations
 
-1. **资源名混淆**：`res/layout/*.xml` 文件名可读，但**所有 `res/drawable`、`res/mipmap` 的具体条目被合并为短名**（`a.png`、`b.xml` 等），无法从资源名反推图标语义；本报告的界面命名因此主要依赖 `strings.xml` 文案 + Activity 类名 + `android:id`，而非图标。
-2. **方法名/字段名混淆**：所有业务方法被重命名为 `a()`/`b()`/`X()`/`Y()` 等，字段为 `f33653a1` 式。**无法通过方法名判断语义**，本报告中的「关键控件/交互」全部来自布局 id 与字符串资源，而非方法名猜测。
-3. **43 个类反编译失败**（占 10198 的 0.42%）。本报告涉及的所有类均成功产出，但**无法排除**某些功能（尤其是 Play 结算、部分第三方回调）位于失败类中。
-4. **短包归属未完全展开**：674 个顶层短包中，本报告只深入了与图表/统计/设置/存储/网络直接相关的约 40 个（`sg, dh, rg, vg, xg, tc, bh, tg, ie, wk, ch, bi, tb, ub, vb, pb, rb, sb, x3, t3, u3, m5, l5, q5, u5, v5, zg, hi, hj, se, xa, mb, kl, wc, id, ef, da, lh, sj, ud, yb, lj`）。其余短包（约 630 个）多属第三方库（AndroidX、ML Kit、Glide、POI 等）或未被本报告覆盖的业务模块。
-5. **UI 界面的「完整清单」是保守下界**：105 个 activity 中，本报告表格覆盖了约 70 个；剩余约 35 个为小组件 ConfigureActivity（12 个）、第三方 SDK Activity（9 个）、以及少量未展开的业务 Activity。**没有遗漏「整个功能域」，但个别二级页面可能未被逐行列名**。
-6. **未做动态验证**：所有关于「点击后会发生什么」「数据如何流转」「通知是否真的弹出」的描述，均来自代码的静态结构，**不代表实际运行时行为**。特别是：
-   - 热力图/日历的实际视觉效果（颜色分档是否如代码所示）；
-   - 图表在真实数据下的轴范围与标签密度（`xAxis.T(15)` 之类是否导致重叠）；
-   - 无障碍服务对第三方 App 的实际识别成功率；
-   - AI 匹配接口的线上可用性与返回结构。
-7. **未验证签名**：未执行 `apksigner verify` / `keytool`，**证书指纹、是否 v1/v2/v3 签名、是否与官方包一致，全部未能确定**。
-8. **未做字符串全量语义映射**：`strings.xml` 有 2945 条，本报告只引用了与界面/图表/权限/自动记账相关的约 300 条。营销文案、错误码、更新日志等未纳入。
-9. **`pkg_evidence.json` 仅作交叉核对**：`/tmp/qianji/pkg_evidence.json`（240 KB）为 REA `inspect_android_package` 的输出，本报告的清单结论以其与 apktool 解码结果的一致性为准；`/tmp/qianji/components.json` 为一条 `invalid_request` 错误记录（`view.kind` 期望 `android`），**已按要求忽略**。
+1. **Resource name obfuscation**: `res/layout/*.xml` filenames are readable, but **all specific entries in `res/drawable` and `res/mipmap` have been merged into short names** (`a.png`, `b.xml`, etc.), so icon semantics cannot be reverse-inferred from resource names; the screen naming in this report therefore relies mainly on `strings.xml` text + Activity class names + `android:id`, rather than icons.
+2. **Method/field name obfuscation**: all business methods are renamed to `a()`/`b()`/`X()`/`Y()` etc., and fields are `f33653a1`-style. **Semantics cannot be judged from method names**; the "key controls/interactions" in this report all come from layout ids and string resources, not from method-name guessing.
+3. **43 classes failed to decompile** (0.42% of 10198). All classes involved in this report were produced successfully, but it **cannot be ruled out** that some features (especially Play Billing and some third-party callbacks) reside in the failed classes.
+4. **Short-package attribution not fully expanded**: of the 674 top-level short packages, this report only went deep into about 40 directly related to charts/statistics/settings/storage/network (`sg, dh, rg, vg, xg, tc, bh, tg, ie, wk, ch, bi, tb, ub, vb, pb, rb, sb, x3, t3, u3, m5, l5, q5, u5, v5, zg, hi, hj, se, xa, mb, kl, wc, id, ef, da, lh, sj, ud, yb, lj`). The remaining short packages (about 630) mostly belong to third-party libraries (AndroidX, ML Kit, Glide, POI, etc.) or business modules not covered by this report.
+5. **The "complete inventory" of UI screens is a conservative lower bound**: of the 105 activities, the tables in this report cover about 70; the remaining about 35 are widget ConfigureActivity (12), third-party SDK Activities (9), and a small number of unexpanded business Activities. **No "entire feature domain" is missing, but individual secondary pages may not be listed row by row**.
+6. **No dynamic verification was performed**: all descriptions of "what happens after a click", "how data flows", and "whether a notification actually pops up" come from the static structure of the code and **do not represent actual runtime behavior**. In particular:
+   - The actual visual effect of the heatmap/calendar (whether the color bands are as the code indicates);
+   - The axis ranges and label density of charts under real data (whether something like `xAxis.T(15)` causes overlap);
+   - The actual recognition success rate of the accessibility service for third-party apps;
+   - The online availability and response structure of the AI matching interface.
+7. **Signature not verified**: `apksigner verify` / `keytool` were not run, so **the certificate fingerprint, whether it is v1/v2/v3 signed, and whether it is consistent with the official build all could not be determined**.
+8. **No full semantic mapping of strings**: `strings.xml` has 2945 entries, and this report only cites about 300 related to screens/charts/permissions/auto-recording. Marketing copy, error codes, changelogs, etc. are not included.
+9. **`pkg_evidence.json` is used only for cross-checking**: `/tmp/qianji/pkg_evidence.json` (240 KB) is the output of REA `inspect_android_package`; this report's inventory conclusions are based on its consistency with the apktool decoding results; `/tmp/qianji/components.json` is a single `invalid_request` error record (`view.kind` expected `android`), and **has been ignored as required**.
 
 ---
 
-*报告结束。所有行号基于 `/tmp/qianji/jadx_out/sources/` 下的文件，资源路径基于 `/tmp/qianji/apktool_out/`。*
+*End of report. All line numbers are based on files under `/tmp/qianji/jadx_out/sources/`; resource paths are based on `/tmp/qianji/apktool_out/`.*

@@ -32,8 +32,32 @@ ios: ios-simulator
 ios-simulator:
     nix run .#ios-simulator
 
+# Build the accessibility-service bridge AAR merged into the Android package.
+capture-aar:
+    nix develop -c bash app/android/capture/build.sh
+
+# Build the App Intents extension (Vision OCR + BYOK) merged into the iOS app.
+ios-intents:
+    DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/build.sh
+
+# Build the iOS simulator app with its App Intents extension.
+ios-package: ios-intents
+    nix develop -c bash -lc 'export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; cd {{app}} && nsh package --target ios-simulator'
+
+# iOS screenshot OCR end-to-end on a simulator.
+ios-capture-e2e:
+    DEVELOPER_DIR="$(xcode-select -p)" nix develop -c bash app/ios/capture-extension/e2e.sh
+
+# Build the Android APK (includes the capture AAR) into app/.nsh/out/Wealth.apk.
+android-package: capture-aar
+    nix develop -c bash -lc 'cd {{app}} && nsh package --target android'
+
+# Read-screen end-to-end test on a running emulator or device.
+android-capture-e2e: android-emulator-ready
+    nix develop -c bash app/android/capture/e2e.sh
+
 # Start an Android emulator if none runs, then run the app on it.
-android: android-emulator-ready
+android: capture-aar android-emulator-ready
     nix develop -c nsh run {{app}} --target android
 
 # Start the Android emulator (first run creates the `wealth` AVD).

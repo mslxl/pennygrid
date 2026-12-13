@@ -1,90 +1,90 @@
-# 钱迹 4.5.6：覆盖面核对与已知缺口
+# Qianji 4.5.6: Coverage Check and Known Gaps
 
-> 这是一份**自我核对**，回答「所有功能都查清了吗」。方法：拿 APK 的机械清单（manifest 组件、设置页映射表、字符串、deep link）去差集我写过的两份文档，逐项验证。
-> 结论先说：**没有查清。** 界面与图表接近穷尽，功能语义和代码内功能有明确缺口，下面按「已核、已补、仍缺」三类列出。
-> 配套修正（2.1–2.5）已就地写入 `qianji-apk-4.5.6.md` 与 `qianji-4.5.6-implementation.md`，本文只做记录。
+> This is a **self-check** answering the question "has every feature been fully investigated?" Method: take the APK's mechanical inventory (manifest components, settings-page mapping table, strings, deep links) and diff it against the two documents I wrote, verifying item by item.
+> The conclusion up front: **no, it hasn't.** The UI and charts are close to exhausted, but there are clear gaps in feature semantics and in functionality inside the code; they are listed below in three categories: "checked, added, still missing."
+> The accompanying corrections (2.1–2.5) have already been written in place into `qianji-apk-4.5.6.md` and `qianji-4.5.6-implementation.md`; this document is only a record.
 
-## 1. 机械覆盖情况
+## 1. Mechanical Coverage
 
-| 清单 | 总数 | 文档已点名 | 差集性质 |
+| Checklist | Total | Named in docs | Nature of the difference |
 |---|---|---|---|
-| `<activity>` | 105 | 98 | 6 个 Honor 小组件配置变体、1 个 Google 库页；无业务界面遗漏 |
-| `<service>` | 8 | 6 | 2 个三方库（datatransport、MLKit discovery），无自有服务遗漏 |
-| `<receiver>` | 20 | 13 | 6 个 Honor 小组件 receiver + 1 个库；自有 receiver 无遗漏 |
+| `<activity>` | 105 | 98 | 6 Honor widget configuration variants, 1 Google library page; no business UI omitted |
+| `<service>` | 8 | 6 | 2 third-party libraries (datatransport, MLKit discovery); no own services omitted |
+| `<receiver>` | 20 | 13 | 6 Honor widget receivers + 1 library; no own receivers omitted |
 | `<provider>` | 5 | 5 | 0 |
-| 设置二级页映射（`sj/c`） | 28 | 28 | 0 |
-| 静态快捷方式 | 4 | 4 | 0（记账支出/记账收入/统计/搜索） |
-| deep link 路径 | 16 | 16 | 0 |
-| 图表位点 | 15 | 15 | 0（但**标题模式**漏了一种，见 2.1） |
+| Settings second-level page mapping (`sj/c`) | 28 | 28 | 0 |
+| Static shortcuts | 4 | 4 | 0 (record expense / record income / statistics / search) |
+| Deep link paths | 16 | 16 | 0 |
+| Chart positions | 15 | 15 | 0 (but one **title mode** was missed; see 2.1) |
 
-也就是说：**「有哪些界面/组件」这一层是齐的；缺口在「每个功能是什么语义」和「代码里有什么没长成界面」。**
+In other words: **the layer of "which UIs/components exist" is complete; the gaps are in "what semantics each feature has" and "what exists in the code that never grew into a UI."**
 
-## 2. 本轮核对补上的错与漏
+## 2. Errors and Omissions Fixed in This Round of Checking
 
-### 2.1 统计图有三种标题模式，不是两种
+### 2.1 Statistics charts have three title modes, not two
 
-`sg.h.n()` 按 `DateFilter` 分派（`sg/h.java:406-465`）：
+`sg.h.n()` dispatches on `DateFilter` (`sg/h.java:406-465`):
 
-| 条件 | 标题资源 | 文案 | 绘制 |
+| Condition | Title resource | Text | Drawing |
 |---|---|---|---|
-| `dateFilter.isYearFilter()` | `chart_view_title_year` | **月度对比** | `q()` → `rg.f`，12 个月柱/线 |
-| `gVar.hasYearStatistics()` | `chart_view_title_annual` | **年度收支统计** | `j()` → `rg.b`，**跨年**柱/线 |
-| 月过滤或无上述 | `chart_view_title_month` | **每日统计** | `o()` → `sg.a` / `dh.c` |
+| `dateFilter.isYearFilter()` | `chart_view_title_year` | **Monthly comparison** | `q()` → `rg.f`, 12-month bars/lines |
+| `gVar.hasYearStatistics()` | `chart_view_title_annual` | **Annual income & expense statistics** | `j()` → `rg.b`, **cross-year** bars/lines |
+| Month filter or none of the above | `chart_view_title_month` | **Daily statistics** | `o()` → `sg.a` / `dh.c` |
 
-我原文档只写了「日/月/年」三种数据视图，**把「多年对比」当成「年度对比」的一部分**，实际是两条独立绘制链路（`rg.b` 与 `rg.f`），标题也不同。已在第 3 节修正。
+My original document only described three data views, "day/month/year," and **treated "multi-year comparison" as part of "annual comparison"**; in reality they are two independent drawing pipelines (`rg.b` and `rg.f`) with different titles. This has been corrected in section 3.
 
-### 2.2 「卡片管理」是卡片备份，不是信用卡功能
+### 2.2 "Card management" is card backup, not a credit-card feature
 
-- 文案是 `title_card_manage = 卡片备份`（`strings.xml`）。
-- 实体 `data/model/Card` 的字段是 `bank / bankIcon / cardNo / holder / images / remark`，即**银行卡/券商账户的卡号、持卡人、照片备份**。
-- 有专门的安全约束文案：「不能给信用卡添加照片」——`card_images_cannot_message` 明确说明信用卡只需卡号/有效期/CVC 即可支付，因此禁止存照。
-- 入口在设置「插件」组（`include_setting_group_plugins`），与记账账户体系无关。
+- The label is `title_card_manage = 卡片备份` ("Card backup") (`strings.xml`).
+- The fields of the `data/model/Card` entity are `bank / bankIcon / cardNo / holder / images / remark`, i.e. a **backup of card numbers, cardholders, and photos for bank cards/brokerage accounts**.
+- There is dedicated security-constraint copy: "You cannot add photos to credit cards"—`card_images_cannot_message` explicitly states that a credit card only needs the card number/expiry/CVC to pay, so storing photos is prohibited.
+- The entry point is in the Settings "Plugins" group (`include_setting_group_plugins`) and is unrelated to the bookkeeping account system.
 
-原文档只写「卡片管理 `CardManageAct`」，没有说明它是**离线卡包备份**，容易误读成信用卡账单管理。已在第 3 节补充。
+The original document only wrote "card management `CardManageAct`" without explaining that it is an **offline card-wallet backup**, which can easily be misread as credit-card statement management. This has been added in section 3.
 
-### 2.3 年度卡片是可交互页面，不是入口按钮
+### 2.3 The year card is an interactive page, not an entry button
 
-`xj/i` 驱动的 `year_card_title` 页面有 4 个 Tab：`year_card_tab_data / _save / _share / _theme`，外加 `year_card_avatar`、`year_card_data_rv`、`year_card_subtitle`（「从 X 开始，我已经使用钱迹 N 天啦」）和 `year_card_widget`。
-即：**年度报告可换主题、可存图、可分享、可换头像**。原文档只在「年度卡片」一行里提了入口。
+The `year_card_title` page driven by `xj/i` has 4 tabs: `year_card_tab_data / _save / _share / _theme`, plus `year_card_avatar`, `year_card_data_rv`, `year_card_subtitle` ("I've been using Qianji for N days since X"), and `year_card_widget`.
+That is: **the annual report supports theme switching, saving images, sharing, and avatar changing.** The original document only mentioned the entry point in a single "year card" line.
 
-### 2.4 实验室不是只有「本周汇总」
+### 2.4 The lab is not just "This Week's Summary"
 
-`sj/x` 实际包含：同步重置（`sync_reset` 三态：idle/loading/finished）、地区切换（中国/海外，`location_china/overseas`）、未同步列表、错误日志、崩溃日志、用户日志、图片上传日志、调试自动记账接口、「新图片上传」开关、升级提醒开关。
-原文档写「含 `weekly_chart_view_*`、`stat_sequential_switch_title` 等开关」，**漏了同步重置与地区切换这两个有实际影响的功能**。
+`sj/x` actually contains: sync reset (`sync_reset` with three states: idle/loading/finished), region switching (China/overseas, `location_china/overseas`), unsynced list, error logs, crash logs, user logs, image upload logs, debug auto-bookkeeping API, the "new image upload" toggle, and the upgrade reminder toggle.
+The original document said "includes toggles such as `weekly_chart_view_*` and `stat_sequential_switch_title`," **missing the two features with real impact: sync reset and region switching**.
 
-### 2.5 资产负债表的两个附属模块
+### 2.5 The two subsidiary modules of the balance sheet
 
-`listitem_asset_record_entry`（资产负债表入口卡：负债率、资产/负债项数）与 `listitem_asset_snapshot`（历史月份快照行，`balance_sheet_realtime` 标记「实时」）是**资产页内的两个独立卡片**，原文档只在「资产负债表」里提了详情页，没提这两个入口卡及其「按账单推算历史月份」的规则（`balance_sheet_realtime_ms1-ms3`）。
+`listitem_asset_record_entry` (the balance-sheet entry card: debt ratio, number of asset/liability items) and `listitem_asset_snapshot` (the historical-month snapshot row, marked "real-time" by `balance_sheet_realtime`) are **two independent cards inside the asset page**. The original document only mentioned the detail page under "balance sheet" and did not mention these two entry cards or their "derive historical months from statements" rule (`balance_sheet_realtime_ms1-ms3`).
 
-## 3. 已修正内容的落点
+## 3. Where the Corrected Content Landed
 
-| 项 | 落到哪里 |
+| Item | Where it landed |
 |---|---|
-| 2.1 三条统计标题链路 | `qianji-4.5.6-implementation.md` §3.3；主报告 §4.2/4.3 的 L3/B6 说明 |
-| 2.2 卡片备份定位 | 主报告 §2.6「卡片管理」条目 + §3.6 设置表；补充文档 §2.9（含线框） |
-| 2.3 年度报告 4 Tab | 主报告 §2.6；补充文档 §2.10（含线框） |
-| 2.4 实验室实际条目 | 主报告 §2.6 实验特性条目 |
-| 2.5 资产页两个附属卡片 | 补充文档 §2.11（含线框与「历史月按账单反推」规则） |
+| 2.1 Three statistics title pipelines | `qianji-4.5.6-implementation.md` §3.3; the L3/B6 notes in §4.2/4.3 of the main report |
+| 2.2 Positioning of card backup | The "card management" item in §2.6 of the main report + the settings table in §3.6; §2.9 of the supplementary document (with wireframe) |
+| 2.3 The 4 tabs of the annual report | §2.6 of the main report; §2.10 of the supplementary document (with wireframe) |
+| 2.4 Actual items in the lab | The experimental features item in §2.6 of the main report |
+| 2.5 The two subsidiary cards on the asset page | §2.11 of the supplementary document (with wireframe and the "derive historical months from statements" rule) |
 
-## 4. 仍然存在的缺口（诚实清单）
+## 4. Gaps That Still Remain (Honest List)
 
-| # | 缺口 | 为什么没覆盖 | 影响 |
+| # | Gap | Why it wasn't covered | Impact |
 |---|---|---|---|
-| 1 | **代码内功能未长成独立界面** | 我以 manifest 组件 + 设置映射 + 字符串为线索；仅从代码路径可达（如某回调、某 Presenter 分支）的功能没有单独成条 | 可能存在 1–3 个小功能完全没提到 |
-| 2 | **混淆短包内的业务逻辑** | 674 个短包，我只读了与图表/记账/自动记账强相关的（`sg/dh/rg/ie/tc/ub/vb/x3/ca/t9/i9/r9`）；其余按需抽样 | 某些辅助功能（分享样式、导入模板细节）可能不完整 |
-| 3 | **43 个类反编译失败** | JADX 报 43 个错误（0.42%），未逐个用 smali 补读 | 极小概率漏功能；已知其中可能含 Google Play 结算实现 |
-| 4 | **服务端行为** | 只做静态分析，接口只到 URL/参数层 | 「AI 匹配」的实际判定、会员权益的服务端校验无法确定 |
-| 5 | **运行时状态** | 未在设备运行 | 首次启动引导流程、升级迁移、异常路径未观察 |
-| 6 | **分组/筛选的组合语义** | `filter/filters` 有 18 个 Filter 类，我只列了类名 | 「同时按 标签组+币种+成员+金额区间」的优先级与交互未逐一验证 |
+| 1 | **Functionality inside the code that never grew into a standalone UI** | I used manifest components + settings mappings + strings as clues; features reachable only through code paths (e.g. a certain callback or Presenter branch) were not made into separate entries | 1–3 small features may be entirely unmentioned |
+| 2 | **Business logic inside obfuscated short packages** | Of the 674 short packages, I only read those strongly related to charts/bookkeeping/auto-bookkeeping (`sg/dh/rg/ie/tc/ub/vb/x3/ca/t9/i9/r9`); the rest were sampled as needed | Some auxiliary features (share styles, import template details) may be incomplete |
+| 3 | ~~43 classes failed to decompile~~ **Closed** | See `qianji-4.5.6-smali-recovery.md`: 43 = 43 coroutine shells `invokeSuspend`; the real logic is in nested classes and has been decompiled; 23 business methods have been recovered from smali | No functionality lost |
+| 4 | **Server-side behavior** | Static analysis only; the API investigation only reached the URL/parameter level | The actual decision logic of "AI matching" and the server-side validation of membership benefits cannot be determined |
+| 5 | **Runtime state** | Not run on a device | The first-launch onboarding flow, upgrade migration, and exception paths were not observed |
+| 6 | ~~Combined semantics of grouping/filtering~~ **Closed** | See §3.3 of `qianji-4.5.6-smali-recovery.md`: the 8-step SQL phase + 5-step in-memory phase order of `dbhelper.n.search` has been recovered | — |
 
-## 5. 如果要做到「穷尽」
+## 5. If We Want to Be "Exhaustive"
 
-建议按这个顺序补，每步都可验证：
+I suggest filling the gaps in this order, with each step verifiable:
 
-1. **代码可达性扫描**：对 `com.mutangtech.qianji.**` 的每个 Activity/Fragment/Presenter，反查「谁启动它 / 谁 new 它」，找出**没有任何入口**的死代码与**入口不在 manifest** 的隐藏页。
-2. **字符串全量映射**：2,945 条中文串按前缀归组（`auto_`、`budget_`、`book_`…），每条标注「对应界面/是否已覆盖」，产出覆盖率数字而非估计。
-3. **短包抽样规约**：对 674 个短包按「被业务类引用次数」排序，读前 50 个，确认没有整块业务藏在那里。
-4. **43 个失败类补读**：用 `apktool` 的 smali 或 `baksmali` 直接读，确认是否含结算/加密等关键逻辑。
-5. **真机走查**：装到模拟器，按上面产出的界面清单逐页截图并点一遍，替换所有静态推断。
+1. **Code reachability scan**: for every Activity/Fragment/Presenter under `com.mutangtech.qianji.**`, trace back "who starts it / who constructs it" to find dead code with **no entry point at all** and hidden pages whose **entry point is not in the manifest**.
+2. **Full string mapping**: group the 2,945 Chinese strings by prefix (`auto_`, `budget_`, `book_`…), annotate each with "corresponding UI / whether covered," and produce a coverage percentage rather than an estimate.
+3. **Short-package sampling protocol**: sort the 674 short packages by "number of references from business classes," read the top 50, and confirm that no whole block of business logic is hidden there.
+4. **Follow-up reading of the 43 failed classes**: read them directly via `apktool`'s smali or `baksmali` to confirm whether they contain key logic such as settlement/encryption.
+5. **On-device walkthrough**: install on an emulator, take a screenshot of and click through each page according to the UI checklist produced above, replacing all static inferences.
 
-需要我从第 1 步开始做吗？这一步最可能直接暴露「有功能没查清」。
+Would you like me to start with step 1? That step is the most likely to directly expose "features that haven't been fully investigated."
