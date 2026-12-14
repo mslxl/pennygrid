@@ -4,7 +4,10 @@
 
 import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
 import type { Account, AccountPerformance, AclMember, Balance, Currency } from "wealth-native";
+import { lt } from "./i18n-runtime";
+import { instrumentName as instrumentTypeLabel } from "./reports";
 import {
   addLocalMember,
   apply,
@@ -41,6 +44,7 @@ import {
 } from "./state";
 import { BackupCard } from "./backup";
 import { HealthCard } from "./health";
+import { LanguageCard } from "./language";
 import { SecurityCard } from "./security-view";
 import { Button, Card, Pill } from "./ui";
 import { WidgetsCard } from "./widgets-view";
@@ -76,41 +80,47 @@ const relayMessage = signal<string | null>(null);
 const LIABILITY_KINDS = ["credit", "loan", "payable"];
 
 const ACCOUNT_KINDS = [
-  { value: "cash", label: "现金" },
-  { value: "bank", label: "银行" },
-  { value: "credit", label: "信用卡" },
-  { value: "loan", label: "贷款" },
-  { value: "saving", label: "储蓄" },
-  { value: "investment", label: "投资" },
-  { value: "property", label: "房产" },
-  { value: "vehicle", label: "车辆" },
-  { value: "collectible", label: "收藏品" },
-  { value: "other", label: "其他" },
+  { value: "cash" },
+  { value: "bank" },
+  { value: "credit" },
+  { value: "loan" },
+  { value: "saving" },
+  { value: "investment" },
+  { value: "property" },
+  { value: "vehicle" },
+  { value: "collectible" },
+  { value: "other" },
 ];
 
 const VALUED_KINDS = ["property", "vehicle", "collectible"];
 
 const INSTRUMENT_TYPES = [
-  { value: "stock", label: "股票" },
-  { value: "etf", label: "ETF" },
-  { value: "fund", label: "基金" },
-  { value: "crypto", label: "加密货币" },
-  { value: "option", label: "期权" },
-  { value: "bond", label: "债券" },
+  { value: "stock" },
+  { value: "etf" },
+  { value: "fund" },
+  { value: "crypto" },
+  { value: "option" },
+  { value: "bond" },
 ];
 
 const COST_BASIS_METHODS = [
-  { value: "wac", label: "WAC 移动平均" },
-  { value: "fifo", label: "FIFO 先进先出" },
-  { value: "lifo", label: "LIFO 后进先出" },
-  { value: "hifo", label: "HIFO 最高成本" },
+  { value: "wac", label: "overview.costBasis.wac" },
+  { value: "fifo", label: "overview.costBasis.fifo" },
+  { value: "lifo", label: "overview.costBasis.lifo" },
+  { value: "hifo", label: "overview.costBasis.hifo" },
 ];
 
+/** Translates a cost-basis method at render time; falls back to the raw value. */
+function costBasisLabel(method: string): string {
+  const item = COST_BASIS_METHODS.find((entry) => entry.value === method);
+  return item ? t(item.label) : method;
+}
+
 const CORPORATE_ACTION_KINDS = [
-  { value: "split", label: "拆股" },
-  { value: "bonus", label: "送股" },
-  { value: "rights", label: "配股" },
-  { value: "conversion", label: "转换" },
+  { value: "split", label: "overview.actionKind.split" },
+  { value: "bonus", label: "overview.actionKind.bonus" },
+  { value: "rights", label: "overview.actionKind.rights" },
+  { value: "conversion", label: "overview.actionKind.conversion" },
 ];
 
 const QUANTITY_SCALE = 8;
@@ -160,7 +170,7 @@ function AccountRow(props: { account: Account }) {
     <View
       role="button"
       testID={`account-${props.account.id}`}
-      accessibilityLabel={`账户 ${props.account.name}`}
+      accessibilityLabel={t("overview.account.accessibilityLabel", { name: props.account.name })}
       onPress={() => openedAccountId.set(props.account.id)}
       class="flex-row items-center gap-4 rounded-(--radius) border border-border bg-card px-4 py-3.5 active:opacity-70"
     >
@@ -172,10 +182,10 @@ function AccountRow(props: { account: Account }) {
         <View class="flex-row items-center gap-2">
           <Pill kind={props.account.kind} label={kindLabel(props.account.kind)} />
           <If when={props.account.hidden}>
-            <Text class="text-xs text-muted-foreground">已隐藏</Text>
+            <Text class="text-xs text-muted-foreground">{t("overview.account.hidden")}</Text>
           </If>
           <If when={props.account.archived}>
-            <Text class="text-xs text-muted-foreground">已归档</Text>
+            <Text class="text-xs text-muted-foreground">{t("overview.account.archived")}</Text>
           </If>
         </View>
       </View>
@@ -206,11 +216,11 @@ function OpeningForm() {
   return (
     <Card class="gap-3">
       <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">记录期初余额</Text>
-        <Text class="text-xs text-muted-foreground">从正确的起点开始，之后的余额都由流水推导。</Text>
+        <Text class="text-base font-semibold text-foreground">{t("overview.opening.title")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("overview.opening.detail")}</Text>
       </View>
       <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">账户</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.account")}</Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={selectable()} key={(item) => item.id}>
             {(item) => (
@@ -231,7 +241,7 @@ function OpeningForm() {
         </View>
       </View>
       <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">币种</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.currency")}</Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={shown().currencies} key={(item) => item.code}>
             {(item) => (
@@ -254,7 +264,7 @@ function OpeningForm() {
       <View class="flex-col gap-3 sm:flex-row">
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">
-            {`金额（${chosenCurrency()}）`}
+            {t("overview.opening.amountLabel", { currency: chosenCurrency() })}
           </Text>
           <Input
             testID="opening-amount"
@@ -266,7 +276,7 @@ function OpeningForm() {
           />
         </View>
         <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">日期</Text>
+          <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.date")}</Text>
           <Input
             testID="opening-date"
             value={date()}
@@ -280,26 +290,26 @@ function OpeningForm() {
         <Text class="text-xs text-down">{formError() ?? ""}</Text>
       </If>
       <Button
-        label="保存期初余额"
+        label={t("overview.opening.save")}
         testID="post-opening"
         disabled={!account()}
         onPress={() => {
           const target = account();
           if (!target) {
-            formError.set("先创建一个账户");
+            formError.set(t("overview.opening.error.noAccount"));
             return;
           }
           const minor = parseMinor(amount(), chosenScale());
           if (minor === null) {
-            formError.set("金额格式不正确，最多两位小数");
+            formError.set(t("overview.opening.error.invalidAmount"));
             return;
           }
           if (minor === 0) {
-            formError.set("期初余额不能为零");
+            formError.set(t("overview.opening.error.zero"));
             return;
           }
           if (!validDate(date())) {
-            formError.set("日期格式应为 2026-12-07");
+            formError.set(t("overview.common.error.invalidDate"));
             return;
           }
           const ok = apply(
@@ -338,15 +348,15 @@ function AccountForm() {
   return (
     <Card class="gap-3">
       <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">添加账户</Text>
-        <Text class="text-xs text-muted-foreground">信用卡和贷款是负余额账户，还款用转账。</Text>
+        <Text class="text-base font-semibold text-foreground">{t("overview.accountForm.title")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("overview.accountForm.detail")}</Text>
       </View>
       <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">名称</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.name")}</Text>
         <Input
           testID="account-name"
           value={name()}
-          placeholder="例如：招行信用卡"
+          placeholder={t("overview.accountForm.namePlaceholder")}
           onChange={(event) => {
             name.set(event.value);
             created.set(null);
@@ -355,7 +365,7 @@ function AccountForm() {
         />
       </View>
       <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">类型</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.type")}</Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={ACCOUNT_KINDS} key={(item) => item.value}>
             {(item) => (
@@ -369,7 +379,7 @@ function AccountForm() {
                   "border-input": kind() !== item().value,
                 }}
               >
-                <Text class="text-sm text-foreground">{item().label}</Text>
+                <Text class="text-sm text-foreground">{kindLabel(item().value)}</Text>
               </View>
             )}
           </Each>
@@ -380,17 +390,17 @@ function AccountForm() {
       </If>
       <If when={created() !== null}>
         <Text testID="account-created" class="text-xs text-up">
-          {`已添加账户「${created() ?? ""}」。`}
+          {t("overview.accountForm.created", { name: created() ?? "" })}
         </Text>
       </If>
       <Button
-        label="添加账户"
+        label={t("overview.accountForm.submit")}
         testID="create-account"
         onPress={() => {
           created.set(null);
           const trimmed = name().trim();
           if (!trimmed) {
-            formError.set("账户需要一个名字");
+            formError.set(t("overview.accountForm.error.nameRequired"));
             return;
           }
           const ok = apply(
@@ -413,7 +423,7 @@ function AccountForm() {
             formError.set(null);
             created.set(trimmed);
           } else {
-            formError.set("创建失败，请检查账户名");
+            formError.set(t("overview.accountForm.error.createFailed"));
           }
         }}
       />
@@ -442,7 +452,7 @@ function FxRateRow(props: { currency: Currency }) {
   const save = () => {
     const minor = parseMinor(input(), 8);
     if (minor === null || minor <= 0) {
-      rowError.set("汇率格式不正确");
+      rowError.set(t("overview.fx.error.invalidRate"));
       return;
     }
     const ok = apply(
@@ -465,7 +475,7 @@ function FxRateRow(props: { currency: Currency }) {
       input.set("");
       rowError.set(null);
     } else {
-      rowError.set("汇率保存失败");
+      rowError.set(t("overview.fx.error.saveFailed"));
     }
   };
 
@@ -477,20 +487,20 @@ function FxRateRow(props: { currency: Currency }) {
           testID={`fx-current-${props.currency.code}`}
           class="text-sm font-medium text-foreground"
         >
-          {quote() === null ? "缺汇率" : `= ${quote()} ${shown().baseCurrency}`}
+          {quote() === null ? t("overview.common.missingFx") : `= ${quote()} ${shown().baseCurrency}`}
         </Text>
       </View>
       <View class="flex-row items-center gap-2">
         <Input
           testID={`fx-rate-${props.currency.code}`}
           value={input()}
-          placeholder={quote() ?? "例如 7.2"}
+          placeholder={quote() ?? t("overview.fx.ratePlaceholder")}
           keyboardType="decimal-pad"
           onChange={(event) => input.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
         <Button
-          label="保存"
+          label={t("overview.common.save")}
           testID={`save-fx-${props.currency.code}`}
           variant="ghost"
           onPress={save}
@@ -508,13 +518,13 @@ function FxRates() {
   return (
     <Card class="gap-3">
       <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">汇率</Text>
+        <Text class="text-base font-semibold text-foreground">{t("overview.fx.title")}</Text>
         <Text class="text-xs text-muted-foreground">
-          净资产与分类合计按这里的汇率折算；缺汇率时明确警告，不按 1:1。
+          {t("overview.fx.detail")}
         </Text>
       </View>
       <If when={foreign().length === 0}>
-        <Text class="text-sm text-muted-foreground">账本只有基础币种。</Text>
+        <Text class="text-sm text-muted-foreground">{t("overview.fx.onlyBaseCurrency")}</Text>
       </If>
       <Each of={foreign()} key={(item) => item.code}>
         {(item) => <FxRateRow currency={item()} />}
@@ -529,7 +539,11 @@ function BillLines(props: { accountId: string }) {
     const current = bill();
     return current === null
       ? ""
-      : `账单日 ${current.statementOn} · 还款日 ${current.dueOn} · 宽限至 ${current.graceUntil}`;
+      : t("overview.bill.dates", {
+          statement: current.statementOn,
+          due: current.dueOn,
+          grace: current.graceUntil,
+        });
   };
   const status = () => bill()?.status ?? "";
   const amount = (minor: number) => {
@@ -541,25 +555,25 @@ function BillLines(props: { accountId: string }) {
       <Text testID="cc-dates" class="text-xs text-muted-foreground">{dates()}</Text>
       <Text testID="cc-status" class="text-sm font-medium text-foreground">{status()}</Text>
       <View class="flex-row items-center justify-between">
-        <Text class="text-xs text-muted-foreground">已出账</Text>
+        <Text class="text-xs text-muted-foreground">{t("overview.bill.billed")}</Text>
         <Text testID="cc-billed" class="text-sm text-foreground">
           {amount(bill()?.billedMinor ?? 0)}
         </Text>
       </View>
       <View class="flex-row items-center justify-between">
-        <Text class="text-xs text-muted-foreground">未出账</Text>
+        <Text class="text-xs text-muted-foreground">{t("overview.bill.unbilled")}</Text>
         <Text testID="cc-unbilled" class="text-sm text-foreground">
           {amount(bill()?.unbilledMinor ?? 0)}
         </Text>
       </View>
       <View class="flex-row items-center justify-between">
-        <Text class="text-xs text-muted-foreground">已还</Text>
+        <Text class="text-xs text-muted-foreground">{t("overview.bill.paid")}</Text>
         <Text testID="cc-paid" class="text-sm text-foreground">
           {amount(bill()?.paidMinor ?? 0)}
         </Text>
       </View>
       <View class="flex-row items-center justify-between">
-        <Text class="text-xs text-muted-foreground">本期剩余</Text>
+        <Text class="text-xs text-muted-foreground">{t("overview.bill.remaining")}</Text>
         <Text testID="cc-remaining" class="text-sm font-medium text-foreground">
           {amount(bill()?.remainingMinor ?? 0)}
         </Text>
@@ -582,15 +596,15 @@ function CreditCardCard(props: { account: Account }) {
     const due = Number.parseInt(dueDay(), 10);
     const grace = graceDays().trim() === "" ? 0 : Number.parseInt(graceDays(), 10);
     if (!Number.isInteger(statement) || statement < 1 || statement > 31) {
-      notice.set("账单日应在 1 到 31 之间");
+      notice.set(t("overview.creditCard.error.statementDay"));
       return;
     }
     if (!Number.isInteger(due) || due < 1 || due > 31) {
-      notice.set("还款日应在 1 到 31 之间");
+      notice.set(t("overview.creditCard.error.dueDay"));
       return;
     }
     if (!Number.isInteger(grace) || grace < 0 || grace > 30) {
-      notice.set("宽限期应在 0 到 30 天之间");
+      notice.set(t("overview.creditCard.error.graceDays"));
       return;
     }
     const ok = apply(
@@ -609,26 +623,26 @@ function CreditCardCard(props: { account: Account }) {
         },
       }),
     );
-    notice.set(ok ? "账单设置已保存" : "账单设置保存失败");
+    notice.set(ok ? t("overview.creditCard.saved") : t("overview.creditCard.saveFailed"));
   };
 
   return (
     <Card testID="cc-card" class="gap-3">
       <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">信用卡账单</Text>
+        <Text class="text-base font-semibold text-foreground">{t("overview.creditCard.title")}</Text>
         <Text class="text-xs text-muted-foreground">
-          账单是派生视图：按账单日汇总消费，还款日与宽限期只影响状态，不生成额外事务。
+          {t("overview.creditCard.detail")}
         </Text>
       </View>
       <If when={bill() !== null}>
         <BillLines accountId={props.account.id} />
       </If>
       <If when={bill() === null}>
-        <Text class="text-sm text-muted-foreground">设置账单日和还款日后显示账单。</Text>
+        <Text class="text-sm text-muted-foreground">{t("overview.creditCard.empty")}</Text>
       </If>
       <View class="flex-row flex-wrap gap-2">
         <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">账单日</Text>
+          <Text class="text-xs font-medium text-muted-foreground">{t("overview.creditCard.statementDay")}</Text>
           <Input
             testID="cc-statement-day"
             value={statementDay()}
@@ -638,7 +652,7 @@ function CreditCardCard(props: { account: Account }) {
           />
         </View>
         <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">还款日</Text>
+          <Text class="text-xs font-medium text-muted-foreground">{t("overview.creditCard.dueDay")}</Text>
           <Input
             testID="cc-due-day"
             value={dueDay()}
@@ -648,7 +662,7 @@ function CreditCardCard(props: { account: Account }) {
           />
         </View>
         <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">宽限天数</Text>
+          <Text class="text-xs font-medium text-muted-foreground">{t("overview.creditCard.graceDays")}</Text>
           <Input
             testID="cc-grace"
             value={graceDays()}
@@ -658,7 +672,7 @@ function CreditCardCard(props: { account: Account }) {
           />
         </View>
       </View>
-      <Button label="保存账单设置" testID="cc-save" disabled={!canWrite()} onPress={save} />
+      <Button label={t("overview.creditCard.save")} testID="cc-save" disabled={!canWrite()} onPress={save} />
       <If when={notice() !== null}>
         <Text testID="cc-message" class="text-xs text-muted-foreground">{notice() ?? ""}</Text>
       </If>
@@ -762,7 +776,7 @@ function InvestmentCard(props: { account: Account }) {
     const market = mic().trim().toUpperCase();
     const kind = instrumentType();
     if (!code) {
-      instrumentMessage.set("证券需要一个代码");
+      instrumentMessage.set(t("overview.investment.error.tickerRequired"));
       return;
     }
     const underlying =
@@ -777,19 +791,19 @@ function InvestmentCard(props: { account: Account }) {
       const parsedMultiplier = Number(instrumentMultiplier());
       strike = parseMinor(instrumentStrike(), props.account.primaryScale) ?? 0;
       if (!underlying) {
-        instrumentMessage.set("先添加标的证券");
+        instrumentMessage.set(t("overview.investment.error.underlyingRequired"));
         return;
       }
       if (!Number.isInteger(parsedMultiplier) || parsedMultiplier <= 0) {
-        instrumentMessage.set("乘数必须是正整数");
+        instrumentMessage.set(t("overview.investment.error.multiplierPositive"));
         return;
       }
       if (strike <= 0) {
-        instrumentMessage.set("行权价格式不正确");
+        instrumentMessage.set(t("overview.investment.error.invalidStrike"));
         return;
       }
       if (!validDate(instrumentExpiry())) {
-        instrumentMessage.set("到期日格式应为 2026-12-07");
+        instrumentMessage.set(t("overview.investment.error.invalidExpiry"));
         return;
       }
       multiplier = parsedMultiplier;
@@ -807,19 +821,19 @@ function InvestmentCard(props: { account: Account }) {
       conversionNum = Number(instrumentConversionNum());
       conversionDen = Number(instrumentConversionDen());
       if (faceValue <= 0) {
-        instrumentMessage.set("债券面值格式不正确");
+        instrumentMessage.set(t("overview.investment.error.invalidFaceValue"));
         return;
       }
       if (!Number.isInteger(couponFrequency) || couponFrequency < 0) {
-        instrumentMessage.set("付息频率格式不正确");
+        instrumentMessage.set(t("overview.investment.error.invalidCouponFrequency"));
         return;
       }
       if (couponRate > 0 && couponFrequency <= 0) {
-        instrumentMessage.set("有票息时付息频率必须大于零");
+        instrumentMessage.set(t("overview.investment.error.couponFrequencyPositive"));
         return;
       }
       if (!validDate(instrumentMaturity())) {
-        instrumentMessage.set("到期日格式应为 2026-12-07");
+        instrumentMessage.set(t("overview.investment.error.invalidExpiry"));
         return;
       }
       if (
@@ -829,7 +843,7 @@ function InvestmentCard(props: { account: Account }) {
           !Number.isInteger(conversionDen) ||
           conversionDen <= 0)
       ) {
-        instrumentMessage.set("转股比例必须是正整数");
+        instrumentMessage.set(t("overview.investment.error.invalidConversionRatio"));
         return;
       }
     }
@@ -863,7 +877,7 @@ function InvestmentCard(props: { account: Account }) {
       }),
     );
     if (!ok) {
-      instrumentMessage.set("证券创建失败");
+      instrumentMessage.set(t("overview.investment.error.createFailed"));
       return;
     }
     const created = shown().instruments.find(
@@ -883,32 +897,32 @@ function InvestmentCard(props: { account: Account }) {
     ticker.set("");
     mic.set("");
     instrumentName.set("");
-    instrumentMessage.set("证券已添加。");
+    instrumentMessage.set(t("overview.investment.instrumentAdded"));
   };
 
   const saveTrade = () => {
     const instrument = selectedTrade();
     if (!instrument) {
-      tradeMessage.set("先选择一只证券");
+      tradeMessage.set(t("overview.investment.error.selectInstrument"));
       return;
     }
     const quantity = parseMinor(tradeQuantity(), QUANTITY_SCALE);
     const price = parseMinor(tradePrice(), instrument.scale);
     const fee = tradeFee().trim() === "" ? 0 : parseMinor(tradeFee(), instrument.scale);
     if (quantity === null || quantity <= 0) {
-      tradeMessage.set("数量格式不正确");
+      tradeMessage.set(t("overview.investment.error.invalidQuantity"));
       return;
     }
     if (price === null || price < 0) {
-      tradeMessage.set("价格格式不正确");
+      tradeMessage.set(t("overview.investment.error.invalidPrice"));
       return;
     }
     if (fee === null || fee < 0) {
-      tradeMessage.set("费用格式不正确");
+      tradeMessage.set(t("overview.investment.error.invalidFee"));
       return;
     }
     if (!validDate(tradeDate())) {
-      tradeMessage.set("日期格式应为 2026-12-07");
+      tradeMessage.set(t("overview.common.error.invalidDate"));
       return;
     }
     const ok = apply(
@@ -934,9 +948,9 @@ function InvestmentCard(props: { account: Account }) {
       tradeQuantity.set("");
       tradePrice.set("");
       tradeFee.set("");
-      tradeMessage.set(tradeSide() === "buy" ? "买入已记录。" : "卖出已记录。");
+      tradeMessage.set(tradeSide() === "buy" ? t("overview.investment.tradeBuyRecorded") : t("overview.investment.tradeSellRecorded"));
     } else {
-      tradeMessage.set("交易保存失败");
+      tradeMessage.set(t("overview.investment.error.tradeSaveFailed"));
     }
   };
 
@@ -944,13 +958,13 @@ function InvestmentCard(props: { account: Account }) {
     const kind = incomeKind();
     const date = incomeDate();
     if (!validDate(date)) {
-      incomeMessage.set("日期格式应为 2026-12-07");
+      incomeMessage.set(t("overview.common.error.invalidDate"));
       return;
     }
     if (kind === "fee") {
       const amount = parseMinor(incomeGross(), props.account.primaryScale);
       if (amount === null || amount <= 0) {
-        incomeMessage.set("费用格式不正确");
+        incomeMessage.set(t("overview.investment.error.invalidFee"));
         return;
       }
       const ok = apply(
@@ -971,15 +985,15 @@ function InvestmentCard(props: { account: Account }) {
       );
       if (ok) {
         incomeGross.set("");
-        incomeMessage.set("费用已记录。");
+        incomeMessage.set(t("overview.investment.feeRecorded"));
       } else {
-        incomeMessage.set("费用保存失败");
+        incomeMessage.set(t("overview.investment.error.feeSaveFailed"));
       }
       return;
     }
     const instrument = selectedIncomeInstrument();
     if (kind !== "interest" && !instrument) {
-      incomeMessage.set("先选择一只证券");
+      incomeMessage.set(t("overview.investment.error.selectInstrument"));
       return;
     }
     const scale = instrument?.scale ?? props.account.primaryScale;
@@ -987,11 +1001,11 @@ function InvestmentCard(props: { account: Account }) {
     const gross = parseMinor(incomeGross(), scale);
     const tax = incomeTax().trim() === "" ? 0 : parseMinor(incomeTax(), scale);
     if (gross === null || gross <= 0) {
-      incomeMessage.set("收入格式不正确");
+      incomeMessage.set(t("overview.investment.error.invalidIncome"));
       return;
     }
     if (tax === null || tax < 0 || tax > gross) {
-      incomeMessage.set("预扣税必须在零和收入之间");
+      incomeMessage.set(t("overview.investment.error.taxRange"));
       return;
     }
     const price =
@@ -999,7 +1013,7 @@ function InvestmentCard(props: { account: Account }) {
         ? parseMinor(incomePrice(), scale)
         : 0;
     if (kind === "reinvest" && (price === null || price <= 0)) {
-      incomeMessage.set("再投资价格格式不正确");
+      incomeMessage.set(t("overview.investment.error.invalidReinvestPrice"));
       return;
     }
     const ok = apply(
@@ -1026,9 +1040,9 @@ function InvestmentCard(props: { account: Account }) {
       incomeGross.set("");
       incomeTax.set("");
       incomePrice.set("");
-      incomeMessage.set("收入已记录。");
+      incomeMessage.set(t("overview.investment.incomeRecorded"));
     } else {
-      incomeMessage.set("收入保存失败");
+      incomeMessage.set(t("overview.investment.error.incomeSaveFailed"));
     }
   };
 
@@ -1061,9 +1075,9 @@ function InvestmentCard(props: { account: Account }) {
     );
     if (ok) {
       costBasisPending.set(null);
-      costBasisMessage.set("成本基础已切换，历史已实现盈亏已重算。");
+      costBasisMessage.set(t("overview.investment.costBasisChanged"));
     } else {
-      costBasisMessage.set("成本基础切换失败");
+      costBasisMessage.set(t("overview.investment.error.costBasisFailed"));
     }
   };
 
@@ -1071,11 +1085,11 @@ function InvestmentCard(props: { account: Account }) {
     const kind = actionKind();
     const instrument = selectedActionInstrument();
     if (!instrument) {
-      actionMessage.set("先选择一只证券");
+      actionMessage.set(t("overview.investment.error.selectInstrument"));
       return;
     }
     if (!validDate(actionDate())) {
-      actionMessage.set("日期格式应为 2026-12-07");
+      actionMessage.set(t("overview.common.error.invalidDate"));
       return;
     }
     const ratioNum = Number(actionRatioNum());
@@ -1085,20 +1099,20 @@ function InvestmentCard(props: { account: Account }) {
       needsRatio &&
       (!Number.isInteger(ratioNum) || ratioNum <= 0 || !Number.isInteger(ratioDen) || ratioDen <= 0)
     ) {
-      actionMessage.set("比例必须是正整数");
+      actionMessage.set(t("overview.investment.error.ratioPositive"));
       return;
     }
     if (kind === "split" && ratioNum === ratioDen) {
-      actionMessage.set("拆股比例不能是 1:1");
+      actionMessage.set(t("overview.investment.error.splitRatioOne"));
       return;
     }
     if (kind === "conversion") {
       if (!actionTarget()) {
-        actionMessage.set("转换需要目标证券");
+        actionMessage.set(t("overview.investment.error.conversionTarget"));
         return;
       }
       if (actionTarget() === instrument.id) {
-        actionMessage.set("目标证券不能是原证券");
+        actionMessage.set(t("overview.investment.error.conversionSame"));
         return;
       }
     }
@@ -1106,7 +1120,7 @@ function InvestmentCard(props: { account: Account }) {
     if (kind === "bonus" || kind === "rights") {
       const parsed = parseMinor(actionQuantity(), QUANTITY_SCALE);
       if (parsed === null || parsed <= 0) {
-        actionMessage.set("数量格式不正确");
+        actionMessage.set(t("overview.investment.error.invalidQuantity"));
         return;
       }
       quantity = parsed;
@@ -1115,7 +1129,7 @@ function InvestmentCard(props: { account: Account }) {
     if (kind === "rights") {
       const parsed = parseMinor(actionPrice(), instrument.scale);
       if (parsed === null || parsed <= 0) {
-        actionMessage.set("配股价格格式不正确");
+        actionMessage.set(t("overview.investment.error.invalidRightsPrice"));
         return;
       }
       price = parsed;
@@ -1144,20 +1158,20 @@ function InvestmentCard(props: { account: Account }) {
     if (ok) {
       actionQuantity.set("");
       actionPrice.set("");
-      actionMessage.set("公司行动已记录。");
+      actionMessage.set(t("overview.investment.actionRecorded"));
     } else {
-      actionMessage.set("公司行动保存失败");
+      actionMessage.set(t("overview.investment.error.actionSaveFailed"));
     }
   };
 
   const saveOptionAction = () => {
     const instrument = selectedOptionActionInstrument();
     if (!instrument) {
-      optionActionMessage.set("先选择一只期权");
+      optionActionMessage.set(t("overview.investment.error.selectOption"));
       return;
     }
     if (!validDate(optionActionDate())) {
-      optionActionMessage.set("日期格式应为 2026-12-07");
+      optionActionMessage.set(t("overview.common.error.invalidDate"));
       return;
     }
     const ok = apply(
@@ -1177,20 +1191,20 @@ function InvestmentCard(props: { account: Account }) {
       }),
     );
     if (ok) {
-      optionActionMessage.set("期权动作已记录。");
+      optionActionMessage.set(t("overview.investment.optionActionRecorded"));
     } else {
-      optionActionMessage.set("期权动作保存失败");
+      optionActionMessage.set(t("overview.investment.error.optionActionSaveFailed"));
     }
   };
 
   const saveBondAction = () => {
     const instrument = selectedBondActionInstrument();
     if (!instrument) {
-      bondActionMessage.set("先选择一只债券");
+      bondActionMessage.set(t("overview.investment.error.selectBond"));
       return;
     }
     if (!validDate(bondActionDate())) {
-      bondActionMessage.set("日期格式应为 2026-12-07");
+      bondActionMessage.set(t("overview.common.error.invalidDate"));
       return;
     }
     const ok = apply(
@@ -1210,25 +1224,25 @@ function InvestmentCard(props: { account: Account }) {
       }),
     );
     if (ok) {
-      bondActionMessage.set("债券动作已记录。");
+      bondActionMessage.set(t("overview.investment.bondActionRecorded"));
     } else {
-      bondActionMessage.set("债券动作保存失败");
+      bondActionMessage.set(t("overview.investment.error.bondActionSaveFailed"));
     }
   };
 
   const savePrice = () => {
     const instrument = selectedPrice();
     if (!instrument) {
-      priceMessage.set("先选择一只证券");
+      priceMessage.set(t("overview.investment.error.selectInstrument"));
       return;
     }
     const amount = parseMinor(priceAmount(), instrument.scale);
     if (amount === null || amount < 0) {
-      priceMessage.set("价格格式不正确");
+      priceMessage.set(t("overview.investment.error.invalidPrice"));
       return;
     }
     if (!validDate(priceDate())) {
-      priceMessage.set("日期格式应为 2026-12-07");
+      priceMessage.set(t("overview.common.error.invalidDate"));
       return;
     }
     const ok = apply(
@@ -1249,32 +1263,29 @@ function InvestmentCard(props: { account: Account }) {
     );
     if (ok) {
       priceAmount.set("");
-      priceMessage.set("手工价格已保存。");
+      priceMessage.set(t("overview.investment.priceSaved"));
     } else {
-      priceMessage.set("价格保存失败");
+      priceMessage.set(t("overview.investment.error.priceSaveFailed"));
     }
   };
 
   return (
     <Card class="gap-4">
       <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">投资持仓</Text>
+        <Text class="text-base font-semibold text-foreground">{t("overview.investment.title")}</Text>
         <Text testID="investment-holdings" class="text-xs text-muted-foreground">
-          {`现金桶与持仓分开：现金记在账户余额里。持仓估值 ${money(
-            holdingsValue(),
-            shown().baseScale,
-            shown().baseCurrency,
-          )}。`}
+          {t("overview.investment.detail", {
+            value: money(holdingsValue(), shown().baseScale, shown().baseCurrency),
+          })}
         </Text>
       </View>
 
       <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
-        <Text class="text-sm font-semibold text-foreground">成本基础</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.costBasis.title")}</Text>
         <Text testID="cost-basis-current" class="text-xs text-muted-foreground">
-          {`当前方法：${
-            COST_BASIS_METHODS.find((item) => item.value === props.account.costBasis)?.label ??
-            props.account.costBasis
-          }。切换会按所选方法重算全部历史卖出的已实现盈亏。`}
+          {t("overview.investment.costBasis.currentSummary", {
+            method: costBasisLabel(props.account.costBasis),
+          })}
         </Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={COST_BASIS_METHODS} key={(item) => item.value}>
@@ -1289,22 +1300,21 @@ function InvestmentCard(props: { account: Account }) {
                   "border-input": props.account.costBasis !== item().value,
                 }}
               >
-                <Text class="text-sm text-foreground">{item().label}</Text>
+                <Text class="text-sm text-foreground">{t(item().label)}</Text>
               </View>
             )}
           </Each>
         </View>
         <If when={costBasisPending() !== null}>
           <Text testID="cost-basis-warning" class="text-xs text-down">
-            {`切换为 ${
-              COST_BASIS_METHODS.find((item) => item.value === costBasisPending())?.label ??
-              costBasisPending()
-            } 会重算历史已实现盈亏，请确认。`}
+            {t("overview.investment.costBasis.confirm", {
+              method: costBasisLabel(costBasisPending() ?? ""),
+            })}
           </Text>
           <View class="flex-row gap-2">
-            <Button label="确认切换" testID="cost-basis-confirm" onPress={confirmCostBasis} />
+            <Button label={t("overview.investment.costBasis.confirmAction")} testID="cost-basis-confirm" onPress={confirmCostBasis} />
             <Button
-              label="取消"
+              label={t("overview.common.cancel")}
               testID="cost-basis-cancel"
               onPress={() => costBasisPending.set(null)}
             />
@@ -1318,7 +1328,7 @@ function InvestmentCard(props: { account: Account }) {
       </View>
 
       <If when={holdings().length === 0}>
-        <Text class="text-xs text-muted-foreground">还没有持仓；先添加证券，再记录买入。</Text>
+        <Text class="text-xs text-muted-foreground">{t("overview.investment.empty")}</Text>
       </If>
 
       <Each of={holdings()} key={(holding) => `${holding.accountId}-${holding.instrumentId}`}>
@@ -1333,7 +1343,7 @@ function InvestmentCard(props: { account: Account }) {
                 class="text-sm font-semibold text-foreground"
               >
                 {holding().missingPrice
-                  ? "缺价格"
+                  ? t("overview.investment.missingPrice")
                   : money(holding().marketValueMinor, holding().scale, holding().currency)}
               </Text>
             </View>
@@ -1342,24 +1352,32 @@ function InvestmentCard(props: { account: Account }) {
               class="text-xs text-muted-foreground"
             >
               {holding().short
-                ? `空头 ${quantityText(Math.abs(holding().quantityScaled))} 股 · 平均卖空价 ${money(
-                    holding().wacMinor,
-                    holding().scale,
-                    holding().currency,
-                  )} · 卖空收入 ${money(
-                    Math.abs(holding().costMinor),
-                    holding().scale,
-                    holding().currency,
-                  )}${holding().multiplier > 1 ? ` · 乘数 ${holding().multiplier}` : ""}`
-                : `${quantityText(holding().quantityScaled)} 股 · 平均成本 ${money(
-                    holding().wacMinor,
-                    holding().scale,
-                    holding().currency,
-                  )} · 成本合计 ${money(
-                    holding().costMinor,
-                    holding().scale,
-                    holding().currency,
-                  )}${holding().multiplier > 1 ? ` · 乘数 ${holding().multiplier}` : ""}`}
+                ? t(
+                    holding().multiplier > 1
+                      ? "overview.investment.holding.shortMultiplier"
+                      : "overview.investment.holding.short",
+                    {
+                      quantity: quantityText(Math.abs(holding().quantityScaled)),
+                      price: money(holding().wacMinor, holding().scale, holding().currency),
+                      proceeds: money(
+                        Math.abs(holding().costMinor),
+                        holding().scale,
+                        holding().currency,
+                      ),
+                      multiplier: holding().multiplier,
+                    },
+                  )
+                : t(
+                    holding().multiplier > 1
+                      ? "overview.investment.holding.longMultiplier"
+                      : "overview.investment.holding.long",
+                    {
+                      quantity: quantityText(holding().quantityScaled),
+                      price: money(holding().wacMinor, holding().scale, holding().currency),
+                      total: money(holding().costMinor, holding().scale, holding().currency),
+                      multiplier: holding().multiplier,
+                    },
+                  )}
             </Text>
             <Each
               of={lotsOf(holding().instrumentId)}
@@ -1370,27 +1388,39 @@ function InvestmentCard(props: { account: Account }) {
                   testID={`lot-${lot().instrumentId}-${lot().transactionId}`}
                   class="text-xs text-muted-foreground"
                 >
-                  {`${lot().remainingScaled < 0 ? "空头批次" : "批次"} ${
-                    lot().acquiredOn
-                  } · 剩余 ${quantityText(Math.abs(lot().remainingScaled))} 股 · ${
-                    lot().remainingScaled < 0 ? "卖空收入" : "成本"
-                  } ${money(
-                    Math.abs(lot().remainingCostMinor),
-                    holding().scale,
-                    holding().currency,
-                  )} · 来源 ${lot().transactionId}`}
+                  {t(
+                    lot().remainingScaled < 0
+                      ? "overview.investment.lot.short"
+                      : "overview.investment.lot.long",
+                    {
+                      date: lot().acquiredOn,
+                      quantity: quantityText(Math.abs(lot().remainingScaled)),
+                      amount: money(
+                        Math.abs(lot().remainingCostMinor),
+                        holding().scale,
+                        holding().currency,
+                      ),
+                      source: lot().transactionId,
+                    },
+                  )}
                 </Text>
               )}
             </Each>
             <If when={!holding().missingPrice}>
               <Text class="text-xs text-muted-foreground">
-                {`${holding().priceSource === "manual" ? "手工价" : "本机行情"} ${
-                  holding().priceOn
-                } · 浮动盈亏 ${money(
-                  holding().unrealizedMinor,
-                  holding().scale,
-                  holding().currency,
-                )}`}
+                {t(
+                  holding().priceSource === "manual"
+                    ? "overview.investment.holding.manualPrice"
+                    : "overview.investment.holding.marketPrice",
+                  {
+                    date: holding().priceOn,
+                    amount: money(
+                      holding().unrealizedMinor,
+                      holding().scale,
+                      holding().currency,
+                    ),
+                  },
+                )}
               </Text>
             </If>
             <If when={holding().missingPrice}>
@@ -1398,7 +1428,7 @@ function InvestmentCard(props: { account: Account }) {
                 testID={`holding-missing-price-${holding().instrumentId}`}
                 class="text-xs text-down"
               >
-                缺少价格，未计入净资产。
+                {t("overview.investment.holding.missingPriceNote")}
               </Text>
             </If>
             <If when={holding().missingFx}>
@@ -1406,7 +1436,7 @@ function InvestmentCard(props: { account: Account }) {
                 testID={`holding-missing-fx-${holding().instrumentId}`}
                 class="text-xs text-down"
               >
-                缺少汇率，未计入净资产。
+                {t("overview.investment.holding.missingFxNote")}
               </Text>
             </If>
           </View>
@@ -1416,12 +1446,12 @@ function InvestmentCard(props: { account: Account }) {
       <View class="h-px w-full bg-border" />
 
       <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">添加证券</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.instrument.title")}</Text>
         <View class="flex-col gap-2 sm:flex-row">
           <Input
             testID="instrument-ticker"
             value={ticker()}
-            placeholder="代码，例如 AAPL"
+            placeholder={t("overview.investment.instrument.tickerPlaceholder")}
             onChange={(event) => {
               ticker.set(event.value);
               instrumentMessage.set(null);
@@ -1431,14 +1461,14 @@ function InvestmentCard(props: { account: Account }) {
           <Input
             testID="instrument-mic"
             value={mic()}
-            placeholder="MIC，例如 XNAS"
+            placeholder={t("overview.investment.instrument.micPlaceholder")}
             onChange={(event) => mic.set(event.value)}
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
           />
           <Input
             testID="instrument-name"
             value={instrumentName()}
-            placeholder="名称（可选）"
+            placeholder={t("overview.investment.instrument.namePlaceholder")}
             onChange={(event) => instrumentName.set(event.value)}
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
           />
@@ -1460,7 +1490,7 @@ function InvestmentCard(props: { account: Account }) {
                   "border-input": instrumentType() !== item().value,
                 }}
               >
-                <Text class="text-sm text-foreground">{item().label}</Text>
+                <Text class="text-sm text-foreground">{instrumentTypeLabel(item().value)}</Text>
               </View>
             )}
           </Each>
@@ -1468,9 +1498,9 @@ function InvestmentCard(props: { account: Account }) {
         <If when={instrumentType() === "option"}>
           <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
             <Text class="text-xs text-muted-foreground">
-              期权需要标的、行权价、到期日和乘数；现金按「数量 × 权利金 × 乘数」结算。
+              {t("overview.investment.instrument.optionDetail")}
             </Text>
-            <Text class="text-xs text-muted-foreground">标的证券</Text>
+            <Text class="text-xs text-muted-foreground">{t("overview.investment.instrument.underlying")}</Text>
             <View class="flex-row flex-wrap gap-2">
               <Each
                 of={shown().instruments.filter((instrument) => instrument.instrumentType !== "option")}
@@ -1495,8 +1525,8 @@ function InvestmentCard(props: { account: Account }) {
             <View class="flex-row flex-wrap gap-2">
               <Each
                 of={[
-                  { value: "call", label: "Call" },
-                  { value: "put", label: "Put" },
+                  { value: "call", label: "overview.instrumentOption.call" },
+                  { value: "put", label: "overview.instrumentOption.put" },
                 ]}
                 key={(item) => item.value}
               >
@@ -1511,7 +1541,7 @@ function InvestmentCard(props: { account: Account }) {
                       "border-input": instrumentOptionKind() !== item().value,
                     }}
                   >
-                    <Text class="text-sm text-foreground">{item().label}</Text>
+                    <Text class="text-sm text-foreground">{t(item().label)}</Text>
                   </View>
                 )}
               </Each>
@@ -1520,7 +1550,7 @@ function InvestmentCard(props: { account: Account }) {
               <Input
                 testID="instrument-strike"
                 value={instrumentStrike()}
-                placeholder="行权价"
+                placeholder={t("overview.investment.instrument.strike")}
                 keyboardType="decimal-pad"
                 onChange={(event) => instrumentStrike.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1528,7 +1558,7 @@ function InvestmentCard(props: { account: Account }) {
               <Input
                 testID="instrument-multiplier"
                 value={instrumentMultiplier()}
-                placeholder="乘数"
+                placeholder={t("overview.investment.instrument.multiplier")}
                 keyboardType="number-pad"
                 onChange={(event) => instrumentMultiplier.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1536,7 +1566,7 @@ function InvestmentCard(props: { account: Account }) {
               <Input
                 testID="instrument-expiry"
                 value={instrumentExpiry()}
-                placeholder="到期日"
+                placeholder={t("overview.investment.instrument.expiry")}
                 onChange={(event) => instrumentExpiry.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
               />
@@ -1546,13 +1576,13 @@ function InvestmentCard(props: { account: Account }) {
         <If when={instrumentType() === "bond"}>
           <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
             <Text class="text-xs text-muted-foreground">
-              债券按面值付息和到期兑付；可转债可设置转股目标与比例。
+              {t("overview.investment.instrument.bondDetail")}
             </Text>
             <View class="flex-col gap-2 sm:flex-row">
               <Input
                 testID="instrument-face-value"
                 value={instrumentFaceValue()}
-                placeholder="面值"
+                placeholder={t("overview.investment.instrument.faceValue")}
                 keyboardType="decimal-pad"
                 onChange={(event) => instrumentFaceValue.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1560,7 +1590,7 @@ function InvestmentCard(props: { account: Account }) {
               <Input
                 testID="instrument-coupon-rate"
                 value={instrumentCouponRate()}
-                placeholder="年票息 %"
+                placeholder={t("overview.investment.instrument.couponRate")}
                 keyboardType="decimal-pad"
                 onChange={(event) => instrumentCouponRate.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1568,7 +1598,7 @@ function InvestmentCard(props: { account: Account }) {
               <Input
                 testID="instrument-coupon-frequency"
                 value={instrumentCouponFrequency()}
-                placeholder="每年付息次数"
+                placeholder={t("overview.investment.instrument.couponFrequency")}
                 keyboardType="number-pad"
                 onChange={(event) => instrumentCouponFrequency.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1576,12 +1606,12 @@ function InvestmentCard(props: { account: Account }) {
               <Input
                 testID="instrument-maturity"
                 value={instrumentMaturity()}
-                placeholder="到期日"
+                placeholder={t("overview.investment.instrument.expiry")}
                 onChange={(event) => instrumentMaturity.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
               />
             </View>
-            <Text class="text-xs text-muted-foreground">转股目标（可选）</Text>
+            <Text class="text-xs text-muted-foreground">{t("overview.investment.instrument.conversionTarget")}</Text>
             <View class="flex-row flex-wrap gap-2">
               <Each
                 of={shown().instruments.filter((instrument) => instrument.instrumentType !== "bond")}
@@ -1612,7 +1642,7 @@ function InvestmentCard(props: { account: Account }) {
                 <Input
                   testID="instrument-conversion-num"
                   value={instrumentConversionNum()}
-                  placeholder="转股比例分子"
+                  placeholder={t("overview.investment.instrument.conversionNum")}
                   keyboardType="number-pad"
                   onChange={(event) => instrumentConversionNum.set(event.value)}
                   class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1620,7 +1650,7 @@ function InvestmentCard(props: { account: Account }) {
                 <Input
                   testID="instrument-conversion-den"
                   value={instrumentConversionDen()}
-                  placeholder="分母"
+                  placeholder={t("overview.investment.instrument.conversionDen")}
                   keyboardType="number-pad"
                   onChange={(event) => instrumentConversionDen.set(event.value)}
                   class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1630,9 +1660,11 @@ function InvestmentCard(props: { account: Account }) {
           </View>
         </If>
         <Text class="text-xs text-muted-foreground">
-          {`计价币种 ${props.account.primaryCurrency}；代码 + MIC + 类型唯一。`}
+          {t("overview.investment.instrument.currencyNote", {
+            currency: props.account.primaryCurrency,
+          })}
         </Text>
-        <Button label="添加证券" testID="instrument-create" onPress={createInstrument} />
+        <Button label={t("overview.investment.instrument.submit")} testID="instrument-create" onPress={createInstrument} />
         <If when={instrumentMessage() !== null}>
           <Text testID="instrument-message" class="text-xs text-muted-foreground">
             {instrumentMessage() ?? ""}
@@ -1643,7 +1675,7 @@ function InvestmentCard(props: { account: Account }) {
       <View class="h-px w-full bg-border" />
 
       <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">买入 / 卖出</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.trade.title")}</Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={shown().instruments} key={(instrument) => instrument.id}>
             {(instrument) => (
@@ -1676,7 +1708,7 @@ function InvestmentCard(props: { account: Account }) {
               "border-input": tradeSide() !== "buy",
             }}
           >
-            <Text class="text-sm text-foreground">买入</Text>
+            <Text class="text-sm text-foreground">{t("overview.investment.trade.buy")}</Text>
           </View>
           <View
             role="button"
@@ -1688,14 +1720,14 @@ function InvestmentCard(props: { account: Account }) {
               "border-input": tradeSide() !== "sell",
             }}
           >
-            <Text class="text-sm text-foreground">卖出</Text>
+            <Text class="text-sm text-foreground">{t("overview.investment.trade.sell")}</Text>
           </View>
         </View>
         <View class="flex-col gap-2 sm:flex-row">
           <Input
             testID="trade-quantity"
             value={tradeQuantity()}
-            placeholder="数量"
+            placeholder={t("overview.investment.trade.quantity")}
             keyboardType="decimal-pad"
             onChange={(event) => tradeQuantity.set(event.value)}
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1703,7 +1735,13 @@ function InvestmentCard(props: { account: Account }) {
           <Input
             testID="trade-price"
             value={tradePrice()}
-            placeholder={selectedTrade() === null ? "单价" : `单价（${selectedTrade()?.currency ?? ""}）`}
+            placeholder={
+              selectedTrade() === null
+                ? t("overview.investment.trade.price")
+                : t("overview.investment.trade.priceWithCurrency", {
+                    currency: selectedTrade()?.currency ?? "",
+                  })
+            }
             keyboardType="decimal-pad"
             onChange={(event) => tradePrice.set(event.value)}
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1711,7 +1749,7 @@ function InvestmentCard(props: { account: Account }) {
           <Input
             testID="trade-fee"
             value={tradeFee()}
-            placeholder="费用（可选）"
+            placeholder={t("overview.investment.trade.fee")}
             keyboardType="decimal-pad"
             onChange={(event) => tradeFee.set(event.value)}
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1723,7 +1761,7 @@ function InvestmentCard(props: { account: Account }) {
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
           />
         </View>
-        <Button label="记录交易" testID="trade-save" onPress={saveTrade} />
+        <Button label={t("overview.investment.trade.submit")} testID="trade-save" onPress={saveTrade} />
         <If when={tradeMessage() !== null}>
           <Text testID="trade-message" class="text-xs text-muted-foreground">
             {tradeMessage() ?? ""}
@@ -1734,9 +1772,9 @@ function InvestmentCard(props: { account: Account }) {
       <View class="h-px w-full bg-border" />
 
       <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">公司行动</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.action.title")}</Text>
         <Text class="text-xs text-muted-foreground">
-          拆股、送股、配股和转换只调整数量与成本；配股会从现金桶扣款。
+          {t("overview.investment.action.detail")}
         </Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={CORPORATE_ACTION_KINDS} key={(item) => item.value}>
@@ -1754,7 +1792,7 @@ function InvestmentCard(props: { account: Account }) {
                   "border-input": actionKind() !== item().value,
                 }}
               >
-                <Text class="text-sm text-foreground">{item().label}</Text>
+                <Text class="text-sm text-foreground">{t(item().label)}</Text>
               </View>
             )}
           </Each>
@@ -1782,7 +1820,7 @@ function InvestmentCard(props: { account: Account }) {
           </Each>
         </View>
         <If when={actionKind() === "conversion"}>
-          <Text class="text-xs text-muted-foreground">转换目标</Text>
+          <Text class="text-xs text-muted-foreground">{t("overview.investment.action.conversionTarget")}</Text>
           <View class="flex-row flex-wrap gap-2">
             <Each of={shown().instruments} key={(instrument) => instrument.id}>
               {(instrument) => (
@@ -1810,7 +1848,7 @@ function InvestmentCard(props: { account: Account }) {
             <Input
               testID="action-ratio-num"
               value={actionRatioNum()}
-              placeholder="比例分子"
+              placeholder={t("overview.investment.action.ratioNum")}
               keyboardType="number-pad"
               onChange={(event) => actionRatioNum.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1818,7 +1856,7 @@ function InvestmentCard(props: { account: Account }) {
             <Input
               testID="action-ratio-den"
               value={actionRatioDen()}
-              placeholder="比例分母"
+              placeholder={t("overview.investment.action.ratioDen")}
               keyboardType="number-pad"
               onChange={(event) => actionRatioDen.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1828,7 +1866,7 @@ function InvestmentCard(props: { account: Account }) {
             <Input
               testID="action-quantity"
               value={actionQuantity()}
-              placeholder="新增数量"
+              placeholder={t("overview.investment.action.quantity")}
               keyboardType="decimal-pad"
               onChange={(event) => actionQuantity.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1838,7 +1876,7 @@ function InvestmentCard(props: { account: Account }) {
             <Input
               testID="action-price"
               value={actionPrice()}
-              placeholder="配股价格"
+              placeholder={t("overview.investment.action.rightsPrice")}
               keyboardType="decimal-pad"
               onChange={(event) => actionPrice.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1851,7 +1889,7 @@ function InvestmentCard(props: { account: Account }) {
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
           />
         </View>
-        <Button label="记录公司行动" testID="action-save" onPress={saveCorporateAction} />
+        <Button label={t("overview.investment.action.submit")} testID="action-save" onPress={saveCorporateAction} />
         <If when={actionMessage() !== null}>
           <Text testID="action-message" class="text-xs text-muted-foreground">
             {actionMessage() ?? ""}
@@ -1862,16 +1900,16 @@ function InvestmentCard(props: { account: Account }) {
       <View class="h-px w-full bg-border" />
 
       <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">期权到期 / 行权 / 指派</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.option.title")}</Text>
         <Text class="text-xs text-muted-foreground">
-          到期按权利金确认损益；行权用多头期权换标的，指派平掉空头期权。
+          {t("overview.investment.option.detail")}
         </Text>
         <View class="flex-row flex-wrap gap-2">
           <Each
             of={[
-              { value: "expire", label: "到期" },
-              { value: "exercise", label: "行权" },
-              { value: "assign", label: "指派" },
+              { value: "expire", label: "overview.investment.option.expire" },
+              { value: "exercise", label: "overview.investment.option.exercise" },
+              { value: "assign", label: "overview.investment.option.assign" },
             ]}
             key={(item) => item.value}
           >
@@ -1886,7 +1924,7 @@ function InvestmentCard(props: { account: Account }) {
                   "border-input": optionActionKind() !== item().value,
                 }}
               >
-                <Text class="text-sm text-foreground">{item().label}</Text>
+                <Text class="text-sm text-foreground">{t(item().label)}</Text>
               </View>
             )}
           </Each>
@@ -1918,7 +1956,7 @@ function InvestmentCard(props: { account: Account }) {
           onChange={(event) => optionActionDate.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
-        <Button label="记录期权动作" testID="option-action-save" onPress={saveOptionAction} />
+        <Button label={t("overview.investment.option.submit")} testID="option-action-save" onPress={saveOptionAction} />
         <If when={optionActionMessage() !== null}>
           <Text testID="option-action-message" class="text-xs text-muted-foreground">
             {optionActionMessage() ?? ""}
@@ -1929,16 +1967,16 @@ function InvestmentCard(props: { account: Account }) {
       <View class="h-px w-full bg-border" />
 
       <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">债券付息 / 到期 / 转股</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.bond.title")}</Text>
         <Text class="text-xs text-muted-foreground">
-          票息按持仓面值和年票息推导；到期兑付面值并确认损益；转股按设定比例换股。
+          {t("overview.investment.bond.detail")}
         </Text>
         <View class="flex-row flex-wrap gap-2">
           <Each
             of={[
-              { value: "coupon", label: "付息" },
-              { value: "maturity", label: "到期" },
-              { value: "conversion", label: "转股" },
+              { value: "coupon", label: "overview.investment.bond.coupon" },
+              { value: "maturity", label: "overview.investment.bond.maturity" },
+              { value: "conversion", label: "overview.investment.bond.conversion" },
             ]}
             key={(item) => item.value}
           >
@@ -1953,7 +1991,7 @@ function InvestmentCard(props: { account: Account }) {
                   "border-input": bondActionKind() !== item().value,
                 }}
               >
-                <Text class="text-sm text-foreground">{item().label}</Text>
+                <Text class="text-sm text-foreground">{t(item().label)}</Text>
               </View>
             )}
           </Each>
@@ -1985,7 +2023,7 @@ function InvestmentCard(props: { account: Account }) {
           onChange={(event) => bondActionDate.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
-        <Button label="记录债券动作" testID="bond-action-save" onPress={saveBondAction} />
+        <Button label={t("overview.investment.bond.submit")} testID="bond-action-save" onPress={saveBondAction} />
         <If when={bondActionMessage() !== null}>
           <Text testID="bond-action-message" class="text-xs text-muted-foreground">
             {bondActionMessage() ?? ""}
@@ -1996,14 +2034,14 @@ function InvestmentCard(props: { account: Account }) {
       <View class="h-px w-full bg-border" />
 
       <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">分红 / 利息 / 费用</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.income.title")}</Text>
         <View class="flex-row flex-wrap gap-2">
           <Each
             of={[
-              { value: "dividend", label: "现金分红" },
-              { value: "reinvest", label: "红利再投资" },
-              { value: "interest", label: "利息" },
-              { value: "fee", label: "费用" },
+              { value: "dividend", label: "overview.investment.income.dividend" },
+              { value: "reinvest", label: "overview.investment.income.reinvest" },
+              { value: "interest", label: "overview.investment.income.interest" },
+              { value: "fee", label: "overview.investment.income.fee" },
             ]}
             key={(item) => item.value}
           >
@@ -2021,7 +2059,7 @@ function InvestmentCard(props: { account: Account }) {
                   "border-input": incomeKind() !== item().value,
                 }}
               >
-                <Text class="text-sm text-foreground">{item().label}</Text>
+                <Text class="text-sm text-foreground">{t(item().label)}</Text>
               </View>
             )}
           </Each>
@@ -2053,7 +2091,7 @@ function InvestmentCard(props: { account: Account }) {
           <Input
             testID="income-gross"
             value={incomeGross()}
-            placeholder={incomeKind() === "fee" ? "费用金额" : "税前收入"}
+            placeholder={incomeKind() === "fee" ? t("overview.investment.income.feeAmount") : t("overview.investment.income.gross")}
             keyboardType="decimal-pad"
             onChange={(event) => incomeGross.set(event.value)}
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2062,7 +2100,7 @@ function InvestmentCard(props: { account: Account }) {
             <Input
               testID="income-tax"
               value={incomeTax()}
-              placeholder="预扣税（可选）"
+              placeholder={t("overview.investment.income.tax")}
               keyboardType="decimal-pad"
               onChange={(event) => incomeTax.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2072,7 +2110,7 @@ function InvestmentCard(props: { account: Account }) {
             <Input
               testID="income-price"
               value={incomePrice()}
-              placeholder="再投资价格"
+              placeholder={t("overview.investment.income.reinvestPrice")}
               keyboardType="decimal-pad"
               onChange={(event) => incomePrice.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2086,9 +2124,9 @@ function InvestmentCard(props: { account: Account }) {
           />
         </View>
         <Text class="text-xs text-muted-foreground">
-          预扣税记支出、不进入持仓成本；再投资按扣税后的净额买入，成本和数量同时增加。
+          {t("overview.investment.income.detail")}
         </Text>
-        <Button label="记录收入 / 费用" testID="income-save" onPress={saveIncome} />
+        <Button label={t("overview.investment.income.submit")} testID="income-save" onPress={saveIncome} />
         <If when={incomeMessage() !== null}>
           <Text testID="income-message" class="text-xs text-muted-foreground">
             {incomeMessage() ?? ""}
@@ -2099,9 +2137,9 @@ function InvestmentCard(props: { account: Account }) {
       <View class="h-px w-full bg-border" />
 
       <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">手工价格</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.price.title")}</Text>
         <Text class="text-xs text-muted-foreground">
-          手工价格写入共享账本；自动行情只缓存在本机，手工价优先。
+          {t("overview.investment.price.detail")}
         </Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={shown().instruments} key={(instrument) => instrument.id}>
@@ -2128,7 +2166,13 @@ function InvestmentCard(props: { account: Account }) {
           <Input
             testID="price-amount"
             value={priceAmount()}
-            placeholder={selectedPrice() === null ? "价格" : `价格（${selectedPrice()?.currency ?? ""}）`}
+            placeholder={
+              selectedPrice() === null
+                ? t("overview.investment.price.price")
+                : t("overview.investment.price.priceWithCurrency", {
+                    currency: selectedPrice()?.currency ?? "",
+                  })
+            }
             keyboardType="decimal-pad"
             onChange={(event) => priceAmount.set(event.value)}
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2140,7 +2184,7 @@ function InvestmentCard(props: { account: Account }) {
             class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
           />
         </View>
-        <Button label="保存手工价格" testID="price-save" onPress={savePrice} />
+        <Button label={t("overview.investment.price.submit")} testID="price-save" onPress={savePrice} />
         <If when={priceMessage() !== null}>
           <Text testID="price-message" class="text-xs text-muted-foreground">
             {priceMessage() ?? ""}
@@ -2174,27 +2218,29 @@ function PerformanceCard(props: { account: Account }) {
         payload: { type: "set_benchmark", instrument_id: instrumentId },
       }),
     );
-    benchmarkMessage.set(ok ? null : "基准保存失败");
+    benchmarkMessage.set(ok ? null : t("overview.performance.error.benchmarkSaveFailed"));
   };
 
   return (
     <Card class="gap-3">
-      <Text class="text-base font-semibold text-foreground">投资绩效</Text>
+      <Text class="text-base font-semibold text-foreground">{t("overview.performance.title")}</Text>
       <If when={perf() === null}>
         <Text class="text-xs text-muted-foreground">
-          还没有足够的投资流水和估值日，先记录买入并写入手工价格。
+          {t("overview.performance.empty")}
         </Text>
       </If>
       <If when={perf() !== null}>
         <Text class="text-xs text-muted-foreground">
-          {`${perf()?.startOn ?? ""} → ${perf()?.endOn ?? ""} · ${
-            perf()?.observations ?? 0
-          } 个收益日 · 现金流按日初处理`}
+          {t("overview.performance.range", {
+            start: perf()?.startOn ?? "",
+            end: perf()?.endOn ?? "",
+            observations: perf()?.observations ?? 0,
+          })}
         </Text>
         <View class="flex-row gap-4">
           <Stat label="TWR" value={metric((row) => row.twr)} testID="performance-twr" />
           <Stat
-            label="年化"
+            label={t("overview.performance.annualized")}
             value={metric((row) => row.annualizedReturn)}
             testID="performance-annualized"
           />
@@ -2206,46 +2252,46 @@ function PerformanceCard(props: { account: Account }) {
         </View>
         <View class="flex-row gap-4">
           <Stat
-            label="最大回撤"
+            label={t("overview.performance.maxDrawdown")}
             value={metric((row) => row.maxDrawdown)}
             testID="performance-max-drawdown"
           />
           <Stat
-            label="波动率"
+            label={t("overview.performance.volatility")}
             value={metric((row) => row.volatility)}
             testID="performance-volatility"
           />
           <Stat
-            label="期末价值"
+            label={t("overview.performance.endValue")}
             value={amount((row) => row.endValueMinor)}
             testID="performance-end-value"
           />
         </View>
         <View class="flex-row gap-4">
           <Stat
-            label="资产收益"
+            label={t("overview.performance.assetReturn")}
             value={metric((row) => row.assetReturn)}
             testID="performance-asset-return"
           />
           <Stat
-            label="FX 贡献"
+            label={t("overview.performance.fxContribution")}
             value={metric((row) => row.fxReturn)}
             testID="performance-fx-return"
           />
           <Stat
-            label="净流入"
+            label={t("overview.performance.netFlow")}
             value={amount((row) => row.netFlowMinor)}
             testID="performance-net-flow"
           />
         </View>
         <View class="flex-row gap-4">
           <Stat
-            label="基准收益"
+            label={t("overview.performance.benchmarkReturn")}
             value={perf()?.hasBenchmark ? metric((row) => row.benchmarkReturn) : "—"}
             testID="performance-benchmark"
           />
           <Stat
-            label="超额收益"
+            label={t("overview.performance.excessReturn")}
             value={perf()?.hasBenchmark ? metric((row) => row.excessReturn) : "—"}
             testID="performance-excess"
           />
@@ -2255,27 +2301,27 @@ function PerformanceCard(props: { account: Account }) {
         </If>
         <If when={perf()?.partial ?? false}>
           <Text testID="performance-warning" class="text-xs text-down">
-            部分估值缺少价格或汇率，绩效仅基于可用数据；未按 1:1 折算。
+            {t("overview.performance.warningPartial")}
           </Text>
         </If>
         <If when={perf()?.missingPrices ?? false}>
-          <Text class="text-xs text-down">部分持仓缺少价格，对应日期未计入估值。</Text>
+          <Text class="text-xs text-down">{t("overview.performance.warningMissingPrices")}</Text>
         </If>
         <If when={perf()?.missingFx ?? false}>
-          <Text class="text-xs text-down">部分币种缺少汇率，对应金额未计入估值。</Text>
+          <Text class="text-xs text-down">{t("overview.performance.warningMissingFx")}</Text>
         </If>
         <If when={perf()?.estimatedFx ?? false}>
           <Text class="text-xs text-muted-foreground">
-            历史汇率不足，较早日期按最近一次汇率估算。
+            {t("overview.performance.warningEstimatedFx")}
           </Text>
         </If>
         <If when={(perf()?.benchmarkInstrumentId ?? "") !== "" && !(perf()?.hasBenchmark ?? false)}>
-          <Text class="text-xs text-down">基准缺少价格或汇率，暂时无法比较。</Text>
+          <Text class="text-xs text-down">{t("overview.performance.warningNoBenchmark")}</Text>
         </If>
       </If>
       <View class="h-px w-full bg-border" />
       <View class="gap-2">
-        <Text class="text-xs font-medium text-muted-foreground">基准（用于所有投资账户）</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.performance.benchmarkLabel")}</Text>
         <View class="flex-row flex-wrap gap-2">
           <View
             role="button"
@@ -2287,7 +2333,7 @@ function PerformanceCard(props: { account: Account }) {
               "border-input": shown().benchmarkInstrumentId !== "",
             }}
           >
-            <Text class="text-sm text-foreground">无基准</Text>
+            <Text class="text-sm text-foreground">{t("overview.performance.noBenchmark")}</Text>
           </View>
           <Each of={shown().instruments} key={(instrument) => instrument.id}>
             {(instrument) => (
@@ -2348,13 +2394,13 @@ function AccountDetail(props: { account: Account }) {
         payload: { type: "update_account", account_id: account().id, ...body },
       }),
     );
-    notice.set(ok ? "账户设置已更新。" : "账户设置保存失败");
+    notice.set(ok ? t("overview.accountDetail.updated") : t("overview.accountDetail.error.updateFailed"));
   };
 
   const createGroup = () => {
     const name = groupName().trim();
     if (!name) {
-      notice.set("分组需要一个名字");
+      notice.set(t("overview.accountDetail.error.groupNameRequired"));
       return;
     }
     const ok = apply(
@@ -2371,18 +2417,18 @@ function AccountDetail(props: { account: Account }) {
       groupName.set("");
       notice.set(null);
     } else {
-      notice.set("分组创建失败");
+      notice.set(t("overview.accountDetail.error.groupCreateFailed"));
     }
   };
 
   const saveValuation = () => {
     const minor = parseMinor(valuation(), primaryBalance()?.scale ?? account().primaryScale);
     if (minor === null || minor < 0) {
-      notice.set("估值格式不正确");
+      notice.set(t("overview.accountDetail.error.invalidValuation"));
       return;
     }
     if (!validDate(valuationDate())) {
-      notice.set("日期格式应为 2026-12-07");
+      notice.set(t("overview.common.error.invalidDate"));
       return;
     }
     const ok = apply(
@@ -2406,7 +2452,7 @@ function AccountDetail(props: { account: Account }) {
       valuation.set("");
       notice.set(null);
     } else {
-      notice.set("估值保存失败");
+      notice.set(t("overview.accountDetail.error.valuationSaveFailed"));
     }
   };
 
@@ -2420,20 +2466,20 @@ function AccountDetail(props: { account: Account }) {
             onPress={() => openedAccountId.set(null)}
             class="self-start rounded-(--radius) border border-border bg-card px-3 py-1.5 active:opacity-70"
           >
-            <Text class="text-sm text-foreground">← 返回首页</Text>
+            <Text class="text-sm text-foreground">{t("overview.accountDetail.back")}</Text>
           </View>
           <View class="gap-1">
             <Text class="text-2xl font-semibold text-foreground">{account().name}</Text>
             <View class="flex-row items-center gap-2">
               <Pill kind={account().kind} label={kindLabel(account().kind)} />
-              <Text class="text-sm text-muted-foreground">{liability() ? "负债" : "资产"}</Text>
+              <Text class="text-sm text-muted-foreground">{liability() ? t("overview.accountDetail.liability") : t("overview.accountDetail.asset")}</Text>
             </View>
           </View>
         </View>
 
         <Card class="gap-3">
           <Text testID="account-direction" class="text-base font-semibold text-foreground">
-            {liability() ? "负债账户" : "资产账户"}
+            {liability() ? t("overview.accountDetail.liabilityAccount") : t("overview.accountDetail.assetAccount")}
           </Text>
           <Each of={account().balances} key={(balance) => balance.currency}>
             {(balance) => (
@@ -2450,8 +2496,8 @@ function AccountDetail(props: { account: Account }) {
           </Each>
           <Text class="text-xs text-muted-foreground">
             {liability()
-              ? "负余额表示欠款；还款会同时减少资产与负债，不计入支出。"
-              : "余额由账户的所有分录推导，不单独保存。"}
+              ? t("overview.accountDetail.liabilityDetail")
+              : t("overview.accountDetail.assetDetail")}
           </Text>
         </Card>
 
@@ -2465,7 +2511,7 @@ function AccountDetail(props: { account: Account }) {
         </If>
 
         <Card class="gap-3">
-          <Text class="text-base font-semibold text-foreground">分组</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.groupTitle")}</Text>
           <View class="flex-row flex-wrap gap-2">
             <View
               role="button"
@@ -2477,7 +2523,7 @@ function AccountDetail(props: { account: Account }) {
                 "border-input": account().groupId !== "",
               }}
             >
-              <Text class="text-sm text-foreground">无分组</Text>
+              <Text class="text-sm text-foreground">{t("overview.accountDetail.noGroup")}</Text>
             </View>
             <Each of={shown().groups} key={(group) => group.id}>
               {(group) => (
@@ -2500,25 +2546,25 @@ function AccountDetail(props: { account: Account }) {
             <Input
               testID="group-name"
               value={groupName()}
-              placeholder="新分组名"
+              placeholder={t("overview.accountDetail.groupNamePlaceholder")}
               onChange={(event) => groupName.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
             />
-            <Button label="新建分组" testID="create-group" variant="ghost" onPress={createGroup} />
+            <Button label={t("overview.accountDetail.createGroup")} testID="create-group" variant="ghost" onPress={createGroup} />
           </View>
         </Card>
 
         <Card class="gap-3">
-          <Text class="text-base font-semibold text-foreground">可见性与归档</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.visibilityTitle")}</Text>
           <View class="flex-row flex-wrap gap-2">
             <Button
-              label={account().hidden ? "取消隐藏" : "隐藏账户"}
+              label={account().hidden ? t("overview.accountDetail.unhide") : t("overview.accountDetail.hide")}
               testID="toggle-hidden"
               variant="ghost"
               onPress={() => updateAccount({ hidden: !account().hidden })}
             />
             <Button
-              label={account().archived ? "取消归档" : "归档账户"}
+              label={account().archived ? t("overview.accountDetail.unarchive") : t("overview.accountDetail.archive")}
               testID="archive-account"
               variant="ghost"
               disabled={!account().archived && hasBalance()}
@@ -2526,36 +2572,40 @@ function AccountDetail(props: { account: Account }) {
             />
           </View>
           <Text testID="account-management-hint" class="text-xs text-muted-foreground">
-            归档要求所有币种余额为零；隐藏账户仍计入净资产，也会继续显示在列表中。
+            {t("overview.accountDetail.visibilityHint")}
           </Text>
         </Card>
 
         <If when={VALUED_KINDS.includes(account().kind) && !account().archived}>
           <Card class="gap-3">
-            <Text class="text-base font-semibold text-foreground">手工估值</Text>
+            <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.valuationTitle")}</Text>
             <Text class="text-xs text-muted-foreground">
-              {`当前价值 ${money(
-                primaryBalance()?.amountMinor ?? 0,
-                primaryBalance()?.scale ?? account().primaryScale,
-                account().primaryCurrency,
-              )}。保存后余额调整到新价值，差额进入「估值变动」。`}
+              {t("overview.accountDetail.valuationDetail", {
+                value: money(
+                  primaryBalance()?.amountMinor ?? 0,
+                  primaryBalance()?.scale ?? account().primaryScale,
+                  account().primaryCurrency,
+                ),
+              })}
             </Text>
             <View class="flex-col gap-3 sm:flex-row">
               <View class="flex-1 gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">
-                  {`价值（${account().primaryCurrency}）`}
+                  {t("overview.accountDetail.valuationAmountLabel", {
+                    currency: account().primaryCurrency,
+                  })}
                 </Text>
                 <Input
                   testID="valuation-amount"
                   value={valuation()}
-                  placeholder="例如 500000"
+                  placeholder={t("overview.accountDetail.valuationPlaceholder")}
                   keyboardType="decimal-pad"
                   onChange={(event) => valuation.set(event.value)}
                   class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
                 />
               </View>
               <View class="flex-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">日期</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.date")}</Text>
                 <Input
                   testID="valuation-date"
                   value={valuationDate()}
@@ -2564,7 +2614,7 @@ function AccountDetail(props: { account: Account }) {
                 />
               </View>
             </View>
-            <Button label="保存估值" testID="save-valuation" onPress={saveValuation} />
+            <Button label={t("overview.accountDetail.saveValuation")} testID="save-valuation" onPress={saveValuation} />
           </Card>
         </If>
 
@@ -2575,11 +2625,11 @@ function AccountDetail(props: { account: Account }) {
         </If>
 
         <View class="gap-3">
-          <Text class="text-base font-semibold text-foreground">账户流水</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.transactionsTitle")}</Text>
           <View class="rounded-(--radius) border border-border bg-card">
             <If when={related().length === 0}>
               <View class="px-4 py-6">
-                <Text class="text-sm text-muted-foreground">还没有这个账户的流水。</Text>
+                <Text class="text-sm text-muted-foreground">{t("overview.accountDetail.emptyTransactions")}</Text>
               </View>
             </If>
             <Each of={related()} key={(transaction) => transaction.id}>
@@ -2619,33 +2669,36 @@ function IdentityCard() {
   const identity = () => shown().identity;
   const needsBackup = () => identity().recoveryPhrase !== "";
   const deviceLabel = (device: { id: string; status: string }) =>
-    device.status === "active" ? (device.id === identity().deviceId ? "当前设备" : "在线设备") : "已替换";
+    device.status === "active" ? (device.id === identity().deviceId ? t("overview.identity.device.current") : t("overview.identity.device.online")) : t("overview.identity.device.replaced");
 
   return (
     <View testID="identity-card">
       <Card class="gap-3">
         <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">本地身份</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.identity.title")}</Text>
           <Text testID="identity-user" class="text-xs text-muted-foreground">
-            {`用户 ${identity().userId}`}
+            {t("overview.identity.user", { userId: identity().userId })}
           </Text>
           <Text class="text-xs text-muted-foreground">
-            {`当前设备 ${identity().deviceId}（${identity().deviceName}）· 无需注册`}
+            {t("overview.identity.deviceSummary", {
+              deviceId: identity().deviceId,
+              deviceName: identity().deviceName,
+            })}
           </Text>
         </View>
 
         <If when={needsBackup()}>
           <View class="gap-2 rounded-(--radius) border border-border bg-muted p-3">
-            <Text class="text-sm font-medium text-foreground">24 词恢复码</Text>
+            <Text class="text-sm font-medium text-foreground">{t("overview.identity.recoveryTitle")}</Text>
             <Text testID="recovery-phrase" class="text-sm leading-6 text-foreground">
               {identity().recoveryPhrase}
             </Text>
             <Text class="text-xs text-muted-foreground">
-              请抄写并离线保存。它能在新设备恢复身份；丢失所有设备和恢复码将无法恢复数据。
+              {t("overview.identity.recoveryDetail")}
             </Text>
             <Button
               testID="confirm-recovery"
-              label="我已备份"
+              label={t("overview.identity.recoveryConfirm")}
               onPress={() => {
                 recoveryMessage.set(confirmRecovery());
               }}
@@ -2654,12 +2707,12 @@ function IdentityCard() {
         </If>
         <If when={!needsBackup()}>
           <Text testID="recovery-confirmed" class="text-xs text-muted-foreground">
-            恢复码已备份。它不会再次显示。
+            {t("overview.identity.recoveryConfirmed")}
           </Text>
         </If>
 
         <View class="h-px w-full bg-border" />
-        <Text class="text-sm font-medium text-foreground">设备</Text>
+        <Text class="text-sm font-medium text-foreground">{t("overview.identity.devices")}</Text>
         <Each of={identity().devices} key={(device) => device.id}>
           {(device) => (
             <View testID={`device-${device().id}`} class="gap-0.5 rounded-(--radius) border border-border px-3 py-2">
@@ -2669,19 +2722,23 @@ function IdentityCard() {
               </View>
               <Text class="text-xs text-muted-foreground">{device().id}</Text>
               <If when={device().lastCommandAt !== ""}>
-                <Text class="text-xs text-muted-foreground">{`最近签名 ${device().lastCommandAt}`}</Text>
+                <Text class="text-xs text-muted-foreground">
+                  {t("overview.identity.lastSigned", { time: device().lastCommandAt })}
+                </Text>
               </If>
               <If when={device().replacedAt !== ""}>
-                <Text class="text-xs text-down">{`停用于 ${device().replacedAt}`}</Text>
+                <Text class="text-xs text-down">
+                  {t("overview.identity.disabledAt", { time: device().replacedAt })}
+                </Text>
               </If>
             </View>
           )}
         </Each>
 
         <View class="h-px w-full bg-border" />
-        <Text class="text-sm font-medium text-foreground">最近签名命令</Text>
+        <Text class="text-sm font-medium text-foreground">{t("overview.identity.recentCommands")}</Text>
         <If when={shown().commands.length === 0}>
-          <Text class="text-xs text-muted-foreground">还没有签名命令。</Text>
+          <Text class="text-xs text-muted-foreground">{t("overview.identity.emptyCommands")}</Text>
         </If>
         <Each of={shown().commands.slice(0, 5)} key={(command) => command.id}>
           {(command) => (
@@ -2696,20 +2753,20 @@ function IdentityCard() {
 
         <View class="h-px w-full bg-border" />
         <View class="gap-2">
-          <Text class="text-sm font-medium text-foreground">用恢复码恢复身份</Text>
+          <Text class="text-sm font-medium text-foreground">{t("overview.identity.recoverTitle")}</Text>
           <Text class="text-xs text-muted-foreground">
-            输入 24 个单词。恢复后当前设备会换成新密钥，旧设备标记为已替换。
+            {t("overview.identity.recoverDetail")}
           </Text>
           <Input
             testID="recovery-input"
             value={recoveryCodeInput()}
-            placeholder="24 个单词，以空格分隔"
+            placeholder={t("overview.identity.recoveryPlaceholder")}
             onChange={(event) => recoveryCodeInput.set(event.value)}
             class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
           />
           <Button
             testID="recover-identity"
-            label="恢复身份"
+            label={t("overview.identity.recoverAction")}
             onPress={() => {
               const message = recoverIdentity(recoveryCodeInput());
               recoveryMessage.set(message);
@@ -2728,14 +2785,21 @@ function IdentityCard() {
 }
 
 const ROLE_LABELS: Record<string, string> = {
-  owner: "所有者",
-  editor: "编辑者",
-  viewer: "只读",
-  none: "无权限",
+  owner: "overview.role.owner",
+  editor: "overview.role.editor",
+  viewer: "overview.role.viewer",
+  none: "overview.role.none",
 };
 
 function roleLabel(role: string): string {
-  return ROLE_LABELS[role] ?? role;
+  const key = ROLE_LABELS[role];
+  return key ? t(key) : role;
+}
+
+function memberStatusLabel(status: string): string {
+  if (status === "active") return t("overview.member.status.active");
+  if (status === "revoked") return t("overview.member.status.revoked");
+  return status;
 }
 
 function MemberRow(props: { member: AclMember }) {
@@ -2744,9 +2808,12 @@ function MemberRow(props: { member: AclMember }) {
     <View testID={`member-${member().userId}`} class="gap-2 rounded-(--radius) border border-border px-3 py-2">
       <View class="flex-row items-center justify-between">
         <Text class="text-sm font-medium text-foreground">
-          {`${member().name || member().userId} · ${roleLabel(member().role)}`}
+          {t("overview.member.nameRole", {
+            name: member().name || member().userId,
+            role: roleLabel(member().role),
+          })}
         </Text>
-        <Text class="text-xs text-muted-foreground">{member().status}</Text>
+        <Text class="text-xs text-muted-foreground">{memberStatusLabel(member().status)}</Text>
       </View>
       <Each of={member().devices} key={(device) => device.id}>
         {(device) => (
@@ -2764,7 +2831,7 @@ function MemberRow(props: { member: AclMember }) {
             >
               <Button
                 testID={`act-as-${member().role}`}
-                label={`切换为${roleLabel(member().role)}`}
+                label={t("overview.member.switchTo", { role: roleLabel(member().role) })}
                 variant="ghost"
                 onPress={() => {
                   aclMessage.set(switchDevice(device().id));
@@ -2781,10 +2848,10 @@ function MemberRow(props: { member: AclMember }) {
             >
               <Button
                 testID={`device-revoke-${device().id}`}
-                label="撤销设备"
+                label={t("overview.member.revokeDevice")}
                 variant="quiet"
                 onPress={() => {
-                  aclMessage.set(revokeDevice(device().id) ?? "设备已撤销");
+                  aclMessage.set(revokeDevice(device().id) ?? t("overview.member.deviceRevoked"));
                 }}
               />
             </If>
@@ -2794,10 +2861,10 @@ function MemberRow(props: { member: AclMember }) {
       <If when={shown().acl.role === "owner" && member().role !== "owner" && member().status === "active"}>
         <Button
           testID={`member-revoke-${member().userId}`}
-          label="撤销成员"
+          label={t("overview.member.revokeMember")}
           variant="ghost"
           onPress={() => {
-            aclMessage.set(revokeMember(member().userId) ?? "成员已撤销");
+            aclMessage.set(revokeMember(member().userId) ?? t("overview.member.memberRevoked"));
           }}
         />
       </If>
@@ -2815,15 +2882,15 @@ function PermissionsCard() {
     <View testID="permissions-card">
       <Card class="gap-3">
         <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">协作与权限</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.permissions.title")}</Text>
           <Text testID="acl-role" class="text-sm text-foreground">
-            {`当前角色 ${roleLabel(acl().role)}`}
+            {t("overview.permissions.currentRole", { role: roleLabel(acl().role) })}
           </Text>
           <Text testID="cipher-header" class="text-xs text-muted-foreground">
             {`AES-256-GCM · epoch ${acl().epoch} · key ${acl().keyId.slice(0, 12)}`}
           </Text>
           <Text class="text-xs text-muted-foreground">
-            {`ACL rev ${acl().rev} · 账本密文只暴露这个头`}
+            {t("overview.permissions.aclHeader", { rev: acl().rev })}
           </Text>
         </View>
 
@@ -2835,42 +2902,44 @@ function PermissionsCard() {
         <If when={owner()}>
           <View class="h-px w-full bg-border" />
           <View class="gap-2">
-            <Text class="text-sm font-medium text-foreground">转让所有权</Text>
+            <Text class="text-sm font-medium text-foreground">{t("overview.permissions.transferTitle")}</Text>
             <Text class="text-xs text-muted-foreground">
-              转让是一条签名的 ACL 修订并轮换 epoch；旧 Owner 按下面选择的角色处理。只能转让给活跃编辑者。
+              {t("overview.permissions.transferDetail")}
             </Text>
             <View class="flex-row gap-2">
               <Button
                 testID="transfer-old-editor"
-                label="旧 Owner 降为编辑者"
+                label={t("overview.permissions.oldOwnerEditor")}
                 variant={transferRole() === "editor" ? "primary" : "ghost"}
                 onPress={() => transferRole.set("editor")}
               />
               <Button
                 testID="transfer-old-viewer"
-                label="降为只读"
+                label={t("overview.permissions.oldOwnerViewer")}
                 variant={transferRole() === "viewer" ? "primary" : "ghost"}
                 onPress={() => transferRole.set("viewer")}
               />
               <Button
                 testID="transfer-old-leave"
-                label="退出"
+                label={t("overview.permissions.oldOwnerLeave")}
                 variant={transferRole() === "leave" ? "primary" : "ghost"}
                 onPress={() => transferRole.set("leave")}
               />
             </View>
             <If when={editors().length === 0}>
-              <Text class="text-xs text-muted-foreground">还没有可接收所有权的编辑者。</Text>
+              <Text class="text-xs text-muted-foreground">{t("overview.permissions.noEditors")}</Text>
             </If>
             <Each of={editors()} key={(member) => member.userId}>
               {(member) => (
                 <Button
                   testID={`transfer-owner-${member().userId}`}
-                  label={`转让给 ${member().name || member().userId}`}
+                  label={t("overview.permissions.transferTo", {
+                    name: member().name || member().userId,
+                  })}
                   variant="quiet"
                   onPress={() => {
                     const failure = transferOwner(member().userId, transferRole());
-                    transferMessage.set(failure ?? "所有权已转让，ACL 已修订并轮换 epoch");
+                    transferMessage.set(failure ?? t("overview.permissions.transferred"));
                   }}
                 />
               )}
@@ -2879,47 +2948,47 @@ function PermissionsCard() {
 
           <View class="h-px w-full bg-border" />
           <View class="gap-2">
-            <Text class="text-sm font-medium text-foreground">添加本地成员</Text>
+            <Text class="text-sm font-medium text-foreground">{t("overview.permissions.addLocalTitle")}</Text>
             <Text class="text-xs text-muted-foreground">
-              这里添加的是本机预览角色；真实成员请在下方「设备直连」里邀请。
+              {t("overview.permissions.addLocalDetail")}
             </Text>
             <Input
               testID="member-name"
               value={memberName()}
-              placeholder="成员名称"
+              placeholder={t("overview.permissions.memberNamePlaceholder")}
               onChange={(event) => memberName.set(event.value)}
               class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
             />
             <View class="flex-row gap-2">
               <Button
                 testID="member-role-editor"
-                label="编辑者"
+                label={t("overview.role.editor")}
                 variant={memberRole() === "editor" ? "primary" : "ghost"}
                 onPress={() => memberRole.set("editor")}
               />
               <Button
                 testID="member-role-viewer"
-                label="只读"
+                label={t("overview.role.viewer")}
                 variant={memberRole() === "viewer" ? "primary" : "ghost"}
                 onPress={() => memberRole.set("viewer")}
               />
             </View>
             <Button
               testID="add-member"
-              label="添加成员"
+              label={t("overview.permissions.addMember")}
               disabled={memberName().trim() === ""}
               onPress={() => {
                 const message = addLocalMember(memberName(), memberRole());
-                aclMessage.set(message ?? "成员已添加");
+                aclMessage.set(message ?? t("overview.permissions.memberAdded"));
                 if (message === null) memberName.set("");
               }}
             />
             <Button
               testID="rotate-epoch"
-              label="轮换账本密钥"
+              label={t("overview.permissions.rotateEpoch")}
               variant="ghost"
               onPress={() => {
-                aclMessage.set(rotateEpoch() ?? "已轮换账本密钥");
+                aclMessage.set(rotateEpoch() ?? t("overview.permissions.epochRotated"));
               }}
             />
           </View>
@@ -2946,9 +3015,9 @@ function BookCard() {
     <View testID="book-card">
       <Card class="gap-3">
         <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">我的账本</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.book.title")}</Text>
           <Text class="text-xs text-muted-foreground">
-            每个账本有自己的账目、成员和密钥；切换不会合并数据。
+            {t("overview.book.detail")}
           </Text>
         </View>
         <Each of={books()} key={(book) => book.id}>
@@ -2959,13 +3028,15 @@ function BookCard() {
                   {book().name}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
-                  {`${roleLabel(book().role)}${book().active ? " · 当前" : ""}`}
+                  {book().active
+                    ? t("overview.book.roleActive", { role: roleLabel(book().role) })
+                    : roleLabel(book().role)}
                 </Text>
               </View>
               <If when={!book().active}>
                 <Button
                   testID={`book-switch-${book().name}`}
-                  label="打开"
+                  label={t("overview.book.open")}
                   variant="ghost"
                   onPress={() => {
                     bookMessage.set(switchBook(book().id));
@@ -2976,21 +3047,21 @@ function BookCard() {
           )}
         </Each>
         <View class="h-px w-full bg-border" />
-        <Text class="text-sm font-medium text-foreground">新建账本</Text>
+        <Text class="text-sm font-medium text-foreground">{t("overview.book.createTitle")}</Text>
         <Input
           testID="book-name"
           value={bookName()}
-          placeholder="账本名称"
+          placeholder={t("overview.book.namePlaceholder")}
           onChange={(event) => bookName.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
         <Button
           testID="book-create"
-          label="新建并打开"
+          label={t("overview.book.createAction")}
           disabled={bookName().trim() === ""}
           onPress={() => {
             const message = createBook(bookName());
-            bookMessage.set(message ?? "账本已创建");
+            bookMessage.set(message ?? t("overview.book.created"));
             if (message === null) bookName.set("");
           }}
         />
@@ -3019,13 +3090,13 @@ function CrossBookCard() {
     <View testID="cross-book-card">
       <Card class="gap-3">
         <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">跨账本转账</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.crossBook.title")}</Text>
           <Text class="text-xs text-muted-foreground">
-            在当前账本和目标账本各记一腿，两腿共享同一个组号；清算账户不计入净资产。
+            {t("overview.crossBook.detail")}
           </Text>
         </View>
 
-        <Text class="text-xs font-medium text-muted-foreground">转出账户</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.crossBook.fromAccount")}</Text>
         <View class="flex-row flex-wrap gap-2">
           <Each of={sourceAccounts()} key={(account) => account.id}>
             {(account) => (
@@ -3043,9 +3114,9 @@ function CrossBookCard() {
           </Each>
         </View>
 
-        <Text class="text-xs font-medium text-muted-foreground">目标账本</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.crossBook.toBook")}</Text>
         <If when={otherBooks().length === 0}>
-          <Text class="text-xs text-muted-foreground">先新建另一个账本。</Text>
+          <Text class="text-xs text-muted-foreground">{t("overview.crossBook.noOtherBooks")}</Text>
         </If>
         <View class="flex-row flex-wrap gap-2">
           <Each of={otherBooks()} key={(book) => book.id}>
@@ -3063,10 +3134,10 @@ function CrossBookCard() {
           </Each>
         </View>
 
-        <Text class="text-xs font-medium text-muted-foreground">转入账户</Text>
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.crossBook.toAccount")}</Text>
         <If when={crossToBook() !== "" && targetAccounts().length === 0}>
           <Text class="text-xs text-muted-foreground">
-            目标账本没有与转出币种相同的账户。
+            {t("overview.crossBook.noMatchingAccounts")}
           </Text>
         </If>
         <View class="flex-row flex-wrap gap-2">
@@ -3085,26 +3156,26 @@ function CrossBookCard() {
         <Input
           testID="cross-amount"
           value={crossAmount()}
-          placeholder="金额"
+          placeholder={t("overview.common.amount")}
           onChange={(event) => crossAmount.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
         <Input
           testID="cross-description"
           value={crossDescription()}
-          placeholder="备注（可选）"
+          placeholder={t("overview.crossBook.description")}
           onChange={(event) => crossDescription.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
         <Button
           testID="cross-submit"
-          label="转账"
+          label={t("overview.crossBook.submit")}
           disabled={source() === undefined || crossToBook() === "" || crossToAccount() === ""}
           onPress={() => {
             const account = source();
             const amount = account ? parseMinor(crossAmount(), account.primaryScale) : null;
             if (!account || amount === null || amount <= 0) {
-              crossMessage.set("请输入有效金额");
+              crossMessage.set(t("overview.crossBook.error.invalidAmount"));
               return;
             }
             const message = postCrossBookTransfer({
@@ -3118,7 +3189,7 @@ function CrossBookCard() {
               occurredOn: today(),
               description: crossDescription().trim() || "跨账本转账",
             });
-            crossMessage.set(message ?? "已记账");
+            crossMessage.set(message ?? t("overview.crossBook.recorded"));
             if (message === null) crossAmount.set("");
           }}
         />
@@ -3130,9 +3201,9 @@ function CrossBookCard() {
 
         <If when={shown().orphans.length > 0}>
           <View class="h-px w-full bg-border" />
-          <Text class="text-sm font-medium text-down">跨账本孤立腿</Text>
+          <Text class="text-sm font-medium text-down">{t("overview.crossBook.orphansTitle")}</Text>
           <Text class="text-xs text-muted-foreground">
-            另一账本或另一腿不存在，撤销本腿即可恢复余额。
+            {t("overview.crossBook.orphansDetail")}
           </Text>
           <Each of={shown().orphans} key={(orphan) => orphan.transactionId}>
             {(orphan) => (
@@ -3146,11 +3217,11 @@ function CrossBookCard() {
                 </Text>
                 <Button
                   testID={`cross-repair-${orphan().transactionId}`}
-                  label="撤销孤立腿"
+                  label={t("overview.crossBook.revokeOrphan")}
                   variant="ghost"
                   onPress={() => {
                     crossMessage.set(
-                      repairCrossBookTransfer(orphan().transactionId) ?? "孤立腿已撤销",
+                      repairCrossBookTransfer(orphan().transactionId) ?? t("overview.crossBook.orphanRevoked"),
                     );
                   }}
                 />
@@ -3164,28 +3235,33 @@ function CrossBookCard() {
 }
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
-  member_added: "成员加入",
-  member_role_changed: "角色变更",
-  member_revoked: "撤销成员",
-  device_added: "设备加入",
-  device_revoked: "撤销设备",
-  invite_created: "生成邀请",
-  invite_revoked: "撤销邀请",
-  epoch_rotated: "密钥轮换",
+  member_added: "overview.audit.action.memberAdded",
+  member_role_changed: "overview.audit.action.memberRoleChanged",
+  member_revoked: "overview.audit.action.memberRevoked",
+  device_added: "overview.audit.action.deviceAdded",
+  device_revoked: "overview.audit.action.deviceRevoked",
+  invite_created: "overview.audit.action.inviteCreated",
+  invite_revoked: "overview.audit.action.inviteRevoked",
+  epoch_rotated: "overview.audit.action.epochRotated",
 };
+
+function auditActionLabel(action: string): string {
+  const key = AUDIT_ACTION_LABELS[action];
+  return key ? t(key) : action;
+}
 
 function AuditCard() {
   return (
     <View testID="audit-card">
       <Card class="gap-3">
         <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">审计记录</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.audit.title")}</Text>
           <Text class="text-xs text-muted-foreground">
-            成员、设备、邀请、角色和密钥变更都写进签名 ACL，不能被静默改写。
+            {t("overview.audit.detail")}
           </Text>
         </View>
         <If when={shown().audit.length === 0}>
-          <Text class="text-xs text-muted-foreground">还没有审计记录。</Text>
+          <Text class="text-xs text-muted-foreground">{t("overview.audit.empty")}</Text>
         </If>
         <Each
           of={shown().audit.slice(0, 20)}
@@ -3194,12 +3270,15 @@ function AuditCard() {
           {(entry) => (
             <View class="gap-0.5">
               <Text testID={`audit-${entry().rev}-${entry().action}`} class="text-xs text-foreground">
-                {`rev ${entry().rev} · ${AUDIT_ACTION_LABELS[entry().action] ?? entry().action}`}
+                {t("overview.audit.entry", {
+                  rev: entry().rev,
+                  action: auditActionLabel(entry().action),
+                })}
               </Text>
               <Text class="text-xs text-muted-foreground">
-                {`${entry().actorName || entry().actorUserId || "系统"}${
+                {`${entry().actorName || entry().actorUserId || t("overview.audit.system")}${
                   entry().target ? ` → ${entry().target}` : ""
-                }${entry().detail ? ` · ${entry().detail}` : ""} · ${entry().at}`}
+                }${entry().detail ? ` · ${lt(entry().detail)}` : ""} · ${entry().at}`}
               </Text>
             </View>
           )}
@@ -3212,13 +3291,13 @@ function AuditCard() {
 function inviteKindLabel(kind: string): string {
   switch (kind) {
     case "member":
-      return "成员邀请";
+      return t("overview.sync.inviteKind.member");
     case "member-device":
-      return "成员设备邀请";
+      return t("overview.sync.inviteKind.memberDevice");
     case "device":
-      return "同一用户的设备邀请";
+      return t("overview.sync.inviteKind.device");
     default:
-      return "邀请";
+      return t("overview.sync.inviteKind.default");
   }
 }
 
@@ -3232,12 +3311,12 @@ function SyncCard() {
     <View testID="sync-card">
       <Card class="gap-3">
         <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">设备直连</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.sync.title")}</Text>
           <Text testID="sync-transport" class="text-xs text-muted-foreground">
-            {status()?.transport ?? "LAN TCP"} · 不经过中继
+            {t("overview.sync.transport", { transport: status()?.transport ?? "LAN TCP" })}
           </Text>
           <Text testID="sync-message" class="text-sm text-foreground">
-            {syncMessage() ?? status()?.message ?? "尚未开启"}
+            {syncMessage() ?? status()?.message ?? t("overview.sync.notStarted")}
           </Text>
         </View>
 
@@ -3247,7 +3326,7 @@ function SyncCard() {
             {inviteKindLabel(status()?.inviteKind ?? "")}
           </Text>
           <Text class="text-xs text-muted-foreground">
-            把下面这段邀请码带到另一台设备。邀请码十分钟内有效，且只能配对一台设备。
+            {t("overview.sync.inviteDetail")}
           </Text>
           <View selectable>
             <Text testID="sync-invite-code" class="text-xs leading-5 text-foreground">
@@ -3256,15 +3335,15 @@ function SyncCard() {
           </View>
           <If when={(status()?.sas ?? "") !== ""}>
             <Text testID="sync-sas" class="text-sm font-medium text-foreground">
-              {`确认码 ${status()?.sas}`}
+              {t("overview.sync.sas", { sas: status()?.sas ?? "" })}
             </Text>
             <Text class="text-xs text-muted-foreground">
-              另一台设备应显示同一确认码；不一致就不要加入。
+              {t("overview.sync.sasDetail")}
             </Text>
           </If>
           <Button
             testID="sync-revoke"
-            label="撤销邀请"
+            label={t("overview.sync.revokeInvite")}
             variant="ghost"
             onPress={() => {
               const message = revokeSync();
@@ -3275,27 +3354,27 @@ function SyncCard() {
 
         <If when={owner()}>
           <View class="h-px w-full bg-border" />
-          <Text class="text-sm font-medium text-foreground">邀请成员</Text>
+          <Text class="text-sm font-medium text-foreground">{t("overview.sync.inviteMemberTitle")}</Text>
           <Text class="text-xs text-muted-foreground">
-            成员保留自己的用户身份和设备密钥，按角色写入共享账本。
+            {t("overview.sync.inviteMemberDetail")}
           </Text>
           <View class="flex-row gap-2">
             <Button
               testID="sync-invite-role-editor"
-              label="编辑者"
+              label={t("overview.role.editor")}
               variant={inviteRole() === "editor" ? "primary" : "ghost"}
               onPress={() => inviteRole.set("editor")}
             />
             <Button
               testID="sync-invite-role-viewer"
-              label="只读"
+              label={t("overview.role.viewer")}
               variant={inviteRole() === "viewer" ? "primary" : "ghost"}
               onPress={() => inviteRole.set("viewer")}
             />
           </View>
           <Button
             testID="sync-invite-member"
-            label={status()?.inviteKind === "member" ? "重新生成成员邀请" : "生成成员邀请"}
+            label={status()?.inviteKind === "member" ? t("overview.sync.regenerateMemberInvite") : t("overview.sync.generateMemberInvite")}
             onPress={() => {
               const message = inviteMemberSync(inviteRole());
               syncMessage.set(message);
@@ -3303,7 +3382,7 @@ function SyncCard() {
           />
           <Button
             testID="sync-start"
-            label={status()?.inviteKind === "device" ? "重新生成设备邀请" : "邀请我的另一台设备"}
+            label={status()?.inviteKind === "device" ? t("overview.sync.regenerateDeviceInvite") : t("overview.sync.inviteOtherDevice")}
             variant="ghost"
             onPress={() => {
               const message = startSync();
@@ -3314,13 +3393,13 @@ function SyncCard() {
 
         <If when={member()}>
           <View class="h-px w-full bg-border" />
-          <Text class="text-sm font-medium text-foreground">添加我的另一台设备</Text>
+          <Text class="text-sm font-medium text-foreground">{t("overview.sync.addMyDeviceTitle")}</Text>
           <Text class="text-xs text-muted-foreground">
-            新设备沿用当前成员的 UserID 和角色，自己的设备证书写入 ACL。
+            {t("overview.sync.addMyDeviceDetail")}
           </Text>
           <Button
             testID="sync-start-member-device"
-            label={status()?.inviteKind === "member-device" ? "重新生成设备邀请" : "生成设备邀请"}
+            label={status()?.inviteKind === "member-device" ? t("overview.sync.regenerateDeviceInvite") : t("overview.sync.generateDeviceInvite")}
             onPress={() => {
               const message = startMemberDeviceSync();
               syncMessage.set(message);
@@ -3329,14 +3408,14 @@ function SyncCard() {
         </If>
 
         <View class="h-px w-full bg-border" />
-        <Text class="text-sm font-medium text-foreground">加入共享账本</Text>
+        <Text class="text-sm font-medium text-foreground">{t("overview.sync.joinTitle")}</Text>
         <Text class="text-xs text-muted-foreground">
-          只适用于空账本。先查看邀请里的账本、角色和确认码，与对方核对后再加入。
+          {t("overview.sync.joinDetail")}
         </Text>
         <Input
           testID="sync-invite-input"
           value={inviteInput()}
-          placeholder="粘贴邀请码"
+          placeholder={t("overview.sync.invitePlaceholder")}
           onChange={(event) => {
             inviteInput.set(event.value);
             invitePreview.set(null);
@@ -3346,7 +3425,7 @@ function SyncCard() {
         />
         <Button
           testID="sync-preview"
-          label="查看邀请"
+          label={t("overview.sync.previewInvite")}
           disabled={inviteInput().trim() === ""}
           onPress={() => {
             const message = previewSync(inviteInput());
@@ -3356,14 +3435,19 @@ function SyncCard() {
         <If when={preview() !== null}>
           <View testID="sync-preview-info" class="gap-2 rounded-(--radius) border border-border px-3 py-2">
             <Text class="text-sm font-medium text-foreground">
-              {`${inviteKindLabel(preview()?.kind ?? "")} · ${roleLabel(preview()?.role ?? "")}`}
+              {t("overview.sync.previewHeader", {
+                kind: inviteKindLabel(preview()?.kind ?? ""),
+                role: roleLabel(preview()?.role ?? ""),
+              })}
             </Text>
-            <Text class="text-sm text-foreground">{`账本 ${preview()?.bookName ?? ""}`}</Text>
+            <Text class="text-sm text-foreground">
+              {t("overview.sync.bookName", { name: preview()?.bookName ?? "" })}
+            </Text>
             <Text testID="sync-preview-sas" class="text-base font-semibold text-foreground">
-              {`确认码 ${preview()?.sas ?? ""}`}
+              {t("overview.sync.sas", { sas: preview()?.sas ?? "" })}
             </Text>
             <Text class="text-xs text-muted-foreground">
-              请与邀请方屏幕上的确认码核对；一致才继续。
+              {t("overview.sync.sasCheck")}
             </Text>
             <If when={!(preview()?.canJoin ?? false)}>
               <Text testID="sync-preview-message" class="text-xs text-down">
@@ -3372,12 +3456,12 @@ function SyncCard() {
             </If>
             <Button
               testID="sync-join"
-              label="确认一致，加入账本"
+              label={t("overview.sync.joinAction")}
               disabled={!(preview()?.canJoin ?? false)}
               onPress={() => {
-                syncMessage.set("正在加入…");
+                syncMessage.set(t("overview.sync.joining"));
                 const message = joinSync(inviteInput());
-                syncMessage.set(message ?? "已加入账本");
+                syncMessage.set(message ?? t("overview.sync.joined"));
                 if (message === null) inviteInput.set("");
               }}
             />
@@ -3386,12 +3470,18 @@ function SyncCard() {
 
         <If when={(status()?.peers.length ?? 0) > 0}>
           <View class="h-px w-full bg-border" />
-          <Text class="text-sm font-medium text-foreground">已发现的设备</Text>
+          <Text class="text-sm font-medium text-foreground">{t("overview.sync.peersTitle")}</Text>
           <Each of={status()?.peers ?? []} key={(peer) => peer.deviceId}>
             {(peer) => (
               <View testID={`sync-peer-${peer().deviceId}`} class="gap-0.5">
                 <Text class="text-sm text-foreground">
-                  {`${peer().name || peer().deviceId} · ${peer().connected ? "已连接" : "未连接"}`}
+                  {peer().connected
+                    ? t("overview.sync.peerConnected", {
+                        name: peer().name || peer().deviceId,
+                      })
+                    : t("overview.sync.peerDisconnected", {
+                        name: peer().name || peer().deviceId,
+                      })}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
                   {`${peer().direction} · ${peer().address}`}
@@ -3417,7 +3507,7 @@ function RelayCard() {
   const url = () => relayUrlDraft() ?? relay().url;
   const shared = () => relay().bookMode === "shared";
   const message = () =>
-    relayMessage() ?? relay().message ?? "尚未配置 relay";
+    relayMessage() ?? relay().message ?? t("overview.relay.notConfigured");
   const quotaPercent = () =>
     relay().quotaBytes > 0
       ? Math.min(100, Math.round((relay().usageBytes / relay().quotaBytes) * 100))
@@ -3434,11 +3524,11 @@ function RelayCard() {
     <View testID="relay-card">
       <Card class="gap-3">
         <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">中继与离线补课</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.relay.title")}</Text>
           <Text testID="relay-mode" class="text-xs text-muted-foreground">
             {shared()
-              ? "共享账本 · relay 校验 Owner capability"
-              : "个人账本 · relay 只存随机邮箱里的密文"}
+              ? t("overview.relay.modeShared")
+              : t("overview.relay.modePersonal")}
           </Text>
           <Text testID="relay-message" class="text-sm text-foreground">
             {message()}
@@ -3446,11 +3536,11 @@ function RelayCard() {
         </View>
 
         <View class="h-px w-full bg-border" />
-        <Text class="text-sm font-medium text-foreground">提供方</Text>
+        <Text class="text-sm font-medium text-foreground">{t("overview.relay.provider")}</Text>
         <View class="flex-row gap-2">
           <Button
             testID="relay-provider-official"
-            label="官方托管"
+            label={t("overview.relay.official")}
             variant={provider() === "official" ? "primary" : "ghost"}
             onPress={() => {
               relayProviderDraft.set("official");
@@ -3459,7 +3549,7 @@ function RelayCard() {
           />
           <Button
             testID="relay-provider-self-hosted"
-            label="自托管"
+            label={t("overview.relay.selfHosted")}
             variant={provider() === "self-hosted" ? "primary" : "ghost"}
             onPress={() => {
               relayProviderDraft.set("self-hosted");
@@ -3468,7 +3558,7 @@ function RelayCard() {
           />
           <Button
             testID="relay-provider-custom"
-            label="自定义"
+            label={t("overview.relay.custom")}
             variant={provider() === "custom" ? "primary" : "ghost"}
             onPress={() => relayProviderDraft.set("custom")}
           />
@@ -3476,18 +3566,18 @@ function RelayCard() {
         <Input
           testID="relay-url"
           value={url()}
-          placeholder="host:port，例如 127.0.0.1:8787"
+          placeholder={t("overview.relay.urlPlaceholder")}
           onChange={(event) => relayUrlDraft.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
         <Text class="text-xs text-muted-foreground">
-          官方托管使用内置地址；自托管运行 wealth-relay 单文件，并把 TLS 反代放在前面。
+          {t("overview.relay.providerDetail")}
         </Text>
 
         <View class="flex-row gap-2">
           <Button
             testID="relay-save"
-            label="保存设置"
+            label={t("overview.relay.save")}
             variant="ghost"
             disabled={url().trim() === "" && provider() !== "official"}
             onPress={() => save(relay().enabled)}
@@ -3495,14 +3585,14 @@ function RelayCard() {
           <If when={!relay().enabled}>
             <Button
               testID="relay-enable"
-              label="启用 relay"
+              label={t("overview.relay.enable")}
               onPress={() => save(true)}
             />
           </If>
           <If when={relay().enabled}>
             <Button
               testID="relay-sync"
-              label="立即补课"
+              label={t("overview.relay.syncNow")}
               onPress={() => {
                 const failure = syncRelay();
                 relayMessage.set(failure);
@@ -3510,7 +3600,7 @@ function RelayCard() {
             />
             <Button
               testID="relay-disable"
-              label="关闭 relay"
+              label={t("overview.relay.disable")}
               variant="ghost"
               onPress={() => save(false)}
             />
@@ -3518,29 +3608,34 @@ function RelayCard() {
         </View>
 
         <View class="h-px w-full bg-border" />
-        <Text class="text-sm font-medium text-foreground">隐私与额度</Text>
+        <Text class="text-sm font-medium text-foreground">{t("overview.relay.privacyTitle")}</Text>
         <Text testID="relay-token" class="text-xs text-muted-foreground">
-          {`匿名令牌 ${relay().tokenMasked} · 只保存在本机`}
+          {t("overview.relay.tokenNote", { token: relay().tokenMasked })}
         </Text>
         <Text testID="relay-quota" class="text-xs text-muted-foreground">
-          {`密文额度 ${relayBytesText(relay().usageBytes)} / ${relayBytesText(
-            relay().quotaBytes,
-          )}（${quotaPercent()}%）· 离线队列 ${relay().retentionDays} 天 · 最多 ${
-            relay().maxDevices
-          } 台设备`}
+          {t("overview.relay.quotaNote", {
+            usage: relayBytesText(relay().usageBytes),
+            quota: relayBytesText(relay().quotaBytes),
+            percent: quotaPercent(),
+            days: relay().retentionDays,
+            devices: relay().maxDevices,
+          })}
         </Text>
         <If when={!shared() && relay().mailbox !== ""}>
           <Text testID="relay-mailbox" class="text-xs text-muted-foreground">
-            {`随机邮箱 ${relay().mailbox.slice(0, 12)}…${relay().mailbox.slice(-6)}`}
+            {t("overview.relay.mailbox", {
+              prefix: relay().mailbox.slice(0, 12),
+              suffix: relay().mailbox.slice(-6),
+            })}
           </Text>
         </If>
         <Text testID="relay-eye" class="text-xs text-muted-foreground">
           {shared()
-            ? "relay 能看到账本 ID、成员与角色、epoch、密文大小和时间；看不到金额。"
-            : "relay 只能看到随机邮箱、密文大小和时间；看不到账本 ID、成员关系或金额。"}
+            ? t("overview.relay.visibilityShared")
+            : t("overview.relay.visibilityPersonal")}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          关闭 relay 后设备直连仍然可用；移动端后台补课会变慢。官方与自托管 relay 的元数据相同，自托管管理员也不持有密钥。
+          {t("overview.relay.disableNote")}
         </Text>
       </Card>
     </View>
@@ -3566,7 +3661,7 @@ function Home() {
       (account) => !account.groupId || !known.includes(account.groupId),
     );
     if (ungrouped.length > 0) {
-      sections.push({ id: "", name: groups.length > 0 ? "未分组" : "", accounts: ungrouped });
+      sections.push({ id: "", name: groups.length > 0 ? t("overview.home.ungrouped") : "", accounts: ungrouped });
     }
     return sections;
   };
@@ -3575,7 +3670,7 @@ function Home() {
     <Scroll testID="home-scroll" class="flex-1">
       <View class="gap-5 p-5 pt-6">
         <View class="gap-2">
-          <Label>净资产</Label>
+          <Label>{t("overview.home.netWorth")}</Label>
           <Text class="text-4xl font-semibold tracking-tight text-foreground">
             {money(
               shown().totals.netWorthMinor,
@@ -3589,7 +3684,7 @@ function Home() {
         <Card class="gap-4">
           <View class="flex-row gap-4">
             <Stat
-              label="总资产"
+              label={t("overview.home.totalAssets")}
               value={money(
                 shown().totals.assetsMinor,
                 shown().totals.scale,
@@ -3597,27 +3692,27 @@ function Home() {
               )}
             />
             <Stat
-              label="总负债"
+              label={t("overview.home.totalLiabilities")}
               value={money(
                 shown().totals.liabilitiesMinor,
                 shown().totals.scale,
                 shown().totals.currency,
               )}
             />
-            <Stat label="账户" value={String(shown().accounts.length)} />
+            <Stat label={t("overview.common.account")} value={String(shown().accounts.length)} />
           </View>
           <If when={shown().totals.missingFx}>
             <View class="h-px w-full bg-border" />
-            <Text class="text-xs text-down">有外币余额缺少汇率，未计入净资产。</Text>
+            <Text class="text-xs text-down">{t("overview.home.missingFxNote")}</Text>
           </If>
           <If when={shown().totals.missingPrices}>
             <Text testID="missing-prices-note" class="text-xs text-down">
-              有持仓缺少价格，未计入净资产。
+              {t("overview.home.missingPricesNote")}
             </Text>
           </If>
           <If when={shown().accounts.some((account) => account.hidden)}>
             <Text testID="hidden-note" class="text-xs text-muted-foreground">
-              有隐藏账户：它们仍计入净资产，也会继续显示在账户列表中。
+              {t("overview.home.hiddenNote")}
             </Text>
           </If>
         </Card>
@@ -3630,8 +3725,10 @@ function Home() {
 
         <View class="gap-3">
           <View class="flex-row items-center justify-between">
-            <Text class="text-base font-semibold text-foreground">账户</Text>
-            <Text class="text-xs text-muted-foreground">{`${shown().accounts.length} 个`}</Text>
+            <Text class="text-base font-semibold text-foreground">{t("overview.home.accountsTitle")}</Text>
+            <Text class="text-xs text-muted-foreground">
+              {t("overview.home.accountCount", { count: shown().accounts.length })}
+            </Text>
           </View>
           <Each of={groupSections()} key={(section) => section.id || "ungrouped"}>
             {(section) => (
@@ -3656,6 +3753,8 @@ function Home() {
 
         <SecurityCard />
 
+        <LanguageCard />
+
         <BackupCard />
 
         <IdentityCard />
@@ -3674,13 +3773,13 @@ function Home() {
 
         <View class="gap-3">
           <View class="flex-row items-center justify-between">
-            <Text class="text-base font-semibold text-foreground">分类合计</Text>
-            <Text class="text-xs text-muted-foreground">全部流水</Text>
+            <Text class="text-base font-semibold text-foreground">{t("overview.home.categoryTotals")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("overview.home.allTransactions")}</Text>
           </View>
           <View class="rounded-(--radius) border border-border bg-card">
             <If when={categoryTotals().length === 0}>
               <View class="px-4 py-6">
-                <Text class="text-sm text-muted-foreground">还没有分类合计，记一笔支出或收入。</Text>
+                <Text class="text-sm text-muted-foreground">{t("overview.home.emptyCategoryTotals")}</Text>
               </View>
             </If>
             <Each of={categoryTotals()} key={(category) => category.id}>
@@ -3692,14 +3791,18 @@ function Home() {
                   <View class="flex-1 gap-1">
                     <Text class="text-sm font-medium text-foreground">{category().name}</Text>
                     <Text class="text-xs text-muted-foreground">
-                      {`${category().kind === "income" ? "收入" : "支出"}${
-                        category().missingFx ? " · 缺汇率" : ""
-                      }`}
+                      {category().kind === "income"
+                        ? category().missingFx
+                          ? t("overview.home.categoryIncomeMissingFx")
+                          : t("overview.home.categoryIncome")
+                        : category().missingFx
+                          ? t("overview.home.categoryExpenseMissingFx")
+                          : t("overview.home.categoryExpense")}
                     </Text>
                   </View>
                   <Text class="text-sm font-semibold text-foreground">
                     {category().missingFx
-                      ? "缺汇率"
+                      ? t("overview.common.missingFx")
                       : money(category().totalMinor, category().scale, category().currency)}
                   </Text>
                 </View>
@@ -3709,11 +3812,11 @@ function Home() {
         </View>
 
         <View class="gap-3">
-          <Text class="text-base font-semibold text-foreground">最近流水</Text>
+          <Text class="text-base font-semibold text-foreground">{t("overview.home.recentTransactions")}</Text>
           <View class="rounded-(--radius) border border-border bg-card">
             <If when={shown().transactions.length === 0}>
               <View class="px-4 py-6">
-                <Text class="text-sm text-muted-foreground">还没有流水，先记录期初余额。</Text>
+                <Text class="text-sm text-muted-foreground">{t("overview.home.emptyTransactions")}</Text>
               </View>
             </If>
             <Each of={shown().transactions.slice(0, 5)} key={(transaction) => transaction.id}>

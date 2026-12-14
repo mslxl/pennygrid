@@ -1,0 +1,3 @@
+"Record with ${applicationName}" = "用 ${applicationName} 记一笔";
+"Capture an expense with ${applicationName}" = "用 ${applicationName} 截图记账";
+"Search activity with ${applicationName}" = "用 ${applicationName} 找流水";

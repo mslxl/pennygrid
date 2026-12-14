@@ -20,11 +20,11 @@ enum CaptureFailure: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noImage: return "截图无法读取"
-        case .noText: return "截图里没有可识别的文字"
-        case .badEndpoint: return "AI 接口地址无效"
-        case .badResponse(let detail): return "AI 接口返回错误：\(detail)"
-        case .badAnswer(let detail): return "AI 没有返回可用的记账 JSON：\(detail)"
+        case .noImage: return String(localized: "error.noImage")
+        case .noText: return String(localized: "error.noText")
+        case .badEndpoint: return String(localized: "error.badEndpoint")
+        case .badResponse(let detail): return String(format: String(localized: "error.badResponse"), detail)
+        case .badAnswer(let detail): return String(format: String(localized: "error.badAnswer"), detail)
         }
     }
 }
@@ -64,10 +64,10 @@ enum BYOKKeychain {
             insert.merge(attributes) { _, new in new }
             let added = SecItemAdd(insert as CFDictionary, nil)
             guard added == errSecSuccess else {
-                throw CaptureFailure.badResponse("Keychain 写入失败（\(added)）")
+                throw CaptureFailure.badResponse(String(format: String(localized: "error.keychainWrite"), added))
             }
         } else if status != errSecSuccess {
-            throw CaptureFailure.badResponse("Keychain 更新失败（\(status)）")
+            throw CaptureFailure.badResponse(String(format: String(localized: "error.keychainUpdate"), status))
         }
     }
 
@@ -159,7 +159,7 @@ enum BYOKCloud {
               let choices = root["choices"] as? [[String: Any]],
               let message = choices.first?["message"] as? [String: Any],
               let content = message["content"] as? String else {
-            throw CaptureFailure.badAnswer("缺少 choices[0].message.content")
+            throw CaptureFailure.badAnswer(String(localized: "error.missingContent"))
         }
         return try jsonObject(in: content)
     }
@@ -169,24 +169,24 @@ enum BYOKCloud {
     static func jsonObject(in content: String) throws -> [String: Any] {
         guard let start = content.firstIndex(of: "{"),
               let end = content.lastIndex(of: "}"), start < end else {
-            throw CaptureFailure.badAnswer("没有 JSON 对象")
+            throw CaptureFailure.badAnswer(String(localized: "error.noJsonObject"))
         }
         let slice = String(content[start...end])
         guard let data = slice.data(using: .utf8),
               let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw CaptureFailure.badAnswer("JSON 无法解析")
+            throw CaptureFailure.badAnswer(String(localized: "error.jsonUnreadable"))
         }
         let kind = object["kind"] as? String ?? ""
         guard kind == "expense" || kind == "income" else {
-            throw CaptureFailure.badAnswer("kind 必须是 expense 或 income")
+            throw CaptureFailure.badAnswer(String(localized: "error.badKind"))
         }
         let amount = object["amount"]
         guard amount is String || amount is NSNumber else {
-            throw CaptureFailure.badAnswer("缺少金额")
+            throw CaptureFailure.badAnswer(String(localized: "error.missingAmount"))
         }
         let description = object["description"] as? String ?? ""
         guard !description.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw CaptureFailure.badAnswer("缺少说明")
+            throw CaptureFailure.badAnswer(String(localized: "error.missingDescription"))
         }
         return object
     }
@@ -213,7 +213,7 @@ enum CaptureLink {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
         guard let url = URL(string: "wealth://capture?payload=\(encoded)") else {
-            throw CaptureFailure.badAnswer("无法生成 wealth:// 链接")
+            throw CaptureFailure.badAnswer(String(localized: "error.linkFailed"))
         }
         return url
     }

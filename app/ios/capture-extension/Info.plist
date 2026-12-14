@@ -3,13 +3,18 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Wealth 截图记账</string>
+    <string>Wealth Capture</string>
     <key>CFBundleExecutable</key>
     <string>CaptureIntents</string>
     <key>CFBundleIdentifier</key>
     <string>com.mslxl.wealth.CaptureIntents</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>

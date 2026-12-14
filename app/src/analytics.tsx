@@ -4,6 +4,7 @@
 
 import { Clipboard, effect, Scroll, Share, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
+import { t } from "nsh/i18n";
 import { secureGet, secureSet } from "./security";
 import type { Holding, NetWorthPoint, NetWorthReport } from "wealth-native";
 import {
@@ -19,8 +20,6 @@ import {
   investmentExposure,
   investmentIncomeReport,
   investmentSummary,
-  kindName,
-  panelTitle,
   parseLayout,
   periodBounds,
   yearBounds,
@@ -30,7 +29,7 @@ import {
   type ExposureSlice,
   type PanelLayout,
 } from "./reports";
-import { money, netWorthReport, shown, today } from "./state";
+import { kindLabel, money, netWorthReport, shown, today } from "./state";
 import { Button, Card, Chip, SectionLabel } from "./ui";
 
 const LAYOUT_KEY = "wealth.analytics.panels";
@@ -51,12 +50,49 @@ const savedLayout = signal<PanelLayout | null>(null);
 type ShareTemplate = "annual" | "monthly" | "daily" | "networth" | "investment";
 
 const SHARE_TEMPLATES: { id: ShareTemplate; label: string }[] = [
-  { id: "annual", label: "年度报告" },
-  { id: "monthly", label: "月度总结" },
-  { id: "daily", label: "每日账单" },
-  { id: "networth", label: "净资产卡片" },
-  { id: "investment", label: "投资绩效卡片" },
+  { id: "annual", label: "analytics.template.annual" },
+  { id: "monthly", label: "analytics.template.monthly" },
+  { id: "daily", label: "analytics.template.daily" },
+  { id: "networth", label: "analytics.template.networth" },
+  { id: "investment", label: "analytics.template.investment" },
 ];
+
+function panelTitleKey(page: AnalyticsPage, id: string): string {
+  return `analytics.panels.${page}.${id}.title`;
+}
+
+function panelNoteKey(page: AnalyticsPage, id: string): string {
+  return `analytics.panels.${page}.${id}.note`;
+}
+
+function performanceStatusKey(
+  missingPrices: boolean,
+  missingFx: boolean,
+  estimatedFx: boolean,
+): string {
+  if (missingPrices && missingFx && estimatedFx) return "analytics.performance.incompletePricesFxEstimated";
+  if (missingPrices && missingFx) return "analytics.performance.incompletePricesFx";
+  if (missingPrices && estimatedFx) return "analytics.performance.incompletePricesEstimated";
+  if (missingFx && estimatedFx) return "analytics.performance.incompleteFxEstimated";
+  if (missingPrices) return "analytics.performance.incompletePrices";
+  if (missingFx) return "analytics.performance.incompleteFx";
+  if (estimatedFx) return "analytics.performance.incompleteEstimated";
+  return "analytics.performance.incomplete";
+}
+
+function holdingStatusKey(missingPrice: boolean, missingFx: boolean): string {
+  if (missingPrice && missingFx) return "analytics.holding.incompletePriceFx";
+  if (missingPrice) return "analytics.holding.incompletePrice";
+  if (missingFx) return "analytics.holding.incompleteFx";
+  return "analytics.holding.incomplete";
+}
+
+function accountLineKey(archived: boolean, missingFx: boolean): string {
+  if (archived && missingFx) return "analytics.networth.accountLineArchivedMissingFx";
+  if (archived) return "analytics.networth.accountLineArchived";
+  if (missingFx) return "analytics.networth.accountLineMissingFx";
+  return "analytics.networth.accountLine";
+}
 
 function shiftDays(day: string, delta: number): string {
   const date = new Date(`${day}T00:00:00Z`);
@@ -137,9 +173,15 @@ function percent(value: number): string {
 }
 
 function budgetScopeLabel(scope: string): string {
-  if (scope === "category") return "分类";
-  if (scope === "group") return "分组";
-  return "总额";
+  if (scope === "category") return t("analytics.budget.scope.category");
+  if (scope === "group") return t("analytics.budget.scope.group");
+  return t("analytics.budget.scope.total");
+}
+
+function budgetStateLabel(state: string): string {
+  if (state === "over") return t("analytics.budget.state.over");
+  if (state === "warning") return t("analytics.budget.state.warning");
+  return t("analytics.budget.state.normal");
 }
 
 function reportYears(): number[] {
@@ -188,7 +230,7 @@ function templateText(template: ShareTemplate): string {
   switch (template) {
     case "monthly": {
       const day = latestActivityDay();
-      if (!day) return `Wealth 月度总结 · ${year}\n本月还没有流水。`;
+      if (!day) return t("analytics.report.monthly.empty", { year });
       const month = day.slice(0, 7);
       const report = consumptionBetween(snapshot, `${month}-01`, nextMonthStart(month));
       const top = report.categories[0];
@@ -196,41 +238,54 @@ function templateText(template: ShareTemplate): string {
         ? `${Math.round(((report.incomeMinor - report.expenseMinor) / report.incomeMinor) * 100)}%`
         : "—";
       const lines = [
-        `Wealth 月度总结 · ${month}`,
-        `收入 ${amount(report.incomeMinor)}`,
-        `支出 ${amount(report.expenseMinor)}`,
-        `结余 ${amount(report.netMinor)} · 储蓄率 ${rate}`,
-        `${top ? `最大分类 ${top.name} ${amount(top.minor)}` : "本月没有分类支出"}`,
+        t("analytics.report.monthly.title", { month }),
+        t("analytics.report.monthly.income", { amount: amount(report.incomeMinor) }),
+        t("analytics.report.monthly.expense", { amount: amount(report.expenseMinor) }),
+        t("analytics.report.monthly.net", { amount: amount(report.netMinor), rate }),
+        top
+          ? t("analytics.report.monthly.topCategory", { name: top.name, amount: amount(top.minor) })
+          : t("analytics.report.monthly.noCategory"),
       ];
-      if (report.missingFx) lines.push("口径提示：有外币金额缺少汇率，未折算部分已排除。");
+      if (report.missingFx) lines.push(t("analytics.report.shareMissingFx"));
       return lines.join("\n");
     }
     case "daily": {
       const day = latestActivityDay();
-      if (!day) return `Wealth 每日账单 · ${year}\n这一天还没有流水。`;
+      if (!day) return t("analytics.report.daily.empty", { year });
       const report = consumptionBetween(snapshot, day, shiftDays(day, 1));
       const top = report.categories[0];
       const lines = [
-        `Wealth 每日账单 · ${day}`,
-        `支出 ${amount(report.expenseMinor)} · 收入 ${amount(report.incomeMinor)}`,
-        `${top ? `最大分类 ${top.name} ${amount(top.minor)}` : "这一天没有分类支出"}`,
+        t("analytics.report.daily.title", { day }),
+        t("analytics.report.daily.expenseIncome", {
+          expense: amount(report.expenseMinor),
+          income: amount(report.incomeMinor),
+        }),
+        top
+          ? t("analytics.report.daily.topCategory", { name: top.name, amount: amount(top.minor) })
+          : t("analytics.report.daily.noCategory"),
       ];
-      if (report.missingFx) lines.push("口径提示：有外币金额缺少汇率，未折算部分已排除。");
+      if (report.missingFx) lines.push(t("analytics.report.shareMissingFx"));
       return lines.join("\n");
     }
     case "networth": {
       const report = annualNw;
-      if (!report) return `Wealth 净资产卡片 · ${year}\n净资产数据暂不可用。`;
+      if (!report) return t("analytics.report.networth.unavailable", { year });
       const attribution = report.attribution;
       const lines = [
-        `Wealth 净资产卡片 · ${year}`,
-        `净资产 ${amount(attribution.endMinor)}`,
-        `年内变化 ${amount(attribution.changeMinor)}`,
-        `投资损益 ${amount(attribution.investmentPnlMinor)} · FX ${amount(attribution.fxMinor)}`,
-        `净流入 ${amount(attribution.netFlowMinor)} · 收支与其他 ${amount(attribution.otherMinor)}`,
+        t("analytics.report.networth.title", { year }),
+        t("analytics.report.networth.netWorth", { amount: amount(attribution.endMinor) }),
+        t("analytics.report.networth.yearChange", { amount: amount(attribution.changeMinor) }),
+        t("analytics.report.networth.pnlFx", {
+          pnl: amount(attribution.investmentPnlMinor),
+          fx: amount(attribution.fxMinor),
+        }),
+        t("analytics.report.networth.flowOther", {
+          flow: amount(attribution.netFlowMinor),
+          other: amount(attribution.otherMinor),
+        }),
       ];
-      if (report.missingFx) lines.push("口径提示：有余额或持仓缺少汇率，结果可能不完整。");
-      if (report.missingPrices) lines.push("口径提示：有持仓缺少价格，结果可能不完整。");
+      if (report.missingFx) lines.push(t("analytics.report.networth.missingFx"));
+      if (report.missingPrices) lines.push(t("analytics.report.networth.missingPrices"));
       return lines.join("\n");
     }
     case "investment": {
@@ -239,22 +294,34 @@ function templateText(template: ShareTemplate): string {
       const summary = investmentSummary(snapshot);
       const pnl = report ? report.attribution.investmentPnlMinor : 0;
       const lines = [
-        `Wealth 投资绩效卡片 · ${year}`,
-        `持仓市值 ${amount(summary.holdingsMinor)} · 投资现金 ${amount(summary.cashMinor)}`,
-        `年内投资损益 ${amount(pnl)}`,
-        `投资收入 ${amount(income.totalMinor)}`,
+        t("analytics.report.investment.title", { year }),
+        t("analytics.report.investment.holdingsCash", {
+          holdings: amount(summary.holdingsMinor),
+          cash: amount(summary.cashMinor),
+        }),
+        t("analytics.report.investment.pnl", { amount: amount(pnl) }),
+        t("analytics.report.investment.income", { amount: amount(income.totalMinor) }),
       ];
       if (snapshot.performance.length === 0) {
-        lines.push("还没有绩效数据");
+        lines.push(t("analytics.report.investment.noPerformance"));
       }
       for (const row of snapshot.performance) {
         lines.push(
-          `${row.accountName} TWR ${percent(row.twr)}${row.hasBenchmark ? ` · 基准 ${percent(row.benchmarkReturn)}` : ""}`,
+          row.hasBenchmark
+            ? t("analytics.report.investment.performanceBenchmark", {
+                account: row.accountName,
+                twr: percent(row.twr),
+                benchmark: percent(row.benchmarkReturn),
+              })
+            : t("analytics.report.investment.performance", {
+                account: row.accountName,
+                twr: percent(row.twr),
+              }),
         );
       }
-      if (summary.missingPrices) lines.push("口径提示：有持仓缺少价格，市值与损益可能不完整。");
+      if (summary.missingPrices) lines.push(t("analytics.report.investment.missingPrices"));
       if (summary.missingFx || income.missingFx) {
-        lines.push("口径提示：有外币金额缺少汇率，未折算部分已排除。");
+        lines.push(t("analytics.report.shareMissingFx"));
       }
       return lines.join("\n");
     }
@@ -268,25 +335,46 @@ function templateText(template: ShareTemplate): string {
         ? `${Math.round(((report.incomeMinor - report.expenseMinor) / report.incomeMinor) * 100)}%`
         : "—";
       const lines = [
-        `Wealth 年度报告 · ${year}${year === Number(today().slice(0, 4)) ? "（YTD）" : ""}`,
-        `收入 ${amount(report.incomeMinor)} · 支出 ${amount(report.expenseMinor)} · 结余 ${amount(report.netMinor)}`,
-        `储蓄率 ${rate} · 已入账 ${txCount} 笔`,
-        `${top ? `支出最多 ${top.name} ${amount(top.minor)}` : "今年没有分类支出"}`,
-        `${largest ? `最大一笔 ${largest.transaction.description || largest.transaction.categoryName} ${amount(largest.baseMinor)}` : "今年没有单笔支出"}`,
+        year === Number(today().slice(0, 4))
+          ? t("analytics.report.annual.titleYtd", { year })
+          : t("analytics.report.annual.title", { year }),
+        t("analytics.report.annual.totals", {
+          income: amount(report.incomeMinor),
+          expense: amount(report.expenseMinor),
+          net: amount(report.netMinor),
+        }),
+        t("analytics.report.annual.savings", { rate, count: txCount }),
+        top
+          ? t("analytics.report.annual.topCategory", { name: top.name, amount: amount(top.minor) })
+          : t("analytics.report.annual.noCategory"),
+        largest
+          ? t("analytics.report.annual.largest", {
+              name: largest.transaction.description || largest.transaction.categoryName,
+              amount: amount(largest.baseMinor),
+            })
+          : t("analytics.report.annual.noLargest"),
       ];
       if (annualNw) {
         lines.push(
-          `净资产 ${amount(annualNw.attribution.startMinor)} → ${amount(annualNw.attribution.endMinor)}（${amount(annualNw.attribution.changeMinor)}）`,
+          t("analytics.report.annual.netWorthChange", {
+            start: amount(annualNw.attribution.startMinor),
+            end: amount(annualNw.attribution.endMinor),
+            change: amount(annualNw.attribution.changeMinor),
+          }),
         );
         lines.push(
-          `投资损益 ${amount(annualNw.attribution.investmentPnlMinor)} · FX ${amount(annualNw.attribution.fxMinor)} · 净流入 ${amount(annualNw.attribution.netFlowMinor)}`,
+          t("analytics.report.annual.pnl", {
+            pnl: amount(annualNw.attribution.investmentPnlMinor),
+            fx: amount(annualNw.attribution.fxMinor),
+            flow: amount(annualNw.attribution.netFlowMinor),
+          }),
         );
       }
       if (report.missingFx || (annualNw?.missingFx ?? false)) {
-        lines.push("口径提示：有外币金额缺少汇率，未折算部分已排除。");
+        lines.push(t("analytics.report.shareMissingFx"));
       }
       if (annualNw?.missingPrices ?? false) {
-        lines.push("口径提示：有持仓缺少价格，净资产与投资损益可能不完整。");
+        lines.push(t("analytics.report.annual.missingPrices"));
       }
       return lines.join("\n");
     }
@@ -305,11 +393,11 @@ async function shareCurrentReport() {
   const text = templateText(reportTemplate());
   try {
     if (await Share.available()) {
-      await Share.show({ title: `Wealth 报告 · ${reportYear()}`, text });
-      reportMessage.set("已打开系统分享面板");
+      await Share.show({ title: t("analytics.report.shareTitle", { year: reportYear() }), text });
+      reportMessage.set(t("analytics.report.message.shared"));
     } else {
       await Clipboard.writeText(text);
-      reportMessage.set("当前平台不支持分享，报告已复制到剪贴板");
+      reportMessage.set(t("analytics.report.message.unsupported"));
     }
   } catch (reason) {
     reportMessage.set(String(reason).replace(/^Error: /, ""));
@@ -319,7 +407,7 @@ async function shareCurrentReport() {
 async function copyCurrentReport() {
   try {
     await Clipboard.writeText(templateText(reportTemplate()));
-    reportMessage.set("报告已复制到剪贴板");
+    reportMessage.set(t("analytics.report.message.copied"));
   } catch (reason) {
     reportMessage.set(String(reason).replace(/^Error: /, ""));
   }
@@ -364,8 +452,12 @@ function Panel(props: { page: AnalyticsPage; id: string; children?: JSX.Element 
     <Card testID={`panel-${props.page}-${props.id}`} class="gap-3">
       <View class="flex-row items-start justify-between gap-2">
         <View class="flex-1 gap-0.5">
-          <Text class="text-sm font-semibold text-foreground">{panelTitle(props.page, props.id)}</Text>
-          <Text class="text-xs text-muted-foreground">{definition?.note ?? ""}</Text>
+          <Text class="text-sm font-semibold text-foreground">
+            {definition ? t(panelTitleKey(props.page, props.id)) : props.id}
+          </Text>
+          <Text class="text-xs text-muted-foreground">
+            {definition ? t(panelNoteKey(props.page, props.id)) : ""}
+          </Text>
         </View>
         <View class="flex-row gap-1">
           <PanelButton
@@ -381,7 +473,7 @@ function Panel(props: { page: AnalyticsPage; id: string; children?: JSX.Element 
             onPress={() => movePanel(props.page, props.id, 1)}
           />
           <PanelButton
-            label="移除"
+            label={t("analytics.panel.remove")}
             testID={`panel-remove-${props.page}-${props.id}`}
             onPress={() => removePanel(props.page, props.id)}
           />
@@ -396,19 +488,21 @@ function PanelManager(props: { page: AnalyticsPage }) {
   const hidden = () => PANELS[props.page].filter((panel) => !layout()[props.page].includes(panel.id));
   return (
     <Card testID={`panel-manager-${props.page}`} class="gap-3">
-      <SectionLabel>添加面板</SectionLabel>
+      <SectionLabel>{t("analytics.panel.add")}</SectionLabel>
       <Text class="text-xs text-muted-foreground">
-        面板顺序和显示状态保存在这台设备；报表数字始终来自账本。
+        {t("analytics.panel.managerNote")}
       </Text>
       <If
         when={hidden().length > 0}
-        else={<Text class="text-xs text-muted-foreground">全部面板都已显示</Text>}
+        else={<Text class="text-xs text-muted-foreground">{t("analytics.panel.allShown")}</Text>}
       >
         <View class="flex-row flex-wrap gap-2">
           <Each of={hidden()} key={(panel) => panel.id}>
             {(panel) => (
               <Chip
-                label={`+ ${panel().title}`}
+                label={t("analytics.panel.addChip", {
+                  title: t(panelTitleKey(props.page, panel().id)),
+                })}
                 selected={false}
                 testID={`panel-add-${props.page}-${panel().id}`}
                 onPress={() => addPanel(props.page, panel().id)}
@@ -427,7 +521,7 @@ function CategoryRank() {
     <View class="gap-2">
       <If
         when={report().categories.length > 0}
-        else={<Text class="text-sm text-muted-foreground">这个期间还没有消费</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.consumption.empty")}</Text>}
       >
         <Each of={report().categories} key={(category) => category.id}>
           {(category) => {
@@ -463,7 +557,7 @@ function MonthlyTrend() {
     <View class="gap-2">
       <If
         when={report().months.length > 0}
-        else={<Text class="text-sm text-muted-foreground">这个期间还没有消费</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.consumption.empty")}</Text>}
       >
         <Each of={report().months.slice(-6)} key={(month) => month.month}>
           {(month) => {
@@ -500,7 +594,7 @@ function BudgetUsage() {
     <View class="gap-3">
       <If
         when={budgets().length > 0}
-        else={<Text class="text-sm text-muted-foreground">在计划页创建预算后，这里显示预算口径的实际支出。</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.budget.empty")}</Text>}
       >
         <Each of={budgets()} key={(budget) => budget.id}>
           {(budget) => (
@@ -521,14 +615,27 @@ function BudgetUsage() {
                 {(target) => (
                   <View class="flex-row flex-wrap items-center justify-between gap-2">
                     <Text class="flex-1 text-xs text-muted-foreground">
-                      {`${budgetScopeLabel(target().scope)} · ${target().name}${target().missingFx ? " · 缺汇率" : ""}`}
+                      {target().missingFx
+                        ? t("analytics.budget.targetMissingFx", {
+                            scope: budgetScopeLabel(target().scope),
+                            name: target().name,
+                          })
+                        : t("analytics.budget.target", {
+                            scope: budgetScopeLabel(target().scope),
+                            name: target().name,
+                          })}
                     </Text>
                     <Text class="text-xs text-foreground">
-                      {`${money(target().actualMinor, budget().scale, budget().currency)} / ${money(
-                        target().amountMinor + target().carryMinor,
-                        budget().scale,
-                        budget().currency,
-                      )} · ${target().usedPercent}% · ${target().state === "over" ? "超支" : target().state === "warning" ? "接近上限" : "正常"}`}
+                      {t("analytics.budget.progress", {
+                        actual: money(target().actualMinor, budget().scale, budget().currency),
+                        budget: money(
+                          target().amountMinor + target().carryMinor,
+                          budget().scale,
+                          budget().currency,
+                        ),
+                        percent: target().usedPercent,
+                        state: budgetStateLabel(target().state),
+                      })}
                     </Text>
                   </View>
                 )}
@@ -539,7 +646,7 @@ function BudgetUsage() {
       </If>
       <If when={budgetsMissingFx(budgets())}>
         <Text testID="analytics-budget-missing-fx" class="text-xs text-down">
-          有预算目标缺少汇率，未折算的分录没有进入实际支出。
+          {t("analytics.budget.missingFx")}
         </Text>
       </If>
     </View>
@@ -554,33 +661,33 @@ function ConsumptionPanel(props: { id: string }) {
         <Panel page="consumption" id={props.id}>
           <View class="flex-row flex-wrap gap-4">
             <Stat
-              label="消费支出"
+              label={t("analytics.consumption.expense")}
               testID="analytics-expense"
               value={money(report().expenseMinor, report().scale, report().currency)}
             />
             <Stat
-              label="收入"
+              label={t("analytics.consumption.income")}
               testID="analytics-income"
               value={money(report().incomeMinor, report().scale, report().currency)}
             />
             <Stat
-              label="退款与报销"
+              label={t("analytics.consumption.recovery")}
               testID="analytics-recovery"
               value={money(report().recoveryMinor, report().scale, report().currency)}
             />
             <Stat
-              label="结余"
+              label={t("analytics.consumption.net")}
               testID="analytics-net"
               value={money(report().netMinor, report().scale, report().currency)}
               accent={token(report().netMinor >= 0 ? "up" : "down")}
             />
           </View>
           <Text class="text-xs text-muted-foreground">
-            收支口径：不计收支的流水已排除；转账和投资买卖不算消费；退款、报销只冲减关联分类。
+            {t("analytics.consumption.conventionNote")}
           </Text>
           <If when={report().missingFx}>
             <Text testID="analytics-missing-fx" class="text-xs text-down">
-              有外币消费缺少汇率，未折算的金额没有进入报表。
+              {t("analytics.consumption.missingFx")}
             </Text>
           </If>
         </Panel>
@@ -603,7 +710,7 @@ function ConsumptionPanel(props: { id: string }) {
           <View class="gap-2">
             <If
               when={report().accounts.length > 0}
-              else={<Text class="text-sm text-muted-foreground">这个期间还没有消费</Text>}
+              else={<Text class="text-sm text-muted-foreground">{t("analytics.consumption.empty")}</Text>}
             >
               <Each of={report().accounts} key={(account) => account.id}>
                 {(account) => (
@@ -628,7 +735,7 @@ function ConsumptionPanel(props: { id: string }) {
           <View class="gap-2">
             <If
               when={report().top.length > 0}
-              else={<Text class="text-sm text-muted-foreground">这个期间还没有消费</Text>}
+              else={<Text class="text-sm text-muted-foreground">{t("analytics.consumption.empty")}</Text>}
             >
               <Each of={report().top} key={(row) => row.transaction.id}>
                 {(row) => (
@@ -638,10 +745,17 @@ function ConsumptionPanel(props: { id: string }) {
                   >
                     <View class="flex-1 gap-0.5">
                       <Text class="text-sm text-foreground">
-                        {row().transaction.description || row().transaction.categoryName || "支出"}
+                        {row().transaction.description ||
+                          row().transaction.categoryName ||
+                          t("analytics.consumption.topFallback")}
                       </Text>
                       <Text class="text-xs text-muted-foreground">
-                        {`${row().transaction.occurredOn} · ${row().transaction.categoryName || "未分类"} · ${row().transaction.accountName}`}
+                        {t("analytics.consumption.topMeta", {
+                          date: row().transaction.occurredOn,
+                          category:
+                            row().transaction.categoryName || t("reports.consumption.uncategorized"),
+                          account: row().transaction.accountName,
+                        })}
                       </Text>
                     </View>
                     <Text class="text-sm font-medium text-foreground">
@@ -671,30 +785,34 @@ function InvestmentSummaryPanel() {
     <View class="gap-3">
       <View class="flex-row flex-wrap gap-4">
         <Stat
-          label="持仓市值"
+          label={t("analytics.investment.holdingsValue")}
           testID="analytics-holdings-value"
           value={money(summary().holdingsMinor, summary().scale, summary().currency)}
         />
         <Stat
-          label="投资账户现金"
+          label={t("analytics.investment.cash")}
           testID="analytics-investment-cash"
           value={money(summary().cashMinor, summary().scale, summary().currency)}
         />
         <Stat
-          label="投资资产合计"
+          label={t("analytics.investment.total")}
           testID="analytics-investment-total"
           value={money(summary().totalMinor, summary().scale, summary().currency)}
         />
-        <Stat label="持仓数" testID="analytics-holding-count" value={String(summary().holdingCount)} />
+        <Stat
+          label={t("analytics.investment.holdingCount")}
+          testID="analytics-holding-count"
+          value={String(summary().holdingCount)}
+        />
       </View>
       <If when={summary().missingPrices}>
         <Text testID="analytics-investment-missing-prices" class="text-xs text-down">
-          有持仓缺少价格，未定价的市值没有进入合计。
+          {t("analytics.investment.missingPrices")}
         </Text>
       </If>
       <If when={summary().missingFx}>
         <Text testID="analytics-investment-missing-fx" class="text-xs text-down">
-          有外币余额或持仓缺少汇率，未折算的金额没有进入合计。
+          {t("analytics.investment.missingFx")}
         </Text>
       </If>
     </View>
@@ -710,7 +828,7 @@ function IncomePanel() {
         <Each of={CONSUMPTION_PERIODS} key={(item) => item.id}>
           {(item) => (
             <Chip
-              label={item().label}
+              label={t(item().label)}
               selected={investmentPeriod() === item().id}
               testID={`analytics-investment-period-${item().id}`}
               onPress={() => investmentPeriod.set(item().id)}
@@ -720,15 +838,19 @@ function IncomePanel() {
       </View>
       <View class="flex-row flex-wrap gap-4">
         <Stat
-          label="投资收入"
+          label={t("analytics.investment.incomeLabel")}
           testID="analytics-investment-income"
           value={money(report().totalMinor, report().scale, report().currency)}
         />
-        <Stat label="收入笔数" testID="analytics-investment-income-count" value={String(report().count)} />
+        <Stat
+          label={t("analytics.investment.incomeCount")}
+          testID="analytics-investment-income-count"
+          value={String(report().count)}
+        />
       </View>
       <If
         when={report().categories.length > 0}
-        else={<Text class="text-sm text-muted-foreground">这个期间还没有股息或利息收入</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.investment.incomeEmpty")}</Text>}
       >
         <Each of={report().categories} key={(category) => category.id}>
           {(category) => (
@@ -757,7 +879,7 @@ function IncomePanel() {
       </If>
       <If when={report().missingFx}>
         <Text testID="analytics-income-missing-fx" class="text-xs text-down">
-          有投资收入缺少汇率，未折算的金额没有进入合计。
+          {t("analytics.investment.incomeMissingFx")}
         </Text>
       </If>
     </View>
@@ -777,7 +899,9 @@ function ExposureRows(props: { title: string; prefix: string; slices: ExposureSl
           <View testID={`${props.prefix}-${slice().id}`} class="gap-1">
             <View class="flex-row items-center justify-between gap-2">
               <Text class="text-sm text-foreground">
-                {`${slice().name}${slice().missing ? " · 数据不完整" : ""}`}
+                {slice().missing
+                  ? t("analytics.exposure.sliceIncomplete", { name: slice().name })
+                  : slice().name}
               </Text>
               <Text class="text-sm font-medium text-foreground">
                 {money(slice().minor, shown().baseScale, shown().baseCurrency)}
@@ -803,47 +927,55 @@ function ExposurePanel() {
     <View class="gap-3">
       <View class="flex-row flex-wrap gap-4">
         <Stat
-          label="总敞口"
+          label={t("analytics.exposure.gross")}
           testID="analytics-exposure-gross"
           value={money(exposure().grossMinor, exposure().scale, exposure().currency)}
         />
         <Stat
-          label="净敞口"
+          label={t("analytics.exposure.net")}
           testID="analytics-exposure-net"
           value={money(exposure().netMinor, exposure().scale, exposure().currency)}
         />
-        <Stat label="Top 1 集中度" testID="analytics-exposure-top1" value={share(exposure().topOneMinor)} />
-        <Stat label="Top 5 集中度" testID="analytics-exposure-top5" value={share(exposure().topFiveMinor)} />
+        <Stat
+          label={t("analytics.exposure.top1")}
+          testID="analytics-exposure-top1"
+          value={share(exposure().topOneMinor)}
+        />
+        <Stat
+          label={t("analytics.exposure.top5")}
+          testID="analytics-exposure-top5"
+          value={share(exposure().topFiveMinor)}
+        />
       </View>
       <ExposureRows
-        title="按证券类型"
+        title={t("analytics.exposure.byType")}
         prefix="analytics-exposure-type"
         slices={exposure().byType}
         grossMinor={exposure().grossMinor}
       />
       <ExposureRows
-        title="按币种（含投资现金）"
+        title={t("analytics.exposure.byCurrency")}
         prefix="analytics-exposure-currency"
         slices={exposure().byCurrency}
         grossMinor={exposure().grossMinor}
       />
       <ExposureRows
-        title="按账户"
+        title={t("analytics.exposure.byAccount")}
         prefix="analytics-exposure-account"
         slices={exposure().byAccount}
         grossMinor={exposure().grossMinor}
       />
       <Text class="text-xs text-muted-foreground">
-        敞口按绝对值统计，做空不会抵消多头；净敞口保留方向。
+        {t("analytics.exposure.note")}
       </Text>
       <If when={exposure().missingPrices}>
         <Text testID="analytics-exposure-missing-prices" class="text-xs text-down">
-          有持仓缺少价格，未定价的市值没有进入敞口。
+          {t("analytics.exposure.missingPrices")}
         </Text>
       </If>
       <If when={exposure().missingFx}>
         <Text testID="analytics-exposure-missing-fx" class="text-xs text-down">
-          有持仓或现金缺少汇率，未折算的部分没有进入敞口。
+          {t("analytics.exposure.missingFx")}
         </Text>
       </If>
     </View>
@@ -856,27 +988,36 @@ function PerformancePanel() {
     <View class="gap-3">
       <If
         when={performance().length > 0}
-        else={<Text class="text-sm text-muted-foreground">还没有投资账户的表现数据</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.performance.empty")}</Text>}
       >
         <Each of={performance()} key={(row) => row.accountId}>
           {(row) => (
             <View testID={`analytics-performance-${row().accountId}`} class="gap-1 border-b border-border py-2 last:border-b-0">
               <Text class="text-sm font-medium text-foreground">{row().accountName}</Text>
               <Text class="text-xs text-muted-foreground">
-                {`TWR ${percent(row().twr)} · IRR ${row().hasIrr ? percent(row().irr) : "—"} · 最大回撤 ${percent(row().maxDrawdown)}`}
+                {t("analytics.performance.metrics", {
+                  twr: percent(row().twr),
+                  irr: row().hasIrr ? percent(row().irr) : "—",
+                  drawdown: percent(row().maxDrawdown),
+                })}
               </Text>
               <Text class="text-xs text-muted-foreground">
-                {`波动 ${percent(row().volatility)} · 年化 ${percent(row().annualizedReturn)}${
-                  row().hasBenchmark
-                    ? ` · 基准 ${row().benchmarkName || "—"} ${percent(row().benchmarkReturn)} · 超额 ${percent(row().excessReturn)}`
-                    : ""
-                }`}
+                {row().hasBenchmark
+                  ? t("analytics.performance.volatilityWithBenchmark", {
+                      volatility: percent(row().volatility),
+                      annualized: percent(row().annualizedReturn),
+                      benchmarkName: row().benchmarkName || "—",
+                      benchmarkReturn: percent(row().benchmarkReturn),
+                      excess: percent(row().excessReturn),
+                    })
+                  : t("analytics.performance.volatility", {
+                      volatility: percent(row().volatility),
+                      annualized: percent(row().annualizedReturn),
+                    })}
               </Text>
               <If when={row().partial || row().missingPrices || row().missingFx}>
                 <Text class="text-xs text-down">
-                  {`数据不完整${row().missingPrices ? " · 缺价格" : ""}${row().missingFx ? " · 缺汇率" : ""}${
-                    row().estimatedFx ? " · 汇率由最新值回推" : ""
-                  }`}
+                  {t(performanceStatusKey(row().missingPrices, row().missingFx, row().estimatedFx))}
                 </Text>
               </If>
             </View>
@@ -893,22 +1034,24 @@ function HoldingRow(props: { holding: Holding }) {
     <View testID={`analytics-holding-${holding().instrumentId}`} class="gap-1 border-b border-border py-2 last:border-b-0">
       <View class="flex-row items-center justify-between gap-2">
         <Text class="text-sm font-medium text-foreground">
-          {`${holding().ticker || holding().name}${holding().short ? " · 空头" : ""}`}
+          {holding().short
+            ? t("analytics.holding.nameShort", { name: holding().ticker || holding().name })
+            : holding().ticker || holding().name}
         </Text>
         <Text class="text-sm font-medium text-foreground">
           {money(holding().marketValueBaseMinor, shown().baseScale, shown().baseCurrency)}
         </Text>
       </View>
       <Text class="text-xs text-muted-foreground">
-        {`${quantityText(holding().quantityScaled)} 股 · 市值 ${money(
-          holding().marketValueMinor,
-          holding().scale,
-          holding().currency,
-        )} · 未实现 ${money(holding().unrealizedMinor, holding().scale, holding().currency)}`}
+        {t("analytics.holding.detail", {
+          quantity: quantityText(holding().quantityScaled),
+          value: money(holding().marketValueMinor, holding().scale, holding().currency),
+          unrealized: money(holding().unrealizedMinor, holding().scale, holding().currency),
+        })}
       </Text>
       <If when={holding().missingPrice || holding().missingFx}>
         <Text class="text-xs text-down">
-          {`数据不完整${holding().missingPrice ? " · 缺价格" : ""}${holding().missingFx ? " · 缺汇率" : ""}`}
+          {t(holdingStatusKey(holding().missingPrice, holding().missingFx))}
         </Text>
       </If>
     </View>
@@ -921,7 +1064,7 @@ function HoldingsPanel() {
     <View class="gap-2">
       <If
         when={holdings().length > 0}
-        else={<Text class="text-sm text-muted-foreground">还没有持仓</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.holding.empty")}</Text>}
       >
         <Each of={holdings()} key={(holding) => `${holding.accountId}:${holding.instrumentId}`}>
           {(holding) => <HoldingRow holding={holding()} />}
@@ -974,17 +1117,17 @@ function NetWorthSummaryPanel() {
     <View class="gap-3">
       <View class="flex-row flex-wrap gap-4">
         <Stat
-          label="资产"
+          label={t("analytics.networth.assets")}
           testID="analytics-assets"
           value={money(totals().assetsMinor, totals().scale, totals().currency)}
         />
         <Stat
-          label="负债"
+          label={t("analytics.networth.liabilities")}
           testID="analytics-liabilities"
           value={money(totals().liabilitiesMinor, totals().scale, totals().currency)}
         />
         <Stat
-          label="净资产"
+          label={t("analytics.networth.netWorth")}
           testID="analytics-networth"
           value={money(totals().netWorthMinor, totals().scale, totals().currency)}
           accent={token(totals().netWorthMinor >= 0 ? "up" : "down")}
@@ -992,12 +1135,12 @@ function NetWorthSummaryPanel() {
       </View>
       <If when={totals().missingFx}>
         <Text testID="analytics-networth-missing-fx" class="text-xs text-down">
-          有账户余额缺少汇率，未折算的余额没有进入资产和负债。
+          {t("analytics.networth.missingFx")}
         </Text>
       </If>
       <If when={totals().missingPrices}>
         <Text testID="analytics-networth-missing-prices" class="text-xs text-down">
-          有持仓缺少价格，未定价的市值没有进入净资产。
+          {t("analytics.networth.missingPrices")}
         </Text>
       </If>
     </View>
@@ -1010,7 +1153,7 @@ function AccountBalancesPanel() {
     <View class="gap-2">
       <If
         when={values().length > 0}
-        else={<Text class="text-sm text-muted-foreground">还没有账户</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.networth.accountsEmpty")}</Text>}
       >
         <Each of={values()} key={(value) => value.account.id}>
           {(value) => (
@@ -1025,15 +1168,15 @@ function AccountBalancesPanel() {
                 </Text>
               </View>
               <Text class="text-xs text-muted-foreground">
-                {`${kindName(value().account.kind)}${value().account.archived ? " · 已归档" : ""}${
-                  value().missingFx ? " · 缺汇率" : ""
-                }`}
+                {t(accountLineKey(value().account.archived, value().missingFx), {
+                  kind: kindLabel(value().account.kind),
+                })}
               </Text>
             </View>
           )}
         </Each>
       </If>
-      <Text class="text-xs text-muted-foreground">投资账户这里只列现金余额；持仓市值在投资子页。</Text>
+      <Text class="text-xs text-muted-foreground">{t("analytics.networth.accountNote")}</Text>
     </View>
   );
 }
@@ -1044,27 +1187,29 @@ function AssetMixPanel() {
     <View class="gap-2">
       <If
         when={slices().length > 0}
-        else={<Text class="text-sm text-muted-foreground">还没有资产或负债</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("analytics.networth.mixEmpty")}</Text>}
       >
         <Each of={slices()} key={(slice) => slice.kind}>
           {(slice) => (
             <View testID={`analytics-mix-${slice().kind}`} class="gap-0.5 border-b border-border py-2 last:border-b-0">
               <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-sm text-foreground">{kindName(slice().kind)}</Text>
+                <Text class="text-sm text-foreground">{kindLabel(slice().kind)}</Text>
                 <Text class="text-sm font-medium text-foreground">
                   {money(slice().assetsMinor, shown().baseScale, shown().baseCurrency)}
                 </Text>
               </View>
               <If when={slice().liabilitiesMinor > 0}>
                 <Text class="text-xs text-muted-foreground">
-                  {`负债 ${money(slice().liabilitiesMinor, shown().baseScale, shown().baseCurrency)}`}
+                  {t("analytics.networth.liabilityLine", {
+                    amount: money(slice().liabilitiesMinor, shown().baseScale, shown().baseCurrency),
+                  })}
                 </Text>
               </If>
             </View>
           )}
         </Each>
       </If>
-      <Text class="text-xs text-muted-foreground">投资账户的持仓市值计入投资类资产，不会和现金余额重复。</Text>
+      <Text class="text-xs text-muted-foreground">{t("analytics.networth.mixNote")}</Text>
     </View>
   );
 }
@@ -1093,19 +1238,19 @@ function TrendPanel() {
     <View class="gap-3">
       <View class="flex-row flex-wrap gap-2">
         <Chip
-          label="近 6 月"
+          label={t("analytics.trend.period6m")}
           selected={nwPeriod() === "6m"}
           testID="analytics-nw-period-6m"
           onPress={() => nwPeriod.set("6m")}
         />
         <Chip
-          label="近 1 年"
+          label={t("analytics.trend.period1y")}
           selected={nwPeriod() === "1y"}
           testID="analytics-nw-period-1y"
           onPress={() => nwPeriod.set("1y")}
         />
         <Chip
-          label="全部"
+          label={t("analytics.trend.periodAll")}
           selected={nwPeriod() === "all"}
           testID="analytics-nw-period-all"
           onPress={() => nwPeriod.set("all")}
@@ -1115,18 +1260,18 @@ function TrendPanel() {
         when={report() !== null}
         else={
           <Text testID="analytics-nw-loading" class="text-sm text-muted-foreground">
-            {nwError() ?? "正在计算净资产趋势…"}
+            {nwError() ?? t("analytics.trend.loading")}
           </Text>
         }
       >
         <View class="flex-row flex-wrap gap-4">
           <Stat
-            label="期末净资产"
+            label={t("analytics.trend.endNetWorth")}
             testID="analytics-nw-end"
             value={money(last()?.netWorthMinor ?? 0, report()?.scale ?? 0, report()?.currency ?? "")}
           />
           <Stat
-            label="区间变化"
+            label={t("analytics.trend.change")}
             testID="analytics-nw-change"
             value={money(
               (last()?.netWorthMinor ?? 0) - (first()?.netWorthMinor ?? 0),
@@ -1134,8 +1279,16 @@ function TrendPanel() {
               report()?.currency ?? "",
             )}
           />
-          <Stat label="数据天数" testID="analytics-nw-points" value={String(report()?.points.length ?? 0)} />
-          <Stat label="最后估值日" testID="analytics-nw-end-on" value={report()?.endOn || "—"} />
+          <Stat
+            label={t("analytics.trend.pointCount")}
+            testID="analytics-nw-points"
+            value={String(report()?.points.length ?? 0)}
+          />
+          <Stat
+            label={t("analytics.trend.lastValuation")}
+            testID="analytics-nw-end-on"
+            value={report()?.endOn || "—"}
+          />
         </View>
         <Each of={recentPoints(report())} key={(point) => point.day}>
           {(point) => {
@@ -1160,22 +1313,22 @@ function TrendPanel() {
           }}
         </Each>
         <Text class="text-xs text-muted-foreground">
-          逐日按收盘价和当日汇率估值；这里只展示最近的 12 个数据点。
+          {t("analytics.trend.note")}
         </Text>
       </If>
       <If when={report()?.estimatedFx ?? false}>
         <Text testID="analytics-nw-estimated-fx" class="text-xs text-down">
-          区间开始前的汇率由最早一条历史记录回推，结果可能有偏差。
+          {t("analytics.trend.estimatedFx")}
         </Text>
       </If>
       <If when={report()?.missingPrices ?? false}>
         <Text testID="analytics-nw-missing-prices" class="text-xs text-down">
-          有持仓在估值日缺少价格，未定价的市值没有进入趋势。
+          {t("analytics.trend.missingPrices")}
         </Text>
       </If>
       <If when={report()?.missingFx ?? false}>
         <Text testID="analytics-nw-missing-fx" class="text-xs text-down">
-          有余额或持仓在估值日缺少汇率，未折算的金额没有进入趋势。
+          {t("analytics.trend.missingFx")}
         </Text>
       </If>
     </View>
@@ -1191,22 +1344,22 @@ function AttributionPanel() {
     const value = attribution();
     if (!value) return [];
     return [
-      { id: "start", label: "期初净资产", minor: value.startMinor },
-      { id: "end", label: "期末净资产", minor: value.endMinor },
-      { id: "change", label: "净资产变化", minor: value.changeMinor },
-      { id: "assets", label: "资产变化", minor: value.assetChangeMinor },
-      { id: "liabilities", label: "负债变化", minor: value.liabilityChangeMinor },
-      { id: "investment", label: "投资损益", minor: value.investmentPnlMinor },
-      { id: "fx", label: "汇率影响", minor: value.fxMinor },
-      { id: "flow", label: "净流入", minor: value.netFlowMinor },
-      { id: "other", label: "收支与其他", minor: value.otherMinor },
+      { id: "start", labelKey: "analytics.attribution.start", minor: value.startMinor },
+      { id: "end", labelKey: "analytics.attribution.end", minor: value.endMinor },
+      { id: "change", labelKey: "analytics.attribution.change", minor: value.changeMinor },
+      { id: "assets", labelKey: "analytics.attribution.assets", minor: value.assetChangeMinor },
+      { id: "liabilities", labelKey: "analytics.attribution.liabilities", minor: value.liabilityChangeMinor },
+      { id: "investment", labelKey: "analytics.attribution.investment", minor: value.investmentPnlMinor },
+      { id: "fx", labelKey: "analytics.attribution.fx", minor: value.fxMinor },
+      { id: "flow", labelKey: "analytics.attribution.flow", minor: value.netFlowMinor },
+      { id: "other", labelKey: "analytics.attribution.other", minor: value.otherMinor },
     ];
   };
   return (
     <View class="gap-3">
       <If
         when={attribution() !== undefined}
-        else={<Text class="text-sm text-muted-foreground">{nwError() ?? "正在计算变动归因…"}</Text>}
+        else={<Text class="text-sm text-muted-foreground">{nwError() ?? t("analytics.attribution.loading")}</Text>}
       >
         <Each of={rows()} key={(row) => row.id}>
           {(row) => (
@@ -1214,7 +1367,7 @@ function AttributionPanel() {
               testID={`analytics-attribution-${row().id}`}
               class="flex-row items-center justify-between gap-2 border-b border-border py-1.5 last:border-b-0"
             >
-              <Text class="text-sm text-muted-foreground">{row().label}</Text>
+              <Text class="text-sm text-muted-foreground">{t(row().labelKey)}</Text>
               <Text
                 class="text-sm font-medium"
                 classList={{ "text-foreground": row().minor >= 0, "text-down": row().minor < 0 }}
@@ -1225,22 +1378,22 @@ function AttributionPanel() {
           )}
         </Each>
         <Text class="text-xs text-muted-foreground">
-          净资产变化 = 投资损益 + 汇率影响 + 净流入 + 收支与其他；负债增加会减少净资产。
+          {t("analytics.attribution.note")}
         </Text>
       </If>
       <If when={report()?.missingPrices ?? false}>
         <Text testID="analytics-attribution-missing-prices" class="text-xs text-down">
-          有持仓缺少价格，投资损益和净资产可能不完整。
+          {t("analytics.attribution.missingPrices")}
         </Text>
       </If>
       <If when={report()?.missingFx ?? false}>
         <Text testID="analytics-attribution-missing-fx" class="text-xs text-down">
-          有余额或持仓缺少汇率，归因可能不完整。
+          {t("analytics.attribution.missingFx")}
         </Text>
       </If>
       <If when={report()?.estimatedFx ?? false}>
         <Text testID="analytics-attribution-estimated-fx" class="text-xs text-down">
-          期初汇率由最新值回推，汇率影响是估算值。
+          {t("analytics.attribution.estimatedFx")}
         </Text>
       </If>
     </View>
@@ -1290,7 +1443,7 @@ function ConsumptionPage() {
         <Each of={CONSUMPTION_PERIODS} key={(item) => item.id}>
           {(item) => (
             <Chip
-              label={item().label}
+              label={t(item().label)}
               selected={period() === item().id}
               testID={`analytics-period-${item().id}`}
               onPress={() => period.set(item().id)}
@@ -1340,13 +1493,13 @@ function AnnualReport() {
     <View class="gap-4">
       <View class="flex-row items-start justify-between gap-2">
         <View class="flex-1 gap-1">
-          <Text class="text-xl font-semibold text-foreground">年度报告与分享</Text>
+          <Text class="text-xl font-semibold text-foreground">{t("analytics.report.heading")}</Text>
           <Text class="text-sm text-muted-foreground">
-            选择一个年份和分享模板；预览和导出的数字都来自当前账本。
+            {t("analytics.report.subtitle")}
           </Text>
         </View>
         <Button
-          label="返回"
+          label={t("analytics.report.back")}
           variant="ghost"
           testID="analytics-report-close"
           onPress={() => {
@@ -1356,7 +1509,7 @@ function AnnualReport() {
         />
       </View>
       <View class="gap-2">
-        <SectionLabel>年份</SectionLabel>
+        <SectionLabel>{t("analytics.report.year")}</SectionLabel>
         <View class="flex-row flex-wrap gap-2">
           <Each of={reportYears()} key={(year) => String(year)}>
             {(year) => (
@@ -1371,12 +1524,12 @@ function AnnualReport() {
         </View>
       </View>
       <View class="gap-2">
-        <SectionLabel>分享模板</SectionLabel>
+        <SectionLabel>{t("analytics.report.template")}</SectionLabel>
         <View class="flex-row flex-wrap gap-2">
           <Each of={SHARE_TEMPLATES} key={(template) => template.id}>
             {(template) => (
               <Chip
-                label={template().label}
+                label={t(template().label)}
                 selected={reportTemplate() === template().id}
                 testID={`analytics-report-template-${template().id}`}
                 onPress={() => {
@@ -1394,9 +1547,13 @@ function AnnualReport() {
         </Each>
       </Card>
       <View class="flex-row flex-wrap gap-2">
-        <Button label="分享" testID="analytics-report-share" onPress={() => void shareCurrentReport()} />
         <Button
-          label="复制文本"
+          label={t("analytics.report.share")}
+          testID="analytics-report-share"
+          onPress={() => void shareCurrentReport()}
+        />
+        <Button
+          label={t("analytics.report.copy")}
           variant="ghost"
           testID="analytics-report-copy"
           onPress={() => void copyCurrentReport()}
@@ -1409,17 +1566,17 @@ function AnnualReport() {
       </If>
       <If when={reportTemplate() === "annual" && report() === null}>
         <Text testID="analytics-report-networth-loading" class="text-xs text-muted-foreground">
-          正在计算年度净资产数据…
+          {t("analytics.report.nwLoading")}
         </Text>
       </If>
       <If when={report()?.missingPrices ?? false}>
         <Text testID="analytics-report-missing-prices" class="text-xs text-down">
-          有持仓缺少价格，年度报告中的净资产可能不完整。
+          {t("analytics.report.missingPrices")}
         </Text>
       </If>
       <If when={report()?.missingFx ?? false}>
         <Text testID="analytics-report-missing-fx" class="text-xs text-down">
-          有余额或持仓缺少汇率，年度报告中的净资产可能不完整。
+          {t("analytics.report.missingFx")}
         </Text>
       </If>
     </View>
@@ -1456,14 +1613,14 @@ export function Analytics() {
       <View class="gap-5 p-5 pt-6">
         <View class="flex-row items-start justify-between gap-2">
           <View class="flex-1 gap-1">
-            <Text class="text-2xl font-semibold text-foreground">分析</Text>
+            <Text class="text-2xl font-semibold text-foreground">{t("analytics.title")}</Text>
             <Text class="text-sm text-muted-foreground">
-              消费、投资和净资产都从当前账本计算。面板可以增删、排序，布局保存在本机。
+              {t("analytics.subtitle")}
             </Text>
           </View>
           <If when={!reportOpen()}>
             <Button
-              label="年度报告"
+              label={t("analytics.openReport")}
               variant="ghost"
               testID="analytics-report-open"
               onPress={() => {
@@ -1481,7 +1638,7 @@ export function Analytics() {
             <Each of={ANALYTICS_PAGES} key={(item) => item.id}>
               {(item) => (
                 <Chip
-                  label={item().label}
+                  label={t(item().label)}
                   selected={page() === item().id}
                   testID={`analytics-page-${item().id}`}
                   onPress={() => page.set(item().id)}

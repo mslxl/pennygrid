@@ -4,8 +4,10 @@
 
 import { effect, lifecycle, mount, Text, View } from "nsh";
 import { Window, type WindowProps } from "nsh/desktop";
+import { t } from "nsh/i18n";
 import { Activity } from "./src/activity";
 import { Analytics, loadAnalyticsLayout } from "./src/analytics";
+import { i18nReady, startI18n } from "./src/i18n";
 import { Import } from "./src/import";
 import { routeTarget, startLinks, tab, type Tab } from "./src/links";
 import { Overview } from "./src/overview";
@@ -31,12 +33,12 @@ import { loadWidgetConfigs, scheduleWidgetRefresh } from "./src/widgets";
 import { ReminderActionSheet } from "./src/widgets-view";
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: "home", label: "首页" },
-  { id: "record", label: "记一笔" },
-  { id: "activity", label: "流水" },
-  { id: "analytics", label: "分析" },
-  { id: "plans", label: "计划" },
-  { id: "import", label: "导入" },
+  { id: "home", label: "app.tab.home" },
+  { id: "record", label: "app.tab.record" },
+  { id: "activity", label: "app.tab.activity" },
+  { id: "analytics", label: "app.tab.analytics" },
+  { id: "plans", label: "app.tab.plans" },
+  { id: "import", label: "app.tab.import" },
 ];
 
 function NavItem(props: { id: Tab; label: string }) {
@@ -56,7 +58,7 @@ function NavItem(props: { id: Tab; label: string }) {
         classList={{ "text-foreground": tab() === props.id, "text-muted-foreground": tab() !== props.id }}
         style={{ fontWeight: tab() === props.id ? "600" : "500" }}
       >
-        {props.label}
+        {t(props.label)}
       </Text>
     </View>
   );
@@ -67,7 +69,7 @@ function Sidebar() {
     <View class="hidden w-56 shrink-0 flex-col gap-1 border-r border-border px-3 py-6 md:flex">
       <View class="mb-4 gap-1 px-3">
         <Text class="text-lg font-semibold tracking-tight text-foreground">Wealth</Text>
-        <Text class="text-xs text-muted-foreground">Local-first ledger</Text>
+        <Text class="text-xs text-muted-foreground">{t("app.sidebar.subtitle")}</Text>
       </View>
       <Each of={TABS} key={(item) => item.id}>
         {(item) => <NavItem id={item().id} label={item().label} />}
@@ -99,7 +101,7 @@ function TabBar() {
               classList={{ "text-foreground": tab() === item().id, "text-muted-foreground": tab() !== item().id }}
               style={{ fontWeight: tab() === item().id ? "600" : "500" }}
             >
-              {item().label}
+              {t(item().label)}
             </Text>
           </View>
         )}
@@ -111,8 +113,8 @@ function TabBar() {
 function Loading() {
   return (
     <View class="flex-1 items-center justify-center gap-2">
-      <Text class="text-base font-medium text-foreground">正在打开账本…</Text>
-      <Text class="text-sm text-muted-foreground">读取本地 Loro 文档</Text>
+      <Text class="text-base font-medium text-foreground">{t("app.loading.title")}</Text>
+      <Text class="text-sm text-muted-foreground">{t("app.loading.detail")}</Text>
     </View>
   );
 }
@@ -120,14 +122,14 @@ function Loading() {
 function Failure() {
   return (
     <View class="flex-1 items-center justify-center gap-3 p-8">
-      <Text class="text-base font-medium text-foreground">账本读取失败</Text>
+      <Text class="text-base font-medium text-foreground">{t("app.failure.title")}</Text>
       <Text class="text-sm text-muted-foreground">{error() ?? ""}</Text>
       <View
         role="button"
         onPress={() => void refresh()}
         class="rounded-(--radius) bg-primary px-4 py-2.5 active:opacity-80"
       >
-        <Text class="text-sm font-medium text-primary-foreground">重试</Text>
+        <Text class="text-sm font-medium text-primary-foreground">{t("app.failure.retry")}</Text>
       </View>
     </View>
   );
@@ -163,6 +165,7 @@ let lastLifecycle: ReturnType<typeof lifecycle> | null = null;
 
 function App() {
   void startSecurity();
+  void startI18n();
   if (idleTimer === null) idleTimer = setInterval(checkIdle, 30_000);
   effect(() => {
     if (!securityReady() || locked()) return;
@@ -205,13 +208,13 @@ function App() {
         paddingRight: "env(safe-area-inset-right)",
       }}
     >
-      <If when={!securityReady()}>
+      <If when={!securityReady() || !i18nReady()}>
         <Loading />
       </If>
-      <If when={securityReady() && locked()}>
+      <If when={securityReady() && i18nReady() && locked()}>
         <LockScreen />
       </If>
-      <If when={securityReady() && !locked()}>
+      <If when={securityReady() && i18nReady() && !locked()}>
         <View class="flex-1 flex-row">
           <Sidebar />
           <View class="flex-1">

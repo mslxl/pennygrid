@@ -1,0 +1,122 @@
+_version: 2
+
+broker:
+  section:
+    en: "Overseas brokerage API (read-only)"
+    zh: 海外券商 API（只读）
+  detail:
+    en: "Sync trades, dividends, fees and cash read-only through the brokerage's official API. Activity lands in the current book along the same signed path as manual imports; positions and cash are only compared, never written over manual edits. Currently supports Alpaca (Paper and Live)."
+    zh: 用券商官方 API 只读同步交易、股息、费用与现金。流水进入当前账本，和手工导入走同一条签名路径；持仓与现金只做对比，不会覆盖手工修改。目前支持 Alpaca（Paper 与 Live）。
+  remember:
+    "on":
+      en: "Key remembered on this device"
+      zh: 已在本机记住密钥
+    "off":
+      en: "Key used for this session only"
+      zh: 仅本次会话使用密钥
+    warning:
+      en: "The key is stored in plain text in this device's Storage; nsh 0.7.2 has no cross-platform Keychain API. Keep this off on shared devices."
+      zh: 密钥会以明文保存在本机 Storage；nsh 0.7.2 没有跨平台 Keychain 接口。共享设备上请保持关闭。
+  noAccount:
+    en: "No investment account yet. Create one on the home screen, then come back here to sync."
+    zh: 还没有投资账户。先在首页新建一个投资账户，再回到这里同步。
+  sync:
+    busy:
+      en: "Syncing…"
+      zh: 同步中…
+    action:
+      en: "Read-only sync"
+      zh: 只读同步
+  status:
+    connecting:
+      en: "Connecting to the brokerage…"
+      zh: 正在连接券商…
+    readSummary:
+      en: "Read %{activities} activities and %{positions} positions"
+      zh: 已读取 %{activities} 笔流水、%{positions} 个持仓
+    syncComplete:
+      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped; brokerage cash %{cash}"
+      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔；券商现金 %{cash}
+    syncCompleteFailed:
+      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped, %{failed} failed; brokerage cash %{cash}"
+      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔，失败 %{failed} 笔；券商现金 %{cash}
+    syncCompleteReconciled:
+      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped; brokerage cash %{cash}; net flow this batch %{flow}, difference %{difference}"
+      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔；券商现金 %{cash}，本次流水净额 %{flow}，差额 %{difference}
+    syncCompleteFailedReconciled:
+      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped, %{failed} failed; brokerage cash %{cash}; net flow this batch %{flow}, difference %{difference}"
+      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔，失败 %{failed} 笔；券商现金 %{cash}，本次流水净额 %{flow}，差额 %{difference}
+    syncCompleteEmpty:
+      en: "Sync complete: no activity to import from the brokerage"
+      zh: 同步完成：券商没有可导入的流水
+  warning:
+    skippedActivities:
+      en: "Skipped %{count} unsupported activities (options, crypto, etc.)"
+      zh: 跳过 %{count} 笔暂不支持的业务（期权、加密货币等）
+    assetFetchFailed:
+      en: "Failed to fetch security info: %{detail}; treated as US default market"
+      zh: 取证券信息时出错：%{detail}；已按美股默认市场处理
+    assetFetchPartial:
+      en: "Some security info was unavailable; treated as US default market"
+      zh: 部分证券信息未取到，已按美股默认市场处理
+    positionMissingInLedger:
+      en: "Position difference: brokerage has %{qty} of %{symbol}; the ledger has none"
+      zh: 持仓差异：%{symbol} 券商 %{qty}，账本没有该持仓
+    positionDifference:
+      en: "Position difference: brokerage has %{broker} of %{symbol}; the ledger has %{ledger}"
+      zh: 持仓差异：%{symbol} 券商 %{broker}，账本 %{ledger}
+    positionMissingAtBroker:
+      en: "Position difference: brokerage has none of %{symbol}; the ledger has %{qty}"
+      zh: 持仓差异：%{symbol} 券商没有，账本 %{qty}
+    rowIssue:
+      en: "Row %{row}: %{message}"
+      zh: 第 %{row} 行：%{message}
+    reconcileDifference:
+      en: "Brokerage cash differs from ledger activity; not adjusted automatically. Check the opening balance or missing activity."
+      zh: 券商现金与账本流水有差额，未自动调整；请核对期初或遗漏的流水
+    accountStatus:
+      en: "Brokerage account status: %{status}"
+      zh: 券商账户状态：%{status}
+    rateLimitHint:
+      en: "Don't retry repeatedly while rate-limited; sync again later."
+      zh: 券商限流时不要连续重试；稍后同步即可。
+  error:
+    network:
+      en: "Couldn't reach the brokerage API: %{detail}"
+      zh: 无法连接券商 API：%{detail}
+    authRejected:
+      en: "The brokerage rejected this key pair. Check the Key ID and Secret."
+      zh: 券商拒绝了这组密钥，请检查 Key ID 与 Secret
+    authForbidden:
+      en: "This key pair can't read the account (read-only permission required)"
+      zh: 这组密钥没有读取账户的权限（需要只读权限）
+    rateLimited:
+      en: "The brokerage is rate-limiting requests. Try again later."
+      zh: 券商限流，请稍后再试
+    rateLimitedRetry:
+      en: "The brokerage is rate-limiting requests. Try again in %{seconds} seconds."
+      zh: 券商限流，%{seconds} 秒后再试
+    http:
+      en: "The brokerage returned HTTP %{status}"
+      zh: 券商返回 HTTP %{status}
+    httpWithDetail:
+      en: "The brokerage returned HTTP %{status}: %{detail}"
+      zh: 券商返回 HTTP %{status}：%{detail}
+    parse:
+      en: "The brokerage returned data that couldn't be parsed"
+      zh: 券商返回了无法解析的数据
+    permission:
+      en: "Permission error: %{detail}"
+      zh: 权限错误：%{detail}
+    syncFailed:
+      en: "Sync failed: %{detail}"
+      zh: 同步失败：%{detail}
+    missingCredentials:
+      en: "Fill in the Alpaca Key ID and Secret first"
+      zh: 请先填写 Alpaca Key ID 与 Secret
+    noAccountToSync:
+      en: "Create an investment account on the home screen first, then choose a sync target"
+      zh: 请先在首页新建一个投资账户，再选择同步目标
+    importRows:
+      en: "%{count} rows of brokerage activity couldn't be imported; no activity was written"
+      zh: 有 %{count} 行券商流水无法导入，本次没有写入任何流水

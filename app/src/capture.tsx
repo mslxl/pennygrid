@@ -6,6 +6,8 @@
 
 import { Clipboard, openUrl, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
+import { errorText, lt } from "./i18n-runtime";
 import { secureGet, secureSet } from "./security";
 import process from "process";
 import type { CaptureParse } from "wealth-native";
@@ -63,7 +65,7 @@ let loadPromise: Promise<void> | null = null;
 let inboxStarted = false;let handled: Handled[] = [];
 
 function cleanError(reason: unknown): string {
-  return String(reason).replace(/^Error: /, "");
+  return errorText(reason);
 }
 
 function scaleFor(currency: string): number {
@@ -103,7 +105,10 @@ function draftFor(item: PendingCapture): Draft {
       categoryId: categoryFor(kind, ""),
       amount: "",
       date: today(),
-      description: item.parse.sourceName === "" ? "读屏支付" : `${item.parse.sourceName}读屏`,
+      description:
+        item.parse.sourceName === ""
+          ? t("capture.draft.screenPayment")
+          : t("capture.draft.screenSource", { source: lt(item.parse.sourceName) }),
     };
   }
   const scale = scaleFor(candidate.currency);
@@ -160,7 +165,7 @@ async function loadCaptureState() {
       rememberDrafts(valid);
     }
   } catch (reason) {
-    captureNotice.set(`读取待确认记录失败：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.loadFailed", { error: cleanError(reason) }));
   } finally {
     captureLoaded.set(true);
   }
@@ -170,7 +175,7 @@ async function savePending(list: PendingCapture[]) {
   try {
     await secureSet(PENDING_KEY, JSON.stringify(list));
   } catch (reason) {
-    captureNotice.set(`保存待确认记录失败：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.savePendingFailed", { error: cleanError(reason) }));
   }
 }
 
@@ -179,18 +184,18 @@ async function saveHandled(next: Handled[]) {
   try {
     await secureSet(HANDLED_KEY, JSON.stringify(handled));
   } catch (reason) {
-    captureNotice.set(`保存去重记录失败：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.saveHandledFailed", { error: cleanError(reason) }));
   }
 }
 
 async function ingestParsed(snapshot: string, parse: CaptureParse): Promise<boolean> {
   if (handled.some((item) => item.id === parse.fingerprint)) {
-    captureNotice.set("这条支付记录已经确认过，不会重复加入");
+    captureNotice.set(t("capture.notice.alreadyConfirmed"));
     return false;
   }
   const list = pendingCaptures();
   if (list.some((item) => item.id === parse.fingerprint)) {
-    captureNotice.set("这条支付页面已在待确认列表中");
+    captureNotice.set(t("capture.notice.alreadyPending"));
     return false;
   }
   const item: PendingCapture = {
@@ -206,8 +211,8 @@ async function ingestParsed(snapshot: string, parse: CaptureParse): Promise<bool
   await savePending(next);
   captureNotice.set(
     parse.candidate
-      ? `已加入待确认：${parse.sourceName || parse.sourcePackage}`
-      : "已加入待确认：本地规则未识别，请用云端兜底或手动补全",
+      ? t("capture.notice.addedCandidate", { source: lt(parse.sourceName) || parse.sourcePackage })
+      : t("capture.notice.addedUnrecognized"),
   );
   return true;
 }
@@ -218,7 +223,7 @@ export async function ingestCapture(snapshot: string): Promise<boolean> {
   try {
     return await ingestParsed(snapshot, Wealth.captureParse(snapshot));
   } catch (reason) {
-    captureNotice.set(`读屏快照解析失败：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.parseFailed", { error: cleanError(reason) }));
     return false;
   }
 }
@@ -248,14 +253,14 @@ export async function handleCaptureLink(url: string, reveal: () => void): Promis
   if (parsed.protocol !== "wealth:" || parsed.host !== "capture") return false;
   const payload = parsed.searchParams.get("payload");
   if (!payload) {
-    captureNotice.set("读屏链接没有携带页面内容");
+    captureNotice.set(t("capture.notice.linkNoPayload"));
     return true;
   }
   let body: string;
   try {
     body = decodePayload(payload);
   } catch {
-    captureNotice.set("读屏链接的页面内容无法解码");
+    captureNotice.set(t("capture.notice.linkUndecodable"));
     return true;
   }
 
@@ -280,7 +285,7 @@ export async function handleCaptureLink(url: string, reveal: () => void): Promis
     typeof wrapper.snapshot !== "object" ||
     Array.isArray(wrapper.snapshot)
   ) {
-    captureNotice.set("读屏链接缺少页面快照");
+    captureNotice.set(t("capture.notice.linkNoSnapshot"));
     return true;
   }
 
@@ -292,12 +297,12 @@ export async function handleCaptureLink(url: string, reveal: () => void): Promis
       try {
         parse = Wealth.captureApplyCloud(snapshot, JSON.stringify(wrapper.cloud));
       } catch (reason) {
-        captureNotice.set(`BYOK 结果未采用：${cleanError(reason)}`);
+        captureNotice.set(t("capture.notice.byokRejected", { error: cleanError(reason) }));
       }
     }
     await ingestParsed(snapshot, parse);
   } catch (reason) {
-    captureNotice.set(`读屏快照解析失败：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.parseFailed", { error: cleanError(reason) }));
   }
   reveal();
   return true;
@@ -316,32 +321,32 @@ function pickDraftKind(id: string, kind: "expense" | "income") {
 async function confirmCapture(item: PendingCapture) {
   const draft = drafts()[item.id] ?? draftFor(item);
   if (!canWrite()) {
-    captureNotice.set("当前角色是只读，不能写入账本");
+    captureNotice.set(t("capture.notice.readonly"));
     return;
   }
   const account = shown().accounts.find(
     (candidate) => candidate.id === draft.accountId && !candidate.archived,
   );
   if (!account) {
-    captureNotice.set("先选择要记账的账户");
+    captureNotice.set(t("capture.notice.selectAccount"));
     return;
   }
   const category = shown().categories.find(
     (candidate) => candidate.id === draft.categoryId && candidate.kind === draft.kind,
   );
   if (!category) {
-    captureNotice.set("请选择与收支方向一致的分类");
+    captureNotice.set(t("capture.notice.selectCategory"));
     return;
   }
   const currency = item.parse.candidate?.currency || account.primaryCurrency || shown().baseCurrency;
   const scale = scaleFor(currency);
   const minor = parseMinor(draft.amount, scale);
   if (minor === null || minor <= 0) {
-    captureNotice.set("金额格式不正确，最多两位小数");
+    captureNotice.set(t("capture.notice.badAmount"));
     return;
   }
   if (!validDate(draft.date)) {
-    captureNotice.set("日期格式应为 2026-12-07");
+    captureNotice.set(t("capture.notice.badDate"));
     return;
   }
   const ok = apply(
@@ -363,14 +368,19 @@ async function confirmCapture(item: PendingCapture) {
     }),
   );
   if (!ok) {
-    captureNotice.set("确认失败，请检查账户、分类与金额");
+    captureNotice.set(t("capture.notice.confirmFailed"));
     return;
   }
   const next = pendingCaptures().filter((candidate) => candidate.id !== item.id);
   pendingCaptures.set(next);
   await savePending(next);
   await saveHandled([...handled, { id: item.id, at: Date.now() }]);
-  captureNotice.set(`已确认并写入账本：${money(minor, scale, currency)} ${draft.description.trim()}`);
+  captureNotice.set(
+    t("capture.notice.confirmed", {
+      amount: money(minor, scale, currency),
+      description: draft.description.trim(),
+    }),
+  );
 }
 
 async function ignoreCapture(item: PendingCapture) {
@@ -378,23 +388,23 @@ async function ignoreCapture(item: PendingCapture) {
   pendingCaptures.set(next);
   await savePending(next);
   await saveHandled([...handled, { id: item.id, at: Date.now() }]);
-  captureNotice.set("已忽略这条待确认记录，没有写入账本");
+  captureNotice.set(t("capture.notice.ignored"));
 }
 
 async function copyCloudRequest(item: PendingCapture) {
   try {
     const request = Wealth.captureCloudRequest(item.snapshot);
     await Clipboard.writeText(`${request.systemPrompt}\n\n${request.payloadJson}`);
-    captureNotice.set("云端识别请求已复制。只把这段文本交给你自己的 AI 工具。");
+    captureNotice.set(t("capture.notice.cloudCopied"));
   } catch (reason) {
-    captureNotice.set(`无法生成云端请求：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.cloudRequestFailed", { error: cleanError(reason) }));
   }
 }
 
 async function applyCloudResult(item: PendingCapture) {
   const text = (cloudInputs()[item.id] ?? "").trim();
   if (text === "") {
-    captureNotice.set("先粘贴云端返回的 JSON");
+    captureNotice.set(t("capture.notice.pasteCloudJson"));
     return;
   }
   try {
@@ -407,9 +417,9 @@ async function applyCloudResult(item: PendingCapture) {
     drafts.set({ ...drafts(), [item.id]: draftFor(updated) });
     cloudInputs.set({ ...cloudInputs(), [item.id]: "" });
     await savePending(next);
-    captureNotice.set("已解析云端结果，请核对后确认");
+    captureNotice.set(t("capture.notice.cloudApplied"));
   } catch (reason) {
-    captureNotice.set(`云端结果无法使用：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.cloudInvalid", { error: cleanError(reason) }));
   }
 }
 
@@ -418,12 +428,14 @@ async function consentToCapture() {
   try {
     await secureSet(CONSENT_KEY, "yes");
   } catch (reason) {
-    captureNotice.set(`保存同意记录失败：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.saveConsentFailed", { error: cleanError(reason) }));
   }
   try {
     await openUrl("intent:#Intent;action=android.settings.ACCESSIBILITY_SETTINGS;end");
   } catch (reason) {
-    captureNotice.set(`无法打开系统设置，请手动打开无障碍设置：${cleanError(reason)}`);
+    captureNotice.set(
+      t("capture.notice.openSettingsFailed", { error: cleanError(reason) }),
+    );
   }
 }
 
@@ -431,9 +443,11 @@ async function setCloudFallback(on: boolean) {
   cloudFallback.set(on);
   try {
     await secureSet(CLOUD_KEY, on ? "on" : "off");
-    captureNotice.set(on ? "云端兜底已开启：只对未知或低置信页面生成请求" : "云端兜底已关闭");
+    captureNotice.set(
+      on ? t("capture.notice.cloudEnabled") : t("capture.notice.cloudDisabled"),
+    );
   } catch (reason) {
-    captureNotice.set(`保存云端设置失败：${cleanError(reason)}`);
+    captureNotice.set(t("capture.notice.saveCloudFailed", { error: cleanError(reason) }));
   }
 }
 
@@ -443,17 +457,22 @@ function SourceLine(props: { item: () => PendingCapture }) {
     <View class="gap-1">
       <View class="flex-row flex-wrap items-center gap-2">
         <Text class="text-sm font-medium text-foreground">
-          {parse().sourceName || parse().sourcePackage}
+          {lt(parse().sourceName) || parse().sourcePackage}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {parse().needsCloud ? `低置信 ${parse().confidence}` : `本地置信度 ${parse().confidence}`}
+          {parse().needsCloud
+            ? t("capture.source.lowConfidence", { confidence: parse().confidence })
+            : t("capture.source.localConfidence", { confidence: parse().confidence })}
         </Text>
         <If when={props.item().cloud}>
-          <Text class="text-xs text-muted-foreground">云端兜底</Text>
+          <Text class="text-xs text-muted-foreground">{t("capture.source.cloudFallback")}</Text>
         </If>
       </View>
       <Text class="text-xs text-muted-foreground">
-        {`${parse().template || "未匹配模板"} · ${props.item().receivedAt.slice(0, 16).replace("T", " ")}`}
+        {t("capture.source.detail", {
+          template: lt(parse().template) || t("capture.source.noTemplate"),
+          time: props.item().receivedAt.slice(0, 16).replace("T", " "),
+        })}
       </Text>
     </View>
   );
@@ -470,7 +489,7 @@ function Evidence(props: { lines: () => string[]; warning?: boolean }) {
               "text-xs text-down": props.warning,
             }}
           >
-            {line()}
+            {lt(line())}
           </Text>
         )}
       </Each>
@@ -484,17 +503,15 @@ function CloudFallbackCard(props: { item: () => PendingCapture }) {
     <If when={parse().needsCloud}>
       <View class="gap-2 rounded-(--radius) border border-dashed border-border bg-muted/30 p-3">
         <Text class="text-xs text-muted-foreground">
-          {parse().cloudReason || "本地规则置信度不足，可用云端兜底。"}
+          {lt(parse().cloudReason) || t("capture.cloud.reasonFallback")}
         </Text>
         <If
           when={cloudFallback()}
         else={
           <View class="gap-1">
-            <Text class="text-xs text-muted-foreground">
-              云端兜底默认关闭。开启后只对这类未知或低置信页面生成请求，不会自动发送。
-            </Text>
+            <Text class="text-xs text-muted-foreground">{t("capture.cloud.offHint")}</Text>
             <Button
-              label="开启云端兜底"
+              label={t("capture.cloud.enable")}
               variant="ghost"
               testID="capture-cloud-enable"
               onPress={() => void setCloudFallback(true)}
@@ -503,11 +520,9 @@ function CloudFallbackCard(props: { item: () => PendingCapture }) {
         }
       >
         <View class="gap-2">
-          <Text class="text-xs text-muted-foreground">
-            复制请求，粘贴到你自己的 AI 工具；再把返回的 JSON 粘贴回来。请求只包含这张页面的读屏文本。
-          </Text>
+          <Text class="text-xs text-muted-foreground">{t("capture.cloud.onHint")}</Text>
           <Button
-            label="复制云端识别请求"
+            label={t("capture.cloud.copy")}
             variant="ghost"
             testID="capture-cloud-copy"
             onPress={() => void copyCloudRequest(props.item())}
@@ -523,12 +538,12 @@ function CloudFallbackCard(props: { item: () => PendingCapture }) {
           />
           <View class="flex-row flex-wrap gap-2">
             <Button
-              label="解析云端结果"
+              label={t("capture.cloud.apply")}
               testID="capture-cloud-apply"
               onPress={() => void applyCloudResult(props.item())}
             />
             <Button
-              label="关闭云端兜底"
+              label={t("capture.cloud.disable")}
               variant="quiet"
               testID="capture-cloud-disable"
               onPress={() => void setCloudFallback(false)}
@@ -556,9 +571,11 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
         when={candidate() !== null}
         else={
           <View class="gap-1">
-            <Text class="text-sm font-medium text-foreground">这条页面还没有可确认的记录</Text>
+            <Text class="text-sm font-medium text-foreground">
+              {t("capture.card.noCandidateTitle")}
+            </Text>
             <Text class="text-xs text-muted-foreground">
-              没有识别到金额。可以在下面的云端兜底里处理，或用「记一笔」手动补全；本页不会自动写入。
+              {t("capture.card.noCandidateDetail")}
             </Text>
           </View>
         }
@@ -576,16 +593,18 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
           </View>
 
           <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">方向</Text>
+            <Text class="text-xs font-medium text-muted-foreground">
+              {t("capture.card.direction")}
+            </Text>
             <View class="flex-row flex-wrap gap-2">
               <Chip
-                label="支出"
+                label={t("capture.card.expense")}
                 selected={draft().kind === "expense"}
                 testID={`capture-kind-expense-${props.index}`}
                 onPress={() => pickDraftKind(props.item().id, "expense")}
               />
               <Chip
-                label="收入"
+                label={t("capture.card.income")}
                 selected={draft().kind === "income"}
                 testID={`capture-kind-income-${props.index}`}
                 onPress={() => pickDraftKind(props.item().id, "income")}
@@ -594,7 +613,9 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
           </View>
 
           <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">账户</Text>
+            <Text class="text-xs font-medium text-muted-foreground">
+              {t("capture.card.account")}
+            </Text>
             <View class="flex-row flex-wrap gap-2">
               <Each of={accounts()} key={(account) => account.id}>
                 {(account) => (
@@ -610,7 +631,9 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
           </View>
 
           <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">分类</Text>
+            <Text class="text-xs font-medium text-muted-foreground">
+              {t("capture.card.category")}
+            </Text>
             <View class="flex-row flex-wrap gap-2">
               <Each of={categories()} key={(category) => category.id}>
                 {(category) => (
@@ -628,7 +651,7 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
           <View class="flex-col gap-3 sm:flex-row">
             <View class="flex-1 gap-1.5">
               <Text class="text-xs font-medium text-muted-foreground">
-                {`金额（${currency()}）`}
+                {t("capture.card.amount", { currency: currency() })}
               </Text>
               <Input
                 testID={`capture-field-amount-${props.index}`}
@@ -639,7 +662,9 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
               />
             </View>
             <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">日期</Text>
+              <Text class="text-xs font-medium text-muted-foreground">
+                {t("capture.card.date")}
+              </Text>
               <Input
                 testID={`capture-field-date-${props.index}`}
                 value={draft().date}
@@ -650,7 +675,9 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
           </View>
 
           <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">备注</Text>
+            <Text class="text-xs font-medium text-muted-foreground">
+              {t("capture.card.description")}
+            </Text>
             <Input
               testID={`capture-field-description-${props.index}`}
               value={draft().description}
@@ -669,13 +696,13 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
       <View class="flex-row flex-wrap gap-2">
         <If when={candidate() !== null}>
           <Button
-            label="确认记账"
+            label={t("capture.card.confirm")}
             testID={`capture-confirm-${props.index}`}
             onPress={() => void confirmCapture(props.item())}
           />
         </If>
         <Button
-          label="忽略"
+          label={t("capture.card.ignore")}
           variant="ghost"
           testID={`capture-ignore-${props.index}`}
           onPress={() => void ignoreCapture(props.item())}
@@ -699,33 +726,29 @@ export function CaptureInbox() {
     <Card testID="capture-inbox" class="gap-3">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
         <View class="gap-1">
-          <SectionLabel>自动记账</SectionLabel>
+          <SectionLabel>{t("capture.inbox.title")}</SectionLabel>
           <Text class="text-base font-semibold text-foreground">
-            {`待确认记录（${pendingCaptures().length}）`}
+            {t("capture.inbox.pendingCount", { count: pendingCaptures().length })}
           </Text>
         </View>
         <Chip
-          label={cloudFallback() ? "云端兜底：开启" : "云端兜底：关闭"}
+          label={cloudFallback() ? t("capture.inbox.cloudOn") : t("capture.inbox.cloudOff")}
           selected={cloudFallback()}
           testID="capture-cloud-toggle"
           onPress={() => void setCloudFallback(!cloudFallback())}
         />
       </View>
 
-      <Text class="text-sm text-muted-foreground">
-        Android 读屏或 iOS 截图只把文字送到这里；本地确定性规则或你配置的 AI 生成候选记录，只有你点「确认记账」才会写入账本。不确认就不写。
-      </Text>
+      <Text class="text-sm text-muted-foreground">{t("capture.inbox.summary")}</Text>
 
       <If when={process.platform === "android"}>
         <View class="gap-2 rounded-(--radius) border border-border bg-muted/30 p-3">
-          <Text class="text-xs text-muted-foreground">
-            读屏助手只读取下面列出的支付应用成功页面文字：支付宝、微信、云闪付与九家银行。它不截图、不点击、不输入、不读取密码框，也不会把页面发送到网络。你可以在系统设置中随时关闭它。
-          </Text>
+          <Text class="text-xs text-muted-foreground">{t("capture.inbox.androidHint")}</Text>
           <If
             when={!captureConsent()}
             else={
               <Button
-                label="打开系统无障碍设置"
+                label={t("capture.inbox.openSettings")}
                 variant="ghost"
                 testID="capture-open-settings"
                 onPress={() => void consentToCapture()}
@@ -733,7 +756,7 @@ export function CaptureInbox() {
             }
           >
             <Button
-              label="我已了解，去开启读屏助手"
+              label={t("capture.inbox.consent")}
               testID="capture-consent"
               onPress={() => void consentToCapture()}
             />
@@ -743,12 +766,9 @@ export function CaptureInbox() {
 
       <If when={process.platform === "ios"}>
         <View class="gap-2 rounded-(--radius) border border-border bg-muted/30 p-3">
-          <Text class="text-xs text-muted-foreground">
-            在「快捷指令」中先运行一次「Wealth 配置 AI」（填兼容 OpenAI 的接口地址、模型和 Key，Key 存 Keychain），再把「截屏」和「Wealth 截图记账」组成快捷指令。
-            截图与 Vision OCR 都在本机完成，只有 OCR 文字会发送到你配置的接口；未配置时只保留本地候选，不联网。
-          </Text>
+          <Text class="text-xs text-muted-foreground">{t("capture.inbox.iosHint")}</Text>
           <Button
-            label="打开快捷指令"
+            label={t("capture.inbox.openShortcuts")}
             variant="ghost"
             testID="capture-open-shortcuts"
             onPress={() => void openUrl("shortcuts://")}
@@ -764,17 +784,19 @@ export function CaptureInbox() {
 
       <If
         when={captureLoaded()}
-        else={<Text class="text-xs text-muted-foreground">正在读取本机的待确认记录…</Text>}
+        else={
+          <Text class="text-xs text-muted-foreground">{t("capture.inbox.loading")}</Text>
+        }
       >
         <If
           when={pendingCaptures().length > 0}
           else={
             <View class="gap-1">
               <Text testID="capture-empty" class="text-xs text-muted-foreground">
-                还没有待确认记录。
+                {t("capture.inbox.emptyTitle")}
               </Text>
               <Text class="text-xs text-muted-foreground">
-                Android 读屏助手或 iOS 截图快捷指令识别到的页面会出现在这里；其他平台可用手动记账。
+                {t("capture.inbox.emptyDetail")}
               </Text>
             </View>
           }

@@ -1,0 +1,1216 @@
+_version: 2
+
+overview:
+  common:
+    account:
+      en: "Account"
+      zh: "账户"
+    amount:
+      en: "Amount"
+      zh: "金额"
+    cancel:
+      en: "Cancel"
+      zh: "取消"
+    currency:
+      en: "Currency"
+      zh: "币种"
+    date:
+      en: "Date"
+      zh: "日期"
+    name:
+      en: "Name"
+      zh: "名称"
+    save:
+      en: "Save"
+      zh: "保存"
+    type:
+      en: "Type"
+      zh: "类型"
+    missingFx:
+      en: "Missing FX rate"
+      zh: "缺汇率"
+    error:
+      invalidDate:
+        en: "Date must use the format 2026-12-07"
+        zh: "日期格式应为 2026-12-07"
+  account:
+    accessibilityLabel:
+      en: "Account %{name}"
+      zh: "账户 %{name}"
+    archived:
+      en: "Archived"
+      zh: "已归档"
+    hidden:
+      en: "Hidden"
+      zh: "已隐藏"
+  opening:
+    title:
+      en: "Record opening balance"
+      zh: "记录期初余额"
+    detail:
+      en: "Start from the right point; later balances are derived from transactions."
+      zh: "从正确的起点开始，之后的余额都由流水推导。"
+    amountLabel:
+      en: "Amount (%{currency})"
+      zh: "金额（%{currency}）"
+    save:
+      en: "Save opening balance"
+      zh: "保存期初余额"
+    error:
+      noAccount:
+        en: "Create an account first"
+        zh: "先创建一个账户"
+      invalidAmount:
+        en: "Invalid amount; use at most two decimal places"
+        zh: "金额格式不正确，最多两位小数"
+      zero:
+        en: "Opening balance cannot be zero"
+        zh: "期初余额不能为零"
+  accountForm:
+    title:
+      en: "Add account"
+      zh: "添加账户"
+    detail:
+      en: "Credit cards and loans are negative-balance accounts; repay them with transfers."
+      zh: "信用卡和贷款是负余额账户，还款用转账。"
+    namePlaceholder:
+      en: "e.g. CMB credit card"
+      zh: "例如：招行信用卡"
+    created:
+      en: "Added account “%{name}”."
+      zh: "已添加账户「%{name}」。"
+    submit:
+      en: "Add account"
+      zh: "添加账户"
+    error:
+      nameRequired:
+        en: "An account needs a name"
+        zh: "账户需要一个名字"
+      createFailed:
+        en: "Couldn't create the account; check the name"
+        zh: "创建失败，请检查账户名"
+  fx:
+    title:
+      en: "Exchange rates"
+      zh: "汇率"
+    detail:
+      en: "Net worth and category totals are converted at these rates; missing rates are flagged, never treated as 1:1."
+      zh: "净资产与分类合计按这里的汇率折算；缺汇率时明确警告，不按 1:1。"
+    onlyBaseCurrency:
+      en: "The book only has its base currency."
+      zh: "账本只有基础币种。"
+    ratePlaceholder:
+      en: "e.g. 7.2"
+      zh: "例如 7.2"
+    error:
+      invalidRate:
+        en: "Invalid exchange rate"
+        zh: "汇率格式不正确"
+      saveFailed:
+        en: "Couldn't save the exchange rate"
+        zh: "汇率保存失败"
+  bill:
+    dates:
+      en: "Statement day %{statement} · Due day %{due} · Grace until %{grace}"
+      zh: "账单日 %{statement} · 还款日 %{due} · 宽限至 %{grace}"
+    billed:
+      en: "Billed"
+      zh: "已出账"
+    unbilled:
+      en: "Unbilled"
+      zh: "未出账"
+    paid:
+      en: "Paid"
+      zh: "已还"
+    remaining:
+      en: "Remaining this cycle"
+      zh: "本期剩余"
+  creditCard:
+    title:
+      en: "Credit card bill"
+      zh: "信用卡账单"
+    detail:
+      en: "The bill is a derived view: spending is grouped by statement day; due day and grace period only affect status and create no extra transactions."
+      zh: "账单是派生视图：按账单日汇总消费，还款日与宽限期只影响状态，不生成额外事务。"
+    empty:
+      en: "Set the statement and due days to see the bill."
+      zh: "设置账单日和还款日后显示账单。"
+    statementDay:
+      en: "Statement day"
+      zh: "账单日"
+    dueDay:
+      en: "Due day"
+      zh: "还款日"
+    graceDays:
+      en: "Grace days"
+      zh: "宽限天数"
+    save:
+      en: "Save bill settings"
+      zh: "保存账单设置"
+    saved:
+      en: "Bill settings saved"
+      zh: "账单设置已保存"
+    saveFailed:
+      en: "Couldn't save bill settings"
+      zh: "账单设置保存失败"
+    error:
+      statementDay:
+        en: "Statement day must be between 1 and 31"
+        zh: "账单日应在 1 到 31 之间"
+      dueDay:
+        en: "Due day must be between 1 and 31"
+        zh: "还款日应在 1 到 31 之间"
+      graceDays:
+        en: "Grace period must be between 0 and 30 days"
+        zh: "宽限期应在 0 到 30 天之间"
+  instrumentOption:
+    call:
+      en: "Call"
+      zh: "Call"
+    put:
+      en: "Put"
+      zh: "Put"
+  costBasis:
+    wac:
+      en: "WAC moving average"
+      zh: "WAC 移动平均"
+    fifo:
+      en: "FIFO first in, first out"
+      zh: "FIFO 先进先出"
+    lifo:
+      en: "LIFO last in, first out"
+      zh: "LIFO 后进先出"
+    hifo:
+      en: "HIFO highest cost"
+      zh: "HIFO 最高成本"
+  actionKind:
+    split:
+      en: "Stock split"
+      zh: "拆股"
+    bonus:
+      en: "Bonus shares"
+      zh: "送股"
+    rights:
+      en: "Rights offering"
+      zh: "配股"
+    conversion:
+      en: "Conversion"
+      zh: "转换"
+  investment:
+    title:
+      en: "Investment holdings"
+      zh: "投资持仓"
+    detail:
+      en: "Cash is separate from holdings: cash lives in the account balance. Holdings are valued at %{value}."
+      zh: "现金桶与持仓分开：现金记在账户余额里。持仓估值 %{value}。"
+    empty:
+      en: "No holdings yet; add a security, then record a purchase."
+      zh: "还没有持仓；先添加证券，再记录买入。"
+    instrumentAdded:
+      en: "Security added."
+      zh: "证券已添加。"
+    tradeBuyRecorded:
+      en: "Purchase recorded."
+      zh: "买入已记录。"
+    tradeSellRecorded:
+      en: "Sale recorded."
+      zh: "卖出已记录。"
+    feeRecorded:
+      en: "Fee recorded."
+      zh: "费用已记录。"
+    incomeRecorded:
+      en: "Income recorded."
+      zh: "收入已记录。"
+    costBasisChanged:
+      en: "Cost basis changed; historical realized P&L has been recalculated."
+      zh: "成本基础已切换，历史已实现盈亏已重算。"
+    actionRecorded:
+      en: "Corporate action recorded."
+      zh: "公司行动已记录。"
+    optionActionRecorded:
+      en: "Option action recorded."
+      zh: "期权动作已记录。"
+    bondActionRecorded:
+      en: "Bond action recorded."
+      zh: "债券动作已记录。"
+    priceSaved:
+      en: "Manual price saved."
+      zh: "手工价格已保存。"
+    missingPrice:
+      en: "Missing price"
+      zh: "缺价格"
+    holding:
+      short:
+        en: "Short %{quantity} shares · Avg short price %{price} · Short proceeds %{proceeds}"
+        zh: "空头 %{quantity} 股 · 平均卖空价 %{price} · 卖空收入 %{proceeds}"
+      shortMultiplier:
+        en: "Short %{quantity} shares · Avg short price %{price} · Short proceeds %{proceeds} · Multiplier %{multiplier}"
+        zh: "空头 %{quantity} 股 · 平均卖空价 %{price} · 卖空收入 %{proceeds} · 乘数 %{multiplier}"
+      long:
+        en: "%{quantity} shares · Avg cost %{price} · Total cost %{total}"
+        zh: "%{quantity} 股 · 平均成本 %{price} · 成本合计 %{total}"
+      longMultiplier:
+        en: "%{quantity} shares · Avg cost %{price} · Total cost %{total} · Multiplier %{multiplier}"
+        zh: "%{quantity} 股 · 平均成本 %{price} · 成本合计 %{total} · 乘数 %{multiplier}"
+      manualPrice:
+        en: "Manual price %{date} · Unrealized P&L %{amount}"
+        zh: "手工价 %{date} · 浮动盈亏 %{amount}"
+      marketPrice:
+        en: "Local quote %{date} · Unrealized P&L %{amount}"
+        zh: "本机行情 %{date} · 浮动盈亏 %{amount}"
+      missingPriceNote:
+        en: "Missing price; excluded from net worth."
+        zh: "缺少价格，未计入净资产。"
+      missingFxNote:
+        en: "Missing exchange rate; excluded from net worth."
+        zh: "缺少汇率，未计入净资产。"
+    lot:
+      short:
+        en: "Short lot %{date} · Remaining %{quantity} shares · Short proceeds %{amount} · Source %{source}"
+        zh: "空头批次 %{date} · 剩余 %{quantity} 股 · 卖空收入 %{amount} · 来源 %{source}"
+      long:
+        en: "Lot %{date} · Remaining %{quantity} shares · Cost %{amount} · Source %{source}"
+        zh: "批次 %{date} · 剩余 %{quantity} 股 · 成本 %{amount} · 来源 %{source}"
+    costBasis:
+      title:
+        en: "Cost basis"
+        zh: "成本基础"
+      currentSummary:
+        en: "Current method: %{method}. Switching recalculates realized P&L for all past sales using the selected method."
+        zh: "当前方法：%{method}。切换会按所选方法重算全部历史卖出的已实现盈亏。"
+      confirm:
+        en: "Switching to %{method} recalculates realized P&L. Continue?"
+        zh: "切换为 %{method} 会重算历史已实现盈亏，请确认。"
+      confirmAction:
+        en: "Switch"
+        zh: "确认切换"
+    instrument:
+      title:
+        en: "Add security"
+        zh: "添加证券"
+      tickerPlaceholder:
+        en: "Ticker, e.g. AAPL"
+        zh: "代码，例如 AAPL"
+      micPlaceholder:
+        en: "MIC, e.g. XNAS"
+        zh: "MIC，例如 XNAS"
+      namePlaceholder:
+        en: "Name (optional)"
+        zh: "名称（可选）"
+      optionDetail:
+        en: "Options need an underlying, strike, expiry and multiplier; cash settles as quantity × premium × multiplier."
+        zh: "期权需要标的、行权价、到期日和乘数；现金按「数量 × 权利金 × 乘数」结算。"
+      underlying:
+        en: "Underlying security"
+        zh: "标的证券"
+      strike:
+        en: "Strike price"
+        zh: "行权价"
+      multiplier:
+        en: "Multiplier"
+        zh: "乘数"
+      expiry:
+        en: "Expiry"
+        zh: "到期日"
+      bondDetail:
+        en: "Bonds pay coupons on face value and redeem at maturity; convertible bonds can set a conversion target and ratio."
+        zh: "债券按面值付息和到期兑付；可转债可设置转股目标与比例。"
+      faceValue:
+        en: "Face value"
+        zh: "面值"
+      couponRate:
+        en: "Annual coupon %"
+        zh: "年票息 %"
+      couponFrequency:
+        en: "Coupons per year"
+        zh: "每年付息次数"
+      conversionTarget:
+        en: "Conversion target (optional)"
+        zh: "转股目标（可选）"
+      conversionNum:
+        en: "Conversion ratio numerator"
+        zh: "转股比例分子"
+      conversionDen:
+        en: "Denominator"
+        zh: "分母"
+      currencyNote:
+        en: "Quoted in %{currency}; ticker + MIC + type must be unique."
+        zh: "计价币种 %{currency}；代码 + MIC + 类型唯一。"
+      submit:
+        en: "Add security"
+        zh: "添加证券"
+    trade:
+      title:
+        en: "Buy / Sell"
+        zh: "买入 / 卖出"
+      buy:
+        en: "Buy"
+        zh: "买入"
+      sell:
+        en: "Sell"
+        zh: "卖出"
+      quantity:
+        en: "Quantity"
+        zh: "数量"
+      price:
+        en: "Price"
+        zh: "单价"
+      priceWithCurrency:
+        en: "Price (%{currency})"
+        zh: "单价（%{currency}）"
+      fee:
+        en: "Fee (optional)"
+        zh: "费用（可选）"
+      submit:
+        en: "Record trade"
+        zh: "记录交易"
+    action:
+      title:
+        en: "Corporate actions"
+        zh: "公司行动"
+      detail:
+        en: "Splits, bonus shares, rights offerings and conversions only adjust quantity and cost; rights offerings deduct from cash."
+        zh: "拆股、送股、配股和转换只调整数量与成本；配股会从现金桶扣款。"
+      conversionTarget:
+        en: "Conversion target"
+        zh: "转换目标"
+      ratioNum:
+        en: "Ratio numerator"
+        zh: "比例分子"
+      ratioDen:
+        en: "Ratio denominator"
+        zh: "比例分母"
+      quantity:
+        en: "Shares added"
+        zh: "新增数量"
+      rightsPrice:
+        en: "Rights price"
+        zh: "配股价格"
+      submit:
+        en: "Record corporate action"
+        zh: "记录公司行动"
+    option:
+      title:
+        en: "Option expiry / exercise / assignment"
+        zh: "期权到期 / 行权 / 指派"
+      detail:
+        en: "Expiry recognizes P&L on the premium; exercise exchanges long options for the underlying, and assignment closes short options."
+        zh: "到期按权利金确认损益；行权用多头期权换标的，指派平掉空头期权。"
+      expire:
+        en: "Expire"
+        zh: "到期"
+      exercise:
+        en: "Exercise"
+        zh: "行权"
+      assign:
+        en: "Assignment"
+        zh: "指派"
+      submit:
+        en: "Record option action"
+        zh: "记录期权动作"
+    bond:
+      title:
+        en: "Bond coupon / maturity / conversion"
+        zh: "债券付息 / 到期 / 转股"
+      detail:
+        en: "Coupons are derived from holding face value and the annual coupon; maturity redeems face value and recognizes P&L; conversion swaps shares at the set ratio."
+        zh: "票息按持仓面值和年票息推导；到期兑付面值并确认损益；转股按设定比例换股。"
+      coupon:
+        en: "Coupon"
+        zh: "付息"
+      maturity:
+        en: "Maturity"
+        zh: "到期"
+      conversion:
+        en: "Conversion"
+        zh: "转股"
+      submit:
+        en: "Record bond action"
+        zh: "记录债券动作"
+    income:
+      title:
+        en: "Dividend / interest / fee"
+        zh: "分红 / 利息 / 费用"
+      dividend:
+        en: "Cash dividend"
+        zh: "现金分红"
+      reinvest:
+        en: "Dividend reinvestment"
+        zh: "红利再投资"
+      interest:
+        en: "Interest"
+        zh: "利息"
+      fee:
+        en: "Fee"
+        zh: "费用"
+      feeAmount:
+        en: "Fee amount"
+        zh: "费用金额"
+      gross:
+        en: "Gross income"
+        zh: "税前收入"
+      tax:
+        en: "Withholding tax (optional)"
+        zh: "预扣税（可选）"
+      reinvestPrice:
+        en: "Reinvestment price"
+        zh: "再投资价格"
+      detail:
+        en: "Withholding tax is expensed and not added to cost; reinvestment buys at the after-tax net amount, increasing both cost and quantity."
+        zh: "预扣税记支出、不进入持仓成本；再投资按扣税后的净额买入，成本和数量同时增加。"
+      submit:
+        en: "Record income / fee"
+        zh: "记录收入 / 费用"
+    price:
+      title:
+        en: "Manual price"
+        zh: "手工价格"
+      detail:
+        en: "Manual prices are written to the shared book; automatic quotes are cached locally only, and manual prices take priority."
+        zh: "手工价格写入共享账本；自动行情只缓存在本机，手工价优先。"
+      price:
+        en: "Price"
+        zh: "价格"
+      priceWithCurrency:
+        en: "Price (%{currency})"
+        zh: "价格（%{currency}）"
+      submit:
+        en: "Save manual price"
+        zh: "保存手工价格"
+    error:
+      tickerRequired:
+        en: "A security needs a ticker"
+        zh: "证券需要一个代码"
+      underlyingRequired:
+        en: "Add an underlying security first"
+        zh: "先添加标的证券"
+      multiplierPositive:
+        en: "Multiplier must be a positive integer"
+        zh: "乘数必须是正整数"
+      invalidStrike:
+        en: "Invalid strike price"
+        zh: "行权价格式不正确"
+      invalidExpiry:
+        en: "Expiry must use the format 2026-12-07"
+        zh: "到期日格式应为 2026-12-07"
+      invalidFaceValue:
+        en: "Invalid face value"
+        zh: "债券面值格式不正确"
+      invalidCouponFrequency:
+        en: "Invalid coupon frequency"
+        zh: "付息频率格式不正确"
+      couponFrequencyPositive:
+        en: "Coupon frequency must be greater than zero when there is a coupon"
+        zh: "有票息时付息频率必须大于零"
+      invalidConversionRatio:
+        en: "Conversion ratio must be a positive integer"
+        zh: "转股比例必须是正整数"
+      createFailed:
+        en: "Couldn't create the security"
+        zh: "证券创建失败"
+      selectInstrument:
+        en: "Select a security first"
+        zh: "先选择一只证券"
+      invalidQuantity:
+        en: "Invalid quantity"
+        zh: "数量格式不正确"
+      invalidPrice:
+        en: "Invalid price"
+        zh: "价格格式不正确"
+      invalidFee:
+        en: "Invalid fee"
+        zh: "费用格式不正确"
+      tradeSaveFailed:
+        en: "Couldn't save the trade"
+        zh: "交易保存失败"
+      feeSaveFailed:
+        en: "Couldn't save the fee"
+        zh: "费用保存失败"
+      invalidIncome:
+        en: "Invalid income amount"
+        zh: "收入格式不正确"
+      taxRange:
+        en: "Withholding tax must be between zero and the income"
+        zh: "预扣税必须在零和收入之间"
+      invalidReinvestPrice:
+        en: "Invalid reinvestment price"
+        zh: "再投资价格格式不正确"
+      incomeSaveFailed:
+        en: "Couldn't save the income"
+        zh: "收入保存失败"
+      costBasisFailed:
+        en: "Couldn't change the cost basis"
+        zh: "成本基础切换失败"
+      ratioPositive:
+        en: "Ratio must be a positive integer"
+        zh: "比例必须是正整数"
+      splitRatioOne:
+        en: "A split ratio cannot be 1:1"
+        zh: "拆股比例不能是 1:1"
+      conversionTarget:
+        en: "Conversion needs a target security"
+        zh: "转换需要目标证券"
+      conversionSame:
+        en: "The target cannot be the original security"
+        zh: "目标证券不能是原证券"
+      invalidRightsPrice:
+        en: "Invalid rights price"
+        zh: "配股价格格式不正确"
+      actionSaveFailed:
+        en: "Couldn't save the corporate action"
+        zh: "公司行动保存失败"
+      selectOption:
+        en: "Select an option first"
+        zh: "先选择一只期权"
+      optionActionSaveFailed:
+        en: "Couldn't save the option action"
+        zh: "期权动作保存失败"
+      selectBond:
+        en: "Select a bond first"
+        zh: "先选择一只债券"
+      bondActionSaveFailed:
+        en: "Couldn't save the bond action"
+        zh: "债券动作保存失败"
+      priceSaveFailed:
+        en: "Couldn't save the price"
+        zh: "价格保存失败"
+  performance:
+    title:
+      en: "Investment performance"
+      zh: "投资绩效"
+    empty:
+      en: "Not enough investment transactions and valuation dates yet; record a purchase and add a manual price."
+      zh: "还没有足够的投资流水和估值日，先记录买入并写入手工价格。"
+    range:
+      en: "%{start} → %{end} · %{observations} return days · Cash flows treated as start-of-day"
+      zh: "%{start} → %{end} · %{observations} 个收益日 · 现金流按日初处理"
+    annualized:
+      en: "Annualized"
+      zh: "年化"
+    maxDrawdown:
+      en: "Max drawdown"
+      zh: "最大回撤"
+    volatility:
+      en: "Volatility"
+      zh: "波动率"
+    endValue:
+      en: "Ending value"
+      zh: "期末价值"
+    assetReturn:
+      en: "Asset return"
+      zh: "资产收益"
+    fxContribution:
+      en: "FX contribution"
+      zh: "FX 贡献"
+    netFlow:
+      en: "Net inflow"
+      zh: "净流入"
+    benchmarkReturn:
+      en: "Benchmark return"
+      zh: "基准收益"
+    excessReturn:
+      en: "Excess return"
+      zh: "超额收益"
+    benchmarkLabel:
+      en: "Benchmark (for all investment accounts)"
+      zh: "基准（用于所有投资账户）"
+    noBenchmark:
+      en: "No benchmark"
+      zh: "无基准"
+    warningPartial:
+      en: "Some valuations lack prices or exchange rates; performance uses available data only and is not converted at 1:1."
+      zh: "部分估值缺少价格或汇率，绩效仅基于可用数据；未按 1:1 折算。"
+    warningMissingPrices:
+      en: "Some holdings lack prices; those dates are excluded from valuation."
+      zh: "部分持仓缺少价格，对应日期未计入估值。"
+    warningMissingFx:
+      en: "Some currencies lack exchange rates; those amounts are excluded from valuation."
+      zh: "部分币种缺少汇率，对应金额未计入估值。"
+    warningEstimatedFx:
+      en: "Historical rates are missing; earlier dates are estimated with the most recent rate."
+      zh: "历史汇率不足，较早日期按最近一次汇率估算。"
+    warningNoBenchmark:
+      en: "The benchmark lacks prices or exchange rates, so it can't be compared yet."
+      zh: "基准缺少价格或汇率，暂时无法比较。"
+    error:
+      benchmarkSaveFailed:
+        en: "Couldn't save the benchmark"
+        zh: "基准保存失败"
+  accountDetail:
+    back:
+      en: "← Back to home"
+      zh: "← 返回首页"
+    liability:
+      en: "Liability"
+      zh: "负债"
+    asset:
+      en: "Asset"
+      zh: "资产"
+    liabilityAccount:
+      en: "Liability account"
+      zh: "负债账户"
+    assetAccount:
+      en: "Asset account"
+      zh: "资产账户"
+    liabilityDetail:
+      en: "A negative balance means you owe money; repayment reduces both assets and liabilities and is not an expense."
+      zh: "负余额表示欠款；还款会同时减少资产与负债，不计入支出。"
+    assetDetail:
+      en: "The balance is derived from all account entries and is not stored separately."
+      zh: "余额由账户的所有分录推导，不单独保存。"
+    groupTitle:
+      en: "Group"
+      zh: "分组"
+    noGroup:
+      en: "No group"
+      zh: "无分组"
+    groupNamePlaceholder:
+      en: "New group name"
+      zh: "新分组名"
+    createGroup:
+      en: "Create group"
+      zh: "新建分组"
+    visibilityTitle:
+      en: "Visibility and archive"
+      zh: "可见性与归档"
+    unhide:
+      en: "Unhide"
+      zh: "取消隐藏"
+    hide:
+      en: "Hide account"
+      zh: "隐藏账户"
+    unarchive:
+      en: "Unarchive"
+      zh: "取消归档"
+    archive:
+      en: "Archive account"
+      zh: "归档账户"
+    visibilityHint:
+      en: "Archiving requires zero balances in all currencies; hidden accounts still count toward net worth and remain in the list."
+      zh: "归档要求所有币种余额为零；隐藏账户仍计入净资产，也会继续显示在列表中。"
+    valuationTitle:
+      en: "Manual valuation"
+      zh: "手工估值"
+    valuationDetail:
+      en: "Current value %{value}. Saving adjusts the balance to the new value and records the difference under “Valuation change”."
+      zh: "当前价值 %{value}。保存后余额调整到新价值，差额进入「估值变动」。"
+    valuationAmountLabel:
+      en: "Value (%{currency})"
+      zh: "价值（%{currency}）"
+    valuationPlaceholder:
+      en: "e.g. 500000"
+      zh: "例如 500000"
+    saveValuation:
+      en: "Save valuation"
+      zh: "保存估值"
+    transactionsTitle:
+      en: "Account transactions"
+      zh: "账户流水"
+    emptyTransactions:
+      en: "No transactions for this account yet."
+      zh: "还没有这个账户的流水。"
+    updated:
+      en: "Account settings updated."
+      zh: "账户设置已更新。"
+    error:
+      updateFailed:
+        en: "Couldn't save account settings"
+        zh: "账户设置保存失败"
+      groupNameRequired:
+        en: "A group needs a name"
+        zh: "分组需要一个名字"
+      groupCreateFailed:
+        en: "Couldn't create the group"
+        zh: "分组创建失败"
+      invalidValuation:
+        en: "Invalid valuation"
+        zh: "估值格式不正确"
+      valuationSaveFailed:
+        en: "Couldn't save the valuation"
+        zh: "估值保存失败"
+  role:
+    owner:
+      en: "Owner"
+      zh: "所有者"
+    editor:
+      en: "Editor"
+      zh: "编辑者"
+    viewer:
+      en: "View only"
+      zh: "只读"
+    none:
+      en: "No access"
+      zh: "无权限"
+  identity:
+    title:
+      en: "Local identity"
+      zh: "本地身份"
+    user:
+      en: "User %{userId}"
+      zh: "用户 %{userId}"
+    deviceSummary:
+      en: "Current device %{deviceId} (%{deviceName}) · No sign-up needed"
+      zh: "当前设备 %{deviceId}（%{deviceName}）· 无需注册"
+    devices:
+      en: "Devices"
+      zh: "设备"
+    lastSigned:
+      en: "Last signed %{time}"
+      zh: "最近签名 %{time}"
+    disabledAt:
+      en: "Disabled at %{time}"
+      zh: "停用于 %{time}"
+    recentCommands:
+      en: "Recent signed commands"
+      zh: "最近签名命令"
+    emptyCommands:
+      en: "No signed commands yet."
+      zh: "还没有签名命令。"
+    recoveryTitle:
+      en: "24-word recovery phrase"
+      zh: "24 词恢复码"
+    recoveryDetail:
+      en: "Write it down and store it offline. It restores your identity on a new device; losing all devices and the phrase makes the data unrecoverable."
+      zh: "请抄写并离线保存。它能在新设备恢复身份；丢失所有设备和恢复码将无法恢复数据。"
+    recoveryConfirm:
+      en: "I've backed it up"
+      zh: "我已备份"
+    recoveryConfirmed:
+      en: "The recovery phrase has been backed up. It will not be shown again."
+      zh: "恢复码已备份。它不会再次显示。"
+    recoverTitle:
+      en: "Restore identity with the recovery phrase"
+      zh: "用恢复码恢复身份"
+    recoverDetail:
+      en: "Enter the 24 words. After restoring, this device gets new keys and old devices are marked as replaced."
+      zh: "输入 24 个单词。恢复后当前设备会换成新密钥，旧设备标记为已替换。"
+    recoveryPlaceholder:
+      en: "24 words separated by spaces"
+      zh: "24 个单词，以空格分隔"
+    recoverAction:
+      en: "Restore identity"
+      zh: "恢复身份"
+    device:
+      current:
+        en: "Current device"
+        zh: "当前设备"
+      online:
+        en: "Online device"
+        zh: "在线设备"
+      replaced:
+        en: "Replaced"
+        zh: "已替换"
+  member:
+    status:
+      active:
+        en: "Active"
+        zh: "有效"
+      revoked:
+        en: "Revoked"
+        zh: "已撤销"
+    nameRole:
+      en: "%{name} · %{role}"
+      zh: "%{name} · %{role}"
+    switchTo:
+      en: "Switch to %{role}"
+      zh: "切换为%{role}"
+    revokeDevice:
+      en: "Revoke device"
+      zh: "撤销设备"
+    deviceRevoked:
+      en: "Device revoked"
+      zh: "设备已撤销"
+    revokeMember:
+      en: "Revoke member"
+      zh: "撤销成员"
+    memberRevoked:
+      en: "Member revoked"
+      zh: "成员已撤销"
+  permissions:
+    title:
+      en: "Collaboration and permissions"
+      zh: "协作与权限"
+    currentRole:
+      en: "Current role: %{role}"
+      zh: "当前角色 %{role}"
+    aclHeader:
+      en: "ACL rev %{rev} · The ciphertext exposes only this header"
+      zh: "ACL rev %{rev} · 账本密文只暴露这个头"
+    transferTitle:
+      en: "Transfer ownership"
+      zh: "转让所有权"
+    transferDetail:
+      en: "Transfer is a signed ACL revision that rotates the epoch; the old Owner takes the role selected below. You can only transfer to an active editor."
+      zh: "转让是一条签名的 ACL 修订并轮换 epoch；旧 Owner 按下面选择的角色处理。只能转让给活跃编辑者。"
+    oldOwnerEditor:
+      en: "Demote old Owner to editor"
+      zh: "旧 Owner 降为编辑者"
+    oldOwnerViewer:
+      en: "Demote to view only"
+      zh: "降为只读"
+    oldOwnerLeave:
+      en: "Leave"
+      zh: "退出"
+    noEditors:
+      en: "No editors can receive ownership yet."
+      zh: "还没有可接收所有权的编辑者。"
+    transferTo:
+      en: "Transfer to %{name}"
+      zh: "转让给 %{name}"
+    transferred:
+      en: "Ownership transferred; the ACL was revised and the epoch rotated"
+      zh: "所有权已转让，ACL 已修订并轮换 epoch"
+    addLocalTitle:
+      en: "Add local member"
+      zh: "添加本地成员"
+    addLocalDetail:
+      en: "This adds a local preview role; invite real members under “Device direct” below."
+      zh: "这里添加的是本机预览角色；真实成员请在下方「设备直连」里邀请。"
+    memberNamePlaceholder:
+      en: "Member name"
+      zh: "成员名称"
+    addMember:
+      en: "Add member"
+      zh: "添加成员"
+    memberAdded:
+      en: "Member added"
+      zh: "成员已添加"
+    rotateEpoch:
+      en: "Rotate book key"
+      zh: "轮换账本密钥"
+    epochRotated:
+      en: "Book key rotated"
+      zh: "已轮换账本密钥"
+  book:
+    title:
+      en: "My books"
+      zh: "我的账本"
+    detail:
+      en: "Each book has its own accounts, members and keys; switching does not merge data."
+      zh: "每个账本有自己的账目、成员和密钥；切换不会合并数据。"
+    roleActive:
+      en: "%{role} · Current"
+      zh: "%{role} · 当前"
+    open:
+      en: "Open"
+      zh: "打开"
+    createTitle:
+      en: "New book"
+      zh: "新建账本"
+    namePlaceholder:
+      en: "Book name"
+      zh: "账本名称"
+    createAction:
+      en: "Create and open"
+      zh: "新建并打开"
+    created:
+      en: "Book created"
+      zh: "账本已创建"
+  crossBook:
+    title:
+      en: "Cross-book transfer"
+      zh: "跨账本转账"
+    detail:
+      en: "Record one leg in the current book and one in the target book; both legs share a group id. Clearing accounts do not count toward net worth."
+      zh: "在当前账本和目标账本各记一腿，两腿共享同一个组号；清算账户不计入净资产。"
+    fromAccount:
+      en: "From account"
+      zh: "转出账户"
+    toBook:
+      en: "Target book"
+      zh: "目标账本"
+    noOtherBooks:
+      en: "Create another book first."
+      zh: "先新建另一个账本。"
+    toAccount:
+      en: "To account"
+      zh: "转入账户"
+    noMatchingAccounts:
+      en: "The target book has no account in the same currency."
+      zh: "目标账本没有与转出币种相同的账户。"
+    description:
+      en: "Note (optional)"
+      zh: "备注（可选）"
+    submit:
+      en: "Transfer"
+      zh: "转账"
+    recorded:
+      en: "Recorded"
+      zh: "已记账"
+    orphansTitle:
+      en: "Orphan cross-book legs"
+      zh: "跨账本孤立腿"
+    orphansDetail:
+      en: "The other book or leg no longer exists; reversing this leg restores the balance."
+      zh: "另一账本或另一腿不存在，撤销本腿即可恢复余额。"
+    revokeOrphan:
+      en: "Reverse orphan leg"
+      zh: "撤销孤立腿"
+    orphanRevoked:
+      en: "Orphan leg reversed"
+      zh: "孤立腿已撤销"
+    error:
+      invalidAmount:
+        en: "Enter a valid amount"
+        zh: "请输入有效金额"
+  audit:
+    title:
+      en: "Audit log"
+      zh: "审计记录"
+    detail:
+      en: "Member, device, invite, role and key changes are written to the signed ACL and cannot be silently rewritten."
+      zh: "成员、设备、邀请、角色和密钥变更都写进签名 ACL，不能被静默改写。"
+    empty:
+      en: "No audit entries yet."
+      zh: "还没有审计记录。"
+    system:
+      en: "System"
+      zh: "系统"
+    entry:
+      en: "rev %{rev} · %{action}"
+      zh: "rev %{rev} · %{action}"
+    action:
+      memberAdded:
+        en: "Member added"
+        zh: "成员加入"
+      memberRoleChanged:
+        en: "Role changed"
+        zh: "角色变更"
+      memberRevoked:
+        en: "Member revoked"
+        zh: "撤销成员"
+      deviceAdded:
+        en: "Device added"
+        zh: "设备加入"
+      deviceRevoked:
+        en: "Device revoked"
+        zh: "撤销设备"
+      inviteCreated:
+        en: "Invite created"
+        zh: "生成邀请"
+      inviteRevoked:
+        en: "Invite revoked"
+        zh: "撤销邀请"
+      epochRotated:
+        en: "Key rotated"
+        zh: "密钥轮换"
+  sync:
+    title:
+      en: "Device direct"
+      zh: "设备直连"
+    transport:
+      en: "%{transport} · Direct, no relay"
+      zh: "%{transport} · 不经过中继"
+    notStarted:
+      en: "Not started"
+      zh: "尚未开启"
+    inviteDetail:
+      en: "Take the invite code below to another device. It is valid for ten minutes and pairs only one device."
+      zh: "把下面这段邀请码带到另一台设备。邀请码十分钟内有效，且只能配对一台设备。"
+    sas:
+      en: "Verification code %{sas}"
+      zh: "确认码 %{sas}"
+    sasDetail:
+      en: "The other device should show the same verification code; do not join if they differ."
+      zh: "另一台设备应显示同一确认码；不一致就不要加入。"
+    revokeInvite:
+      en: "Revoke invite"
+      zh: "撤销邀请"
+    inviteMemberTitle:
+      en: "Invite member"
+      zh: "邀请成员"
+    inviteMemberDetail:
+      en: "Members keep their own user identity and device keys, and write to the shared book by role."
+      zh: "成员保留自己的用户身份和设备密钥，按角色写入共享账本。"
+    regenerateMemberInvite:
+      en: "Regenerate member invite"
+      zh: "重新生成成员邀请"
+    generateMemberInvite:
+      en: "Generate member invite"
+      zh: "生成成员邀请"
+    regenerateDeviceInvite:
+      en: "Regenerate device invite"
+      zh: "重新生成设备邀请"
+    inviteOtherDevice:
+      en: "Invite my other device"
+      zh: "邀请我的另一台设备"
+    generateDeviceInvite:
+      en: "Generate device invite"
+      zh: "生成设备邀请"
+    addMyDeviceTitle:
+      en: "Add my other device"
+      zh: "添加我的另一台设备"
+    addMyDeviceDetail:
+      en: "The new device keeps the current member's UserID and role, and its device certificate is written to the ACL."
+      zh: "新设备沿用当前成员的 UserID 和角色，自己的设备证书写入 ACL。"
+    joinTitle:
+      en: "Join shared book"
+      zh: "加入共享账本"
+    joinDetail:
+      en: "Only works for an empty book. Review the book, role and verification code in the invite, confirm them with the other side, then join."
+      zh: "只适用于空账本。先查看邀请里的账本、角色和确认码，与对方核对后再加入。"
+    invitePlaceholder:
+      en: "Paste invite code"
+      zh: "粘贴邀请码"
+    previewInvite:
+      en: "View invite"
+      zh: "查看邀请"
+    previewHeader:
+      en: "%{kind} · %{role}"
+      zh: "%{kind} · %{role}"
+    bookName:
+      en: "Book %{name}"
+      zh: "账本 %{name}"
+    sasCheck:
+      en: "Check the verification code against the inviter's screen; continue only if they match."
+      zh: "请与邀请方屏幕上的确认码核对；一致才继续。"
+    joinAction:
+      en: "Codes match, join book"
+      zh: "确认一致，加入账本"
+    joining:
+      en: "Joining…"
+      zh: "正在加入…"
+    joined:
+      en: "Joined book"
+      zh: "已加入账本"
+    peersTitle:
+      en: "Discovered devices"
+      zh: "已发现的设备"
+    peerConnected:
+      en: "%{name} · Connected"
+      zh: "%{name} · 已连接"
+    peerDisconnected:
+      en: "%{name} · Disconnected"
+      zh: "%{name} · 未连接"
+    inviteKind:
+      member:
+        en: "Member invite"
+        zh: "成员邀请"
+      memberDevice:
+        en: "Member device invite"
+        zh: "成员设备邀请"
+      device:
+        en: "Same-user device invite"
+        zh: "同一用户的设备邀请"
+      default:
+        en: "Invite"
+        zh: "邀请"
+  relay:
+    title:
+      en: "Relay and offline catch-up"
+      zh: "中继与离线补课"
+    modeShared:
+      en: "Shared book · Relay verifies the Owner capability"
+      zh: "共享账本 · relay 校验 Owner capability"
+    modePersonal:
+      en: "Personal book · Relay stores only ciphertext in a random mailbox"
+      zh: "个人账本 · relay 只存随机邮箱里的密文"
+    notConfigured:
+      en: "Relay not configured"
+      zh: "尚未配置 relay"
+    provider:
+      en: "Provider"
+      zh: "提供方"
+    official:
+      en: "Official hosting"
+      zh: "官方托管"
+    selfHosted:
+      en: "Self-hosted"
+      zh: "自托管"
+    custom:
+      en: "Custom"
+      zh: "自定义"
+    urlPlaceholder:
+      en: "host:port, e.g. 127.0.0.1:8787"
+      zh: "host:port，例如 127.0.0.1:8787"
+    providerDetail:
+      en: "Official hosting uses the built-in address; self-hosting runs the single-file wealth-relay behind a TLS reverse proxy."
+      zh: "官方托管使用内置地址；自托管运行 wealth-relay 单文件，并把 TLS 反代放在前面。"
+    save:
+      en: "Save settings"
+      zh: "保存设置"
+    enable:
+      en: "Enable relay"
+      zh: "启用 relay"
+    syncNow:
+      en: "Catch up now"
+      zh: "立即补课"
+    disable:
+      en: "Turn off relay"
+      zh: "关闭 relay"
+    privacyTitle:
+      en: "Privacy and quota"
+      zh: "隐私与额度"
+    tokenNote:
+      en: "Anonymous token %{token} · Stored on this device only"
+      zh: "匿名令牌 %{token} · 只保存在本机"
+    quotaNote:
+      en: "Ciphertext quota %{usage} / %{quota} (%{percent}%) · Offline queue %{days} days · Up to %{devices} devices"
+      zh: "密文额度 %{usage} / %{quota}（%{percent}%）· 离线队列 %{days} 天 · 最多 %{devices} 台设备"
+    mailbox:
+      en: "Random mailbox %{prefix}…%{suffix}"
+      zh: "随机邮箱 %{prefix}…%{suffix}"
+    visibilityShared:
+      en: "Relay can see the book ID, members and roles, epoch, ciphertext size and time; it cannot see amounts."
+      zh: "relay 能看到账本 ID、成员与角色、epoch、密文大小和时间；看不到金额。"
+    visibilityPersonal:
+      en: "Relay can see only the random mailbox, ciphertext size and time; it cannot see the book ID, membership or amounts."
+      zh: "relay 只能看到随机邮箱、密文大小和时间；看不到账本 ID、成员关系或金额。"
+    disableNote:
+      en: "Device direct still works after relay is off; background catch-up on mobile is slower. Official and self-hosted relays expose the same metadata, and self-hosted admins do not hold the keys."
+      zh: "关闭 relay 后设备直连仍然可用；移动端后台补课会变慢。官方与自托管 relay 的元数据相同，自托管管理员也不持有密钥。"
+  home:
+    netWorth:
+      en: "Net worth"
+      zh: "净资产"
+    totalAssets:
+      en: "Total assets"
+      zh: "总资产"
+    totalLiabilities:
+      en: "Total liabilities"
+      zh: "总负债"
+    accountsTitle:
+      en: "Accounts"
+      zh: "账户"
+    accountCount:
+      en: "%{count} total"
+      zh: "%{count} 个"
+    ungrouped:
+      en: "Ungrouped"
+      zh: "未分组"
+    missingFxNote:
+      en: "Some foreign-currency balances lack exchange rates and are excluded from net worth."
+      zh: "有外币余额缺少汇率，未计入净资产。"
+    missingPricesNote:
+      en: "Some holdings lack prices and are excluded from net worth."
+      zh: "有持仓缺少价格，未计入净资产。"
+    hiddenNote:
+      en: "Hidden accounts still count toward net worth and remain in the account list."
+      zh: "有隐藏账户：它们仍计入净资产，也会继续显示在账户列表中。"
+    categoryTotals:
+      en: "Category totals"
+      zh: "分类合计"
+    allTransactions:
+      en: "All transactions"
+      zh: "全部流水"
+    emptyCategoryTotals:
+      en: "No category totals yet; record an expense or income."
+      zh: "还没有分类合计，记一笔支出或收入。"
+    categoryIncome:
+      en: "Income"
+      zh: "收入"
+    categoryExpense:
+      en: "Expense"
+      zh: "支出"
+    categoryIncomeMissingFx:
+      en: "Income · Missing FX rate"
+      zh: "收入 · 缺汇率"
+    categoryExpenseMissingFx:
+      en: "Expense · Missing FX rate"
+      zh: "支出 · 缺汇率"
+    recentTransactions:
+      en: "Recent transactions"
+      zh: "最近流水"
+    emptyTransactions:
+      en: "No transactions yet; record an opening balance first."
+      zh: "还没有流水，先记录期初余额。"

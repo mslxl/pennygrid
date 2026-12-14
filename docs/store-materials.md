@@ -14,7 +14,7 @@ accessibility service description is in
 - Category: Finance
 - Price: Free (no in-app purchases, no ads)
 - Age rating: 4+ / Everyone (no gambling, adult content, or user-generated content)
-- Supported language: Simplified Chinese
+- Supported languages: Simplified Chinese and English
 - Version: 1.0.0 (build 1)
 - Privacy policy URL: `<hosted privacy-policy.md URL>`
 - Support URL: `<developer support page or email>`

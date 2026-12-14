@@ -1,0 +1,1026 @@
+_version: 2
+
+plans:
+  title:
+    en: "Recurring plans"
+    zh: "周期计划"
+  subtitle:
+    en: "Each occurrence has a deterministic ID, so any device can post it and shared books never duplicate it. Occurrences offline for too long go to catch-up review."
+    zh: "每期有确定的编号：任何设备都能记账，共享账本里也不会重复。离线太久的期次进入补课审阅。"
+  close:
+    en: "Close"
+    zh: "关闭"
+  remove:
+    en: "Remove"
+    zh: "移除"
+  listSeparator:
+    en: ", "
+    zh: "、"
+  missingFx:
+    en: " · Missing FX rate"
+    zh: " · 缺汇率"
+  missingPrices:
+    en: " · Missing prices"
+    zh: " · 缺价格"
+  view:
+    real:
+      en: "Real"
+      zh: "实际值"
+    nominal:
+      en: "Nominal"
+      zh: "名义值"
+  frequency:
+    daily:
+      en: "Daily"
+      zh: "每天"
+    weekly:
+      en: "Weekly"
+      zh: "每周"
+    monthly:
+      en: "Monthly"
+      zh: "每月"
+    yearly:
+      en: "Yearly"
+      zh: "每年"
+    everyInterval:
+      en: "Every %{interval} cycles (%{unit})"
+      zh: "每 %{interval} 个周期（%{unit}）"
+  kind:
+    expense:
+      en: "Expense"
+      zh: "支出"
+    income:
+      en: "Income"
+      zh: "收入"
+    transfer:
+      en: "Transfer"
+      zh: "转账"
+  status:
+    auto:
+      en: "Auto"
+      zh: "自动"
+    pendingConfirm:
+      en: "Pending confirmation"
+      zh: "待确认"
+  sections:
+    goals:
+      en: "Goals"
+      zh: "目标"
+    fire:
+      en: "FIRE plan"
+      zh: "FIRE 计划"
+    review:
+      en: "Catch-up review"
+      zh: "补课审阅"
+    plans:
+      en: "Plans"
+      zh: "计划"
+    budgets:
+      en: "Budgets"
+      zh: "预算"
+  empty:
+    plans:
+      en: "No plans yet"
+      zh: "还没有计划"
+    budgets:
+      en: "No budgets yet"
+      zh: "还没有预算"
+  error:
+    principalPositive:
+      en: "The principal must be greater than 0"
+      zh: "本金应大于 0"
+    noExpenseCategories:
+      en: "There are no expense categories yet"
+      zh: "还没有支出分类"
+    firstPeriodDate:
+      en: "The first period date must use YYYY-MM-DD"
+      zh: "首期日期格式应为 YYYY-MM-DD"
+    dateFormat:
+      en: "The date must use YYYY-MM-DD"
+      zh: "日期格式应为 YYYY-MM-DD"
+    intervalPositive:
+      en: "The interval must be a positive integer"
+      zh: "间隔应是正整数"
+    rateRange:
+      en: "The annual rate must be between 0 and 1000"
+      zh: "年利率应在 0 到 1000 之间"
+    targetDateFormat:
+      en: "The target date must use YYYY-MM-DD"
+      zh: "目标日期格式应为 YYYY-MM-DD"
+  goalState:
+    onTrack:
+      en: "On track"
+      zh: "按计划"
+    atRisk:
+      en: "At risk"
+      zh: "有风险"
+    offTrack:
+      en: "Behind"
+      zh: "落后"
+    completed:
+      en: "Completed"
+      zh: "已完成"
+    archived:
+      en: "Archived"
+      zh: "已归档"
+  goalType:
+    retirement:
+      en: "Retirement"
+      zh: "退休"
+    education:
+      en: "Education"
+      zh: "教育"
+    wedding:
+      en: "Wedding"
+      zh: "婚礼"
+    home:
+      en: "Home purchase"
+      zh: "购房"
+    car:
+      en: "Car purchase"
+      zh: "购车"
+    custom:
+      en: "Custom"
+      zh: "自定义"
+  fireStreamType:
+    pension:
+      en: "Pension"
+      zh: "养老金"
+    rental:
+      en: "Rent"
+      zh: "租金"
+    partTime:
+      en: "Part-time work"
+      zh: "兼职"
+    annuity:
+      en: "Annuity"
+      zh: "年金"
+    other:
+      en: "Other"
+      zh: "其他"
+  placeholder:
+    principal:
+      en: "Principal"
+      zh: "本金总额"
+    periods:
+      en: "Periods"
+      zh: "期数"
+    startDate:
+      en: "First period date YYYY-MM-DD"
+      zh: "首期日期 YYYY-MM-DD"
+    interval:
+      en: "Interval"
+      zh: "间隔"
+    startOn:
+      en: "Start date YYYY-MM-DD"
+      zh: "开始日 YYYY-MM-DD"
+    endOn:
+      en: "End date (optional)"
+      zh: "结束日（可空）"
+    targetAmount:
+      en: "Target amount"
+      zh: "目标金额"
+    expectedReturn:
+      en: "Expected annual return %"
+      zh: "预期年化 %"
+    inflation:
+      en: "Inflation %"
+      zh: "通胀 %"
+  risk:
+    needFirePlan:
+      en: "Save a FIRE plan before running Risk Lab"
+      zh: "先保存 FIRE 计划，再运行 Risk Lab"
+    done:
+      en: "Ran %{paths} paths in %{elapsed}ms; results are cached on this device only and never written to the ledger"
+      zh: "已完成 %{paths} 条路径，用时 %{elapsed}ms；结果只缓存在本机，不写账本"
+    cacheRestored:
+      en: "Restored from the local cache; results were not written to the ledger"
+      zh: "已从本机缓存恢复；结果没有写入账本"
+    mode:
+      return:
+        en: "Return × spending"
+        zh: "收益 × 支出"
+      inflation:
+        en: "Inflation × withdrawal rate"
+        zh: "通胀 × 提取率"
+    description:
+      en: "Runs only against retirement goals: stress scenarios, 10,000 Monte Carlo paths, SORR and a 5×5 sensitivity grid. Results are reproducible from the input hash and local nonce and cached on this device only."
+      zh: "只对退休目标运行：压力情景、10,000 条 Monte Carlo、SORR 和 5×5 敏感性矩阵。结果按输入哈希和本地 nonce 可复现，只缓存本机。"
+    empty:
+      en: "Save a FIRE plan first so Risk Lab can read the portfolio, spending and income streams."
+      zh: "先保存一份 FIRE 计划，Risk Lab 才能读取组合、支出和收入流。"
+    run:
+      en: "Run Risk Lab"
+      zh: "运行 Risk Lab"
+    rerun:
+      en: "Rerun simulation"
+      zh: "重新模拟"
+    summary:
+      en: "Success rate %{success}% · %{paths} paths · Median terminal value %{median}"
+      zh: "成功率 %{success}% · %{paths} 条路径 · 终点中位数 %{median}"
+    seed:
+      en: "Seed %{seed} · Input %{hash} · %{elapsed}ms"
+      zh: "种子 %{seed} · 输入 %{hash} · %{elapsed}ms"
+    lines:
+      en: "Retirement age line %{age} · FI target line %{target} (nominal)"
+      zh: "退休年龄线 %{age} 岁 · FI 目标线 %{target}（名义）"
+    bandsTitle:
+      en: "Fan percentiles (nominal, every 5 years plus retirement/end)"
+      zh: "扇形分位（名义值，每 5 年与退休/终点）"
+    bandLine:
+      en: "Age %{age} · P10 %{p10} · Median %{median} · P90 %{p90}%{retired}"
+      zh: "%{age} 岁 · P10 %{p10} · 中位 %{median} · P90 %{p90}%{retired}"
+    retiredSuffix:
+      en: " · Retired"
+      zh: " · 已退休"
+    stressTitle:
+      en: "Stress scenarios"
+      zh: "压力情景"
+    survived:
+      en: "Survives"
+      zh: "存活"
+    depleted:
+      en: "Depleted at age %{age}"
+      zh: "耗尽于 %{age} 岁"
+    stressLine:
+      en: "%{status} · %{amount}"
+      zh: "%{status} · %{amount}"
+    sorrTitle:
+      en: "SORR: crash at retirement vs year 5"
+      zh: "SORR：退休初 vs 第 5 年崩盘"
+    sorrEarly:
+      en: "Crash at retirement"
+      zh: "退休初崩盘"
+    sorrLate:
+      en: "Crash in year 5"
+      zh: "第 5 年崩盘"
+    sorrValue:
+      en: "%{success}% · Median %{median}"
+      zh: "%{success}% · 中位数 %{median}"
+    sorrDelta:
+      en: "Early minus late: success rate %{delta}pp · Median %{median}"
+      zh: "早崩 − 晚崩：成功率 %{delta}pp · 中位数 %{median}"
+    sensitivityMode:
+      return:
+        en: "Sensitivity: expected return (rows) × retirement spending (columns), 1,000 paths per cell"
+        zh: "敏感性：期望收益（行）× 退休支出（列），每格 1,000 条路径"
+      inflation:
+        en: "Sensitivity: inflation (rows) × withdrawal rate (columns), 1,000 paths per cell"
+        zh: "敏感性：通胀（行）× 提取率（列），每格 1,000 条路径"
+    footer:
+      en: "Fixed seed = input hash + local nonce; rerunning only changes the nonce. Results are cached on this device only and never written to the Loro ledger. This is a hypothetical projection, not investment advice."
+      zh: "固定种子 = 输入哈希 + 本地 nonce；重跑只改 nonce。结果只在本机缓存，不写入 Loro 账本。假设推演，不构成投资建议。"
+  fire:
+    error:
+      streamAmount:
+        en: "The income stream's annual amount is invalid"
+        zh: "收入流年金额格式不正确"
+      streamStartAge:
+        en: "The income stream's start age must be between 0 and 120"
+        zh: "收入流起始年龄应在 0–120"
+      streamEndAge:
+        en: "The income stream's end age must be after the start age and no more than 120"
+        zh: "收入流结束年龄应晚于起始年龄且不超过 120"
+      needGoal:
+        en: "Create a retirement goal before setting up a FIRE plan"
+        zh: "先建一个退休目标，再配置 FIRE 计划"
+      readOnly:
+        en: "The current role is read-only and cannot save FIRE plans"
+        zh: "当前角色是只读，不能保存 FIRE 计划"
+      spending:
+        en: "Annual retirement spending must be greater than 0"
+        zh: "退休年支出应大于 0"
+      currentSpending:
+        en: "Current annual spending is invalid"
+        zh: "当前年支出格式不正确"
+      birthYear:
+        en: "Birth year must be between 1900 and 2100"
+        zh: "出生年份应在 1900–2100"
+      retirementAge:
+        en: "Retirement age must be between 30 and 100"
+        zh: "退休年龄应在 30–100"
+      endAge:
+        en: "End age must be after the retirement age and no more than 120"
+        zh: "终点年龄应晚于退休年龄且不超过 120"
+      leanFat:
+        en: "Lean/Fat ratios must satisfy 1 ≤ Lean ≤ Fat, with Fat ≥ 100"
+        zh: "Lean/Fat 比例应满足 1 ≤ Lean ≤ Fat，且 Fat ≥ 100"
+      save:
+        en: "Couldn't save the FIRE plan; check ages, amounts and rates"
+        zh: "FIRE 计划保存失败：检查年龄、金额和比率"
+    info:
+      streamAdded:
+        en: "Income stream added; it takes effect after you save the plan"
+        zh: "收入流已加入，保存计划后生效"
+    saved:
+      en: "FIRE plan saved (%{currency}); all inputs are in today's purchasing power"
+      zh: "FIRE 计划已保存（%{currency}），输入均为今天购买力"
+    description:
+      en: "A FIRE plan lives inside a retirement goal and uses only the book's base currency and liquid assets; inputs are in today's purchasing power, and nominal values are converted only to retirement age. This is a hypothetical projection, not investment advice."
+      zh: "FIRE 计划内嵌在退休目标里，只用账本本位币和流动性资产；输入按今天购买力，名义值只换算到退休时。假设推演，不构成投资建议。"
+    empty:
+      en: "Create a “Retirement” goal and link asset accounts first, then come back to set ages, spending and income streams."
+      zh: "先新建一个「退休」目标并关联资产账户，再回来配置年龄、支出和收入流。"
+    assumptions:
+      en: "Assumptions: birth year, retirement/end age, annual retirement spending (%{currency}, today's purchasing power)"
+      zh: "假设：出生年份、退休/终点年龄、退休年支出（%{currency}，今天购买力）"
+    birthYearPlaceholder:
+      en: "Birth year"
+      zh: "出生年份"
+    retirementAgePlaceholder:
+      en: "Retirement age"
+      zh: "退休年龄"
+    endAgePlaceholder:
+      en: "End age"
+      zh: "终点年龄"
+    spendingPlaceholder:
+      en: "Annual retirement spending"
+      zh: "退休年支出"
+    currentSpendingPlaceholder:
+      en: "Current annual spending (optional)"
+      zh: "当前年支出（可选）"
+    volatilityPlaceholder:
+      en: "Volatility %"
+      zh: "波动率 %"
+    feePlaceholder:
+      en: "Fee %"
+      zh: "费率 %"
+    taxPlaceholder:
+      en: "Effective tax rate %"
+      zh: "有效税率 %"
+    withdrawalPlaceholder:
+      en: "Withdrawal rate %"
+      zh: "提取率 %"
+    incomeStreamsLabel:
+      en: "Income streams (pension, rent, part-time work, annuities, etc.)"
+      zh: "收入流（养老金、租金、兼职、年金等）"
+    streamNamePlaceholder:
+      en: "Name (optional)"
+      zh: "名称（可选）"
+    streamAmountPlaceholder:
+      en: "Annual amount"
+      zh: "年金额"
+    streamStartPlaceholder:
+      en: "Start age"
+      zh: "起始年龄"
+    streamEndPlaceholder:
+      en: "End age (blank = lifetime)"
+      zh: "结束年龄（空=终身）"
+    streamInflation:
+      en: "Inflation-adjusted"
+      zh: "随通胀"
+    streamTaxable:
+      en: "Taxable"
+      zh: "应税"
+    addStream:
+      en: "Add income stream"
+      zh: "加收入流"
+    streamLine:
+      en: "%{name} · %{amount}/year · %{ageRange}%{taxable}"
+      zh: "%{name} · %{amount}/年 · %{ageRange}%{taxable}"
+    streamAgeRange:
+      en: "%{start}–%{end}"
+      zh: "%{start}–%{end} 岁"
+    streamAgeRangeLifetime:
+      en: "%{start}–lifetime"
+      zh: "%{start}–终身"
+    streamTaxableSuffix:
+      en: " · Taxable"
+      zh: " · 应税"
+    save:
+      en: "Save FIRE plan"
+      zh: "保存 FIRE 计划"
+    card:
+      summary:
+        en: "Age %{currentAge} · Retire at %{retirementAge} · Plan to age %{endAge} · %{currency}"
+        zh: "%{currentAge} 岁 · %{retirementAge} 岁退休 · 规划到 %{endAge} 岁 · %{currency}"
+    coverageValue:
+      en: "%{percent}% · %{state}"
+      zh: "%{percent}% · %{state}"
+    illiquid:
+      en: "Excluded illiquid assets %{amount} (property, vehicles and collectibles are not counted toward retirement withdrawals by default)."
+      zh: "已排除非流动性资产 %{amount}（房产/车辆/收藏品默认不参与退休提取）。"
+    label:
+      coverage:
+        en: "Coverage"
+        zh: "覆盖率"
+      fiTarget:
+        en: "FI target"
+        zh: "FI 目标"
+      guaranteedIncome:
+        en: "Guaranteed income (after tax)"
+        zh: "保证收入（税后）"
+      milestones:
+        en: "Milestones"
+        zh: "里程碑"
+      monthlyGap:
+        en: "Monthly gap"
+        zh: "月缺口"
+      retirementPortfolio:
+        en: "Projected retirement portfolio"
+        zh: "退休组合预测"
+    milestoneNotReached:
+      en: "Not reached before retirement"
+      zh: "退休前未达"
+    milestoneProjected:
+      en: "Projected %{date}"
+      zh: "预计 %{date}"
+    milestoneReached:
+      en: "Reached %{date}"
+      zh: "已达成 %{date}"
+    missing:
+      en: "Incomplete data%{prices}%{fx}; uncounted amounts are not included in the total."
+      zh: "数据不完整%{prices}%{fx}，未折算部分没有进入合计。"
+    monthlyGapValue:
+      en: "%{amount} (planned monthly %{planned})"
+      zh: "%{amount}（计划月供 %{planned}）"
+    scenarioLine:
+      en: "%{name} · Spending %{amount}"
+      zh: "%{name} · 支出 %{amount}"
+  goal:
+    amountMode:
+      nominal:
+        en: "Nominal amount at target date"
+        zh: "目标日名义金额"
+      real:
+        en: "Today's purchasing power"
+        zh: "今天购买力"
+    archive:
+      en: "Archive"
+      zh: "归档"
+    complete:
+      en: "Mark complete"
+      zh: "标记完成"
+    description:
+      en: "Goals only read the current value of linked accounts, groups and savings plans; they never create transactions or change account ownership. Accounts can be reused across goals, so the total does not equal net worth."
+      zh: "目标只读取关联账户、组合和存钱计划的当前价值，不产生事务，也不改变账户归属。账户可以在多个目标中复用，所以合计不等于净资产。"
+    empty:
+      en: "No goals yet. Start with an emergency fund, a home, education or retirement."
+      zh: "还没有目标，可以从应急金、购房、教育或退休开始。"
+    error:
+      monthly:
+        en: "The monthly contribution is invalid"
+        zh: "每月补充金额格式不正确"
+      name:
+        en: "Give the goal a name first"
+        zh: "先给目标起个名字"
+      readOnly:
+        en: "The current role is read-only and cannot create goals"
+        zh: "当前角色是只读，不能建目标"
+      save:
+        en: "Couldn't save the goal"
+        zh: "目标保存失败"
+      target:
+        en: "The target amount must be greater than 0"
+        zh: "目标金额应大于 0"
+    formTitle:
+      en: "New goal"
+      zh: "新建目标"
+    label:
+      accounts:
+        en: "Linked asset accounts"
+        zh: "关联资产账户"
+      currency:
+        en: "Target currency"
+        zh: "目标币种"
+      groups:
+        en: "Linked groups (account groups)"
+        zh: "关联组合（账户分组）"
+      plans:
+        en: "Linked savings plans"
+        zh: "关联存钱计划"
+    linked:
+      en: "Linked: %{names}"
+      zh: "关联：%{names}"
+    missing:
+      en: "Incomplete data%{prices}%{fx}; uncounted amounts are not included in progress."
+      zh: "数据不完整%{prices}%{fx}，未折算部分没有进入进度。"
+    monthlyLine:
+      en: "Planned monthly %{planned} · Required monthly %{required} · Monthly gap %{gap}"
+      zh: "计划月供 %{planned} · 所需月供 %{required} · 月缺口 %{gap}"
+    monthlyPlaceholder:
+      en: "Monthly contribution"
+      zh: "每月补充"
+    namePlaceholder:
+      en: "Name, e.g. education fund"
+      zh: "名称，如教育金"
+    reactivate:
+      en: "Reactivate"
+      zh: "恢复进行中"
+    save:
+      en: "Save goal"
+      zh: "保存目标"
+    saved:
+      en: "Goal saved; progress reads linked balances only and never creates transactions"
+      zh: "目标已保存；进度只读取关联余额，不会产生事务"
+    stateUpdateFailed:
+      en: "Couldn't update the goal status"
+      zh: "目标状态更新失败"
+    stateUpdated:
+      en: "Goal status updated"
+      zh: "目标状态已更新"
+    summary:
+      en: "%{type} · Target date %{targetOn}"
+      zh: "%{type} · 目标日 %{targetOn}"
+    summaryCompleted:
+      en: "%{type} · Target date %{targetOn} · Completed on %{completedOn}"
+      zh: "%{type} · 目标日 %{targetOn} · 完成于 %{completedOn}"
+    targetDatePlaceholder:
+      en: "Target date YYYY-MM-DD"
+      zh: "目标日期 YYYY-MM-DD"
+  installment:
+    created:
+      en: "Installment created"
+      zh: "分期已创建"
+    empty:
+      card:
+        en: "Create a credit card on the Home screen first"
+        zh: "先在首页建一张信用卡"
+    error:
+      card:
+        en: "Create a credit card first"
+        zh: "先建一张信用卡"
+      fee:
+        en: "The fee is invalid"
+        zh: "手续费格式不正确"
+      from:
+        en: "Create a payment account first"
+        zh: "先建一个付款账户"
+      periods:
+        en: "The number of periods must be between 1 and 120"
+        zh: "期数应在 1 到 120 之间"
+      purchaseDate:
+        en: "The purchase date must use YYYY-MM-DD"
+        zh: "消费日期格式应为 YYYY-MM-DD"
+      readOnly:
+        en: "The current role is read-only and cannot create installments"
+        zh: "当前角色是只读，不能建分期"
+      save:
+        en: "Couldn't save the installment; check the card, account and category"
+        zh: "分期保存失败，请检查信用卡、账户和分类"
+    feeMode:
+      first:
+        en: "Fee in first period"
+        zh: "手续费首期"
+      spread:
+        en: "Fee spread"
+        zh: "手续费分摊"
+    feePlaceholder:
+      en: "Fee"
+      zh: "手续费"
+    hint:
+      en: "A merchant installment creates the credit card purchase right away; a statement installment creates only the repayments and never double-counts the principal. Due periods are caught up automatically after creation."
+      zh: "商户分期会立即生成信用卡消费；账单分期只生成每期还款，不会重复计本金。创建后自动补记已到期的期次。"
+    kind:
+      bill:
+        en: "Statement installment"
+        zh: "账单分期"
+      merchant:
+        en: "Merchant installment"
+        zh: "商户分期"
+    label:
+      card:
+        en: "Credit card"
+        zh: "信用卡"
+      purchaseCategory:
+        en: "Purchase category"
+        zh: "消费分类"
+      repayFrom:
+        en: "Account to repay from each period"
+        zh: "每期从哪个账户还款"
+    namePlaceholder:
+      en: "Name, e.g. air conditioner installment"
+      zh: "名称，如空调分期"
+    purchasePlaceholder:
+      en: "Purchase date YYYY-MM-DD"
+      zh: "消费日期 YYYY-MM-DD"
+    save:
+      en: "Save installment"
+      zh: "保存分期"
+    title:
+      en: "New installment"
+      zh: "新建分期"
+  loan:
+    created:
+      en: "Loan created"
+      zh: "贷款已创建"
+    defaultName:
+      en: "Loan"
+      zh: "贷款"
+    empty:
+      account:
+        en: "Create a loan account on the Home screen first"
+        zh: "先在首页建一个贷款账户"
+    error:
+      account:
+        en: "Create a loan account first"
+        zh: "先建一个贷款账户"
+      from:
+        en: "Create a repayment account first"
+        zh: "先建一个还款账户"
+      periods:
+        en: "The number of periods must be between 1 and 600"
+        zh: "期数应在 1 到 600 之间"
+      readOnly:
+        en: "The current role is read-only and cannot create loans"
+        zh: "当前角色是只读，不能建贷款"
+      revisePeriod:
+        en: "The rate revision period must be between 1 and %{periods}"
+        zh: "利率修订期应在 1 到 %{periods} 之间"
+      save:
+        en: "Couldn't save the loan; check the account, category and dates"
+        zh: "贷款保存失败，请检查账户、分类和日期"
+      settleDate:
+        en: "The settlement date must use YYYY-MM-DD"
+        zh: "结清日期格式应为 YYYY-MM-DD"
+    hint:
+      en: "Each period moves principal from the repayment account to the loan account and records interest as an expense. Rate revisions affect future periods only; early settlement repays the remaining principal."
+      zh: "每期把本金从还款账户转到贷款账户，并把利息记成支出。利率修订只影响未来期；提前结清会还清剩余本金。"
+    label:
+      account:
+        en: "Loan account"
+        zh: "贷款账户"
+      interestCategory:
+        en: "Interest category"
+        zh: "利息分类"
+    method:
+      annuity:
+        en: "Equal payments"
+        zh: "等额本息"
+      equalPrincipal:
+        en: "Equal principal"
+        zh: "等额本金"
+    namePlaceholder:
+      en: "Name, e.g. mortgage"
+      zh: "名称，如房贷"
+    nextPayment:
+      en: "Next payment %{date} · Payment %{payment} · Principal %{principal} · Interest %{interest} · Balance %{balance} · Annual rate %{rate}%"
+      zh: "下一期 %{date} · 本息 %{payment} · 本金 %{principal} · 利息 %{interest} · 余额 %{balance} · 年利率 %{rate}%"
+    ratePlaceholder:
+      en: "Annual rate %"
+      zh: "年利率 %"
+    rateReviseFailed:
+      en: "Couldn't revise the rate"
+      zh: "利率修订失败"
+    rateRevised:
+      en: "Rate revised"
+      zh: "利率已修订"
+    save:
+      en: "Save loan"
+      zh: "保存贷款"
+    settleFailed:
+      en: "Couldn't settle the loan early"
+      zh: "提前结清失败"
+    settled:
+      en: "Loan settled early"
+      zh: "贷款已提前结清"
+    title:
+      en: "New loan"
+      zh: "新建贷款"
+  saving:
+    amountPlaceholder:
+      en: "Amount per period"
+      zh: "每期金额"
+    created:
+      en: "Savings plan created"
+      zh: "存钱计划已创建"
+    defaultName:
+      en: "Savings plan"
+      zh: "存钱计划"
+    empty:
+      account:
+        en: "Create a savings account on the Home screen first"
+        zh: "先在首页建一个储蓄账户"
+    error:
+      account:
+        en: "Create a savings account first"
+        zh: "先建一个储蓄账户"
+      amount:
+        en: "The amount per period must be greater than 0"
+        zh: "每期金额应大于 0"
+      from:
+        en: "Create a source account first"
+        zh: "先建一个转出账户"
+      readOnly:
+        en: "The current role is read-only and cannot create savings plans"
+        zh: "当前角色是只读，不能建存钱计划"
+      save:
+        en: "Couldn't save the savings plan; check the accounts and dates"
+        zh: "存钱计划保存失败，请检查账户和日期"
+      targetAmount:
+        en: "The target amount is invalid"
+        zh: "目标金额格式不正确"
+    goalIdPlaceholder:
+      en: "Linked goal ID (optional)"
+      zh: "关联目标 ID（可空）"
+    hint:
+      en: "A savings plan moves money from an everyday account into a savings account without changing net worth; progress always comes from the savings account balance."
+      zh: "存钱计划把资金从日常账户转入储蓄账户，净资产不变；进度始终来自储蓄账户余额。"
+    label:
+      account:
+        en: "Savings account"
+        zh: "储蓄账户"
+      from:
+        en: "Transfer from"
+        zh: "从哪个账户转入"
+    namePlaceholder:
+      en: "Name, e.g. emergency fund"
+      zh: "名称，如应急金"
+    progress:
+      en: "Saved %{saved} / target %{target} (%{percent}%)"
+      zh: "已存 %{saved} / 目标 %{target}（%{percent}%）"
+    progressWithGoal:
+      en: "Saved %{saved} / target %{target} (%{percent}%) · Goal %{goal}"
+      zh: "已存 %{saved} / 目标 %{target}（%{percent}%） · 目标 %{goal}"
+    save:
+      en: "Save savings plan"
+      zh: "保存存钱计划"
+    saved:
+      en: "Saved %{saved}"
+      zh: "已存 %{saved}"
+    targetOnPlaceholder:
+      en: "Target date (optional)"
+      zh: "目标日期（可空）"
+    title:
+      en: "New savings plan"
+      zh: "新建存钱计划"
+  plan:
+    accountIncome:
+      en: "Deposit account"
+      zh: "入账账户"
+    accountPayment:
+      en: "Payment account"
+      zh: "付款账户"
+    amountPlaceholder:
+      en: "Amount"
+      zh: "金额"
+    autoPost:
+      en: "Auto-post when due"
+      zh: "到期自动记账"
+    confirmEach:
+      en: "Confirm each period"
+      zh: "每期待确认"
+    conflict:
+      en: " · Multi-device conflicts: %{count} (ledger wins)"
+      zh: " · 多设备冲突 %{count}（以记账为准）"
+    counts:
+      en: "%{progress} · Skipped %{skipped}%{conflict}%{paused}%{settled}"
+      zh: "%{progress} · 跳过 %{skipped}%{conflict}%{paused}%{settled}"
+    defaultName:
+      en: "Recurring entry"
+      zh: "周期记账"
+    endSuffix:
+      en: " to %{date}"
+      zh: " 至 %{date}"
+    error:
+      account:
+        en: "Create an account first"
+        zh: "先建一个账户"
+      amount:
+        en: "The amount must be greater than 0"
+        zh: "金额应大于 0"
+      category:
+        en: "There are no categories for this direction"
+        zh: "这个方向还没有分类"
+      operation:
+        en: "The operation failed"
+        zh: "操作失败"
+      readOnly:
+        en: "The current role is read-only and cannot create plans"
+        zh: "当前角色是只读，不能建计划"
+      save:
+        en: "Couldn't save the plan; check the account, category and dates"
+        zh: "计划保存失败，请检查账户、分类与日期"
+      toAccount:
+        en: "Transfer plans need a different destination account"
+        zh: "转账计划需要另一个转入账户"
+    installmentSummary:
+      en: "%{kind} · %{periods} periods · %{account} ← %{from} · First period %{start}"
+      zh: "%{kind} · %{periods} 期 · %{account} ← %{from} · 首期 %{start}"
+    installmentSummaryFee:
+      en: "%{kind} · %{periods} periods · Fee %{fee} · %{account} ← %{from} · First period %{start}"
+      zh: "%{kind} · %{periods} 期 · 手续费 %{fee} · %{account} ← %{from} · 首期 %{start}"
+    label:
+      toAccount:
+        en: "Destination account"
+        zh: "转入账户"
+    loanSummary:
+      en: "Loan · %{method} · %{periods} periods · Annual rate %{rate}% · %{account} ← %{from} · First period %{start}"
+      zh: "贷款 · %{method} · %{periods} 期 · 年利率 %{rate}% · %{account} ← %{from} · 首期 %{start}"
+    namePlaceholder:
+      en: "Name, e.g. rent"
+      zh: "名称，如房租"
+    pause:
+      en: "Pause"
+      zh: "暂停"
+    paused:
+      en: "Plan paused"
+      zh: "计划已暂停"
+    pausedSince:
+      en: " · Paused since %{date}"
+      zh: " · 自 %{date} 暂停"
+    postedAction:
+      en: "Posted"
+      zh: "已记账"
+    postedCount:
+      en: "Posted %{posted}"
+      zh: "已记 %{posted}"
+    postedOfPeriods:
+      en: "Posted %{posted}/%{periods}"
+      zh: "已记 %{posted}/%{periods} 期"
+    resumeCatchUp:
+      en: "Resume and catch up"
+      zh: "恢复并补课"
+    resumeSkipPaused:
+      en: "Resume (skip paused periods)"
+      zh: "恢复（跳过暂停期）"
+    resumed:
+      en: "Plan resumed"
+      zh: "计划已恢复"
+    reviseFromPlaceholder:
+      en: "From period"
+      zh: "从第几期"
+    reviseRate:
+      en: "Revise rate"
+      zh: "修订利率"
+    reviseRatePlaceholder:
+      en: "New annual rate %"
+      zh: "新年利率 %"
+    save:
+      en: "Save plan"
+      zh: "保存计划"
+    saved:
+      en: "Plan saved"
+      zh: "计划已保存"
+    savingSummary:
+      en: "Savings · %{frequency} · %{from} → %{to} · From %{start}%{targetDate}"
+      zh: "存钱 · %{frequency} · %{from} → %{to} · 自 %{start}%{targetDate}"
+    settleEarly:
+      en: "Settle early"
+      zh: "提前结清"
+    settleOnPlaceholder:
+      en: "Settlement date"
+      zh: "结清日期"
+    settledSince:
+      en: " · Settled on %{date}"
+      zh: " · 已于 %{date} 结清"
+    skippedAction:
+      en: "Skipped"
+      zh: "已跳过"
+    summary:
+      en: "%{frequency} · From %{start}%{end} · %{target} · %{status}"
+      zh: "%{frequency} · 自 %{start}%{end} · %{target} · %{status}"
+    targetDateSuffix:
+      en: " · Target date %{date}"
+      zh: " · 目标日 %{date}"
+    title:
+      en: "New recurring plan"
+      zh: "新建周期计划"
+  budget:
+    addTarget:
+      en: "Add target"
+      zh: "添加目标"
+    alertsPlaceholder:
+      en: "Alert thresholds %, e.g. 80,100"
+      zh: "提醒阈值 %，如 80,100"
+    allExpenses:
+      en: "All expenses"
+      zh: "全部支出"
+    carry:
+      en: " · Rolled over %{amount}"
+      zh: " · 结转 %{amount}"
+    defaultName:
+      en: "Budget"
+      zh: "预算"
+    error:
+      alerts:
+        en: "Alert thresholds must be percentages between 1 and 100"
+        zh: "提醒阈值应是 1 到 100 的百分比"
+      chooseCategory:
+        en: "Choose a category first"
+        zh: "先选一个分类"
+      chooseGroup:
+        en: "Choose a group first"
+        zh: "先选一个分组"
+      duplicateTarget:
+        en: "This target has already been added"
+        zh: "这个目标已经添加"
+      noTargets:
+        en: "Add at least one budget target first"
+        zh: "先添加至少一个预算目标"
+      readOnly:
+        en: "The current role is read-only and cannot create budgets"
+        zh: "当前角色是只读，不能建预算"
+      save:
+        en: "Couldn't save the budget; check the period, targets and amounts"
+        zh: "预算保存失败，请检查周期、目标和金额"
+      targetPositive:
+        en: "The target amount must be greater than 0"
+        zh: "目标金额应大于 0"
+    hint:
+      en: "Budgets are derived from category entries by occurrence date; refunds reduce the current period. Rollover carries unused amounts into the next period for the same target."
+      zh: "预算按发生日从分类分录派生；退款会冲减当期。结转把上期未用额度带到同目标的下期。"
+    namePlaceholder:
+      en: "Name, e.g. December budget"
+      zh: "名称，如十二月预算"
+    period:
+      month:
+        en: "Monthly"
+        zh: "按月"
+      quarter:
+        en: "Quarterly"
+        zh: "按季"
+      year:
+        en: "Yearly"
+        zh: "按年"
+    rollover:
+      en: "Roll over previous balance"
+      zh: "结转上期余额"
+    rowTotals:
+      en: "%{actual} / %{budget}"
+      zh: "%{actual} / %{budget}"
+    rowTotalsRollover:
+      en: "%{actual} / %{budget} · Rolled over"
+      zh: "%{actual} / %{budget} · 结转"
+    save:
+      en: "Save budget"
+      zh: "保存预算"
+    saved:
+      en: "Budget saved"
+      zh: "预算已保存"
+    scope:
+      category:
+        en: "Category"
+        zh: "分类"
+      group:
+        en: "Group"
+        zh: "分组"
+      total:
+        en: "Total"
+        zh: "总额"
+    state:
+      ok:
+        en: "On track"
+        zh: "正常"
+      over:
+        en: "Over"
+        zh: "超支"
+      warning:
+        en: "Near limit"
+        zh: "接近上限"
+    targetLine:
+      en: "%{scope} · %{target} · %{amount}"
+      zh: "%{scope} · %{target} · %{amount}"
+    targetLineWithStatus:
+      en: "%{scope} · %{name}%{carry}%{missingFx}"
+      zh: "%{scope} · %{name}%{carry}%{missingFx}"
+    targetUsage:
+      en: "%{actual} / %{budget} · %{percent}% · %{state}"
+      zh: "%{actual} / %{budget} · %{percent}% · %{state}"
+    title:
+      en: "New budget"
+      zh: "新建预算"
+  review:
+    checkDue:
+      en: "Check due"
+      zh: "检查到期"
+    notChecked:
+      en: "Due plans haven't been checked yet"
+      zh: "尚未检查到期计划"
+    post:
+      en: "Post"
+      zh: "记账"
+    postAll:
+      en: "Post all (%{count})"
+      zh: "全部记账（%{count}）"
+    skip:
+      en: "Skip"
+      zh: "跳过"
+    skipAll:
+      en: "Skip all"
+      zh: "全部跳过"
+  focus:
+    budget:
+      en: "Budget · %{name} · %{period}"
+      zh: "预算 · %{name} · %{period}"
+    budgetUnavailable:
+      en: "Budget unavailable"
+      zh: "预算不可用"
+    goal:
+      en: "Goal · %{name}"
+      zh: "目标 · %{name}"
+    goalUnavailable:
+      en: "Goal unavailable"
+      zh: "目标不可用"
+    loan:
+      en: "Loan · %{name}"
+      zh: "贷款 · %{name}"
+    plan:
+      en: "Plan · %{name}"
+      zh: "计划 · %{name}"
+    planUnavailable:
+      en: "Plan unavailable"
+      zh: "计划不可用"
+    review:
+      en: "Plan periods to confirm"
+      zh: "待确认的计划期次"

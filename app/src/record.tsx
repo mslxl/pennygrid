@@ -6,6 +6,7 @@
 
 import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
 import {
   apply,
   canWrite,
@@ -160,35 +161,35 @@ export function Record() {
   const save = () => {
     saved.set(false);
     if (!canWrite()) {
-      formError.set("当前角色是只读，不能写入账本");
+      formError.set(t("record.error.readOnly"));
       return;
     }
     const from = account();
     if (!from) {
-      formError.set("先创建一个账户");
+      formError.set(t("record.error.noAccount"));
       return;
     }
     const minor = parseMinor(amount(), entryScale());
     if (minor === null) {
-      formError.set("金额格式不正确，最多两位小数");
+      formError.set(t("record.error.amountFormat"));
       return;
     }
     if (minor <= 0) {
-      formError.set("金额必须大于零");
+      formError.set(t("record.error.amountPositive"));
       return;
     }
     if (!validDate(date())) {
-      formError.set("日期格式应为 2026-12-07");
+      formError.set(t("record.error.dateFormat"));
       return;
     }
     if (isTransfer()) {
       const to = targetAccount();
       if (!to) {
-        formError.set("转账需要两个账户");
+        formError.set(t("record.error.transferAccounts"));
         return;
       }
       if (to.id === from.id) {
-        formError.set("转账需要两个不同的账户");
+        formError.set(t("record.error.transferDistinctAccounts"));
         return;
       }
       const targetCurrency = transferCurrency();
@@ -196,11 +197,11 @@ export function Record() {
       if (targetCurrency !== entryCurrency()) {
         const parsed = parseMinor(toAmount(), transferScale());
         if (parsed === null || parsed <= 0) {
-          formError.set("跨币种转账需要填写到账金额");
+          formError.set(t("record.error.transferTargetAmount"));
           return;
         }
         if (!hasBaseRate(entryCurrency()) || !hasBaseRate(targetCurrency)) {
-          formError.set("先在首页设置这两个币种的汇率");
+          formError.set(t("record.error.missingRate"));
           return;
         }
         targetMinor = parsed;
@@ -228,7 +229,7 @@ export function Record() {
       if (ok) {
         finish();
       } else {
-        formError.set("保存失败，请检查账户与金额");
+        formError.set(t("record.error.saveTransferFailed"));
       }
       return;
     }
@@ -236,13 +237,13 @@ export function Record() {
       const original = recovers();
       if (original) {
         if (original.currency !== entryCurrency()) {
-          formError.set("退款/报销必须与原支出一致币种");
+          formError.set(t("record.error.recoveryCurrency"));
           return;
         }
         const remaining =
           original.amountMinor - original.refundedMinor - original.reimbursedMinor;
         if (minor > remaining) {
-          formError.set("超过这笔支出剩余可关联的金额");
+          formError.set(t("record.error.recoveryOverRemaining"));
           return;
         }
       }
@@ -267,14 +268,14 @@ export function Record() {
       if (ok) {
         finish();
       } else {
-        formError.set("保存失败，请检查账户、原支出与金额");
+        formError.set(t("record.error.saveRecoveryFailed"));
       }
       return;
     }
 
     const targetCategory = category();
     if (!targetCategory) {
-      formError.set("这个方向还没有分类");
+      formError.set(t("record.error.categoryMissing"));
       return;
     }
     const ok = apply(
@@ -298,37 +299,39 @@ export function Record() {
     if (ok) {
       finish();
     } else {
-      formError.set("保存失败，请检查账户、分类与金额");
+      formError.set(t("record.error.saveEntryFailed"));
     }
   };
 
   const saveLabel = () => {
-    if (isTransfer()) return "保存转账";
-    if (kind() === "expense") return "保存支出";
-    if (kind() === "income") return "保存收入";
-    return kind() === "refund" ? "保存退款" : "保存报销";
+    if (isTransfer()) return t("record.button.saveTransfer");
+    if (kind() === "expense") return t("record.button.saveExpense");
+    if (kind() === "income") return t("record.button.saveIncome");
+    return t(
+      kind() === "refund" ? "record.button.saveRefund" : "record.button.saveReimbursement",
+    );
   };
 
   const summary = () => {
-    if (isTransfer()) return "转账只在账户之间移动价值，不计入支出。";
-    if (isRecovery()) return "退款和报销冲减原支出的分类合计，不计入收入。";
-    return "支出和收入由账户与分类两条分录推导。";
+    if (isTransfer()) return t("record.summary.transfer");
+    if (isRecovery()) return t("record.summary.recovery");
+    return t("record.summary.standard");
   };
 
   return (
     <Scroll testID="record-scroll" class="flex-1">
       <View class="gap-5 p-5 pt-6">
         <View class="gap-1">
-          <Text class="text-2xl font-semibold text-foreground">记一笔</Text>
+          <Text class="text-2xl font-semibold text-foreground">{t("record.heading")}</Text>
           <Text class="text-sm text-muted-foreground">{summary()}</Text>
         </View>
 
         <View class="flex-row flex-wrap gap-2">
-          <KindButton value="expense" label="支出" />
-          <KindButton value="income" label="收入" />
-          <KindButton value="transfer" label="转账" />
-          <KindButton value="refund" label="退款" />
-          <KindButton value="reimbursement" label="报销" />
+          <KindButton value="expense" label={t("record.kind.expense")} />
+          <KindButton value="income" label={t("record.kind.income")} />
+          <KindButton value="transfer" label={t("record.kind.transfer")} />
+          <KindButton value="refund" label={t("record.kind.refund")} />
+          <KindButton value="reimbursement" label={t("record.kind.reimbursement")} />
         </View>
 
         <Card class="gap-4">
@@ -337,7 +340,7 @@ export function Record() {
             else={
               <View class="gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">
-                  {isRecovery() ? "到账账户" : "账户"}
+                  {t(isRecovery() ? "record.field.receivingAccount" : "record.field.account")}
                 </Text>
                 <View class="flex-row flex-wrap gap-2">
                   <Each of={accounts()} key={(item) => item.id}>
@@ -356,7 +359,7 @@ export function Record() {
           >
             <View class="gap-3">
               <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">从</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("record.field.from")}</Text>
                 <View class="flex-row flex-wrap gap-2">
                   <Each of={accounts()} key={(item) => item.id}>
                     {(item) => (
@@ -364,7 +367,7 @@ export function Record() {
                         account={item()}
                         selected={account()?.id === item().id}
                         testID={`transfer-from-${item().id}`}
-                        label={`从 ${item().name}`}
+                        label={t("record.field.fromAccount", { name: item().name })}
                         onPress={() => accountId.set(item().id)}
                       />
                     )}
@@ -372,7 +375,7 @@ export function Record() {
                 </View>
               </View>
               <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">到</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("record.field.to")}</Text>
                 <View class="flex-row flex-wrap gap-2">
                   <Each of={accounts()} key={(item) => item.id}>
                     {(item) => (
@@ -380,7 +383,7 @@ export function Record() {
                         account={item()}
                         selected={targetAccount()?.id === item().id}
                         testID={`transfer-to-${item().id}`}
-                        label={`到 ${item().name}`}
+                        label={t("record.field.toAccount", { name: item().name })}
                         onPress={() => toAccountId.set(item().id)}
                       />
                     )}
@@ -388,12 +391,14 @@ export function Record() {
                 </View>
                 <If when={targetAccount()?.kind === "credit" || targetAccount()?.kind === "loan"}>
                   <Text class="text-xs text-muted-foreground">
-                    这是一笔还款：资产减少、负债减少，不计入支出。
+                    {t("record.hint.repayment")}
                   </Text>
                 </If>
               </View>
               <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">转出币种</Text>
+                <Text class="text-xs font-medium text-muted-foreground">
+                  {t("record.field.outgoingCurrency")}
+                </Text>
                 <View class="flex-row flex-wrap gap-2">
                   <Each of={shown().currencies} key={(item) => item.code}>
                     {(item) => (
@@ -414,7 +419,9 @@ export function Record() {
                 </View>
               </View>
               <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">转入币种</Text>
+                <Text class="text-xs font-medium text-muted-foreground">
+                  {t("record.field.incomingCurrency")}
+                </Text>
                 <View class="flex-row flex-wrap gap-2">
                   <Each of={shown().currencies} key={(item) => item.code}>
                     {(item) => (
@@ -435,7 +442,7 @@ export function Record() {
                 </View>
                 <If when={transferCurrency() !== entryCurrency()}>
                   <Text class="text-xs text-muted-foreground">
-                    按首页的汇率记汇兑损益；没有汇率时不会按 1:1 记账。
+                    {t("record.hint.fx")}
                   </Text>
                 </If>
               </View>
@@ -444,7 +451,7 @@ export function Record() {
 
           <If when={!isTransfer()}>
             <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">币种</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.currency")}</Text>
               <View class="flex-row flex-wrap gap-2">
                 <Each of={shown().currencies} key={(item) => item.code}>
                   {(item) => (
@@ -468,7 +475,7 @@ export function Record() {
 
           <If when={!isTransfer() && !isRecovery()}>
             <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">分类</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.category")}</Text>
               <View class="flex-row flex-wrap gap-2">
                 <Each of={categories()} key={(item) => item.id}>
                   {(item) => (
@@ -492,7 +499,7 @@ export function Record() {
 
           <If when={isRecovery()}>
             <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">关联原支出（可选）</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.linkExpense")}</Text>
               <View class="flex-row flex-wrap gap-2">
                 <View
                   role="button"
@@ -504,14 +511,16 @@ export function Record() {
                     "border-input": recovers() !== undefined,
                   }}
                 >
-                  <Text class="text-sm text-foreground">不关联</Text>
+                  <Text class="text-sm text-foreground">{t("record.field.noLink")}</Text>
                 </View>
                 <Each of={linkableExpenses()} key={(transaction) => transaction.id}>
                   {(transaction) => (
                     <View
                       role="button"
                       testID={`recovers-${transaction().id}`}
-                      accessibilityLabel={`关联 ${transaction().description}`}
+                      accessibilityLabel={t("record.field.linkExpenseLabel", {
+                        description: transaction().description,
+                      })}
                       onPress={() => recoversId.set(transaction().id)}
                       class="rounded-full border px-3 py-1.5 active:opacity-70"
                       classList={{
@@ -520,22 +529,23 @@ export function Record() {
                       }}
                     >
                       <Text class="text-sm text-foreground">
-                        {`${transaction().description} · 剩 ${money(
-                          transaction().amountMinor -
-                            transaction().refundedMinor -
-                            transaction().reimbursedMinor,
-                          transaction().scale,
-                          transaction().currency,
-                        )}`}
+                        {t("record.field.expenseRemaining", {
+                          description: transaction().description,
+                          amount: money(
+                            transaction().amountMinor -
+                              transaction().refundedMinor -
+                              transaction().reimbursedMinor,
+                            transaction().scale,
+                            transaction().currency,
+                          ),
+                        })}
                       </Text>
                     </View>
                   )}
                 </Each>
               </View>
               <Text class="text-xs text-muted-foreground">
-                {recovers()
-                  ? "这笔退款/报销会冲减原支出的分类合计。"
-                  : "不关联时进入「待解释」调整，不算作收入。"}
+                {t(recovers() ? "record.hint.linked" : "record.hint.unlinked")}
               </Text>
             </View>
           </If>
@@ -543,7 +553,9 @@ export function Record() {
           <View class="flex-col gap-3 sm:flex-row">
             <View class="flex-1 gap-1.5">
               <Text class="text-xs font-medium text-muted-foreground">
-                {`${isTransfer() ? "转出金额" : "金额"}（${entryCurrency()}）`}
+                {isTransfer()
+                  ? t("record.field.transferAmount", { currency: entryCurrency() })
+                  : t("record.field.amount", { currency: entryCurrency() })}
               </Text>
               <Input
                 testID="record-amount"
@@ -557,7 +569,7 @@ export function Record() {
             <If when={isTransfer() && transferCurrency() !== entryCurrency()}>
               <View class="flex-1 gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">
-                  {`到账金额（${transferCurrency()}）`}
+                  {t("record.field.receivedAmount", { currency: transferCurrency() })}
                 </Text>
                 <Input
                   testID="record-to-amount"
@@ -570,7 +582,7 @@ export function Record() {
               </View>
             </If>
             <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">日期</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.date")}</Text>
               <Input
                 testID="record-date"
                 value={date()}
@@ -582,16 +594,16 @@ export function Record() {
           </View>
 
           <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">备注</Text>
+            <Text class="text-xs font-medium text-muted-foreground">{t("record.field.note")}</Text>
             <Input
               testID="record-description"
               value={description()}
               placeholder={
                 isTransfer()
-                  ? "可留空，默认按转账/还款命名"
+                  ? t("record.placeholder.noteTransfer")
                   : isRecovery()
-                    ? "可留空，默认用退款/报销"
-                    : "可留空，默认用分类名"
+                    ? t("record.placeholder.noteRecovery")
+                    : t("record.placeholder.noteCategory")
               }
               onChange={(event) => description.set(event.value)}
               class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
@@ -603,12 +615,12 @@ export function Record() {
           </If>
           <If when={saved()}>
             <Text testID="record-saved" class="text-xs text-up">
-              已保存，余额已按分录重算。
+              {t("record.status.saved")}
             </Text>
           </If>
           <If when={!canWrite()}>
             <Text testID="record-read-only" class="text-xs text-down">
-              当前角色是只读，不能写入账本。
+              {t("record.status.readOnly")}
             </Text>
           </If>
           <Button

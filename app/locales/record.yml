@@ -1,0 +1,182 @@
+_version: 2
+
+record:
+  heading:
+    en: Record an entry
+    zh: 记一笔
+  summary:
+    transfer:
+      en: A transfer moves value between accounts and does not count as an expense.
+      zh: 转账只在账户之间移动价值，不计入支出。
+    recovery:
+      en: Refunds and reimbursements reduce the original expense's category total and do not count as income.
+      zh: 退款和报销冲减原支出的分类合计，不计入收入。
+    standard:
+      en: Expenses and income are derived from the account and category postings.
+      zh: 支出和收入由账户与分类两条分录推导。
+  kind:
+    expense:
+      en: Expense
+      zh: 支出
+    income:
+      en: Income
+      zh: 收入
+    transfer:
+      en: Transfer
+      zh: 转账
+    refund:
+      en: Refund
+      zh: 退款
+    reimbursement:
+      en: Reimbursement
+      zh: 报销
+  field:
+    account:
+      en: Account
+      zh: 账户
+    receivingAccount:
+      en: Receiving account
+      zh: 到账账户
+    from:
+      en: From
+      zh: 从
+    to:
+      en: To
+      zh: 到
+    fromAccount:
+      en: "From %{name}"
+      zh: "从 %{name}"
+    toAccount:
+      en: "To %{name}"
+      zh: "到 %{name}"
+    outgoingCurrency:
+      en: From currency
+      zh: 转出币种
+    incomingCurrency:
+      en: To currency
+      zh: 转入币种
+    currency:
+      en: Currency
+      zh: 币种
+    category:
+      en: Category
+      zh: 分类
+    linkExpense:
+      en: Link original expense (optional)
+      zh: 关联原支出（可选）
+    noLink:
+      en: No link
+      zh: 不关联
+    linkExpenseLabel:
+      en: "Link %{description}"
+      zh: "关联 %{description}"
+    expenseRemaining:
+      en: "%{description} · %{amount} left"
+      zh: "%{description} · 剩 %{amount}"
+    amount:
+      en: "Amount (%{currency})"
+      zh: "金额（%{currency}）"
+    transferAmount:
+      en: "Transfer amount (%{currency})"
+      zh: "转出金额（%{currency}）"
+    receivedAmount:
+      en: "Amount received (%{currency})"
+      zh: "到账金额（%{currency}）"
+    date:
+      en: Date
+      zh: 日期
+    note:
+      en: Note
+      zh: 备注
+  placeholder:
+    noteTransfer:
+      en: Optional; named as a transfer or repayment by default
+      zh: 可留空，默认按转账/还款命名
+    noteRecovery:
+      en: Optional; named as a refund or reimbursement by default
+      zh: 可留空，默认用退款/报销
+    noteCategory:
+      en: Optional; defaults to the category name
+      zh: 可留空，默认用分类名
+  hint:
+    repayment:
+      en: "This is a repayment: assets decrease, liabilities decrease, and it does not count as an expense."
+      zh: 这是一笔还款：资产减少、负债减少，不计入支出。
+    fx:
+      en: Exchange gain or loss follows the home screen's rates; without a rate it is not recorded at 1:1.
+      zh: 按首页的汇率记汇兑损益；没有汇率时不会按 1:1 记账。
+    linked:
+      en: This refund or reimbursement reduces the original expense's category total.
+      zh: 这笔退款/报销会冲减原支出的分类合计。
+    unlinked:
+      en: Without a link it becomes an unexplained adjustment, not income.
+      zh: 不关联时进入「待解释」调整，不算作收入。
+  button:
+    saveTransfer:
+      en: Save transfer
+      zh: 保存转账
+    saveExpense:
+      en: Save expense
+      zh: 保存支出
+    saveIncome:
+      en: Save income
+      zh: 保存收入
+    saveRefund:
+      en: Save refund
+      zh: 保存退款
+    saveReimbursement:
+      en: Save reimbursement
+      zh: 保存报销
+  status:
+    saved:
+      en: Saved; balances were recalculated from the postings.
+      zh: 已保存，余额已按分录重算。
+    readOnly:
+      en: This role is read-only and cannot write to the ledger.
+      zh: 当前角色是只读，不能写入账本。
+  error:
+    readOnly:
+      en: This role is read-only and cannot write to the ledger
+      zh: 当前角色是只读，不能写入账本
+    noAccount:
+      en: Create an account first
+      zh: 先创建一个账户
+    amountFormat:
+      en: Invalid amount; use at most two decimal places
+      zh: 金额格式不正确，最多两位小数
+    amountPositive:
+      en: Amount must be greater than zero
+      zh: 金额必须大于零
+    dateFormat:
+      en: Date should look like 2026-12-07
+      zh: 日期格式应为 2026-12-07
+    transferAccounts:
+      en: A transfer needs two accounts
+      zh: 转账需要两个账户
+    transferDistinctAccounts:
+      en: A transfer needs two different accounts
+      zh: 转账需要两个不同的账户
+    transferTargetAmount:
+      en: Cross-currency transfers need the amount received
+      zh: 跨币种转账需要填写到账金额
+    missingRate:
+      en: Set the exchange rate for both currencies on the home screen first
+      zh: 先在首页设置这两个币种的汇率
+    saveTransferFailed:
+      en: Save failed; check the accounts and amount
+      zh: 保存失败，请检查账户与金额
+    recoveryCurrency:
+      en: A refund or reimbursement must use the same currency as the original expense
+      zh: 退款/报销必须与原支出一致币种
+    recoveryOverRemaining:
+      en: Exceeds the amount still linkable on this expense
+      zh: 超过这笔支出剩余可关联的金额
+    saveRecoveryFailed:
+      en: Save failed; check the account, original expense and amount
+      zh: 保存失败，请检查账户、原支出与金额
+    categoryMissing:
+      en: This direction has no categories yet
+      zh: 这个方向还没有分类
+    saveEntryFailed:
+      en: Save failed; check the account, category and amount
+      zh: 保存失败，请检查账户、分类与金额

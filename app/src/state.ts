@@ -6,7 +6,9 @@
 // Rust module calls cannot reach it. TSX reads and writes it on every platform
 // (localStorage on the web), so desktop, phone and browser keep the same data.
 
-import { Storage, signal } from "nsh";
+import { locale, Storage, signal } from "nsh";
+import { t } from "nsh/i18n";
+import { errorText } from "./i18n-runtime";
 import {
   amountsMasked,
   decodeValue,
@@ -72,7 +74,7 @@ export async function refresh() {
     error.set(null);
     catchUpPlans();
   } catch (reason) {
-    error.set(String(reason));
+    error.set(errorText(reason));
   } finally {
     loading.set(false);
   }
@@ -116,7 +118,7 @@ export function bulkUpdateTransactions(
   if (fields.occurredOn) payload.occurred_on = fields.occurredOn;
   if (fields.description) payload.description = fields.description;
   if (applyPayload(payload)) return null;
-  return error() ?? "批量修改失败";
+  return error() ?? t("state.error.bulkUpdate");
 }
 
 /** Reverses several rows in one signed command; the originals stay. */
@@ -126,12 +128,13 @@ export function bulkReverseTransactions(transactionIds: string[]): string | null
       type: "bulk_reverse_transactions",
       transaction_ids: transactionIds,
       occurred_on: today(),
+      // Stored in the ledger, so it stays independent of the UI language.
       description: "批量冲正",
     })
   ) {
     return null;
   }
-  return error() ?? "批量冲正失败";
+  return error() ?? t("state.error.bulkReverse");
 }
 
 /** The last catch-up of recurring plans: what was posted, what waits. */
@@ -148,7 +151,7 @@ export function catchUpPlans(): string | null {
     if (due.autoPosted > 0) void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -162,7 +165,7 @@ export function resolvePlans(
     void save();
     return catchUpPlans();
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -177,7 +180,7 @@ export function apply(command: string): boolean {
     void save();
     return true;
   } catch (reason) {
-    error.set(String(reason));
+    error.set(errorText(reason));
     return false;
   }
 }
@@ -192,7 +195,7 @@ export function confirmRecovery(): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -207,7 +210,7 @@ export function recoverIdentity(phrase: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -226,7 +229,7 @@ export function addLocalMember(name: string, role: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -244,7 +247,7 @@ export function switchBook(bookId: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -261,7 +264,7 @@ export function createBook(name: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -287,7 +290,7 @@ export function importWealthPackage(
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -303,7 +306,7 @@ export function transferOwner(targetUserId: string, oldOwnerRole: string): strin
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -320,7 +323,7 @@ export function deleteLocalBook(bookId: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -337,7 +340,7 @@ export function leaveBook(bookId: string): { request: string; error: string | nu
     void save();
     return { request: receipt.request, error: null };
   } catch (reason) {
-    return { request: "", error: String(reason) };
+    return { request: "", error: errorText(reason) };
   }
 }
 
@@ -353,7 +356,7 @@ export function processLeaveRequest(request: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -373,7 +376,7 @@ export function deleteBook(
     void save();
     return { tombstone: receipt.tombstone, error: null };
   } catch (reason) {
-    return { tombstone: "", error: String(reason) };
+    return { tombstone: "", error: errorText(reason) };
   }
 }
 
@@ -391,7 +394,7 @@ export async function destroyProfile(): Promise<string | null> {
     await save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -407,7 +410,7 @@ export function revokeMember(userId: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -423,7 +426,7 @@ export function revokeDevice(deviceId: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -465,7 +468,7 @@ export function postCrossBookTransfer(input: CrossBookTransferInput): string | n
     } catch {
       // The error below is the one worth showing.
     }
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -479,7 +482,7 @@ export function repairCrossBookTransfer(transactionId: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -493,7 +496,7 @@ export function switchDevice(deviceId: string): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -507,7 +510,7 @@ export function rotateEpoch(): string | null {
     void save();
     return null;
   } catch (reason) {
-    return String(reason);
+    return errorText(reason);
   }
 }
 
@@ -519,7 +522,7 @@ function applySyncStatus(status: SyncStatus): void {
 
 /** The native module throws `Error: …`; the card shows just the message. */
 function syncError(reason: unknown): string {
-  return String(reason).replace(/^Error: /, "");
+  return errorText(reason);
 }
 
 /** Starts the LAN listener and shows an invitation for another device. */
@@ -828,7 +831,7 @@ async function save() {
     lastSaved = snapshot;
     await secureSet(SNAPSHOT_KEY, snapshot);
   } catch (reason) {
-    error.set(`The ledger could not be saved: ${reason}`);
+    error.set(t("state.error.save", { reason }));
   }
 }
 
@@ -836,7 +839,7 @@ async function save() {
 export function money(minor: number, scale: number, currency: string): string {
   if (amountsMasked()) return "••••";
   const amount = minor / 10 ** scale;
-  return new Intl.NumberFormat("zh-CN", {
+  return new Intl.NumberFormat(locale(), {
     style: "currency",
     currency,
     currencyDisplay: "narrowSymbol",
@@ -894,21 +897,22 @@ export function parseMinor(text: string, scale: number): number | null {
   return (match[1] === "-" ? -1 : 1) * minor;
 }
 
-const KINDS: Record<string, string> = {
-  cash: "现金",
-  bank: "银行",
-  credit: "信用卡",
-  loan: "贷款",
-  investment: "投资",
-  property: "房产",
-  vehicle: "车辆",
-  collectible: "收藏品",
-  receivable: "应收",
-  payable: "应付",
-  saving: "储蓄",
-  other: "其他",
+const KIND_KEYS: Record<string, string> = {
+  cash: "state.kind.cash",
+  bank: "state.kind.bank",
+  credit: "state.kind.credit",
+  loan: "state.kind.loan",
+  investment: "state.kind.investment",
+  property: "state.kind.property",
+  vehicle: "state.kind.vehicle",
+  collectible: "state.kind.collectible",
+  receivable: "state.kind.receivable",
+  payable: "state.kind.payable",
+  saving: "state.kind.saving",
+  other: "state.kind.other",
 };
 
 export function kindLabel(kind: string): string {
-  return KINDS[kind] ?? kind;
+  const key = KIND_KEYS[kind];
+  return key ? t(key) : kind;
 }

@@ -6,26 +6,26 @@ everyday spending, investment holdings and net worth together.
 
 ## What it does
 
-- **首页**: net worth, accounts, opening balances, sync/relay state, permissions
+- **Home**: net worth, accounts, opening balances, sync/relay state, permissions
   and a data-health card.
-- **记一笔 / 流水**: record expenses, income, transfers, trades and adjustments;
+- **Record / Activity**: record expenses, income, transfers, trades and adjustments;
   edit, link refunds/reimbursements, reverse mistakes, search, filter and batch
   edit/reverse without deleting history.
-- **分析**: spending, investment and net-worth dashboards, annual reports and
+- **Analytics**: spending, investment and net-worth dashboards, annual reports and
   share templates.
-- **计划**: recurring plans, installments, loans, saving plans, budgets and
+- **Plans**: recurring plans, installments, loans, saving plans, budgets and
   credit-card statements.
-- **导入**: Qianji JSON/CSV/XLSX, Alipay, WeChat and broker CSVs with preview,
+- **Import**: Qianji JSON/CSV/XLSX, Alipay, WeChat and broker CSVs with preview,
   mapping, opening-balance reconciliation and duplicate detection.
-- **安全与同步**: local identity and recovery code, signed commands,
+- **Security and sync**: local identity and recovery code, signed commands,
   Owner/Editor/Viewer ACLs, end-to-end encryption, LAN pairing and an optional
   relay; PIN/biometrics, amount masking, encrypted `.wealth` backup, four-level
   deletion and ownership transfer.
-- **外部录入**: Android accessibility capture with user confirmation, iOS
+- **External capture**: Android accessibility capture with user confirmation, iOS
   screenshot OCR through App Intents (optional BYOK cloud fallback), read-only
   Alpaca sync, widgets, reminders and deep links.
 
-The app is Chinese-first. Known limitations and the v1 release scope are in
+The app ships in Simplified Chinese and English; the language follows the system by default and can be changed on the Home screen. Known limitations and the v1 release scope are in
 [`docs/release-notes-1.0.0.md`](../docs/release-notes-1.0.0.md).
 
 ## Layout

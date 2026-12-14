@@ -1,0 +1,166 @@
+_version: 2
+
+reminders:
+  kind:
+    daily:
+      label:
+        en: Daily record
+        zh: 每日记账
+      note:
+        en: When nothing was logged today
+        zh: 当天还没有流水时提醒
+    plan:
+      label:
+        en: Plan confirmation
+        zh: 计划待确认
+      note:
+        en: When a plan awaiting confirmation is due
+        zh: 待确认的计划到期时提醒
+    card:
+      label:
+        en: Credit-card statement
+        zh: 信用卡账单
+      note:
+        en: 3 days before and on the due date
+        zh: 还款日 T-3 与当天
+    loan:
+      label:
+        en: Loan repayment
+        zh: 贷款还款
+      note:
+        en: 1 day before and on the due date
+        zh: 还款日 T-1 与当天
+    budget:
+      label:
+        en: Budget threshold
+        zh: 预算阈值
+      note:
+        en: "When 80% / 100% is crossed"
+        zh: "跨过 80% / 100% 时提醒"
+  status:
+    enabled:
+      en: Reminders are on
+      zh: 提醒已开启
+    permissionDenied:
+      en: Notification permission was denied; re-enable it in system settings
+      zh: 系统拒绝了通知权限；可在系统设置中重新开启
+    permissionUnavailable:
+      en: This platform can't show notifications
+      zh: 当前平台不能显示通知
+    testSent:
+      en: Test reminder sent
+      zh: 测试提醒已发送
+    disabled:
+      en: Reminders are off
+      zh: 提醒未开启
+    deferred:
+      en: "Do not disturb; reminder deferred until %{time}"
+      zh: "免打扰中；提醒顺延到 %{time}"
+    notShown:
+      en: The notification wasn't shown; check system notification permission
+      zh: 通知没有显示；检查系统通知权限
+    shownCount:
+      en: "Reminders shown: %{count}"
+      zh: "已提醒 %{count} 条"
+    noneDue:
+      en: No reminders are due
+      zh: 没有到期的提醒
+    skipDaily:
+      en: Daily record reminder skipped for today
+      zh: 今天不再提醒记账
+    muteBudget:
+      en: This budget is muted for the rest of this period
+      zh: 本周期不再提醒这个预算
+    snooze:
+      en: Reminder snoozed for 1 hour
+      zh: 1 小时后再提醒
+  test:
+    title:
+      en: Wealth test reminder
+      zh: Wealth 测试提醒
+    body:
+      en: Notifications work; amounts are hidden from reminders by default.
+      zh: 通知可以显示；金额默认不会出现在提醒里。
+  daily:
+    title:
+      en: No transactions logged today
+      zh: 今天还没有记账
+    body:
+      en: Take a minute to log today's spending; you can also choose to skip today from the reminder.
+      zh: 花一分钟记下今天的支出；也可以在提醒里选择今天跳过。
+    fallbackBody:
+      en: Log one, or skip today.
+      zh: 记一笔，或今天跳过。
+  plan:
+    title:
+      en: "%{name} needs confirmation"
+      zh: "%{name}待确认"
+    body:
+      en: The plan due %{date} is waiting for your confirmation.
+      zh: "%{date} 的这期计划在等你确认。"
+    bodyWithAmount:
+      en: The plan due %{date} is waiting for your confirmation (%{amount}).
+      zh: "%{date} 的这期计划在等你确认，%{amount}。"
+    fallbackTitle:
+      en: A plan needs confirmation
+      zh: 有一期计划待确认
+    fallbackBody:
+      en: Open Plans to confirm or skip it.
+      zh: 打开计划页确认入账或跳过。
+  card:
+    titleToday:
+      en: "%{name} is due today"
+      zh: "%{name}今天还款"
+    titleInDays:
+      en: "%{name} is due in 3 days"
+      zh: "%{name}还有 3 天还款"
+    body:
+      en: Due %{date}. Open the statement or record a repayment.
+      zh: "%{date} 到期。打开账单或记一笔还款。"
+    bodyWithAmount:
+      en: Due %{date}, with %{amount} remaining this statement. Open the statement or record a repayment.
+      zh: "%{date} 到期，本期剩余 %{amount}。打开账单或记一笔还款。"
+    fallbackTitle:
+      en: Credit-card repayment reminder
+      zh: 信用卡还款提醒
+    fallbackBody:
+      en: Open the statement to see this statement's amount due.
+      zh: 打开账单查看本期应还。
+  loan:
+    titleToday:
+      en: "%{name} is due today"
+      zh: "%{name}今天还款"
+    titleTomorrow:
+      en: "%{name} is due tomorrow"
+      zh: "%{name}明天还款"
+    body:
+      en: The repayment due %{date} is waiting for you.
+      zh: "%{date} 的还款在等你。"
+    bodyWithAmount:
+      en: The repayment due %{date} is waiting for you (%{amount} this period).
+      zh: "%{date} 的还款在等你，本期 %{amount}。"
+    fallbackTitle:
+      en: Loan repayment reminder
+      zh: 贷款还款提醒
+    fallbackBody:
+      en: Open Plans to see the next installment.
+      zh: 打开计划页查看下一期。
+  budget:
+    titleOver:
+      en: "%{name} is over budget"
+      zh: "%{name}已超预算"
+    titleNear:
+      en: "%{name} is nearing its limit"
+      zh: "%{name}接近上限"
+    body:
+      en: "%{name} is at %{percent} used; %{days} days left this period."
+      zh: "%{name}已用 %{percent}，本周期还剩 %{days} 天。"
+    bodyWithAmount:
+      en: "%{name}: %{actual} / %{total} used; %{days} days left this period."
+      zh: "%{name}%{actual} / %{total}，本周期还剩 %{days} 天。"
+    fallbackTitle:
+      en: Budget reminder
+      zh: 预算提醒
+    fallbackBody:
+      en: Open Budgets to see how it's tracking.
+      zh: 打开预算查看执行情况。

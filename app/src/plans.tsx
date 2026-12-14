@@ -5,6 +5,7 @@
 
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
 import { secureGet, secureSet } from "./security";
 import { Wealth } from "wealth-native";
 import type {
@@ -33,16 +34,16 @@ import { Button, Card, Chip, SectionLabel } from "./ui";
 type PlanKind = "expense" | "income" | "transfer";
 
 const FREQUENCIES: { id: string; label: string }[] = [
-  { id: "daily", label: "每天" },
-  { id: "weekly", label: "每周" },
-  { id: "monthly", label: "每月" },
-  { id: "yearly", label: "每年" },
+  { id: "daily", label: "plans.frequency.daily" },
+  { id: "weekly", label: "plans.frequency.weekly" },
+  { id: "monthly", label: "plans.frequency.monthly" },
+  { id: "yearly", label: "plans.frequency.yearly" },
 ];
 
 const KINDS: { id: PlanKind; label: string }[] = [
-  { id: "expense", label: "支出" },
-  { id: "income", label: "收入" },
-  { id: "transfer", label: "转账" },
+  { id: "expense", label: "plans.kind.expense" },
+  { id: "income", label: "plans.kind.income" },
+  { id: "transfer", label: "plans.kind.transfer" },
 ];
 
 const name = signal("");
@@ -101,12 +102,12 @@ const savingMessage = signal<string | null>(null);
 type GoalType = "retirement" | "education" | "wedding" | "home" | "car" | "custom";
 
 const GOAL_TYPES: { id: GoalType; label: string }[] = [
-  { id: "retirement", label: "退休" },
-  { id: "education", label: "教育" },
-  { id: "wedding", label: "婚礼" },
-  { id: "home", label: "购房" },
-  { id: "car", label: "购车" },
-  { id: "custom", label: "自定义" },
+  { id: "retirement", label: "plans.goalType.retirement" },
+  { id: "education", label: "plans.goalType.education" },
+  { id: "wedding", label: "plans.goalType.wedding" },
+  { id: "home", label: "plans.goalType.home" },
+  { id: "car", label: "plans.goalType.car" },
+  { id: "custom", label: "plans.goalType.custom" },
 ];
 
 const goalView = signal<"real" | "nominal">("real");
@@ -136,11 +137,11 @@ type FireStreamDraft = {
 };
 
 const FIRE_STREAM_TYPES: { id: string; label: string }[] = [
-  { id: "pension", label: "养老金" },
-  { id: "rental", label: "租金" },
-  { id: "part_time", label: "兼职" },
-  { id: "annuity", label: "年金" },
-  { id: "other", label: "其他" },
+  { id: "pension", label: "plans.fireStreamType.pension" },
+  { id: "rental", label: "plans.fireStreamType.rental" },
+  { id: "part_time", label: "plans.fireStreamType.partTime" },
+  { id: "annuity", label: "plans.fireStreamType.annuity" },
+  { id: "other", label: "plans.fireStreamType.other" },
 ];
 
 const fireView = signal<"real" | "nominal">("real");
@@ -200,8 +201,11 @@ export function focusPlansItem(kind: PlansFocus["kind"], id: string): void {
 }
 
 function frequencyLabel(plan: Plan): string {
-  const unit = FREQUENCIES.find((item) => item.id === plan.frequency)?.label ?? plan.frequency;
-  return plan.interval > 1 ? `每 ${plan.interval} 个周期（${unit}）` : unit;
+  const key = FREQUENCIES.find((item) => item.id === plan.frequency)?.label;
+  const unit = key ? t(key) : plan.frequency;
+  return plan.interval > 1
+    ? t("plans.frequency.everyInterval", { interval: plan.interval, unit })
+    : unit;
 }
 
 function accounts() {
@@ -243,15 +247,16 @@ function toggleGoalId(
 }
 
 function goalTypeLabel(type: string): string {
-  return GOAL_TYPES.find((item) => item.id === type)?.label ?? type;
+  const key = GOAL_TYPES.find((item) => item.id === type)?.label;
+  return key ? t(key) : type;
 }
 
 function goalStateLabel(state: string): string {
-  if (state === "on_track") return "按计划";
-  if (state === "at_risk") return "有风险";
-  if (state === "off_track") return "落后";
-  if (state === "completed") return "已完成";
-  if (state === "archived") return "已归档";
+  if (state === "on_track") return t("plans.goalState.onTrack");
+  if (state === "at_risk") return t("plans.goalState.atRisk");
+  if (state === "off_track") return t("plans.goalState.offTrack");
+  if (state === "completed") return t("plans.goalState.completed");
+  if (state === "archived") return t("plans.goalState.archived");
   return state;
 }
 
@@ -276,7 +281,8 @@ function fireSelectedGoal(): Goal | null {
 }
 
 function fireStreamTypeLabel(streamType: string): string {
-  return FIRE_STREAM_TYPES.find((item) => item.id === streamType)?.label ?? streamType;
+  const key = FIRE_STREAM_TYPES.find((item) => item.id === streamType)?.label;
+  return key ? t(key) : streamType;
 }
 
 function amountInput(minor: number, scale: number): string {
@@ -375,7 +381,7 @@ function runRiskWith(nonce: number) {
   riskMessage.set(null);
   const plan = firePlanForSelectedGoal();
   if (plan === null) {
-    riskMessage.set("先保存 FIRE 计划，再运行 Risk Lab");
+    riskMessage.set(t("plans.risk.needFirePlan"));
     return;
   }
   const request = riskRequestJson(plan, nonce);
@@ -385,7 +391,10 @@ function runRiskWith(nonce: number) {
     riskLoadedKey = key;
     riskReport.set(report);
     riskMessage.set(
-      `已完成 ${report.paths} 条路径，用时 ${report.elapsedMs}ms；结果只缓存在本机，不写账本`,
+      t("plans.risk.done", {
+        paths: report.paths,
+        elapsed: report.elapsedMs,
+      }),
     );
     void secureSet(key, JSON.stringify(report));
   } catch (reason) {
@@ -412,17 +421,17 @@ function addFireStream() {
     shown().baseScale;
   const amount = parseMinor(fireStreamAmount(), scale);
   if (amount === null || amount < 0) {
-    fireMessage.set("收入流年金额格式不正确");
+    fireMessage.set(t("plans.fire.error.streamAmount"));
     return;
   }
   const start = fireInteger(fireStreamStart(), -1);
   const end = fireStreamEnd().trim() === "" ? 0 : fireInteger(fireStreamEnd(), -1);
   if (start < 0 || start > 120) {
-    fireMessage.set("收入流起始年龄应在 0–120");
+    fireMessage.set(t("plans.fire.error.streamStartAge"));
     return;
   }
   if (end !== 0 && (end <= start || end > 120)) {
-    fireMessage.set("收入流结束年龄应晚于起始年龄且不超过 120");
+    fireMessage.set(t("plans.fire.error.streamEndAge"));
     return;
   }
   const name = fireStreamName().trim() || fireStreamTypeLabel(fireStreamType());
@@ -440,7 +449,7 @@ function addFireStream() {
   fireStreamName.set("");
   fireStreamAmount.set("");
   fireStreamEnd.set("");
-  fireMessage.set("收入流已加入，保存计划后生效");
+  fireMessage.set(t("plans.fire.info.streamAdded"));
 }
 
 function removeFireStream(id: string) {
@@ -451,11 +460,11 @@ function saveFirePlan() {
   fireMessage.set(null);
   const goal = fireSelectedGoal();
   if (!goal) {
-    fireMessage.set("先建一个退休目标，再配置 FIRE 计划");
+    fireMessage.set(t("plans.fire.error.needGoal"));
     return;
   }
   if (!canWrite()) {
-    fireMessage.set("当前角色是只读，不能保存 FIRE 计划");
+    fireMessage.set(t("plans.fire.error.readOnly"));
     return;
   }
   const scale =
@@ -464,14 +473,14 @@ function saveFirePlan() {
   const baseCurrency = shown().baseCurrency;
   const spending = parseMinor(fireSpending(), scale);
   if (spending === null || spending <= 0) {
-    fireMessage.set("退休年支出应大于 0");
+    fireMessage.set(t("plans.fire.error.spending"));
     return;
   }
   const currentSpendingText = fireCurrentSpending().trim();
   const currentSpending =
     currentSpendingText === "" ? 0 : parseMinor(currentSpendingText, scale);
   if (currentSpending === null || currentSpending < 0) {
-    fireMessage.set("当前年支出格式不正确");
+    fireMessage.set(t("plans.fire.error.currentSpending"));
     return;
   }
   const birthYear = fireInteger(fireBirthYear(), 0);
@@ -480,19 +489,19 @@ function saveFirePlan() {
   const lean = fireInteger(fireLean(), 0);
   const fat = fireInteger(fireFat(), 0);
   if (birthYear < 1900 || birthYear > 2100) {
-    fireMessage.set("出生年份应在 1900–2100");
+    fireMessage.set(t("plans.fire.error.birthYear"));
     return;
   }
   if (retirementAge < 30 || retirementAge > 100) {
-    fireMessage.set("退休年龄应在 30–100");
+    fireMessage.set(t("plans.fire.error.retirementAge"));
     return;
   }
   if (endAge <= retirementAge || endAge > 120) {
-    fireMessage.set("终点年龄应晚于退休年龄且不超过 120");
+    fireMessage.set(t("plans.fire.error.endAge"));
     return;
   }
   if (lean < 1 || fat < 100 || lean > fat) {
-    fireMessage.set("Lean/Fat 比例应满足 1 ≤ Lean ≤ Fat，且 Fat ≥ 100");
+    fireMessage.set(t("plans.fire.error.leanFat"));
     return;
   }
   const ok = apply(
@@ -532,10 +541,10 @@ function saveFirePlan() {
     }),
   );
   if (!ok) {
-    fireMessage.set("FIRE 计划保存失败：检查年龄、金额和比率");
+    fireMessage.set(t("plans.fire.error.save"));
     return;
   }
-  fireMessage.set(`FIRE 计划已保存（${baseCurrency}），输入均为今天购买力`);
+  fireMessage.set(t("plans.fire.saved", { currency: baseCurrency }));
 }
 
 function parseBps(text: string, fallback: number): number {
@@ -546,27 +555,27 @@ function parseBps(text: string, fallback: number): number {
 function createGoal() {
   goalMessage.set(null);
   if (!canWrite()) {
-    goalMessage.set("当前角色是只读，不能建目标");
+    goalMessage.set(t("plans.goal.error.readOnly"));
     return;
   }
   const name = goalName().trim();
   if (name === "") {
-    goalMessage.set("先给目标起个名字");
+    goalMessage.set(t("plans.goal.error.name"));
     return;
   }
   const target = parseMinor(goalTarget(), goalScale());
   if (target === null || target <= 0) {
-    goalMessage.set("目标金额应大于 0");
+    goalMessage.set(t("plans.goal.error.target"));
     return;
   }
   if (!validDate(goalTargetOn())) {
-    goalMessage.set("目标日期格式应为 YYYY-MM-DD");
+    goalMessage.set(t("plans.error.targetDateFormat"));
     return;
   }
   const monthlyText = goalMonthly().trim();
   const monthly = monthlyText === "" ? 0 : parseMinor(monthlyText, goalScale());
   if (monthly === null || monthly < 0) {
-    goalMessage.set("每月补充金额格式不正确");
+    goalMessage.set(t("plans.goal.error.monthly"));
     return;
   }
   const ok = apply(
@@ -595,7 +604,7 @@ function createGoal() {
     }),
   );
   if (!ok) {
-    goalMessage.set("目标保存失败");
+    goalMessage.set(t("plans.goal.error.save"));
     return;
   }
   goalName.set("");
@@ -604,7 +613,7 @@ function createGoal() {
   goalAccountIds.set([]);
   goalGroupIds.set([]);
   goalPlanIds.set([]);
-  goalMessage.set("目标已保存；进度只读取关联余额，不会产生事务");
+  goalMessage.set(t("plans.goal.saved"));
 }
 
 function setGoalState(goal: Goal, status: "active" | "completed" | "archived") {
@@ -624,7 +633,7 @@ function setGoalState(goal: Goal, status: "active" | "completed" | "archived") {
       },
     }),
   );
-  goalMessage.set(ok ? "目标状态已更新" : "目标状态更新失败");
+  goalMessage.set(ok ? t("plans.goal.stateUpdated") : t("plans.goal.stateUpdateFailed"));
 }
 
 function pad2(value: number): string {
@@ -643,7 +652,9 @@ function ratePercent(bps: number): string {
 }
 
 function loanMethodLabel(method: string): string {
-  return method === "equal_principal" ? "等额本金" : "等额本息";
+  return method === "equal_principal"
+    ? t("plans.loan.method.equalPrincipal")
+    : t("plans.loan.method.annuity");
 }
 
 function loanRateLabel(plan: Plan): string {
@@ -656,35 +667,47 @@ function nextLoanPayment(plan: Plan): string {
     plan.loanSchedule.find((payment) => payment.status !== "posted") ??
     plan.loanSchedule[plan.loanSchedule.length - 1];
   if (!row) return "";
-  return `下一期 ${row.scheduledOn} · 本息 ${money(row.paymentMinor, plan.scale, plan.currency)} · 本金 ${money(
-    row.principalMinor,
-    plan.scale,
-    plan.currency,
-  )} · 利息 ${money(row.interestMinor, plan.scale, plan.currency)} · 余额 ${money(
-    row.balanceMinor,
-    plan.scale,
-    plan.currency,
-  )} · 年利率 ${ratePercent(row.annualRateBps)}%`;
+  return t("plans.loan.nextPayment", {
+    date: row.scheduledOn,
+    payment: money(row.paymentMinor, plan.scale, plan.currency),
+    principal: money(row.principalMinor, plan.scale, plan.currency),
+    interest: money(row.interestMinor, plan.scale, plan.currency),
+    balance: money(row.balanceMinor, plan.scale, plan.currency),
+    rate: ratePercent(row.annualRateBps),
+  });
 }
 
 function savingProgress(plan: Plan): string {
   if (plan.targetMinor <= 0) {
-    return `已存 ${money(plan.savedMinor, plan.scale, plan.currency)}`;
+    return t("plans.saving.saved", {
+      saved: money(plan.savedMinor, plan.scale, plan.currency),
+    });
   }
   const percent = Math.floor((plan.savedMinor * 100) / plan.targetMinor);
-  return `已存 ${money(plan.savedMinor, plan.scale, plan.currency)} / 目标 ${money(
-    plan.targetMinor,
-    plan.scale,
-    plan.currency,
-  )}（${percent}%）${plan.goalId ? ` · 目标 ${plan.goalId}` : ""}`;
+  const values = {
+    saved: money(plan.savedMinor, plan.scale, plan.currency),
+    target: money(plan.targetMinor, plan.scale, plan.currency),
+    percent,
+  };
+  return plan.goalId
+    ? t("plans.saving.progressWithGoal", { ...values, goal: plan.goalId })
+    : t("plans.saving.progress", values);
 }
 
 function budgetStateLabel(state: string): string {
-  return state === "over" ? "超支" : state === "warning" ? "接近上限" : "正常";
+  return state === "over"
+    ? t("plans.budget.state.over")
+    : state === "warning"
+      ? t("plans.budget.state.warning")
+      : t("plans.budget.state.ok");
 }
 
 function budgetScopeLabel(scope: string): string {
-  return scope === "category" ? "分类" : scope === "group" ? "分组" : "总额";
+  return scope === "category"
+    ? t("plans.budget.scope.category")
+    : scope === "group"
+      ? t("plans.budget.scope.group")
+      : t("plans.budget.scope.total");
 }
 
 function installmentCategory() {
@@ -697,45 +720,45 @@ function installmentCategory() {
 function createInstallment() {
   installMessage.set(null);
   if (!canWrite()) {
-    installMessage.set("当前角色是只读，不能建分期");
+    installMessage.set(t("plans.installment.error.readOnly"));
     return;
   }
   const card = cards().find((account) => account.id === installCardId()) ?? cards()[0];
   if (!card) {
-    installMessage.set("先建一张信用卡");
+    installMessage.set(t("plans.installment.error.card"));
     return;
   }
   const from = fundingAccounts().find((account) => account.id === installFromId()) ?? fundingAccounts()[0];
   if (!from) {
-    installMessage.set("先建一个付款账户");
+    installMessage.set(t("plans.installment.error.from"));
     return;
   }
   const principal = parseMinor(installPrincipal(), card.primaryScale);
   if (principal === null || principal <= 0) {
-    installMessage.set("本金应大于 0");
+    installMessage.set(t("plans.error.principalPositive"));
     return;
   }
   const periods = Number.parseInt(installPeriods(), 10);
   if (!Number.isInteger(periods) || periods < 1 || periods > 120) {
-    installMessage.set("期数应在 1 到 120 之间");
+    installMessage.set(t("plans.installment.error.periods"));
     return;
   }
   const fee = installFee().trim() === "" ? 0 : parseMinor(installFee(), card.primaryScale);
   if (fee === null || fee < 0) {
-    installMessage.set("手续费格式不正确");
+    installMessage.set(t("plans.installment.error.fee"));
     return;
   }
   if (!validDate(installStartOn())) {
-    installMessage.set("首期日期格式应为 YYYY-MM-DD");
+    installMessage.set(t("plans.error.firstPeriodDate"));
     return;
   }
   if (installKind() === "merchant" && !validDate(installPurchaseOn())) {
-    installMessage.set("消费日期格式应为 YYYY-MM-DD");
+    installMessage.set(t("plans.installment.error.purchaseDate"));
     return;
   }
   const category = installKind() === "merchant" ? installmentCategory() : undefined;
   if (installKind() === "merchant" && !category) {
-    installMessage.set("还没有支出分类");
+    installMessage.set(t("plans.error.noExpenseCategories"));
     return;
   }
   const ok = apply(
@@ -747,7 +770,11 @@ function createInstallment() {
       issued_at: new Date().toISOString(),
       payload: {
         type: "create_installment",
-        name: installName().trim() || (installKind() === "merchant" ? "商户分期" : "账单分期"),
+        name:
+          installName().trim() ||
+          (installKind() === "merchant"
+            ? t("plans.installment.kind.merchant")
+            : t("plans.installment.kind.bill")),
         installment_kind: installKind(),
         account_id: card.id,
         from_account_id: from.id,
@@ -764,55 +791,55 @@ function createInstallment() {
     }),
   );
   if (!ok) {
-    installMessage.set("分期保存失败，请检查信用卡、账户和分类");
+    installMessage.set(t("plans.installment.error.save"));
     return;
   }
   installName.set("");
   installPrincipal.set("");
   installFee.set("0");
-  installMessage.set(catchUpPlans() ?? "分期已创建");
+  installMessage.set(catchUpPlans() ?? t("plans.installment.created"));
 }
 
 function createLoan() {
   loanMessage.set(null);
   if (!canWrite()) {
-    loanMessage.set("当前角色是只读，不能建贷款");
+    loanMessage.set(t("plans.loan.error.readOnly"));
     return;
   }
   const loan = loanAccounts().find((account) => account.id === loanAccountId()) ?? loanAccounts()[0];
   if (!loan) {
-    loanMessage.set("先建一个贷款账户");
+    loanMessage.set(t("plans.loan.error.account"));
     return;
   }
   const from = fundingAccounts().find((account) => account.id === loanFromId()) ?? fundingAccounts()[0];
   if (!from) {
-    loanMessage.set("先建一个还款账户");
+    loanMessage.set(t("plans.loan.error.from"));
     return;
   }
   const principal = parseMinor(loanPrincipal(), loan.primaryScale);
   if (principal === null || principal <= 0) {
-    loanMessage.set("本金应大于 0");
+    loanMessage.set(t("plans.error.principalPositive"));
     return;
   }
   const percent = Number.parseFloat(loanRate());
   if (!Number.isFinite(percent) || percent < 0 || percent > 1000) {
-    loanMessage.set("年利率应在 0 到 1000 之间");
+    loanMessage.set(t("plans.error.rateRange"));
     return;
   }
   const periods = Number.parseInt(loanPeriods(), 10);
   if (!Number.isInteger(periods) || periods < 1 || periods > 600) {
-    loanMessage.set("期数应在 1 到 600 之间");
+    loanMessage.set(t("plans.loan.error.periods"));
     return;
   }
   if (!validDate(loanStart())) {
-    loanMessage.set("首期日期格式应为 YYYY-MM-DD");
+    loanMessage.set(t("plans.error.firstPeriodDate"));
     return;
   }
   const category =
     shown().categories.find((item) => item.id === loanCategoryId() && item.kind === "expense") ??
     shown().categories.find((item) => item.kind === "expense");
   if (!category) {
-    loanMessage.set("还没有支出分类");
+    loanMessage.set(t("plans.error.noExpenseCategories"));
     return;
   }
   const ok = apply(
@@ -824,7 +851,7 @@ function createLoan() {
       issued_at: new Date().toISOString(),
       payload: {
         type: "create_loan",
-        name: loanName().trim() || "贷款",
+        name: loanName().trim() || t("plans.loan.defaultName"),
         account_id: loan.id,
         from_account_id: from.id,
         category_id: category.id,
@@ -839,23 +866,23 @@ function createLoan() {
     }),
   );
   if (!ok) {
-    loanMessage.set("贷款保存失败，请检查账户、分类和日期");
+    loanMessage.set(t("plans.loan.error.save"));
     return;
   }
   loanName.set("");
   loanPrincipal.set("");
-  loanMessage.set(catchUpPlans() ?? "贷款已创建");
+  loanMessage.set(catchUpPlans() ?? t("plans.loan.created"));
 }
 
 function reviseLoan(plan: Plan) {
   const percent = Number.parseFloat(reviseRate());
   const fromPeriod = Number.parseInt(reviseFrom(), 10);
   if (!Number.isFinite(percent) || percent < 0 || percent > 1000) {
-    loanMessage.set("年利率应在 0 到 1000 之间");
+    loanMessage.set(t("plans.error.rateRange"));
     return;
   }
   if (!Number.isInteger(fromPeriod) || fromPeriod < 1 || fromPeriod > plan.periods) {
-    loanMessage.set(`利率修订期应在 1 到 ${plan.periods} 之间`);
+    loanMessage.set(t("plans.loan.error.revisePeriod", { periods: plan.periods }));
     return;
   }
   const ok = apply(
@@ -873,12 +900,12 @@ function reviseLoan(plan: Plan) {
       },
     }),
   );
-  loanMessage.set(ok ? "利率已修订" : "利率修订失败");
+  loanMessage.set(ok ? t("plans.loan.rateRevised") : t("plans.loan.rateReviseFailed"));
 }
 
 function settleLoan(plan: Plan) {
   if (!validDate(settleOn())) {
-    loanMessage.set("结清日期格式应为 YYYY-MM-DD");
+    loanMessage.set(t("plans.loan.error.settleDate"));
     return;
   }
   const ok = apply(
@@ -895,46 +922,46 @@ function settleLoan(plan: Plan) {
       },
     }),
   );
-  loanMessage.set(ok ? "贷款已提前结清" : "提前结清失败");
+  loanMessage.set(ok ? t("plans.loan.settled") : t("plans.loan.settleFailed"));
 }
 
 function createSaving() {
   savingMessage.set(null);
   if (!canWrite()) {
-    savingMessage.set("当前角色是只读，不能建存钱计划");
+    savingMessage.set(t("plans.saving.error.readOnly"));
     return;
   }
   const saving = savingAccounts().find((account) => account.id === savingAccountId()) ?? savingAccounts()[0];
   if (!saving) {
-    savingMessage.set("先建一个储蓄账户");
+    savingMessage.set(t("plans.saving.error.account"));
     return;
   }
   const from = fundingAccounts().find((account) => account.id === savingFromId()) ?? fundingAccounts()[0];
   if (!from) {
-    savingMessage.set("先建一个转出账户");
+    savingMessage.set(t("plans.saving.error.from"));
     return;
   }
   const amount = parseMinor(savingAmount(), saving.primaryScale);
   if (amount === null || amount <= 0) {
-    savingMessage.set("每期金额应大于 0");
+    savingMessage.set(t("plans.saving.error.amount"));
     return;
   }
   if (!validDate(savingStart()) || (savingEnd().trim() !== "" && !validDate(savingEnd()))) {
-    savingMessage.set("日期格式应为 YYYY-MM-DD");
+    savingMessage.set(t("plans.error.dateFormat"));
     return;
   }
   if (savingTargetOn().trim() !== "" && !validDate(savingTargetOn())) {
-    savingMessage.set("目标日期格式应为 YYYY-MM-DD");
+    savingMessage.set(t("plans.error.targetDateFormat"));
     return;
   }
   const every = Number.parseInt(savingInterval(), 10);
   if (!Number.isInteger(every) || every < 1) {
-    savingMessage.set("间隔应是正整数");
+    savingMessage.set(t("plans.error.intervalPositive"));
     return;
   }
   const target = savingTarget().trim() === "" ? 0 : parseMinor(savingTarget(), saving.primaryScale);
   if (target === null || target < 0) {
-    savingMessage.set("目标金额格式不正确");
+    savingMessage.set(t("plans.saving.error.targetAmount"));
     return;
   }
   const ok = apply(
@@ -946,7 +973,7 @@ function createSaving() {
       issued_at: new Date().toISOString(),
       payload: {
         type: "create_saving_plan",
-        name: savingName().trim() || "存钱计划",
+        name: savingName().trim() || t("plans.saving.defaultName"),
         from_account_id: from.id,
         saving_account_id: saving.id,
         amount_minor: amount,
@@ -963,26 +990,26 @@ function createSaving() {
     }),
   );
   if (!ok) {
-    savingMessage.set("存钱计划保存失败，请检查账户和日期");
+    savingMessage.set(t("plans.saving.error.save"));
     return;
   }
   savingName.set("");
   savingAmount.set("");
-  savingMessage.set(catchUpPlans() ?? "存钱计划已创建");
+  savingMessage.set(catchUpPlans() ?? t("plans.saving.created"));
 }
 
 function addBudgetTarget() {
   const amount = parseMinor(budgetAmount(), shown().baseScale);
   if (amount === null || amount <= 0) {
-    budgetMessage.set("目标金额应大于 0");
+    budgetMessage.set(t("plans.budget.error.targetPositive"));
     return;
   }
   if (budgetScope() === "category" && !budgetTargetId()) {
-    budgetMessage.set("先选一个分类");
+    budgetMessage.set(t("plans.budget.error.chooseCategory"));
     return;
   }
   if (budgetScope() === "group" && !budgetTargetId()) {
-    budgetMessage.set("先选一个分组");
+    budgetMessage.set(t("plans.budget.error.chooseGroup"));
     return;
   }
   const targetId = budgetScope() === "total" ? "" : budgetTargetId();
@@ -990,7 +1017,7 @@ function addBudgetTarget() {
     (item) => item.scope === budgetScope() && item.targetId === targetId,
   );
   if (exists) {
-    budgetMessage.set("这个目标已经添加");
+    budgetMessage.set(t("plans.budget.error.duplicateTarget"));
     return;
   }
   budgetTargets.set([
@@ -1008,12 +1035,12 @@ function removeBudgetTarget(index: number) {
 function createBudget() {
   budgetMessage.set(null);
   if (!canWrite()) {
-    budgetMessage.set("当前角色是只读，不能建预算");
+    budgetMessage.set(t("plans.budget.error.readOnly"));
     return;
   }
   const targets = budgetTargets();
   if (targets.length === 0) {
-    budgetMessage.set("先添加至少一个预算目标");
+    budgetMessage.set(t("plans.budget.error.noTargets"));
     return;
   }
   const alerts = budgetAlerts()
@@ -1021,7 +1048,7 @@ function createBudget() {
     .filter((item) => item !== "")
     .map((item) => Number.parseInt(item, 10));
   if (alerts.some((item) => !Number.isInteger(item) || item < 1 || item > 100)) {
-    budgetMessage.set("提醒阈值应是 1 到 100 的百分比");
+    budgetMessage.set(t("plans.budget.error.alerts"));
     return;
   }
   const ok = apply(
@@ -1033,7 +1060,7 @@ function createBudget() {
       issued_at: new Date().toISOString(),
       payload: {
         type: "create_budget",
-        name: budgetName().trim() || "预算",
+        name: budgetName().trim() || t("plans.budget.defaultName"),
         period: budgetPeriod(),
         period_key: budgetKey().trim(),
         rollover: budgetRollover(),
@@ -1047,37 +1074,37 @@ function createBudget() {
     }),
   );
   if (!ok) {
-    budgetMessage.set("预算保存失败，请检查周期、目标和金额");
+    budgetMessage.set(t("plans.budget.error.save"));
     return;
   }
   budgetName.set("");
   budgetTargets.set([]);
-  budgetMessage.set("预算已保存");
+  budgetMessage.set(t("plans.budget.saved"));
 }
 
 function createPlan() {
   message.set(null);
   if (!canWrite()) {
-    message.set("当前角色是只读，不能建计划");
+    message.set(t("plans.plan.error.readOnly"));
     return;
   }
   const from = accounts().find((account) => account.id === accountId()) ?? accounts()[0];
   if (!from) {
-    message.set("先建一个账户");
+    message.set(t("plans.plan.error.account"));
     return;
   }
   const minor = parseMinor(amount(), from.primaryScale);
   if (minor === null || minor <= 0) {
-    message.set("金额应大于 0");
+    message.set(t("plans.plan.error.amount"));
     return;
   }
   if (!validDate(startOn()) || (endOn().trim() !== "" && !validDate(endOn()))) {
-    message.set("日期格式应为 YYYY-MM-DD");
+    message.set(t("plans.error.dateFormat"));
     return;
   }
   const every = Number.parseInt(interval(), 10);
   if (!Number.isInteger(every) || every < 1) {
-    message.set("间隔应是正整数");
+    message.set(t("plans.error.intervalPositive"));
     return;
   }
   const category =
@@ -1086,12 +1113,12 @@ function createPlan() {
       : (shown().categories.find((item) => item.id === categoryId() && item.kind === kind()) ??
         shown().categories.find((item) => item.kind === kind()));
   if (kind() !== "transfer" && !category) {
-    message.set("这个方向还没有分类");
+    message.set(t("plans.plan.error.category"));
     return;
   }
   const to = kind() === "transfer" ? accounts().find((account) => account.id === toAccountId()) : undefined;
   if (kind() === "transfer" && (!to || to.id === from.id)) {
-    message.set("转账计划需要另一个转入账户");
+    message.set(t("plans.plan.error.toAccount"));
     return;
   }
   const ok = apply(
@@ -1103,7 +1130,7 @@ function createPlan() {
       issued_at: new Date().toISOString(),
       payload: {
         type: "create_plan",
-        name: name().trim() || "周期记账",
+        name: name().trim() || t("plans.plan.defaultName"),
         kind: kind(),
         account_id: from.id,
         to_account_id: to?.id ?? "",
@@ -1120,13 +1147,13 @@ function createPlan() {
     }),
   );
   if (!ok) {
-    message.set("计划保存失败，请检查账户、分类与日期");
+    message.set(t("plans.plan.error.save"));
     return;
   }
   name.set("");
   amount.set("");
   const failure = catchUpPlans();
-  message.set(failure ?? "计划已保存");
+  message.set(failure ?? t("plans.plan.saved"));
 }
 
 function setPaused(plan: Plan, paused: boolean, catchUp: boolean) {
@@ -1147,15 +1174,18 @@ function setPaused(plan: Plan, paused: boolean, catchUp: boolean) {
     }),
   );
   if (!ok) {
-    message.set("操作失败");
+    message.set(t("plans.plan.error.operation"));
     return;
   }
-  message.set(catchUpPlans() ?? (paused ? "计划已暂停" : "计划已恢复"));
+  message.set(catchUpPlans() ?? (paused ? t("plans.plan.paused") : t("plans.plan.resumed")));
 }
 
 function resolve(items: { planId: string; scheduledOn: string }[], action: "post" | "skip") {
   if (items.length === 0) return;
-  message.set(resolvePlans(items, action) ?? (action === "post" ? "已记账" : "已跳过"));
+  message.set(
+    resolvePlans(items, action) ??
+      (action === "post" ? t("plans.plan.postedAction") : t("plans.plan.skippedAction")),
+  );
 }
 
 function allReview() {
@@ -1169,35 +1199,35 @@ function InstallmentForm() {
   const categories = () => shown().categories.filter((item) => item.kind === "expense");
   return (
     <Card testID="install-form" class="gap-3">
-      <SectionLabel>新建分期</SectionLabel>
+      <SectionLabel>{t("plans.installment.title")}</SectionLabel>
       <Text class="text-xs text-muted-foreground">
-        商户分期会立即生成信用卡消费；账单分期只生成每期还款，不会重复计本金。创建后自动补记已到期的期次。
+        {t("plans.installment.hint")}
       </Text>
       <Input
         testID="install-name"
         value={installName()}
-        placeholder="名称，如空调分期"
+        placeholder={t("plans.installment.namePlaceholder")}
         onChange={(event) => installName.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="商户分期"
+          label={t("plans.installment.kind.merchant")}
           selected={installKind() === "merchant"}
           testID="install-kind-merchant"
           onPress={() => installKind.set("merchant")}
         />
         <Chip
-          label="账单分期"
+          label={t("plans.installment.kind.bill")}
           selected={installKind() === "bill"}
           testID="install-kind-bill"
           onPress={() => installKind.set("bill")}
         />
       </View>
-      <Text class="text-xs text-muted-foreground">信用卡</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.installment.label.card")}</Text>
       <If
         when={cards().length > 0}
-        else={<Text class="text-xs text-down">先在首页建一张信用卡</Text>}
+        else={<Text class="text-xs text-down">{t("plans.installment.empty.card")}</Text>}
       >
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={cards()} key={(account) => account.id}>
@@ -1212,7 +1242,7 @@ function InstallmentForm() {
           </Each>
         </View>
       </If>
-      <Text class="text-xs text-muted-foreground">每期从哪个账户还款</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.installment.label.repayFrom")}</Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={fundingAccounts()} key={(account) => account.id}>
           {(account) => (
@@ -1226,7 +1256,7 @@ function InstallmentForm() {
         </Each>
       </View>
       <If when={installKind() === "merchant"}>
-        <Text class="text-xs text-muted-foreground">消费分类</Text>
+        <Text class="text-xs text-muted-foreground">{t("plans.installment.label.purchaseCategory")}</Text>
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={categories()} key={(category) => category.id}>
             {(category) => (
@@ -1242,7 +1272,7 @@ function InstallmentForm() {
         <Input
           testID="install-purchase"
           value={installPurchaseOn()}
-          placeholder="消费日期 YYYY-MM-DD"
+          placeholder={t("plans.installment.purchasePlaceholder")}
           onChange={(event) => installPurchaseOn.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
@@ -1251,7 +1281,7 @@ function InstallmentForm() {
         <Input
           testID="install-principal"
           value={installPrincipal()}
-          placeholder="本金总额"
+          placeholder={t("plans.placeholder.principal")}
           keyboardType="decimal-pad"
           onChange={(event) => installPrincipal.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1259,7 +1289,7 @@ function InstallmentForm() {
         <Input
           testID="install-periods"
           value={installPeriods()}
-          placeholder="期数"
+          placeholder={t("plans.placeholder.periods")}
           keyboardType="number-pad"
           onChange={(event) => installPeriods.set(event.value)}
           class="w-16 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1267,7 +1297,7 @@ function InstallmentForm() {
         <Input
           testID="install-fee"
           value={installFee()}
-          placeholder="手续费"
+          placeholder={t("plans.installment.feePlaceholder")}
           keyboardType="decimal-pad"
           onChange={(event) => installFee.set(event.value)}
           class="w-24 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1275,13 +1305,13 @@ function InstallmentForm() {
       </View>
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="手续费分摊"
+          label={t("plans.installment.feeMode.spread")}
           selected={installFeeMode() === "spread"}
           testID="install-fee-spread"
           onPress={() => installFeeMode.set("spread")}
         />
         <Chip
-          label="手续费首期"
+          label={t("plans.installment.feeMode.first")}
           selected={installFeeMode() === "first"}
           testID="install-fee-first"
           onPress={() => installFeeMode.set("first")}
@@ -1290,12 +1320,12 @@ function InstallmentForm() {
       <Input
         testID="install-start"
         value={installStartOn()}
-        placeholder="首期日期 YYYY-MM-DD"
+        placeholder={t("plans.placeholder.startDate")}
         onChange={(event) => installStartOn.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
       <Button
-        label="保存分期"
+        label={t("plans.installment.save")}
         testID="install-save"
         disabled={!canWrite() || cards().length === 0}
         onPress={createInstallment}
@@ -1313,21 +1343,21 @@ function LoanForm() {
   const categories = () => shown().categories.filter((item) => item.kind === "expense");
   return (
     <Card testID="loan-form" class="gap-3">
-      <SectionLabel>新建贷款</SectionLabel>
+      <SectionLabel>{t("plans.loan.title")}</SectionLabel>
       <Text class="text-xs text-muted-foreground">
-        每期把本金从还款账户转到贷款账户，并把利息记成支出。利率修订只影响未来期；提前结清会还清剩余本金。
+        {t("plans.loan.hint")}
       </Text>
       <Input
         testID="loan-name"
         value={loanName()}
-        placeholder="名称，如房贷"
+        placeholder={t("plans.loan.namePlaceholder")}
         onChange={(event) => loanName.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
-      <Text class="text-xs text-muted-foreground">贷款账户</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.loan.label.account")}</Text>
       <If
         when={loanAccounts().length > 0}
-        else={<Text class="text-xs text-down">先在首页建一个贷款账户</Text>}
+        else={<Text class="text-xs text-down">{t("plans.loan.empty.account")}</Text>}
       >
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={loanAccounts()} key={(account) => account.id}>
@@ -1342,7 +1372,7 @@ function LoanForm() {
           </Each>
         </View>
       </If>
-      <Text class="text-xs text-muted-foreground">每期从哪个账户还款</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.installment.label.repayFrom")}</Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={fundingAccounts()} key={(account) => account.id}>
           {(account) => (
@@ -1355,7 +1385,7 @@ function LoanForm() {
           )}
         </Each>
       </View>
-      <Text class="text-xs text-muted-foreground">利息分类</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.loan.label.interestCategory")}</Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={categories()} key={(category) => category.id}>
           {(category) => (
@@ -1372,7 +1402,7 @@ function LoanForm() {
         <Input
           testID="loan-principal"
           value={loanPrincipal()}
-          placeholder="本金总额"
+          placeholder={t("plans.placeholder.principal")}
           keyboardType="decimal-pad"
           onChange={(event) => loanPrincipal.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1380,7 +1410,7 @@ function LoanForm() {
         <Input
           testID="loan-rate"
           value={loanRate()}
-          placeholder="年利率 %"
+          placeholder={t("plans.loan.ratePlaceholder")}
           keyboardType="decimal-pad"
           onChange={(event) => loanRate.set(event.value)}
           class="w-24 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1388,7 +1418,7 @@ function LoanForm() {
         <Input
           testID="loan-periods"
           value={loanPeriods()}
-          placeholder="期数"
+          placeholder={t("plans.placeholder.periods")}
           keyboardType="number-pad"
           onChange={(event) => loanPeriods.set(event.value)}
           class="w-16 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1396,13 +1426,13 @@ function LoanForm() {
       </View>
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="等额本息"
+          label={t("plans.loan.method.annuity")}
           selected={loanMethod() === "annuity"}
           testID="loan-method-annuity"
           onPress={() => loanMethod.set("annuity")}
         />
         <Chip
-          label="等额本金"
+          label={t("plans.loan.method.equalPrincipal")}
           selected={loanMethod() === "equal_principal"}
           testID="loan-method-equal"
           onPress={() => loanMethod.set("equal_principal")}
@@ -1411,12 +1441,12 @@ function LoanForm() {
       <Input
         testID="loan-start"
         value={loanStart()}
-        placeholder="首期日期 YYYY-MM-DD"
+        placeholder={t("plans.placeholder.startDate")}
         onChange={(event) => loanStart.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
       <Button
-        label="保存贷款"
+        label={t("plans.loan.save")}
         testID="loan-save"
         disabled={!canWrite() || loanAccounts().length === 0}
         onPress={createLoan}
@@ -1433,21 +1463,21 @@ function LoanForm() {
 function SavingForm() {
   return (
     <Card testID="saving-form" class="gap-3">
-      <SectionLabel>新建存钱计划</SectionLabel>
+      <SectionLabel>{t("plans.saving.title")}</SectionLabel>
       <Text class="text-xs text-muted-foreground">
-        存钱计划把资金从日常账户转入储蓄账户，净资产不变；进度始终来自储蓄账户余额。
+        {t("plans.saving.hint")}
       </Text>
       <Input
         testID="saving-name"
         value={savingName()}
-        placeholder="名称，如应急金"
+        placeholder={t("plans.saving.namePlaceholder")}
         onChange={(event) => savingName.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
-      <Text class="text-xs text-muted-foreground">储蓄账户</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.saving.label.account")}</Text>
       <If
         when={savingAccounts().length > 0}
-        else={<Text class="text-xs text-down">先在首页建一个储蓄账户</Text>}
+        else={<Text class="text-xs text-down">{t("plans.saving.empty.account")}</Text>}
       >
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={savingAccounts()} key={(account) => account.id}>
@@ -1462,7 +1492,7 @@ function SavingForm() {
           </Each>
         </View>
       </If>
-      <Text class="text-xs text-muted-foreground">从哪个账户转入</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.saving.label.from")}</Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={fundingAccounts()} key={(account) => account.id}>
           {(account) => (
@@ -1479,7 +1509,7 @@ function SavingForm() {
         <Input
           testID="saving-amount"
           value={savingAmount()}
-          placeholder="每期金额"
+          placeholder={t("plans.saving.amountPlaceholder")}
           keyboardType="decimal-pad"
           onChange={(event) => savingAmount.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1487,7 +1517,7 @@ function SavingForm() {
         <Input
           testID="saving-target"
           value={savingTarget()}
-          placeholder="目标金额"
+          placeholder={t("plans.placeholder.targetAmount")}
           keyboardType="decimal-pad"
           onChange={(event) => savingTarget.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1497,7 +1527,7 @@ function SavingForm() {
         <Each of={FREQUENCIES} key={(item) => item.id}>
           {(item) => (
             <Chip
-              label={item().label}
+              label={t(item().label)}
               selected={savingFrequency() === item().id}
               testID={`saving-frequency-${item().id}`}
               onPress={() => savingFrequency.set(item().id)}
@@ -1507,7 +1537,7 @@ function SavingForm() {
         <Input
           testID="saving-interval"
           value={savingInterval()}
-          placeholder="间隔"
+          placeholder={t("plans.placeholder.interval")}
           keyboardType="number-pad"
           onChange={(event) => savingInterval.set(event.value)}
           class="w-16 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1517,14 +1547,14 @@ function SavingForm() {
         <Input
           testID="saving-start"
           value={savingStart()}
-          placeholder="开始日 YYYY-MM-DD"
+          placeholder={t("plans.placeholder.startOn")}
           onChange={(event) => savingStart.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
         <Input
           testID="saving-end"
           value={savingEnd()}
-          placeholder="结束日（可空）"
+          placeholder={t("plans.placeholder.endOn")}
           onChange={(event) => savingEnd.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
@@ -1533,20 +1563,20 @@ function SavingForm() {
         <Input
           testID="saving-target-on"
           value={savingTargetOn()}
-          placeholder="目标日期（可空）"
+          placeholder={t("plans.saving.targetOnPlaceholder")}
           onChange={(event) => savingTargetOn.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
         <Input
           testID="saving-goal"
           value={savingGoal()}
-          placeholder="关联目标 ID（可空）"
+          placeholder={t("plans.saving.goalIdPlaceholder")}
           onChange={(event) => savingGoal.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
       </View>
       <Button
-        label="保存存钱计划"
+        label={t("plans.saving.save")}
         testID="saving-save"
         disabled={!canWrite() || savingAccounts().length === 0}
         onPress={createSaving}
@@ -1565,20 +1595,20 @@ function BudgetForm() {
   const groups = () => shown().groups;
   return (
     <Card testID="budget-form" class="gap-3">
-      <SectionLabel>新建预算</SectionLabel>
+      <SectionLabel>{t("plans.budget.title")}</SectionLabel>
       <Text class="text-xs text-muted-foreground">
-        预算按发生日从分类分录派生；退款会冲减当期。结转把上期未用额度带到同目标的下期。
+        {t("plans.budget.hint")}
       </Text>
       <Input
         testID="budget-name"
         value={budgetName()}
-        placeholder="名称，如十二月预算"
+        placeholder={t("plans.budget.namePlaceholder")}
         onChange={(event) => budgetName.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="按月"
+          label={t("plans.budget.period.month")}
           selected={budgetPeriod() === "month"}
           testID="budget-period-month"
           onPress={() => {
@@ -1587,7 +1617,7 @@ function BudgetForm() {
           }}
         />
         <Chip
-          label="按季"
+          label={t("plans.budget.period.quarter")}
           selected={budgetPeriod() === "quarter"}
           testID="budget-period-quarter"
           onPress={() => {
@@ -1596,7 +1626,7 @@ function BudgetForm() {
           }}
         />
         <Chip
-          label="按年"
+          label={t("plans.budget.period.year")}
           selected={budgetPeriod() === "year"}
           testID="budget-period-year"
           onPress={() => {
@@ -1614,7 +1644,7 @@ function BudgetForm() {
       </View>
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="结转上期余额"
+          label={t("plans.budget.rollover")}
           selected={budgetRollover()}
           testID="budget-rollover"
           onPress={() => budgetRollover.set(!budgetRollover())}
@@ -1622,26 +1652,26 @@ function BudgetForm() {
         <Input
           testID="budget-alerts"
           value={budgetAlerts()}
-          placeholder="提醒阈值 %，如 80,100"
+          placeholder={t("plans.budget.alertsPlaceholder")}
           onChange={(event) => budgetAlerts.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
       </View>
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="总额"
+          label={t("plans.budget.scope.total")}
           selected={budgetScope() === "total"}
           testID="budget-scope-total"
           onPress={() => budgetScope.set("total")}
         />
         <Chip
-          label="分类"
+          label={t("plans.budget.scope.category")}
           selected={budgetScope() === "category"}
           testID="budget-scope-category"
           onPress={() => budgetScope.set("category")}
         />
         <Chip
-          label="分组"
+          label={t("plans.budget.scope.group")}
           selected={budgetScope() === "group"}
           testID="budget-scope-group"
           onPress={() => budgetScope.set("group")}
@@ -1679,23 +1709,30 @@ function BudgetForm() {
         <Input
           testID="budget-amount"
           value={budgetAmount()}
-          placeholder="目标金额"
+          placeholder={t("plans.placeholder.targetAmount")}
           keyboardType="decimal-pad"
           onChange={(event) => budgetAmount.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
-        <Button label="添加目标" variant="ghost" testID="budget-add-target" onPress={addBudgetTarget} />
+        <Button label={t("plans.budget.addTarget")} variant="ghost" testID="budget-add-target" onPress={addBudgetTarget} />
       </View>
       <Each of={budgetTargets()} key={(item) => `${item.scope}:${item.targetId}`}>
         {(item, index) => (
           <View class="flex-row items-center justify-between gap-2 border-b border-border py-1.5 last:border-b-0">
             <Text class="text-sm text-foreground">
-              {`${budgetScopeLabel(item().scope)} · ${
-                item().targetId === "" ? "全部支出" : item().targetId
-              } · ${money(item().amountMinor, shown().baseScale, shown().baseCurrency)}`}
+              {t("plans.budget.targetLine", {
+                scope: budgetScopeLabel(item().scope),
+                target:
+                  item().targetId === "" ? t("plans.budget.allExpenses") : item().targetId,
+                amount: money(
+                  item().amountMinor,
+                  shown().baseScale,
+                  shown().baseCurrency,
+                ),
+              })}
             </Text>
             <Button
-              label="移除"
+              label={t("plans.remove")}
               variant="quiet"
               testID={`budget-remove-${item().scope}-${item().targetId || "total"}`}
               onPress={() => removeBudgetTarget(index())}
@@ -1703,7 +1740,7 @@ function BudgetForm() {
           </View>
         )}
       </Each>
-      <Button label="保存预算" testID="budget-save" disabled={!canWrite()} onPress={createBudget} />
+      <Button label={t("plans.budget.save")} testID="budget-save" disabled={!canWrite()} onPress={createBudget} />
       <If when={budgetMessage() !== null}>
         <Text testID="budget-message" class="text-sm text-muted-foreground">
           {budgetMessage() ?? ""}
@@ -1722,11 +1759,31 @@ function BudgetRow(props: { budget: Budget }) {
           {`${budget().name} · ${budget().periodKey}`}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {`${money(budget().totalActualMinor, budget().scale, budget().currency)} / ${money(
-            budget().totalBudgetMinor,
-            budget().scale,
-            budget().currency,
-          )}${budget().rollover ? " · 结转" : ""}`}
+          {budget().rollover
+            ? t("plans.budget.rowTotalsRollover", {
+                actual: money(
+                  budget().totalActualMinor,
+                  budget().scale,
+                  budget().currency,
+                ),
+                budget: money(
+                  budget().totalBudgetMinor,
+                  budget().scale,
+                  budget().currency,
+                ),
+              })
+            : t("plans.budget.rowTotals", {
+                actual: money(
+                  budget().totalActualMinor,
+                  budget().scale,
+                  budget().currency,
+                ),
+                budget: money(
+                  budget().totalBudgetMinor,
+                  budget().scale,
+                  budget().currency,
+                ),
+              })}
         </Text>
       </View>
       <Each of={budget().targets} key={(target) => `${target.scope}:${target.targetId}`}>
@@ -1736,18 +1793,37 @@ function BudgetRow(props: { budget: Budget }) {
             class="flex-row flex-wrap items-center justify-between gap-2"
           >
             <Text class="flex-1 text-xs text-muted-foreground">
-              {`${budgetScopeLabel(target().scope)} · ${target().name}${
-                target().carryMinor > 0
-                  ? ` · 结转 ${money(target().carryMinor, budget().scale, budget().currency)}`
-                  : ""
-              }${target().missingFx ? " · 缺汇率" : ""}`}
+              {t("plans.budget.targetLineWithStatus", {
+                scope: budgetScopeLabel(target().scope),
+                name: target().name,
+                carry:
+                  target().carryMinor > 0
+                    ? t("plans.budget.carry", {
+                        amount: money(
+                          target().carryMinor,
+                          budget().scale,
+                          budget().currency,
+                        ),
+                      })
+                    : "",
+                missingFx: target().missingFx ? t("plans.missingFx") : "",
+              })}
             </Text>
             <Text class="text-xs text-foreground">
-              {`${money(target().actualMinor, budget().scale, budget().currency)} / ${money(
-                target().amountMinor + target().carryMinor,
-                budget().scale,
-                budget().currency,
-              )} · ${target().usedPercent}% · ${budgetStateLabel(target().state)}`}
+              {t("plans.budget.targetUsage", {
+                actual: money(
+                  target().actualMinor,
+                  budget().scale,
+                  budget().currency,
+                ),
+                budget: money(
+                  target().amountMinor + target().carryMinor,
+                  budget().scale,
+                  budget().currency,
+                ),
+                percent: target().usedPercent,
+                state: budgetStateLabel(target().state),
+              })}
             </Text>
           </View>
         )}
@@ -1760,11 +1836,11 @@ function PlanForm() {
   const categories = () => shown().categories.filter((item) => item.kind === kind());
   return (
     <Card class="gap-3">
-      <SectionLabel>新建周期计划</SectionLabel>
+      <SectionLabel>{t("plans.plan.title")}</SectionLabel>
       <Input
         testID="plan-name"
         value={name()}
-        placeholder="名称，如房租"
+        placeholder={t("plans.plan.namePlaceholder")}
         onChange={(event) => name.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
@@ -1772,7 +1848,7 @@ function PlanForm() {
         <Each of={KINDS} key={(item) => item.id}>
           {(item) => (
             <Chip
-              label={item().label}
+              label={t(item().label)}
               selected={kind() === item().id}
               testID={`plan-kind-${item().id}`}
               onPress={() => kind.set(item().id)}
@@ -1780,7 +1856,7 @@ function PlanForm() {
           )}
         </Each>
       </View>
-      <Text class="text-xs text-muted-foreground">{kind() === "income" ? "入账账户" : "付款账户"}</Text>
+      <Text class="text-xs text-muted-foreground">{t(kind() === "income" ? "plans.plan.accountIncome" : "plans.plan.accountPayment")}</Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={accounts()} key={(account) => account.id}>
           {(account) => (
@@ -1794,7 +1870,7 @@ function PlanForm() {
         </Each>
       </View>
       <If when={kind() === "transfer"}>
-        <Text class="text-xs text-muted-foreground">转入账户</Text>
+        <Text class="text-xs text-muted-foreground">{t("plans.plan.label.toAccount")}</Text>
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={accounts()} key={(account) => account.id}>
             {(account) => (
@@ -1825,7 +1901,7 @@ function PlanForm() {
       <Input
         testID="plan-amount"
         value={amount()}
-        placeholder="金额"
+        placeholder={t("plans.plan.amountPlaceholder")}
         keyboardType="decimal-pad"
         onChange={(event) => amount.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1834,7 +1910,7 @@ function PlanForm() {
         <Each of={FREQUENCIES} key={(item) => item.id}>
           {(item) => (
             <Chip
-              label={item().label}
+              label={t(item().label)}
               selected={frequency() === item().id}
               testID={`plan-frequency-${item().id}`}
               onPress={() => frequency.set(item().id)}
@@ -1844,7 +1920,7 @@ function PlanForm() {
         <Input
           testID="plan-interval"
           value={interval()}
-          placeholder="间隔"
+          placeholder={t("plans.placeholder.interval")}
           keyboardType="number-pad"
           onChange={(event) => interval.set(event.value)}
           class="w-16 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -1854,46 +1930,58 @@ function PlanForm() {
         <Input
           testID="plan-start"
           value={startOn()}
-          placeholder="开始日 YYYY-MM-DD"
+          placeholder={t("plans.placeholder.startOn")}
           onChange={(event) => startOn.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
         <Input
           testID="plan-end"
           value={endOn()}
-          placeholder="结束日（可空）"
+          placeholder={t("plans.placeholder.endOn")}
           onChange={(event) => endOn.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
       </View>
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="到期自动记账"
+          label={t("plans.plan.autoPost")}
           selected={autoPost()}
           testID="plan-auto"
           onPress={() => autoPost.set(true)}
         />
         <Chip
-          label="每期待确认"
+          label={t("plans.plan.confirmEach")}
           selected={!autoPost()}
           testID="plan-confirm"
           onPress={() => autoPost.set(false)}
         />
       </View>
-      <Button label="保存计划" testID="plan-save" disabled={!canWrite()} onPress={createPlan} />
+      <Button label={t("plans.plan.save")} testID="plan-save" disabled={!canWrite()} onPress={createPlan} />
     </Card>
   );
 }
 
 function countsLabel(plan: Plan): string {
   const progress = ["installment", "loan"].includes(plan.planType)
-    ? `已记 ${plan.postedCount}/${plan.periods} 期`
-    : `已记 ${plan.postedCount}`;
-  return `${progress} · 跳过 ${plan.skippedCount}${
-    plan.conflictCount > 0 ? ` · 多设备冲突 ${plan.conflictCount}（以记账为准）` : ""
-  }${plan.pausedOn ? ` · 自 ${plan.pausedOn} 暂停` : ""}${
-    plan.settledOn ? ` · 已于 ${plan.settledOn} 结清` : ""
-  }`;
+    ? t("plans.plan.postedOfPeriods", {
+        posted: plan.postedCount,
+        periods: plan.periods,
+      })
+    : t("plans.plan.postedCount", { posted: plan.postedCount });
+  return t("plans.plan.counts", {
+    progress,
+    skipped: plan.skippedCount,
+    conflict:
+      plan.conflictCount > 0
+        ? t("plans.plan.conflict", { count: plan.conflictCount })
+        : "",
+    paused: plan.pausedOn
+      ? t("plans.plan.pausedSince", { date: plan.pausedOn })
+      : "",
+    settled: plan.settledOn
+      ? t("plans.plan.settledSince", { date: plan.settledOn })
+      : "",
+  });
 }
 
 function PlanRow(props: { plan: Plan }) {
@@ -1915,27 +2003,47 @@ function PlanRow(props: { plan: Plan }) {
                     when={plan().planType === "saving"}
                     else={
                       <Text class="text-xs text-muted-foreground">
-                        {`${frequencyLabel(plan())} · 自 ${plan().startOn}${plan().endOn ? ` 至 ${plan().endOn}` : ""} · ${
-                          plan().kind === "transfer"
-                            ? `${plan().accountName} → ${plan().toAccountName}`
-                            : `${plan().accountName} · ${plan().categoryName}`
-                        } · ${plan().autoPost ? "自动" : "待确认"}`}
+                        {t("plans.plan.summary", {
+                          frequency: frequencyLabel(plan()),
+                          start: plan().startOn,
+                          end: plan().endOn
+                            ? t("plans.plan.endSuffix", { date: plan().endOn })
+                            : "",
+                          target:
+                            plan().kind === "transfer"
+                              ? `${plan().accountName} → ${plan().toAccountName}`
+                              : `${plan().accountName} · ${plan().categoryName}`,
+                          status: plan().autoPost
+                            ? t("plans.status.auto")
+                            : t("plans.status.pendingConfirm"),
+                        })}
                       </Text>
                     }
                   >
                     <Text class="text-xs text-muted-foreground">
-                      {`存钱 · ${frequencyLabel(plan())} · ${plan().accountName} → ${
-                        plan().toAccountName
-                      } · 自 ${plan().startOn}${plan().targetOn ? ` · 目标日 ${plan().targetOn}` : ""}`}
+                      {t("plans.plan.savingSummary", {
+                        frequency: frequencyLabel(plan()),
+                        from: plan().accountName,
+                        to: plan().toAccountName,
+                        start: plan().startOn,
+                        targetDate: plan().targetOn
+                          ? t("plans.plan.targetDateSuffix", { date: plan().targetOn })
+                          : "",
+                      })}
                     </Text>
                   </If>
                 }
               >
                 <View class="gap-0.5">
                   <Text class="text-xs text-muted-foreground">
-                    {`贷款 · ${loanMethodLabel(plan().loanMethod)} · ${plan().periods} 期 · 年利率 ${loanRateLabel(
-                      plan(),
-                    )}% · ${plan().accountName} ← ${plan().toAccountName} · 首期 ${plan().startOn}`}
+                    {t("plans.plan.loanSummary", {
+                      method: loanMethodLabel(plan().loanMethod),
+                      periods: plan().periods,
+                      rate: loanRateLabel(plan()),
+                      account: plan().accountName,
+                      from: plan().toAccountName,
+                      start: plan().startOn,
+                    })}
                   </Text>
                   <Text testID={`loan-next-${plan().id}`} class="text-xs text-muted-foreground">
                     {nextLoanPayment(plan())}
@@ -1945,11 +2053,28 @@ function PlanRow(props: { plan: Plan }) {
             }
           >
             <Text class="text-xs text-muted-foreground">
-              {`${plan().installmentKind === "merchant" ? "商户分期" : "账单分期"} · ${plan().periods} 期 · ${
-                plan().feeMinor > 0
-                  ? `手续费 ${money(plan().feeMinor, plan().scale, plan().currency)} · `
-                  : ""
-              }${plan().accountName} ← ${plan().toAccountName} · 首期 ${plan().startOn}`}
+              {plan().feeMinor > 0
+                ? t("plans.plan.installmentSummaryFee", {
+                    kind:
+                      plan().installmentKind === "merchant"
+                        ? t("plans.installment.kind.merchant")
+                        : t("plans.installment.kind.bill"),
+                    periods: plan().periods,
+                    fee: money(plan().feeMinor, plan().scale, plan().currency),
+                    account: plan().accountName,
+                    from: plan().toAccountName,
+                    start: plan().startOn,
+                  })
+                : t("plans.plan.installmentSummary", {
+                    kind:
+                      plan().installmentKind === "merchant"
+                        ? t("plans.installment.kind.merchant")
+                        : t("plans.installment.kind.bill"),
+                    periods: plan().periods,
+                    account: plan().accountName,
+                    from: plan().toAccountName,
+                    start: plan().startOn,
+                  })}
             </Text>
           </If>
           <If when={plan().planType === "saving"}>
@@ -1965,7 +2090,7 @@ function PlanRow(props: { plan: Plan }) {
               <Input
                 testID="loan-revise-rate"
                 value={reviseRate()}
-                placeholder="新年利率 %"
+                placeholder={t("plans.plan.reviseRatePlaceholder")}
                 keyboardType="decimal-pad"
                 onChange={(event) => reviseRate.set(event.value)}
                 class="w-28 rounded-(--radius) border border-input bg-background px-2 py-1.5 text-xs text-foreground"
@@ -1973,13 +2098,13 @@ function PlanRow(props: { plan: Plan }) {
               <Input
                 testID="loan-revise-from"
                 value={reviseFrom()}
-                placeholder="从第几期"
+                placeholder={t("plans.plan.reviseFromPlaceholder")}
                 keyboardType="number-pad"
                 onChange={(event) => reviseFrom.set(event.value)}
                 class="w-20 rounded-(--radius) border border-input bg-background px-2 py-1.5 text-xs text-foreground"
               />
               <Button
-                label="修订利率"
+                label={t("plans.plan.reviseRate")}
                 variant="ghost"
                 testID={`loan-revise-${plan().id}`}
                 disabled={!canWrite()}
@@ -1988,12 +2113,12 @@ function PlanRow(props: { plan: Plan }) {
               <Input
                 testID="loan-settle-on"
                 value={settleOn()}
-                placeholder="结清日期"
+                placeholder={t("plans.plan.settleOnPlaceholder")}
                 onChange={(event) => settleOn.set(event.value)}
                 class="w-28 rounded-(--radius) border border-input bg-background px-2 py-1.5 text-xs text-foreground"
               />
               <Button
-                label="提前结清"
+                label={t("plans.plan.settleEarly")}
                 variant="quiet"
                 testID={`loan-settle-${plan().id}`}
                 disabled={!canWrite()}
@@ -2009,14 +2134,14 @@ function PlanRow(props: { plan: Plan }) {
           else={
             <View class="flex-row flex-wrap gap-2">
               <Button
-                label="恢复（跳过暂停期）"
+                label={t("plans.plan.resumeSkipPaused")}
                 variant="ghost"
                 testID={`plan-resume-${plan().id}`}
                 disabled={!canWrite()}
                 onPress={() => setPaused(plan(), false, false)}
               />
               <Button
-                label="恢复并补课"
+                label={t("plans.plan.resumeCatchUp")}
                 variant="quiet"
                 testID={`plan-resume-catchup-${plan().id}`}
                 disabled={!canWrite()}
@@ -2026,7 +2151,7 @@ function PlanRow(props: { plan: Plan }) {
           }
         >
           <Button
-            label="暂停"
+            label={t("plans.plan.pause")}
             variant="ghost"
             testID={`plan-pause-${plan().id}`}
             disabled={!canWrite()}
@@ -2044,23 +2169,23 @@ function Review() {
     <Card testID="plan-review" class="gap-2">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
         <View class="gap-0.5">
-          <SectionLabel>补课审阅</SectionLabel>
+          <SectionLabel>{t("plans.sections.review")}</SectionLabel>
           <Text testID="plan-due-message" class="text-xs text-muted-foreground">
-            {planDue()?.message ?? "尚未检查到期计划"}
+            {planDue()?.message ?? t("plans.review.notChecked")}
           </Text>
         </View>
-        <Button label="检查到期" variant="ghost" testID="plan-check" onPress={() => message.set(catchUpPlans())} />
+        <Button label={t("plans.review.checkDue")} variant="ghost" testID="plan-check" onPress={() => message.set(catchUpPlans())} />
       </View>
       <If when={review().length > 0}>
         <View class="flex-row flex-wrap gap-2">
           <Button
-            label={`全部记账（${planDue()?.reviewCount ?? 0}）`}
+            label={t("plans.review.postAll", { count: planDue()?.reviewCount ?? 0 })}
             testID="plan-post-all"
             disabled={!canWrite()}
             onPress={() => resolve(allReview(), "post")}
           />
           <Button
-            label="全部跳过"
+            label={t("plans.review.skipAll")}
             variant="ghost"
             testID="plan-skip-all"
             disabled={!canWrite()}
@@ -2074,14 +2199,14 @@ function Review() {
                 {`${item().scheduledOn} · ${item().planName} · ${money(item().amountMinor, item().scale, item().currency)}`}
               </Text>
               <Button
-                label="记账"
+                label={t("plans.review.post")}
                 variant="quiet"
                 testID={`plan-post-${item().planId}-${item().scheduledOn}`}
                 disabled={!canWrite()}
                 onPress={() => resolve([{ planId: item().planId, scheduledOn: item().scheduledOn }], "post")}
               />
               <Button
-                label="跳过"
+                label={t("plans.review.skip")}
                 variant="quiet"
                 testID={`plan-skip-${item().planId}-${item().scheduledOn}`}
                 disabled={!canWrite()}
@@ -2127,11 +2252,16 @@ function GoalRow(props: { goal: Goal }) {
         <View class="flex-1 gap-0.5">
           <Text class="text-sm font-medium text-foreground">{goal().name}</Text>
           <Text class="text-xs text-muted-foreground">
-            {`${goalTypeLabel(goal().goalType)} · 目标日 ${goal().targetOn}${
-              goal().status === "completed" && goal().completedOn
-                ? ` · 完成于 ${goal().completedOn}`
-                : ""
-            }`}
+            {goal().status === "completed" && goal().completedOn
+              ? t("plans.goal.summaryCompleted", {
+                  type: goalTypeLabel(goal().goalType),
+                  targetOn: goal().targetOn,
+                  completedOn: goal().completedOn,
+                })
+              : t("plans.goal.summary", {
+                  type: goalTypeLabel(goal().goalType),
+                  targetOn: goal().targetOn,
+                })}
           </Text>
         </View>
         <Text
@@ -2155,7 +2285,7 @@ function GoalRow(props: { goal: Goal }) {
           )} · ${goal().progressPercent}%`}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {goalView() === "nominal" ? "名义值" : "实际值"}
+          {goalView() === "nominal" ? t("plans.view.nominal") : t("plans.view.real")}
         </Text>
       </View>
       <View class="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -2167,18 +2297,29 @@ function GoalRow(props: { goal: Goal }) {
         />
       </View>
       <Text testID={`goal-gap-${goal().id}`} class="text-xs text-muted-foreground">
-        {`计划月供 ${money(goal().plannedMonthlyMinor, goal().scale, goal().currency)} · 所需月供 ${money(
-          goal().requiredMonthlyMinor,
-          goal().scale,
-          goal().currency,
-        )} · 月缺口 ${money(gap(), goal().scale, goal().currency)}`}
+        {t("plans.goal.monthlyLine", {
+          planned: money(
+            goal().plannedMonthlyMinor,
+            goal().scale,
+            goal().currency,
+          ),
+          required: money(
+            goal().requiredMonthlyMinor,
+            goal().scale,
+            goal().currency,
+          ),
+          gap: money(gap(), goal().scale, goal().currency),
+        })}
       </Text>
       <If when={linked().length > 0}>
-        <Text class="text-xs text-muted-foreground">{`关联：${linked().join("、")}`}</Text>
+        <Text class="text-xs text-muted-foreground">{t("plans.goal.linked", { names: linked().join(t("plans.listSeparator")) })}</Text>
       </If>
       <If when={goal().missingFx || goal().missingPrices}>
         <Text testID={`goal-missing-${goal().id}`} class="text-xs text-down">
-          {`数据不完整${goal().missingPrices ? " · 缺价格" : ""}${goal().missingFx ? " · 缺汇率" : ""}，未折算部分没有进入进度。`}
+          {t("plans.goal.missing", {
+            prices: goal().missingPrices ? t("plans.missingPrices") : "",
+            fx: goal().missingFx ? t("plans.missingFx") : "",
+          })}
         </Text>
       </If>
       <View class="flex-row flex-wrap gap-2">
@@ -2186,7 +2327,7 @@ function GoalRow(props: { goal: Goal }) {
           when={goal().status === "active"}
           else={
             <Button
-              label="恢复进行中"
+              label={t("plans.goal.reactivate")}
               variant="ghost"
               testID={`goal-reactivate-${goal().id}`}
               disabled={!canWrite()}
@@ -2195,7 +2336,7 @@ function GoalRow(props: { goal: Goal }) {
           }
         >
           <Button
-            label="标记完成"
+            label={t("plans.goal.complete")}
             variant="ghost"
             testID={`goal-complete-${goal().id}`}
             disabled={!canWrite()}
@@ -2204,7 +2345,7 @@ function GoalRow(props: { goal: Goal }) {
         </If>
         <If when={goal().status !== "archived"}>
           <Button
-            label="归档"
+            label={t("plans.goal.archive")}
             variant="quiet"
             testID={`goal-archive-${goal().id}`}
             disabled={!canWrite()}
@@ -2245,7 +2386,12 @@ function FirePlanCard(props: { plan: FirePlan }) {
         <View class="flex-1 gap-0.5">
           <Text class="text-sm font-medium text-foreground">{plan().goalName}</Text>
           <Text class="text-xs text-muted-foreground">
-            {`${plan().currentAge} 岁 · ${plan().retirementAge} 岁退休 · 规划到 ${plan().endAge} 岁 · ${plan().currency}`}
+            {t("plans.fire.card.summary", {
+              currentAge: plan().currentAge,
+              retirementAge: plan().retirementAge,
+              endAge: plan().endAge,
+              currency: plan().currency,
+            })}
           </Text>
         </View>
         <Text
@@ -2263,7 +2409,7 @@ function FirePlanCard(props: { plan: FirePlan }) {
       </View>
       <View class="gap-1">
         <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">FI 目标</Text>
+          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.fiTarget")}</Text>
           <Text testID={`fire-fi-${plan().goalId}`} class="text-sm text-foreground">
             {money(fi(), plan().scale, plan().currency)}
           </Text>
@@ -2275,31 +2421,37 @@ function FirePlanCard(props: { plan: FirePlan }) {
           </Text>
         </View>
         <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">退休组合预测</Text>
+          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.retirementPortfolio")}</Text>
           <Text testID={`fire-portfolio-${plan().goalId}`} class="text-sm text-foreground">
             {money(portfolio(), plan().scale, plan().currency)}
           </Text>
         </View>
         <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">保证收入（税后）</Text>
+          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.guaranteedIncome")}</Text>
           <Text class="text-sm text-foreground">
             {money(income(), plan().scale, plan().currency)}
           </Text>
         </View>
         <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">覆盖率</Text>
+          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.coverage")}</Text>
           <Text testID={`fire-coverage-${plan().goalId}`} class="text-sm text-foreground">
-            {`${plan().coveragePercent}% · ${goalStateLabel(plan().state)}`}
+            {t("plans.fire.coverageValue", {
+              percent: plan().coveragePercent,
+              state: goalStateLabel(plan().state),
+            })}
           </Text>
         </View>
         <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">月缺口</Text>
+          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.monthlyGap")}</Text>
           <Text testID={`fire-gap-${plan().goalId}`} class="text-sm text-foreground">
-            {`${money(gap(), plan().scale, plan().currency)}（计划月供 ${money(
-              plan().plannedMonthlyMinor,
-              plan().scale,
-              plan().currency,
-            )}）`}
+            {t("plans.fire.monthlyGapValue", {
+              amount: money(gap(), plan().scale, plan().currency),
+              planned: money(
+                plan().plannedMonthlyMinor,
+                plan().scale,
+                plan().currency,
+              ),
+            })}
           </Text>
         </View>
       </View>
@@ -2312,13 +2464,16 @@ function FirePlanCard(props: { plan: FirePlan }) {
               class="flex-row items-center justify-between gap-2"
             >
               <Text class="text-xs text-foreground">
-                {`${scenario().name} · 支出 ${money(
-                  fireView() === "nominal"
-                    ? scenario().annualSpendingNominalMinor
-                    : scenario().annualSpendingMinor,
-                  plan().scale,
-                  plan().currency,
-                )}`}
+                {t("plans.fire.scenarioLine", {
+                  name: scenario().name,
+                  amount: money(
+                    fireView() === "nominal"
+                      ? scenario().annualSpendingNominalMinor
+                      : scenario().annualSpendingMinor,
+                    plan().scale,
+                    plan().currency,
+                  ),
+                })}
               </Text>
               <Text class="text-xs text-muted-foreground">
                 {`${money(scenarioTarget(scenario()), plan().scale, plan().currency)} · ${scenario().coveragePercent}%`}
@@ -2327,7 +2482,7 @@ function FirePlanCard(props: { plan: FirePlan }) {
           )}
         </Each>
       </View>
-      <Text class="text-xs text-muted-foreground">里程碑</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.fire.label.milestones")}</Text>
       <View class="gap-1">
         <Each of={plan().milestones} key={(milestone) => milestone.percent}>
           {(milestone) => (
@@ -2344,10 +2499,12 @@ function FirePlanCard(props: { plan: FirePlan }) {
               </Text>
               <Text class="text-xs text-muted-foreground">
                 {milestone().reached
-                  ? `已达成 ${milestone().reachedOn}`
+                  ? t("plans.fire.milestoneReached", { date: milestone().reachedOn })
                   : milestone().projectedOn
-                    ? `预计 ${milestone().projectedOn}`
-                    : "退休前未达"}
+                    ? t("plans.fire.milestoneProjected", {
+                        date: milestone().projectedOn,
+                      })
+                    : t("plans.fire.milestoneNotReached")}
               </Text>
             </View>
           )}
@@ -2355,16 +2512,21 @@ function FirePlanCard(props: { plan: FirePlan }) {
       </View>
       <If when={plan().currentIlliquidMinor > 0}>
         <Text class="text-xs text-muted-foreground">
-          {`已排除非流动性资产 ${money(
-            plan().currentIlliquidMinor,
-            plan().scale,
-            plan().currency,
-          )}（房产/车辆/收藏品默认不参与退休提取）。`}
+          {t("plans.fire.illiquid", {
+            amount: money(
+              plan().currentIlliquidMinor,
+              plan().scale,
+              plan().currency,
+            ),
+          })}
         </Text>
       </If>
       <If when={plan().missingFx || plan().missingPrices}>
         <Text testID={`fire-missing-${plan().goalId}`} class="text-xs text-down">
-          {`数据不完整${plan().missingPrices ? " · 缺价格" : ""}${plan().missingFx ? " · 缺汇率" : ""}，未折算部分没有进入合计。`}
+          {t("plans.fire.missing", {
+            prices: plan().missingPrices ? t("plans.missingPrices") : "",
+            fx: plan().missingFx ? t("plans.missingFx") : "",
+          })}
         </Text>
       </If>
     </View>
@@ -2396,16 +2558,16 @@ function FirePlanSection() {
   return (
     <Card testID="fire-card" class="gap-3">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <SectionLabel>FIRE 计划</SectionLabel>
+        <SectionLabel>{t("plans.sections.fire")}</SectionLabel>
         <View class="flex-row gap-1.5">
           <Chip
-            label="实际值"
+            label={t("plans.view.real")}
             selected={fireView() === "real"}
             testID="fire-view-real"
             onPress={() => fireView.set("real")}
           />
           <Chip
-            label="名义值"
+            label={t("plans.view.nominal")}
             selected={fireView() === "nominal"}
             testID="fire-view-nominal"
             onPress={() => fireView.set("nominal")}
@@ -2413,13 +2575,13 @@ function FirePlanSection() {
         </View>
       </View>
       <Text class="text-xs text-muted-foreground">
-        FIRE 计划内嵌在退休目标里，只用账本本位币和流动性资产；输入按今天购买力，名义值只换算到退休时。假设推演，不构成投资建议。
+        {t("plans.fire.description")}
       </Text>
       <If
         when={retirementGoals().length > 0}
         else={
           <Text class="text-sm text-muted-foreground">
-            先新建一个「退休」目标并关联资产账户，再回来配置年龄、支出和收入流。
+            {t("plans.fire.empty")}
           </Text>
         }
       >
@@ -2442,13 +2604,13 @@ function FirePlanSection() {
         </Each>
         <View class="gap-2 border-t border-border pt-3">
           <Text class="text-xs text-muted-foreground">
-            {`假设：出生年份、退休/终点年龄、退休年支出（${shown().baseCurrency}，今天购买力）`}
+            {t("plans.fire.assumptions", { currency: shown().baseCurrency })}
           </Text>
           <View class="flex-row flex-wrap gap-2">
             <Input
               testID="fire-birth-year"
               value={fireBirthYear()}
-              placeholder="出生年份"
+              placeholder={t("plans.fire.birthYearPlaceholder")}
               keyboardType="number-pad"
               onChange={(event) => fireBirthYear.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2456,7 +2618,7 @@ function FirePlanSection() {
             <Input
               testID="fire-retirement-age"
               value={fireRetirementAge()}
-              placeholder="退休年龄"
+              placeholder={t("plans.fire.retirementAgePlaceholder")}
               keyboardType="number-pad"
               onChange={(event) => fireRetirementAge.set(event.value)}
               class="w-28 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2464,7 +2626,7 @@ function FirePlanSection() {
             <Input
               testID="fire-end-age"
               value={fireEndAge()}
-              placeholder="终点年龄"
+              placeholder={t("plans.fire.endAgePlaceholder")}
               keyboardType="number-pad"
               onChange={(event) => fireEndAge.set(event.value)}
               class="w-28 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2474,7 +2636,7 @@ function FirePlanSection() {
             <Input
               testID="fire-spending"
               value={fireSpending()}
-              placeholder="退休年支出"
+              placeholder={t("plans.fire.spendingPlaceholder")}
               keyboardType="decimal-pad"
               onChange={(event) => fireSpending.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2482,7 +2644,7 @@ function FirePlanSection() {
             <Input
               testID="fire-current-spending"
               value={fireCurrentSpending()}
-              placeholder="当前年支出（可选）"
+              placeholder={t("plans.fire.currentSpendingPlaceholder")}
               keyboardType="decimal-pad"
               onChange={(event) => fireCurrentSpending.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2492,7 +2654,7 @@ function FirePlanSection() {
             <Input
               testID="fire-expected"
               value={fireExpected()}
-              placeholder="预期年化 %"
+              placeholder={t("plans.placeholder.expectedReturn")}
               keyboardType="decimal-pad"
               onChange={(event) => fireExpected.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2500,7 +2662,7 @@ function FirePlanSection() {
             <Input
               testID="fire-inflation"
               value={fireInflation()}
-              placeholder="通胀 %"
+              placeholder={t("plans.placeholder.inflation")}
               keyboardType="decimal-pad"
               onChange={(event) => fireInflation.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2508,7 +2670,7 @@ function FirePlanSection() {
             <Input
               testID="fire-volatility"
               value={fireVolatility()}
-              placeholder="波动率 %"
+              placeholder={t("plans.fire.volatilityPlaceholder")}
               keyboardType="decimal-pad"
               onChange={(event) => fireVolatility.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2516,7 +2678,7 @@ function FirePlanSection() {
             <Input
               testID="fire-fee"
               value={fireFee()}
-              placeholder="费率 %"
+              placeholder={t("plans.fire.feePlaceholder")}
               keyboardType="decimal-pad"
               onChange={(event) => fireFee.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2526,7 +2688,7 @@ function FirePlanSection() {
             <Input
               testID="fire-tax"
               value={fireTax()}
-              placeholder="有效税率 %"
+              placeholder={t("plans.fire.taxPlaceholder")}
               keyboardType="decimal-pad"
               onChange={(event) => fireTax.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2534,7 +2696,7 @@ function FirePlanSection() {
             <Input
               testID="fire-withdrawal"
               value={fireWithdrawal()}
-              placeholder="提取率 %"
+              placeholder={t("plans.fire.withdrawalPlaceholder")}
               keyboardType="decimal-pad"
               onChange={(event) => fireWithdrawal.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2556,12 +2718,12 @@ function FirePlanSection() {
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
           </View>
-          <Text class="text-xs text-muted-foreground">收入流（养老金、租金、兼职、年金等）</Text>
+          <Text class="text-xs text-muted-foreground">{t("plans.fire.incomeStreamsLabel")}</Text>
           <View class="flex-row flex-wrap gap-1.5">
             <Each of={FIRE_STREAM_TYPES} key={(item) => item.id}>
               {(item) => (
                 <Chip
-                  label={item().label}
+                  label={t(item().label)}
                   selected={fireStreamType() === item().id}
                   testID={`fire-stream-type-${item().id}`}
                   onPress={() => fireStreamType.set(item().id)}
@@ -2573,14 +2735,14 @@ function FirePlanSection() {
             <Input
               testID="fire-stream-name"
               value={fireStreamName()}
-              placeholder="名称（可选）"
+              placeholder={t("plans.fire.streamNamePlaceholder")}
               onChange={(event) => fireStreamName.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
             <Input
               testID="fire-stream-amount"
               value={fireStreamAmount()}
-              placeholder="年金额"
+              placeholder={t("plans.fire.streamAmountPlaceholder")}
               keyboardType="decimal-pad"
               onChange={(event) => fireStreamAmount.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2590,7 +2752,7 @@ function FirePlanSection() {
             <Input
               testID="fire-stream-start"
               value={fireStreamStart()}
-              placeholder="起始年龄"
+              placeholder={t("plans.fire.streamStartPlaceholder")}
               keyboardType="number-pad"
               onChange={(event) => fireStreamStart.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2598,7 +2760,7 @@ function FirePlanSection() {
             <Input
               testID="fire-stream-end"
               value={fireStreamEnd()}
-              placeholder="结束年龄（空=终身）"
+              placeholder={t("plans.fire.streamEndPlaceholder")}
               keyboardType="number-pad"
               onChange={(event) => fireStreamEnd.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2606,18 +2768,18 @@ function FirePlanSection() {
           </View>
           <View class="flex-row flex-wrap gap-1.5">
             <Chip
-              label="随通胀"
+              label={t("plans.fire.streamInflation")}
               selected={fireStreamInflation()}
               testID="fire-stream-inflation"
               onPress={() => fireStreamInflation.set(!fireStreamInflation())}
             />
             <Chip
-              label="应税"
+              label={t("plans.fire.streamTaxable")}
               selected={fireStreamTaxable()}
               testID="fire-stream-taxable"
               onPress={() => fireStreamTaxable.set(!fireStreamTaxable())}
             />
-            <Button label="加收入流" variant="ghost" testID="fire-stream-add" onPress={addFireStream} />
+            <Button label={t("plans.fire.addStream")} variant="ghost" testID="fire-stream-add" onPress={addFireStream} />
           </View>
           <If when={fireStreams().length > 0}>
             <View class="gap-1">
@@ -2628,16 +2790,29 @@ function FirePlanSection() {
                     class="flex-row items-center justify-between gap-2"
                   >
                     <Text class="text-xs text-foreground">
-                      {`${stream().name} · ${money(
-                        stream().annualAmount,
-                        shown().baseScale,
-                        shown().baseCurrency,
-                      )}/年 · ${stream().startAge}–${
-                        stream().endAge === 0 ? "终身" : `${stream().endAge} 岁`
-                      }${stream().taxable ? " · 应税" : ""}`}
+                      {t("plans.fire.streamLine", {
+                        name: stream().name,
+                        amount: money(
+                          stream().annualAmount,
+                          shown().baseScale,
+                          shown().baseCurrency,
+                        ),
+                        ageRange:
+                          stream().endAge === 0
+                            ? t("plans.fire.streamAgeRangeLifetime", {
+                                start: stream().startAge,
+                              })
+                            : t("plans.fire.streamAgeRange", {
+                                start: stream().startAge,
+                                end: stream().endAge,
+                              }),
+                        taxable: stream().taxable
+                          ? t("plans.fire.streamTaxableSuffix")
+                          : "",
+                      })}
                     </Text>
                     <Button
-                      label="移除"
+                      label={t("plans.remove")}
                       variant="quiet"
                       testID={`fire-stream-remove-${stream().id}`}
                       onPress={() => removeFireStream(stream().id)}
@@ -2648,7 +2823,7 @@ function FirePlanSection() {
             </View>
           </If>
           <Button
-            label="保存 FIRE 计划"
+            label={t("plans.fire.save")}
             testID="fire-save"
             disabled={!canWrite()}
             onPress={saveFirePlan}
@@ -2684,10 +2859,18 @@ function RiskReportView(props: { report: RiskLabReport }) {
     <View class="gap-2">
       <View class="gap-1 rounded-(--radius) bg-muted/40 p-3">
         <Text testID="risk-summary" class="text-sm text-foreground">
-          {`成功率 ${report().successPercent}% · ${report().paths} 条路径 · 终点中位数 ${amount(report().terminal.p50)}`}
+          {t("plans.risk.summary", {
+            success: report().successPercent,
+            paths: report().paths,
+            median: amount(report().terminal.p50),
+          })}
         </Text>
         <Text testID="risk-seed" class="text-xs text-muted-foreground">
-          {`种子 ${report().seed} · 输入 ${report().inputHash} · ${report().elapsedMs}ms`}
+          {t("plans.risk.seed", {
+            seed: report().seed,
+            hash: report().inputHash,
+            elapsed: report().elapsedMs,
+          })}
         </Text>
         <Text class="text-xs text-muted-foreground">
           {`P10 ${amount(report().terminal.p10)} · P25 ${amount(report().terminal.p25)} · P50 ${amount(
@@ -2695,22 +2878,29 @@ function RiskReportView(props: { report: RiskLabReport }) {
           )} · P75 ${amount(report().terminal.p75)} · P90 ${amount(report().terminal.p90)}`}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {`退休年龄线 ${report().retirementAge} 岁 · FI 目标线 ${amount(report().fiTargetMinor)}（名义）`}
+          {t("plans.risk.lines", {
+            age: report().retirementAge,
+            target: amount(report().fiTargetMinor),
+          })}
         </Text>
       </View>
-      <Text class="text-xs text-muted-foreground">扇形分位（名义值，每 5 年与退休/终点）</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.risk.bandsTitle")}</Text>
       <View class="gap-0.5">
         <Each of={riskBands(report())} key={(band) => band.age}>
           {(band) => (
             <Text testID={`risk-band-${band().age}`} class="text-xs text-foreground">
-              {`${band().age} 岁 · P10 ${amount(band().p10)} · 中位 ${amount(band().p50)} · P90 ${amount(
-                band().p90,
-              )}${band().retirement ? " · 已退休" : ""}`}
+              {t("plans.risk.bandLine", {
+                age: band().age,
+                p10: amount(band().p10),
+                median: amount(band().p50),
+                p90: amount(band().p90),
+                retired: band().retirement ? t("plans.risk.retiredSuffix") : "",
+              })}
             </Text>
           )}
         </Each>
       </View>
-      <Text class="text-xs text-muted-foreground">压力情景</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.risk.stressTitle")}</Text>
       <View class="gap-0.5">
         <Each of={report().stress} key={(item) => item.id}>
           {(item) => (
@@ -2720,42 +2910,48 @@ function RiskReportView(props: { report: RiskLabReport }) {
             >
               <Text class="text-xs text-foreground">{item().name}</Text>
               <Text class="text-xs text-muted-foreground">
-                {`${item().success ? "存活" : `耗尽于 ${item().depletionAge} 岁`} · ${amount(
-                  item().terminalMinor,
-                )}`}
+                {t("plans.risk.stressLine", {
+                  status: item().success
+                    ? t("plans.risk.survived")
+                    : t("plans.risk.depleted", { age: item().depletionAge }),
+                  amount: amount(item().terminalMinor),
+                })}
               </Text>
             </View>
           )}
         </Each>
       </View>
-      <Text class="text-xs text-muted-foreground">SORR：退休初 vs 第 5 年崩盘</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.risk.sorrTitle")}</Text>
       <View class="gap-0.5">
         <View testID="risk-sorr-early" class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-foreground">退休初崩盘</Text>
+          <Text class="text-xs text-foreground">{t("plans.risk.sorrEarly")}</Text>
           <Text class="text-xs text-muted-foreground">
-            {`${report().sorr.early.successPercent}% · 中位数 ${amount(
-              report().sorr.early.medianTerminalMinor,
-            )}`}
+            {t("plans.risk.sorrValue", {
+              success: report().sorr.early.successPercent,
+              median: amount(report().sorr.early.medianTerminalMinor),
+            })}
           </Text>
         </View>
         <View testID="risk-sorr-late" class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-foreground">第 5 年崩盘</Text>
+          <Text class="text-xs text-foreground">{t("plans.risk.sorrLate")}</Text>
           <Text class="text-xs text-muted-foreground">
-            {`${report().sorr.late.successPercent}% · 中位数 ${amount(
-              report().sorr.late.medianTerminalMinor,
-            )}`}
+            {t("plans.risk.sorrValue", {
+              success: report().sorr.late.successPercent,
+              median: amount(report().sorr.late.medianTerminalMinor),
+            })}
           </Text>
         </View>
         <Text testID="risk-sorr-delta" class="text-xs text-muted-foreground">
-          {`早崩 − 晚崩：成功率 ${signed(report().sorr.deltaSuccess)}pp · 中位数 ${amount(
-            report().sorr.deltaMedianMinor,
-          )}`}
+          {t("plans.risk.sorrDelta", {
+            delta: signed(report().sorr.deltaSuccess),
+            median: amount(report().sorr.deltaMedianMinor),
+          })}
         </Text>
       </View>
       <Text class="text-xs text-muted-foreground">
         {report().sensitivity.mode === "return_spending"
-          ? "敏感性：期望收益（行）× 退休支出（列），每格 1,000 条路径"
-          : "敏感性：通胀（行）× 提取率（列），每格 1,000 条路径"}
+          ? t("plans.risk.sensitivityMode.return")
+          : t("plans.risk.sensitivityMode.inflation")}
       </Text>
       <View class="flex-row gap-2">
         <Text class="w-16 text-xs text-muted-foreground" />
@@ -2796,7 +2992,7 @@ function RiskReportView(props: { report: RiskLabReport }) {
         </View>
       </If>
       <Text class="text-xs text-muted-foreground">
-        固定种子 = 输入哈希 + 本地 nonce；重跑只改 nonce。结果只在本机缓存，不写入 Loro 账本。假设推演，不构成投资建议。
+        {t("plans.risk.footer")}
       </Text>
     </View>
   );
@@ -2817,7 +3013,7 @@ function RiskLabSection() {
           const parsed = JSON.parse(raw) as RiskLabReport;
           if (parsed && parsed.inputHash) {
             riskReport.set(parsed);
-            riskMessage.set("已从本机缓存恢复；结果没有写入账本");
+            riskMessage.set(t("plans.risk.cacheRestored"));
           }
         } catch {
           // A corrupt cache entry is ignored; the next run rewrites it.
@@ -2831,13 +3027,13 @@ function RiskLabSection() {
         <SectionLabel>Risk Lab</SectionLabel>
         <View class="flex-row gap-1.5">
           <Chip
-            label="收益 × 支出"
+            label={t("plans.risk.mode.return")}
             selected={riskMode() === "return_spending"}
             testID="risk-mode-return"
             onPress={() => riskMode.set("return_spending")}
           />
           <Chip
-            label="通胀 × 提取率"
+            label={t("plans.risk.mode.inflation")}
             selected={riskMode() === "inflation_withdrawal"}
             testID="risk-mode-inflation"
             onPress={() => riskMode.set("inflation_withdrawal")}
@@ -2845,20 +3041,20 @@ function RiskLabSection() {
         </View>
       </View>
       <Text class="text-xs text-muted-foreground">
-        只对退休目标运行：压力情景、10,000 条 Monte Carlo、SORR 和 5×5 敏感性矩阵。结果按输入哈希和本地 nonce 可复现，只缓存本机。
+        {t("plans.risk.description")}
       </Text>
       <If
         when={plan() !== null}
         else={
           <Text class="text-sm text-muted-foreground">
-            先保存一份 FIRE 计划，Risk Lab 才能读取组合、支出和收入流。
+            {t("plans.risk.empty")}
           </Text>
         }
       >
         <View class="flex-row flex-wrap gap-2">
-          <Button label="运行 Risk Lab" testID="risk-run" onPress={runRisk} />
+          <Button label={t("plans.risk.run")} testID="risk-run" onPress={runRisk} />
           <Button
-            label="重新模拟"
+            label={t("plans.risk.rerun")}
             variant="ghost"
             testID="risk-rerun"
             onPress={rerunRisk}
@@ -2881,16 +3077,16 @@ function GoalsSection() {
   return (
     <Card testID="goals-card" class="gap-3">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <SectionLabel>目标</SectionLabel>
+        <SectionLabel>{t("plans.sections.goals")}</SectionLabel>
         <View class="flex-row gap-1.5">
           <Chip
-            label="实际值"
+            label={t("plans.view.real")}
             selected={goalView() === "real"}
             testID="goal-view-real"
             onPress={() => goalView.set("real")}
           />
           <Chip
-            label="名义值"
+            label={t("plans.view.nominal")}
             selected={goalView() === "nominal"}
             testID="goal-view-nominal"
             onPress={() => goalView.set("nominal")}
@@ -2898,11 +3094,11 @@ function GoalsSection() {
         </View>
       </View>
       <Text class="text-xs text-muted-foreground">
-        目标只读取关联账户、组合和存钱计划的当前价值，不产生事务，也不改变账户归属。账户可以在多个目标中复用，所以合计不等于净资产。
+        {t("plans.goal.description")}
       </Text>
       <If
         when={shown().goals.length > 0}
-        else={<Text class="text-sm text-muted-foreground">还没有目标，可以从应急金、购房、教育或退休开始。</Text>}
+        else={<Text class="text-sm text-muted-foreground">{t("plans.goal.empty")}</Text>}
       >
         <Each of={shown().goals} key={(goal) => goal.id}>
           {(goal) => <GoalRow goal={goal()} />}
@@ -2918,11 +3114,11 @@ function GoalsSection() {
 function GoalForm() {
   return (
     <Card testID="goal-form" class="gap-3">
-      <SectionLabel>新建目标</SectionLabel>
+      <SectionLabel>{t("plans.goal.formTitle")}</SectionLabel>
       <Input
         testID="goal-name"
         value={goalName()}
-        placeholder="名称，如教育金"
+        placeholder={t("plans.goal.namePlaceholder")}
         onChange={(event) => goalName.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
@@ -2930,7 +3126,7 @@ function GoalForm() {
         <Each of={GOAL_TYPES} key={(item) => item.id}>
           {(item) => (
             <Chip
-              label={item().label}
+              label={t(item().label)}
               selected={goalType() === item().id}
               testID={`goal-type-${item().id}`}
               onPress={() => goalType.set(item().id)}
@@ -2938,7 +3134,7 @@ function GoalForm() {
           )}
         </Each>
       </View>
-      <Text class="text-xs text-muted-foreground">目标币种</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.goal.label.currency")}</Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={shown().currencies} key={(currency) => currency.code}>
           {(currency) => (
@@ -2955,7 +3151,7 @@ function GoalForm() {
         <Input
           testID="goal-target"
           value={goalTarget()}
-          placeholder="目标金额"
+          placeholder={t("plans.placeholder.targetAmount")}
           keyboardType="decimal-pad"
           onChange={(event) => goalTarget.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2963,20 +3159,20 @@ function GoalForm() {
         <Input
           testID="goal-target-on"
           value={goalTargetOn()}
-          placeholder="目标日期 YYYY-MM-DD"
+          placeholder={t("plans.goal.targetDatePlaceholder")}
           onChange={(event) => goalTargetOn.set(event.value)}
           class="w-48 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
       </View>
       <View class="flex-row flex-wrap gap-1.5">
         <Chip
-          label="今天购买力"
+          label={t("plans.goal.amountMode.real")}
           selected={goalAmountMode() === "real"}
           testID="goal-mode-real"
           onPress={() => goalAmountMode.set("real")}
         />
         <Chip
-          label="目标日名义金额"
+          label={t("plans.goal.amountMode.nominal")}
           selected={goalAmountMode() === "nominal"}
           testID="goal-mode-nominal"
           onPress={() => goalAmountMode.set("nominal")}
@@ -2986,7 +3182,7 @@ function GoalForm() {
         <Input
           testID="goal-expected"
           value={goalExpected()}
-          placeholder="预期年化 %"
+          placeholder={t("plans.placeholder.expectedReturn")}
           keyboardType="decimal-pad"
           onChange={(event) => goalExpected.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -2994,7 +3190,7 @@ function GoalForm() {
         <Input
           testID="goal-inflation"
           value={goalInflation()}
-          placeholder="通胀 %"
+          placeholder={t("plans.placeholder.inflation")}
           keyboardType="decimal-pad"
           onChange={(event) => goalInflation.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -3002,13 +3198,13 @@ function GoalForm() {
         <Input
           testID="goal-monthly"
           value={goalMonthly()}
-          placeholder="每月补充"
+          placeholder={t("plans.goal.monthlyPlaceholder")}
           keyboardType="decimal-pad"
           onChange={(event) => goalMonthly.set(event.value)}
           class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
       </View>
-      <Text class="text-xs text-muted-foreground">关联资产账户</Text>
+      <Text class="text-xs text-muted-foreground">{t("plans.goal.label.accounts")}</Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={goalAccounts()} key={(account) => account.id}>
           {(account) => (
@@ -3024,7 +3220,7 @@ function GoalForm() {
         </Each>
       </View>
       <If when={shown().groups.length > 0}>
-        <Text class="text-xs text-muted-foreground">关联组合（账户分组）</Text>
+        <Text class="text-xs text-muted-foreground">{t("plans.goal.label.groups")}</Text>
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={shown().groups} key={(group) => group.id}>
             {(group) => (
@@ -3041,7 +3237,7 @@ function GoalForm() {
         </View>
       </If>
       <If when={goalSavingPlans().length > 0}>
-        <Text class="text-xs text-muted-foreground">关联存钱计划</Text>
+        <Text class="text-xs text-muted-foreground">{t("plans.goal.label.plans")}</Text>
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={goalSavingPlans()} key={(plan) => plan.id}>
             {(plan) => (
@@ -3057,23 +3253,34 @@ function GoalForm() {
           </Each>
         </View>
       </If>
-      <Button label="保存目标" testID="goal-save" disabled={!canWrite()} onPress={createGoal} />
+      <Button label={t("plans.goal.save")} testID="goal-save" disabled={!canWrite()} onPress={createGoal} />
     </Card>
   );
 }
 
 function focusText(focus: PlansFocus): string {
-  if (focus.kind === "review") return "待确认的计划期次";
+  if (focus.kind === "review") return t("plans.focus.review");
   if (focus.kind === "budget") {
     const budget = shown().budgets.find((entry) => entry.id === focus.id);
-    return budget ? `预算 · ${budget.name} · ${budget.periodKey}` : "预算不可用";
+    return budget
+      ? t("plans.focus.budget", {
+          name: budget.name,
+          period: budget.periodKey,
+        })
+      : t("plans.focus.budgetUnavailable");
   }
   if (focus.kind === "goal") {
     const goal = shown().goals.find((entry) => entry.id === focus.id);
-    return goal ? `目标 · ${goal.name}` : "目标不可用";
+    return goal
+      ? t("plans.focus.goal", { name: goal.name })
+      : t("plans.focus.goalUnavailable");
   }
   const plan = shown().plans.find((entry) => entry.id === focus.id);
-  return plan ? `${focus.kind === "loan" ? "贷款" : "计划"} · ${plan.name}` : "计划不可用";
+  return plan
+    ? t(focus.kind === "loan" ? "plans.focus.loan" : "plans.focus.plan", {
+        name: plan.name,
+      })
+    : t("plans.focus.planUnavailable");
 }
 
 export function Plans() {
@@ -3082,15 +3289,15 @@ export function Plans() {
     <Scroll testID="plans-scroll" class="flex-1">
       <View class="gap-5 p-5 pt-6">
         <View class="gap-1">
-          <Text class="text-2xl font-semibold text-foreground">周期计划</Text>
+          <Text class="text-2xl font-semibold text-foreground">{t("plans.title")}</Text>
           <Text class="text-sm text-muted-foreground">
-            每期有确定的编号：任何设备都能记账，共享账本里也不会重复。离线太久的期次进入补课审阅。
+            {t("plans.subtitle")}
           </Text>
         </View>
         <If when={focus !== null}>
           <View testID="plans-focus" class="flex-row items-center justify-between gap-2 rounded-(--radius) border border-border bg-muted/40 px-3 py-2">
             <Text class="text-sm text-foreground">{focus ? focusText(focus) : ""}</Text>
-            <Button label="关闭" variant="quiet" testID="plans-focus-close" onPress={() => plansFocus.set(null)} />
+            <Button label={t("plans.close")} variant="quiet" testID="plans-focus-close" onPress={() => plansFocus.set(null)} />
           </View>
         </If>
         <GoalsSection />
@@ -3102,10 +3309,10 @@ export function Plans() {
         </If>
         <Review />
         <Card class="gap-1">
-          <SectionLabel>计划</SectionLabel>
+          <SectionLabel>{t("plans.sections.plans")}</SectionLabel>
           <If
             when={shown().plans.length > 0}
-            else={<Text class="text-sm text-muted-foreground">还没有计划</Text>}
+            else={<Text class="text-sm text-muted-foreground">{t("plans.empty.plans")}</Text>}
           >
             <Each of={shown().plans} key={(plan) => plan.id}>
               {(plan) => <PlanRow plan={plan()} />}
@@ -3113,10 +3320,10 @@ export function Plans() {
           </If>
         </Card>
         <Card class="gap-1">
-          <SectionLabel>预算</SectionLabel>
+          <SectionLabel>{t("plans.sections.budgets")}</SectionLabel>
           <If
             when={shown().budgets.length > 0}
-            else={<Text class="text-sm text-muted-foreground">还没有预算</Text>}
+            else={<Text class="text-sm text-muted-foreground">{t("plans.empty.budgets")}</Text>}
           >
             <Each of={shown().budgets} key={(budget) => budget.id}>
               {(budget) => <BudgetRow budget={budget()} />}

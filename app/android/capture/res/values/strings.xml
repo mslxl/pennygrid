@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_service_label">Wealth 读屏助手</string>
-    <string name="capture_service_description">读取你选择的支付应用的成功页面文字，生成一条待确认记录；只有你在 Wealth 中确认后才会写入账本。不点击、不输入、不读取密码字段。</string>
-    <string name="tile_label">截图记账</string>
-    <string name="share_target_label">Wealth 记一笔</string>
-    <string name="shortcut_add_short">记一笔</string>
-    <string name="shortcut_add_long">打开 Wealth 记一笔</string>
-    <string name="shortcut_screenshot_short">截图记账</string>
-    <string name="shortcut_screenshot_long">打开 Wealth 的截图记账入口</string>
-    <string name="shortcut_search_short">搜索</string>
-    <string name="shortcut_search_long">打开 Wealth 的流水列表</string>
+    <string name="capture_service_label">Wealth capture</string>
+    <string name="capture_service_description">Reads the success-page text of the payment app you choose and creates a pending record. Nothing is written to the ledger until you confirm it in Wealth. It does not tap, type, or read password fields.</string>
+    <string name="tile_label">Capture expense</string>
+    <string name="share_target_label">Wealth record</string>
+    <string name="shortcut_add_short">Record</string>
+    <string name="shortcut_add_long">Open Wealth to record a transaction</string>
+    <string name="shortcut_screenshot_short">Capture expense</string>
+    <string name="shortcut_screenshot_long">Open Wealth\'s expense capture</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Open Wealth\'s activity list</string>
 </resources>

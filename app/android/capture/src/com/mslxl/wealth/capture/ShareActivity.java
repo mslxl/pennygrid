@@ -36,7 +36,7 @@ public class ShareActivity extends Activity {
         if (type.startsWith("text/")) {
             shareText(intent);
         } else {
-            Toast.makeText(this, "已分享到 Wealth；请确认截图或手动记一笔", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, localized("Shared to Wealth. Confirm the screenshot or record it manually.", "已分享到 Wealth；请确认截图或手动记一笔"), Toast.LENGTH_LONG).show();
             open("wealth://screenshot");
         }
         finish();
@@ -65,8 +65,13 @@ public class ShareActivity extends Activity {
                     Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
             open("wealth://capture?payload=" + payload);
         } catch (Exception error) {
-            Toast.makeText(this, "分享内容无法读取", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, localized("The shared content could not be read", "分享内容无法读取"), Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /** The system language, matching the launcher strings Android resolves. */
+    private String localized(String english, String chinese) {
+        return Locale.getDefault().getLanguage().startsWith("zh") ? chinese : english;
     }
 
     private void open(String link) {

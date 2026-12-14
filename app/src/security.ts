@@ -11,7 +11,9 @@
 // biometric slot stays in the design and is documented as a platform gap.
 
 import { Storage, signal } from "nsh";
+import { t } from "nsh/i18n";
 import { Wealth, type PinSetup } from "wealth-native";
+import { LOCALE_KEY } from "./i18n";
 
 export type AutoLock = "immediate" | "1" | "5" | "15";
 
@@ -96,7 +98,7 @@ export function validPin(pin: string): boolean {
 
 /** Whether a Storage key holds app data (everything `secureGet` covers). */
 function isDataKey(key: string): boolean {
-  if (key === SETTINGS_KEY) return false;
+  if (key === SETTINGS_KEY || key === LOCALE_KEY) return false;
   // Risk Lab caches reports by input hash; those are app data too.
   return key.startsWith(DATA_PREFIX) || key.startsWith("risk-lab:");
 }
@@ -152,13 +154,13 @@ async function load(): Promise<void> {
 
 function delayMessage(until: number): string {
   const seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000));
-  if (seconds < 60) return `尝试次数过多，请 ${seconds} 秒后再试`;
-  return `尝试次数过多，请 ${Math.ceil(seconds / 60)} 分钟后再试`;
+  if (seconds < 60) return t("security.error.tooManySeconds", { seconds });
+  return t("security.error.tooManyMinutes", { minutes: Math.ceil(seconds / 60) });
 }
 
 /** Creates the app lock and leaves this run unlocked. */
 export async function enableLock(pin: string): Promise<void> {
-  if (!validPin(pin)) throw new Error("PIN 必须是 6 位数字");
+  if (!validPin(pin)) throw new Error(t("security.error.pinInvalid"));
   const setup: PinSetup = Wealth.securitySetup(pin);
   const next: SecuritySettings = {
     ...(settings ?? defaults()),
@@ -180,10 +182,10 @@ export async function enableLock(pin: string): Promise<void> {
 
 /** Removes the lock. The PIN must open the verifier first. */
 export async function disableLock(pin: string): Promise<void> {
-  if (!settings) throw new Error("安全设置尚未加载");
-  if (settings.localEncryption) throw new Error("请先关闭本地静态加密，再关闭应用锁");
+  if (!settings) throw new Error(t("security.error.settingsNotLoaded"));
+  if (settings.localEncryption) throw new Error(t("security.error.disableEncryptionFirst"));
   if (!Wealth.securityVerify(pin, settings.salt, settings.verifier)) {
-    throw new Error("PIN 不正确");
+    throw new Error(t("security.error.pinWrong"));
   }
   settings = { ...settings, lockEnabled: false, failedAttempts: 0, lockedUntil: 0 };
   await persist();
@@ -198,12 +200,12 @@ export interface UnlockResult {
 
 /** Opens the lock screen with a PIN. Wrong PINs earn a growing delay. */
 export async function unlock(pin: string): Promise<UnlockResult> {
-  if (wiped) return { ok: false, message: "本机数据已清除，请重新启动应用" };
+  if (wiped) return { ok: false, message: t("security.error.wiped") };
   if (!settings?.lockEnabled && !settings?.localEncryption) {
     locked.set(false);
     return { ok: true };
   }
-  if (!validPin(pin)) return { ok: false, message: "PIN 必须是 6 位数字" };
+  if (!validPin(pin)) return { ok: false, message: t("security.error.pinInvalid") };
   const now = Date.now();
   if (settings.lockedUntil > now) {
     return { ok: false, message: delayMessage(settings.lockedUntil) };
@@ -214,14 +216,14 @@ export async function unlock(pin: string): Promise<UnlockResult> {
     settings.failedAttempts += 1;
     if (settings.eraseAfterFailures && settings.failedAttempts >= ERASE_AFTER_FAILURES) {
       await eraseEverything();
-      return { ok: false, message: "连续失败 10 次，本机数据已清除" };
+      return { ok: false, message: t("security.error.erased") };
     }
     settings.lockedUntil = now + failureDelay(settings.failedAttempts);
     await persist();
     securityError.set(
-      settings.lockedUntil > now ? delayMessage(settings.lockedUntil) : "PIN 不正确，请重试",
+      settings.lockedUntil > now ? delayMessage(settings.lockedUntil) : t("security.error.pinWrongRetry"),
     );
-    return { ok: false, message: securityError() ?? "PIN 不正确" };
+    return { ok: false, message: securityError() ?? t("security.error.pinWrong") };
   }
   settings.failedAttempts = 0;
   settings.lockedUntil = 0;
@@ -306,10 +308,10 @@ export async function setEraseAfterFailures(value: boolean): Promise<void> {
 
 /** Replaces the PIN without rewriting locally encrypted data. */
 export async function changePin(current: string, next: string): Promise<void> {
-  if (!settings) throw new Error("安全设置尚未加载");
-  if (!validPin(next)) throw new Error("新 PIN 必须是 6 位数字");
+  if (!settings) throw new Error(t("security.error.settingsNotLoaded"));
+  if (!validPin(next)) throw new Error(t("security.error.newPinInvalid"));
   if (!Wealth.securityVerify(current, settings.salt, settings.verifier)) {
-    throw new Error("当前 PIN 不正确");
+    throw new Error(t("security.error.currentPinWrong"));
   }
   if (!dataKey) dataKey = Wealth.securityUnwrapKey(current, settings.salt, settings.wrappedKey);
   const setup: PinSetup = Wealth.securitySetup(next);
@@ -331,8 +333,8 @@ export function verifyPin(pin: string): boolean {
 
 /** Seals the current plaintext data values with the unlocked local key. */
 export async function enableLocalEncryption(): Promise<void> {
-  if (!settings) throw new Error("安全设置尚未加载");
-  if (!dataKey) throw new Error("请先解锁");
+  if (!settings) throw new Error(t("security.error.settingsNotLoaded"));
+  if (!dataKey) throw new Error(t("security.error.unlockFirst"));
   for (const key of await Storage.keys()) {
     if (!isDataKey(key)) continue;
     const raw = await Storage.getItem(key);
@@ -345,8 +347,8 @@ export async function enableLocalEncryption(): Promise<void> {
 
 /** Decrypts everything back to plaintext. The PIN confirms the action. */
 export async function disableLocalEncryption(pin: string): Promise<void> {
-  if (!settings) throw new Error("安全设置尚未加载");
-  if (!verifyPin(pin)) throw new Error("PIN 不正确");
+  if (!settings) throw new Error(t("security.error.settingsNotLoaded"));
+  if (!verifyPin(pin)) throw new Error(t("security.error.pinWrong"));
   if (!dataKey) dataKey = Wealth.securityUnwrapKey(pin, settings.salt, settings.wrappedKey);
   for (const key of await Storage.keys()) {
     if (!isDataKey(key)) continue;
@@ -397,7 +399,7 @@ export async function resetLocalSecurity(): Promise<void> {
 /** Opens a raw Storage value: an `l1` envelope when local encryption is on. */
 export function decodeValue(raw: string): string {
   if (!settings?.localEncryption || !raw.startsWith(LOCK_ENVELOPE)) return raw;
-  if (!dataKey) throw new Error("本地数据已加密，请先解锁");
+  if (!dataKey) throw new Error(t("security.error.dataLocked"));
   return Wealth.securityOpen(dataKey, raw);
 }
 
@@ -415,7 +417,7 @@ export async function secureSet(key: string, value: string): Promise<void> {
   }
   // Never fall back to plaintext while encryption is on: a locked session has
   // no key and must fail instead of leaving a readable copy behind.
-  if (!dataKey) throw new Error("本地数据已加密，请先解锁");
+  if (!dataKey) throw new Error(t("security.error.dataLocked"));
   await Storage.setItem(key, Wealth.securitySeal(dataKey, value));
 }
 

@@ -1,0 +1,404 @@
+_version: 2
+
+widgets:
+  catalog:
+    title:
+      en: 10 read-only widgets
+      zh: 10 个只读组件
+    loading:
+      en: Reading on-device widgets…
+      zh: 正在读取本机组件…
+    networth:
+      name:
+        en: Net worth
+        zh: 净资产
+      note:
+        en: Net worth, month change and 90-day trend
+        zh: 净资产、环比与 90 日曲线
+      sizes:
+        en: Small/Medium/Large · 2x2/4x2/4x4
+        zh: 小/中/大 · 2x2/4x2/4x4
+    daily:
+      name:
+        en: Daily
+        zh: 每日信息
+      note:
+        en: Today's spending/income and month-to-date
+        zh: 今日支出/收入与本月累计
+      sizes:
+        en: Small/Medium · 2x2/4x2
+        zh: 小/中 · 2x2/4x2
+    month:
+      name:
+        en: Monthly summary
+        zh: 月度汇总
+      note:
+        en: Income, spending, balance and budget progress
+        zh: 本月收入、支出、结余与预算进度
+      sizes:
+        en: Small/Medium · 2x2/4x2
+        zh: 小/中 · 2x2/4x2
+    budget:
+      name:
+        en: Budget
+        zh: 预算
+      note:
+        en: Used/limit, progress bar and days left
+        zh: 已用/上限、进度条与剩余天数
+      sizes:
+        en: Small/Medium · 2x2/4x2
+        zh: 小/中 · 2x2/4x2
+    heatmap:
+      name:
+        en: Spending heatmap
+        zh: 消费热力图
+      note:
+        en: Calendar heatmap of daily spending
+        zh: 按日消费的日历热力图
+      sizes:
+        en: Medium/Large · 4x2/4x4
+        zh: 中/大 · 4x2/4x4
+    recent:
+      name:
+        en: Last X days
+        zh: 最近 X 天
+      note:
+        en: Daily spending bars and total
+        zh: 每日支出柱状与合计
+      sizes:
+        en: Medium/Large · 4x2/4x4
+        zh: 中/大 · 4x2/4x4
+    monthbars:
+      name:
+        en: Monthly bars
+        zh: 月度柱状
+      note:
+        en: Daily spending bars for the month
+        zh: 当月每日支出柱状
+      sizes:
+        en: Medium/Large · 4x2/4x4
+        zh: 中/大 · 4x2/4x4
+    card:
+      name:
+        en: Card grace period
+        zh: 信用卡免息期
+      note:
+        en: Days to due date, statement and minimum payment
+        zh: 距还款日、本期账单与最低还款
+      sizes:
+        en: Small/Medium · 2x2/4x2
+        zh: 小/中 · 2x2/4x2
+    invest:
+      name:
+        en: Portfolio
+        zh: 投资组合
+      note:
+        en: Market value, unrealized P/L and top holdings
+        zh: 市值、未实现盈亏与主要持仓
+      sizes:
+        en: Small/Medium · 2x2/4x2
+        zh: 小/中 · 2x2/4x2
+    goal:
+      name:
+        en: Goal progress
+        zh: 目标进度
+      note:
+        en: Progress, saved/target and projected completion
+        zh: 进度、已存/目标与预计达成
+      sizes:
+        en: Small/Medium · 2x2/4x2
+        zh: 小/中 · 2x2/4x2
+  card:
+    title:
+      en: Widgets, reminders and shortcuts
+      zh: 组件、提醒与快捷方式
+    detail:
+      en: Ten read-only widgets, five local-only reminder types and shortcuts on both platforms. Widgets read only the app's encrypted snapshot; they never open Loro, reach the network or write to the ledger.
+      zh: 10 个只读组件、五类纯本地提醒和双端快捷入口。组件只读主 App 加密后的快照，不打开 Loro、不联网、不写账本。
+    collapse:
+      en: Collapse
+      zh: 收起
+    open:
+      en: Open
+      zh: 打开
+  reminder:
+    title:
+      en: Reminders
+      zh: 提醒
+    enabled:
+      en: "On"
+      zh: 已开启
+    disabled:
+      en: "Off"
+      zh: 已关闭
+    detail:
+      en: All reminders are local and based on the last data synced to this device. The nsh runtime can't schedule system alarms, so the app checks and shows due reminders when it opens or returns to the foreground.
+      zh: 全部为本地通知；基于最后一次同步到本机的数据。nsh 运行时不能预约系统闹钟，所以 App 打开或回到前台时检查并显示到期提醒。
+    permission:
+      granted:
+        en: System notifications are allowed
+        zh: 系统通知已授权
+      denied:
+        en: System notifications are blocked
+        zh: 系统通知被拒绝
+      unavailable:
+        en: This platform can't show notifications
+        zh: 当前平台不能显示通知
+      unknown:
+        en: Notification permission not requested yet
+        zh: 尚未请求通知权限
+    statusDetail:
+      en: "%{permission} · %{detail}"
+      zh: "%{permission} · %{detail}"
+    object:
+      loan:
+        en: "Loan · %{name}"
+        zh: "贷款 · %{name}"
+      plan:
+        en: "Pending · %{name}"
+        zh: "待确认 · %{name}"
+      card:
+        en: "Credit card · %{name}"
+        zh: "信用卡 · %{name}"
+      budget:
+        en: "Budget · %{name}"
+        zh: "预算 · %{name}"
+    dailyTime:
+      en: Daily reminder time
+      zh: 每日记账时间
+    showAmounts:
+      en: Show amounts
+      zh: 显示金额
+    quiet:
+      label:
+        en: Do not disturb
+        zh: 免打扰
+      until:
+        en: to
+        zh: 到
+      detail:
+        en: Reminders inside do-not-disturb wait until it ends. Defaults to 22:00–08:00, per device, not synced. Notifications hide amounts by default.
+        zh: 落在免打扰内的提醒顺延到结束时间；默认 22:00–08:00，按设备设置，不同步。通知默认不带金额。
+    action:
+      check:
+        en: Check now
+        zh: 立即检查
+      test:
+        en: Test notification
+        zh: 测试通知
+      hideAmounts:
+        en: Show amount risk
+        zh: 显示金额风险
+      hiddenAll:
+        en: All existing widgets now hide amounts
+        zh: 已把现有组件全部设为隐藏金额
+    inboxEmpty:
+      en: No reminders in this run yet.
+      zh: 这次运行还没有提醒。
+    perObject:
+      en: Per-object switches
+      zh: 按对象开关
+    loading:
+      en: Reading on-device reminder settings…
+      zh: 正在读取本机提醒设置…
+    kind:
+      daily:
+        en: Daily entry
+        zh: 每日记账
+      plan:
+        en: Plan needs review
+        zh: 计划待确认
+      card:
+        en: Credit card bill
+        zh: 信用卡账单
+      loan:
+        en: Loan payment
+        zh: 贷款还款
+      budget:
+        en: Budget threshold
+        zh: 预算阈值
+    sheet:
+      heading:
+        en: "Notification action · %{title}"
+        zh: "通知动作 · %{title}"
+      detail:
+        en: Actions that write to the ledger open a confirmation page; nothing is written straight from the notification.
+        zh: 写入账本的动作会打开确认页，不会从通知直接写入。
+      open:
+        en: Open confirmation
+        zh: 打开确认页
+      skip:
+        en: Skip today
+        zh: 今天跳过
+      mute:
+        en: Mute this cycle
+        zh: 本周期不再提醒
+      snooze:
+        en: Later
+        zh: 稍后
+  shortcut:
+    title:
+      en: Shortcuts
+      zh: 快捷入口
+    detail:
+      en: On Android, long-pressing the icon shows static shortcuts for Record, Screenshot and Search; the quick-settings tile and image share target use the same links. iOS uses App Intents / Shortcuts. Every entry opens a confirmation page; none captures the screen or posts silently.
+      zh: Android 长按图标有「记一笔 / 截图记账 / 搜索」静态快捷方式，快捷设置磁贴与图片分享目标也走同一组链接；iOS 用 App Intents / 快捷指令。所有入口都只打开确认页，不会静默抓屏或入账。
+    add:
+      en: Record
+      zh: 记一笔
+    screenshot:
+      en: Screenshot
+      zh: 截图记账
+    search:
+      en: Search
+      zh: 搜索
+  snapshot:
+    title:
+      en: Encrypted snapshot
+      zh: 加密快照
+    refresh:
+      en: Refresh snapshot
+      zh: 刷新快照
+    empty:
+      en: Not refreshed yet; widgets will show placeholders.
+      zh: 尚未刷新；组件会显示占位。
+    error:
+      en: "Refresh failed: %{error}"
+      zh: "刷新失败：%{error}"
+    status:
+      en: "%{book} · %{time} · %{bytes} bytes encrypted"
+      zh: "%{book} · %{time} · %{bytes} 字节密文"
+    detail:
+      en: There is one snapshot per book, encrypted with AES-256-GCM and written to on-device Storage. The key stays on this device; previews only decrypt the snapshot and never read the ledger or network. nsh 0.7.2 has no Keychain/Keystore API, so the key sits beside on-device data; ticket 59 will move it into the system keystore.
+      zh: 快照按账本一份，用 AES-256-GCM 加密后写入本机 Storage。密钥只在本机；预览只解密快照，不读取账本或网络。nsh 0.7.2 没有 Keychain/Keystore 接口，密钥与本机数据同目录，ticket 59 会把它移入系统密钥库。
+  section:
+    add:
+      en: Add
+      zh: 添加
+    empty:
+      en: No instances yet; each instance is bound to one book.
+      zh: 还没有实例；每个实例绑定一个账本。
+    meta:
+      en: "%{note} · %{sizes}"
+      zh: "%{note} · %{sizes}"
+  instance:
+    book:
+      en: "Book · %{name}"
+      zh: "账本 · %{name}"
+    showAmounts:
+      en: Show amounts
+      zh: 显示金额
+    lockScreen:
+      en: Lock screen form
+      zh: 锁屏形态
+    lockScreenAmounts:
+      en: Show amounts on lock screen
+      zh: 锁屏显示金额
+    remove:
+      en: Remove
+      zh: 删除
+    lockHidden:
+      en: Lock-screen widgets hide amounts by default and show only percentages, days or trends.
+      zh: 锁屏默认隐藏金额，只显示百分比、天数或趋势。
+  scope:
+    days:
+      en: "%{count} days"
+      zh: "%{count} 天"
+    months:
+      en: "%{count} mo"
+      zh: "%{count} 月"
+  preview:
+    missing:
+      en: This book has no encrypted snapshot yet; tap "Refresh snapshot".
+      zh: 还没有这个账本的加密快照；点「刷新快照」。
+    hidden:
+      en: Amounts hidden
+      zh: 金额已隐藏
+    fallback:
+      recorded:
+        en: Logged
+        zh: 已记
+      used:
+        en: Used
+        zh: 已用
+      saved:
+        en: Saved
+        zh: 已存
+      hidden:
+        en: Amounts hidden
+        zh: 金额已隐藏
+    networth:
+      change:
+        en: "This month %{change} · last 90 days"
+        zh: "本月 %{change} · 近 90 日"
+    daily:
+      today:
+        en: "Today's spending %{amount}"
+        zh: "今日支出 %{amount}"
+      month:
+        en: "This month's spending %{expense} · income %{income}"
+        zh: "本月支出 %{expense} · 收入 %{income}"
+    month:
+      balance:
+        en: "%{month} · Balance %{amount}"
+        zh: "%{month} · 结余 %{amount}"
+      detail:
+        en: "Income %{income} · Spending %{expense}"
+        zh: "收入 %{income} · 支出 %{expense}"
+    budget:
+      empty:
+        en: No budgets yet.
+        zh: 还没有预算。
+      used:
+        en: "%{name} · %{percent}% used"
+        zh: "%{name} · 已用 %{percent}%"
+      detail:
+        en: "%{used} / %{limit} · %{days} days left"
+        zh: "%{used} / %{limit} · 剩 %{days} 天"
+    recent:
+      total:
+        en: "Last %{days} days · %{total}"
+        zh: "近 %{days} 天 · %{total}"
+    monthbars:
+      title:
+        en: "%{month} · Daily spending"
+        zh: "%{month} · 每日支出"
+    card:
+      empty:
+        en: No credit card bills yet.
+        zh: 还没有信用卡账单。
+      dueIn:
+        en: "%{name} · %{days} days left"
+        zh: "%{name} · 还有 %{days} 天"
+      overdue:
+        en: "%{name} · Due"
+        zh: "%{name} · 已到期"
+      detail:
+        en: "%{status} · %{amount} · Interest-free until %{date}"
+        zh: "%{status} · %{amount} · 免息至 %{date}"
+    invest:
+      empty:
+        en: No investment accounts yet.
+        zh: 还没有投资账户。
+      value:
+        en: "%{name} · %{value}"
+        zh: "%{name} · %{value}"
+      detail:
+        en: "Unrealized %{amount} · %{holdings}"
+        zh: "未实现 %{amount} · %{holdings}"
+      priceAsOf:
+        en: "Prices as of %{date}"
+        zh: "价格截至 %{date}"
+    noHoldings:
+      en: No holdings
+      zh: 无持仓
+    goal:
+      empty:
+        en: No goals yet.
+        zh: 还没有目标。
+      progress:
+        en: "%{name} · %{percent}%"
+        zh: "%{name} · %{percent}%"
+      detail:
+        en: "%{current} / %{target} · %{months} months"
+        zh: "%{current} / %{target} · %{months} 个月"

@@ -1,0 +1,166 @@
+_version: 2
+
+security:
+  lock:
+    title:
+      en: Wealth is locked
+      zh: Wealth 已锁定
+    detail:
+      en: Enter your 6-digit PIN to unlock. This build doesn't provide biometrics yet, so it uses a PIN.
+      zh: 输入 6 位 PIN 解锁。本机版本的生物识别接口尚未提供，因此使用 PIN。
+    pin:
+      en: PIN
+      zh: PIN
+    unlock:
+      en: Unlock
+      zh: 解锁
+  enable:
+    detail:
+      en: Lock the app with a 6-digit PIN. Once enabled, amounts are masked by default and masked immediately when you leave the app.
+      zh: 用 6 位 PIN 锁住应用。开启后金额默认遮罩，离开应用时立即遮罩。
+    pin:
+      en: Set PIN
+      zh: 设置 PIN
+    action:
+      en: Turn on app lock
+      zh: 开启应用锁
+    success:
+      en: App lock is on
+      zh: 应用锁已开启
+  autoLock:
+    label:
+      en: Auto-lock after leaving
+      zh: 离开后自动锁定
+    immediate:
+      en: Immediately
+      zh: 立即
+    minutes:
+      en: "%{count} min"
+      zh: "%{count} 分钟"
+  mask:
+    default:
+      en: Mask amounts by default
+      zh: 金额默认遮罩
+    show:
+      en: Show amounts
+      zh: 显示金额
+    hide:
+      en: Hide amounts
+      zh: 隐藏金额
+    erase:
+      en: Clear local data after 10 failed attempts
+      zh: 连续失败 10 次清除本机数据
+  encryption:
+    stateOn:
+      en: Local at-rest encryption is on
+      zh: 本地静态加密已开启
+    stateOff:
+      en: Local at-rest encryption is off (default)
+      zh: 本地静态加密未开启（默认关闭）
+    detailOn:
+      en: The ledger and settings in local Storage are already ciphertext; turning it off requires your PIN again.
+      zh: 本机 Storage 中的账本与设置已是密文；关闭需要再次验证 PIN。
+    detailOff:
+      en: When enabled, the ledger and settings in local Storage are rewritten as AES-256-GCM ciphertext.
+      zh: 开启后本机 Storage 中的账本与设置改写为 AES-256-GCM 密文。
+    enable:
+      en: Turn on local at-rest encryption
+      zh: 开启本地静态加密
+    enableSuccess:
+      en: Local at-rest encryption is on; existing data has been rewritten as ciphertext
+      zh: 本地静态加密已开启，现有数据已改写为密文
+    disablePin:
+      en: Verify PIN to turn off
+      zh: 验证 PIN 后关闭
+    disable:
+      en: Turn off local at-rest encryption
+      zh: 关闭本地静态加密
+    disableSuccess:
+      en: Local at-rest encryption is off; data has been restored to plaintext
+      zh: 本地静态加密已关闭，数据已恢复为明文
+  pin:
+    section:
+      en: Change PIN
+      zh: 修改 PIN
+    current:
+      en: Current PIN
+      zh: 当前 PIN
+    new:
+      en: New PIN
+      zh: 新 PIN
+    change:
+      en: Change PIN
+      zh: 修改 PIN
+    changed:
+      en: PIN changed
+      zh: PIN 已修改
+  close:
+    pin:
+      en: Verify PIN to turn off app lock
+      zh: 验证 PIN 后关闭应用锁
+    action:
+      en: Turn off app lock
+      zh: 关闭应用锁
+    success:
+      en: App lock is off
+      zh: 应用锁已关闭
+  lockSettings:
+    state:
+      en: App lock is on
+      zh: 应用锁已开启
+    summary:
+      en: PIN + timed auto-lock
+      zh: PIN + 时长自动锁定
+  card:
+    section:
+      en: Security
+      zh: 安全
+    title:
+      en: App lock and local encryption
+      zh: 应用锁与本地加密
+    detail:
+      en: End-to-end encryption is always on; local at-rest encryption only protects files on this device and does not replace E2EE.
+      zh: 端到端加密始终开启；本地静态加密只保护这台设备上的文件，不替代 E2EE。
+    footer:
+      en: The PIN is only verified on this device; the recovery code does not contain the local encryption key.
+      zh: PIN 只在本机校验；恢复码不包含本地加密密钥。
+  error:
+    tooManySeconds:
+      en: Too many attempts. Try again in %{seconds} seconds.
+      zh: 尝试次数过多，请 %{seconds} 秒后再试
+    tooManyMinutes:
+      en: Too many attempts. Try again in %{minutes} minutes.
+      zh: 尝试次数过多，请 %{minutes} 分钟后再试
+    pinInvalid:
+      en: The PIN must be 6 digits.
+      zh: PIN 必须是 6 位数字
+    settingsNotLoaded:
+      en: Security settings are not loaded yet.
+      zh: 安全设置尚未加载
+    disableEncryptionFirst:
+      en: Turn off local at-rest encryption before turning off the app lock.
+      zh: 请先关闭本地静态加密，再关闭应用锁
+    pinWrong:
+      en: Incorrect PIN.
+      zh: PIN 不正确
+    pinWrongRetry:
+      en: Incorrect PIN. Try again.
+      zh: PIN 不正确，请重试
+    wiped:
+      en: Local data was erased. Restart the app.
+      zh: 本机数据已清除，请重新启动应用
+    erased:
+      en: 10 failed attempts. Local data was erased.
+      zh: 连续失败 10 次，本机数据已清除
+    newPinInvalid:
+      en: The new PIN must be 6 digits.
+      zh: 新 PIN 必须是 6 位数字
+    currentPinWrong:
+      en: The current PIN is incorrect.
+      zh: 当前 PIN 不正确
+    unlockFirst:
+      en: Unlock the app first.
+      zh: 请先解锁
+    dataLocked:
+      en: Local data is encrypted. Unlock it first.
+      zh: 本地数据已加密，请先解锁

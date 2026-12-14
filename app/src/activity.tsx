@@ -5,6 +5,7 @@
 
 import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
 import type { Transaction } from "wealth-native";
 import {
   apply,
@@ -43,23 +44,27 @@ const confirmingReverse = signal(false);
 
 function primitiveLabel(primitive: string): string {
   return primitive === "expense"
-    ? "支出"
+    ? t("activity.primitive.expense")
     : primitive === "income"
-      ? "收入"
+      ? t("activity.primitive.income")
       : primitive === "transfer"
-        ? "转账"
-        : "调整";
+        ? t("activity.primitive.transfer")
+        : t("activity.primitive.adjustment");
 }
 
 function labelOf(transaction: Transaction): string {
-  if (transaction.reverses) return "冲正";
-  if (transaction.recoveryKind === "refund") return "退款";
-  if (transaction.recoveryKind === "reimbursement") return "报销";
+  if (transaction.reverses) return t("activity.label.reverse");
+  if (transaction.recoveryKind === "refund") return t("activity.label.refund");
+  if (transaction.recoveryKind === "reimbursement") return t("activity.label.reimbursement");
   return primitiveLabel(transaction.primitive);
 }
 
 function reimbursementLabel(status: string): string {
-  return status === "full" ? "已报销" : status === "partial" ? "部分报销" : "未报销";
+  return status === "full"
+    ? t("activity.reimbursement.full")
+    : status === "partial"
+      ? t("activity.reimbursement.partial")
+      : t("activity.reimbursement.none");
 }
 
 function Row(props: {
@@ -92,7 +97,17 @@ function Row(props: {
       <View class="flex-1 gap-1">
         <Text class="text-sm font-medium text-foreground">{props.transaction.description}</Text>
         <Text class="text-xs text-muted-foreground">
-          {`${props.transaction.reversedBy ? "已冲正 · " : ""}${labelOf(props.transaction)} · ${route()} · ${props.transaction.occurredOn}`}
+          {props.transaction.reversedBy
+            ? t("activity.row.metaReversed", {
+                label: labelOf(props.transaction),
+                route: route(),
+                date: props.transaction.occurredOn,
+              })
+            : t("activity.row.meta", {
+                label: labelOf(props.transaction),
+                route: route(),
+                date: props.transaction.occurredOn,
+              })}
         </Text>
       </View>
       <Text class="text-sm font-semibold text-foreground">
@@ -127,47 +142,51 @@ function Detail(props: { transaction: Transaction }) {
 
   const context = () => {
     if (transaction.reversedBy) {
-      return "这笔交易已冲正，原纪录保留在流水中。";
+      return t("activity.context.reversed");
     }
     if (transaction.reverses) {
-      return `这笔冲正抵销了「${original()?.description ?? transaction.reverses}」。`;
+      return t("activity.context.reverseOffsets", {
+        description: original()?.description ?? transaction.reverses,
+      });
     }
     if (transaction.recoveryKind) {
       return transaction.recovers
-        ? `关联原支出「${original()?.description ?? transaction.recovers}」，冲减其分类合计。`
-        : "未关联原支出，已进入「待解释」调整，不算收入。";
+        ? t("activity.context.linkedOriginal", {
+            description: original()?.description ?? transaction.recovers,
+          })
+        : t("activity.context.unlinkedOriginal");
     }
-    return "期初调整只读；后续会提供单独的调整编辑。";
+    return t("activity.context.openingAdjustment");
   };
 
   const save = () => {
     const target = category();
     if (!target) {
-      formError.set("这个方向还没有分类");
+      formError.set(t("activity.error.noCategory"));
       return;
     }
     const minor = parseMinor(amount(), transaction.scale);
     if (minor === null) {
-      formError.set("金额格式不正确，最多两位小数");
+      formError.set(t("activity.error.amountFormat"));
       return;
     }
     if (minor <= 0) {
-      formError.set("金额必须大于零");
+      formError.set(t("activity.error.amountPositive"));
       return;
     }
     if (minor < transaction.refundedMinor + transaction.reimbursedMinor) {
-      formError.set("金额不能低于已退款与已报销金额");
+      formError.set(t("activity.error.amountBelowRecovered"));
       return;
     }
     if (
       transaction.refundedMinor + transaction.reimbursedMinor > 0 &&
       target.id !== transaction.categoryId
     ) {
-      formError.set("已有关联退款/报销，不能改分类");
+      formError.set(t("activity.error.categoryLocked"));
       return;
     }
     if (!validDate(date())) {
-      formError.set("日期格式应为 2026-12-07");
+      formError.set(t("activity.error.dateFormat"));
       return;
     }
     const ok = apply(
@@ -190,7 +209,7 @@ function Detail(props: { transaction: Transaction }) {
     if (ok) {
       opened.set(null);
     } else {
-      formError.set("保存失败，请检查金额、分类与日期");
+      formError.set(t("activity.error.saveFailed"));
     }
   };
 
@@ -212,7 +231,7 @@ function Detail(props: { transaction: Transaction }) {
     if (ok) {
       opened.set(null);
     } else {
-      formError.set("冲正失败");
+      formError.set(t("activity.error.reverseFailed"));
     }
   };
 
@@ -226,12 +245,15 @@ function Detail(props: { transaction: Transaction }) {
             onPress={() => opened.set(null)}
             class="self-start rounded-(--radius) border border-border bg-card px-3 py-1.5 active:opacity-70"
           >
-            <Text class="text-sm text-foreground">← 返回流水</Text>
+            <Text class="text-sm text-foreground">{t("activity.detail.back")}</Text>
           </View>
           <View class="gap-1">
-            <Text class="text-2xl font-semibold text-foreground">流水详情</Text>
+            <Text class="text-2xl font-semibold text-foreground">{t("activity.detail.title")}</Text>
             <Text class="text-sm text-muted-foreground">
-              {`${labelOf(transaction)} · ${transaction.accountName}`}
+              {t("activity.detail.subtitle", {
+                label: labelOf(transaction),
+                account: transaction.accountName,
+              })}
             </Text>
           </View>
         </View>
@@ -239,25 +261,25 @@ function Detail(props: { transaction: Transaction }) {
         <If when={transaction.primitive === "expense"}>
           <Card class="gap-3">
             <View class="flex-row items-center justify-between">
-              <Text class="text-sm text-muted-foreground">报销状态</Text>
+              <Text class="text-sm text-muted-foreground">{t("activity.detail.reimbursementStatus")}</Text>
               <Text testID="reimbursement-status" class="text-sm font-medium text-foreground">
                 {reimbursementLabel(transaction.reimbursementStatus)}
               </Text>
             </View>
             <View class="flex-row items-center justify-between">
-              <Text class="text-sm text-muted-foreground">已退款</Text>
+              <Text class="text-sm text-muted-foreground">{t("activity.detail.refunded")}</Text>
               <Text class="text-sm text-foreground">
                 {money(transaction.refundedMinor, transaction.scale, transaction.currency)}
               </Text>
             </View>
             <View class="flex-row items-center justify-between">
-              <Text class="text-sm text-muted-foreground">已报销</Text>
+              <Text class="text-sm text-muted-foreground">{t("activity.detail.reimbursed")}</Text>
               <Text class="text-sm text-foreground">
                 {money(transaction.reimbursedMinor, transaction.scale, transaction.currency)}
               </Text>
             </View>
             <View class="flex-row items-center justify-between">
-              <Text class="text-sm text-muted-foreground">未报销</Text>
+              <Text class="text-sm text-muted-foreground">{t("activity.detail.unreimbursed")}</Text>
               <Text testID="unreimbursed" class="text-sm font-semibold text-foreground">
                 {money(
                   transaction.amountMinor - transaction.reimbursedMinor,
@@ -283,11 +305,13 @@ function Detail(props: { transaction: Transaction }) {
                 </Text>
                 <If when={transaction.toCurrency !== transaction.currency}>
                   <Text testID="transfer-to-amount" class="text-sm text-foreground">
-                    {`到账 ${money(
-                      transaction.toAmountMinor,
-                      transaction.toScale,
-                      transaction.toCurrency,
-                    )}`}
+                    {t("activity.detail.received", {
+                      amount: money(
+                        transaction.toAmountMinor,
+                        transaction.toScale,
+                        transaction.toCurrency,
+                      ),
+                    })}
                   </Text>
                 </If>
               </If>
@@ -295,7 +319,7 @@ function Detail(props: { transaction: Transaction }) {
               <Text class="text-sm text-muted-foreground">{transaction.description}</Text>
               <If when={transaction.reversedBy !== ""}>
                 <Text testID="tx-reversed" class="text-sm text-down">
-                  已冲正
+                  {t("activity.detail.reversed")}
                 </Text>
               </If>
             </Card>
@@ -305,7 +329,7 @@ function Detail(props: { transaction: Transaction }) {
             <View class="flex-col gap-3 sm:flex-row">
               <View class="flex-1 gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">
-                  {`金额（${transaction.currency}）`}
+                  {t("activity.field.amountWithCurrency", { currency: transaction.currency })}
                 </Text>
                 <Input
                   testID="edit-amount"
@@ -316,7 +340,7 @@ function Detail(props: { transaction: Transaction }) {
                 />
               </View>
               <View class="flex-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">日期</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.date")}</Text>
                 <Input
                   testID="edit-date"
                   value={date()}
@@ -327,7 +351,7 @@ function Detail(props: { transaction: Transaction }) {
             </View>
 
             <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">分类</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.category")}</Text>
               <View class="flex-row flex-wrap gap-2">
                 <Each of={categories()} key={(item) => item.id}>
                   {(item) => (
@@ -349,7 +373,7 @@ function Detail(props: { transaction: Transaction }) {
             </View>
 
             <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">备注</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.description")}</Text>
               <Input
                 testID="edit-description"
                 value={description()}
@@ -361,17 +385,17 @@ function Detail(props: { transaction: Transaction }) {
             <If when={formError() !== null}>
               <Text class="text-xs text-down">{formError() ?? ""}</Text>
             </If>
-            <Button label="保存修改" testID="save-edit" onPress={save} />
+            <Button label={t("activity.action.save")} testID="save-edit" onPress={save} />
           </Card>
         </If>
 
         <If when={canReverse()}>
           <Card class="gap-2">
             <Text class="text-xs text-muted-foreground">
-              冲正会生成一笔反向事务，原交易保留在流水中。
+              {t("activity.detail.reverseHint")}
             </Text>
             <Button
-              label="冲正这笔交易"
+              label={t("activity.action.reverse")}
               testID="reverse-tx"
               variant="ghost"
               onPress={reverse}
@@ -380,7 +404,7 @@ function Detail(props: { transaction: Transaction }) {
         </If>
         <If when={hasRecoveries() && transaction.reversedBy === ""}>
           <Text class="text-xs text-muted-foreground">
-            已有关联退款/报销；先冲正这些事务，才能冲正原支出。
+            {t("activity.detail.recoveriesHint")}
           </Text>
         </If>
       </View>
@@ -474,7 +498,7 @@ function HistoryList() {
   const applyBatch = () => {
     const ids = selectedIds();
     if (ids.length === 0) {
-      batchMessage.set("先选择要修改的流水");
+      batchMessage.set(t("activity.batch.noSelectionEdit"));
       return;
     }
     const fields = {
@@ -483,7 +507,7 @@ function HistoryList() {
       description: batchDescription().trim() || undefined,
     };
     if (!fields.categoryId && !fields.occurredOn && !fields.description) {
-      batchMessage.set("请至少选择分类、日期或备注中的一项");
+      batchMessage.set(t("activity.batch.nothingToEdit"));
       return;
     }
     const failure = bulkUpdateTransactions(ids, fields);
@@ -491,7 +515,7 @@ function HistoryList() {
       batchMessage.set(failure);
       return;
     }
-    batchMessage.set(`已修改 ${ids.length} 笔，原值仍保留在历史中`);
+    batchMessage.set(t("activity.batch.updated", { count: ids.length }));
     batchCategory.set("");
     batchDate.set("");
     batchDescription.set("");
@@ -501,12 +525,12 @@ function HistoryList() {
   const reverseBatch = () => {
     const ids = selectedIds();
     if (ids.length === 0) {
-      batchMessage.set("先选择要冲正的流水");
+      batchMessage.set(t("activity.batch.noSelectionReverse"));
       return;
     }
     if (!confirmingReverse()) {
       confirmingReverse.set(true);
-      batchMessage.set(`将冲正 ${ids.length} 笔；原记录保留，再点一次确认`);
+      batchMessage.set(t("activity.batch.confirmReverse", { count: ids.length }));
       return;
     }
     const failure = bulkReverseTransactions(ids);
@@ -515,18 +539,18 @@ function HistoryList() {
       confirmingReverse.set(false);
       return;
     }
-    batchMessage.set(`已冲正 ${ids.length} 笔，原记录仍在流水中`);
+    batchMessage.set(t("activity.batch.reversed", { count: ids.length }));
     selectedIds.set([]);
     confirmingReverse.set(false);
   };
 
   const kinds = [
-    { id: "all", label: "全部" },
-    { id: "expense", label: "支出" },
-    { id: "income", label: "收入" },
-    { id: "transfer", label: "转账" },
-    { id: "trade", label: "交易" },
-    { id: "adjustment", label: "调整" },
+    { id: "all", labelKey: "activity.kind.all" },
+    { id: "expense", labelKey: "activity.primitive.expense" },
+    { id: "income", labelKey: "activity.primitive.income" },
+    { id: "transfer", labelKey: "activity.primitive.transfer" },
+    { id: "trade", labelKey: "activity.kind.trade" },
+    { id: "adjustment", labelKey: "activity.primitive.adjustment" },
   ];
   const accounts = shown().accounts.filter((account) => !account.archived);
   const categories = shown()
@@ -536,11 +560,14 @@ function HistoryList() {
   return (
     <Scroll testID="activity-scroll" class="flex-1">
       <View class="gap-1 px-5 pt-6 pb-4">
-        <Text class="text-2xl font-semibold text-foreground">流水</Text>
+        <Text class="text-2xl font-semibold text-foreground">{t("activity.title")}</Text>
         <Text testID="activity-count" class="text-sm text-muted-foreground">
           {filteredActive()
-            ? `已筛选 ${filtered().length} / ${shown().transactions.length} 笔`
-            : `${shown().transactions.length} 笔`}
+            ? t("activity.count.filtered", {
+                filtered: filtered().length,
+                total: shown().transactions.length,
+              })
+            : t("activity.count.total", { count: shown().transactions.length })}
         </Text>
       </View>
       <View class="gap-4 px-5 pb-8">
@@ -548,7 +575,7 @@ function HistoryList() {
           <Input
             testID="filter-query"
             value={query()}
-            placeholder="搜索备注、账户、分类、日期或金额"
+            placeholder={t("activity.filter.queryPlaceholder")}
             onChange={(event) => {
               query.set(event.value);
               resetPage();
@@ -558,16 +585,16 @@ function HistoryList() {
           <View class="flex-row items-center justify-between gap-3">
             <Text class="flex-1 text-xs text-muted-foreground">
               {advancedFilterCount() > 0
-                ? `已启用 ${advancedFilterCount()} 个筛选条件`
-                : "按类型、账户、分类、日期或金额筛选"}
+                ? t("activity.filter.activeCount", { count: advancedFilterCount() })
+                : t("activity.filter.hint")}
             </Text>
             <Button
               label={
                 filtersOpen()
-                  ? "收起筛选"
+                  ? t("activity.filter.collapse")
                   : advancedFilterCount() > 0
-                    ? `筛选（${advancedFilterCount()}）`
-                    : "筛选"
+                    ? t("activity.filter.showCount", { count: advancedFilterCount() })
+                    : t("activity.filter.show")
               }
               testID="filter-toggle"
               variant="ghost"
@@ -577,12 +604,12 @@ function HistoryList() {
           <If when={filtersOpen()}>
             <View class="gap-4">
               <View class="gap-2">
-                <Text class="text-xs font-medium text-muted-foreground">类型</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.kind")}</Text>
             <View class="flex-row flex-wrap gap-2">
               <Each of={kinds} key={(item) => item.id}>
                 {(item) => (
                   <Chip
-                    label={item().label}
+                    label={t(item().labelKey)}
                     testID={`filter-kind-${item().id}`}
                     selected={kindFilter() === item().id}
                     onPress={() => {
@@ -597,7 +624,7 @@ function HistoryList() {
           </View>
           <View class="flex-row gap-3">
             <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">起始日期</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.from")}</Text>
               <Input
                 testID="filter-from"
                 value={fromFilter()}
@@ -610,7 +637,7 @@ function HistoryList() {
               />
             </View>
             <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">结束日期</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.to")}</Text>
               <Input
                 testID="filter-to"
                 value={toFilter()}
@@ -624,10 +651,10 @@ function HistoryList() {
             </View>
           </View>
           <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">账户</Text>
+            <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.account")}</Text>
             <View class="flex-row flex-wrap gap-2">
               <Chip
-                label="全部账户"
+                label={t("activity.filter.allAccounts")}
                 testID="filter-account-all"
                 selected={accountFilter() === ""}
                 onPress={() => {
@@ -651,10 +678,10 @@ function HistoryList() {
             </View>
           </View>
           <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">分类</Text>
+            <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.category")}</Text>
             <View class="flex-row flex-wrap gap-2">
               <Chip
-                label="全部分类"
+                label={t("activity.filter.allCategories")}
                 testID="filter-category-all"
                 selected={categoryFilter() === ""}
                 onPress={() => {
@@ -681,7 +708,7 @@ function HistoryList() {
           </View>
           <View class="flex-row gap-3">
             <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">最小金额</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.min")}</Text>
               <Input
                 testID="filter-min"
                 value={minFilter()}
@@ -694,7 +721,7 @@ function HistoryList() {
               />
             </View>
             <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">最大金额</Text>
+              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.max")}</Text>
               <Input
                 testID="filter-max"
                 value={maxFilter()}
@@ -708,7 +735,7 @@ function HistoryList() {
             </View>
           </View>
               <Button
-                label="清除筛选"
+                label={t("activity.filter.clear")}
                 testID="filter-clear"
                 variant="ghost"
                 onPress={clearFilters}
@@ -720,11 +747,11 @@ function HistoryList() {
         <View class="flex-row items-center justify-between gap-3">
           <Text class="flex-1 text-sm text-muted-foreground">
             {selecting()
-              ? `已选 ${selectedIds().length} 笔`
-              : "点「批量选择」后勾选多笔流水"}
+              ? t("activity.batch.selected", { count: selectedIds().length })
+              : t("activity.batch.hint")}
           </Text>
           <Button
-            label={selecting() ? "退出选择" : "批量选择"}
+            label={selecting() ? t("activity.batch.exitSelect") : t("activity.action.batchSelect")}
             testID="batch-toggle"
             variant="ghost"
             onPress={toggleSelecting}
@@ -733,12 +760,12 @@ function HistoryList() {
 
         <If when={selecting()}>
           <View class="gap-4 rounded-(--radius) border border-primary bg-card p-4">
-            <Text class="text-base font-semibold text-foreground">批量操作</Text>
+            <Text class="text-base font-semibold text-foreground">{t("activity.batch.title")}</Text>
             <Text testID="batch-count" class="text-sm text-muted-foreground">
-              {`已选 ${selectedIds().length} 笔`}
+              {t("activity.batch.selected", { count: selectedIds().length })}
             </Text>
             <Button
-              label="全选当前结果"
+              label={t("activity.batch.selectAll")}
               testID="batch-select-all"
               variant="ghost"
               onPress={() =>
@@ -755,12 +782,12 @@ function HistoryList() {
               }
             >
               <Text class="text-xs text-muted-foreground">
-                批量修改只支持同一类支出或收入；转账、交易和调整可以批量冲正。
+                {t("activity.batch.editScopeHint")}
               </Text>
             </If>
             <If when={selectedKind() === "expense" || selectedKind() === "income"}>
               <View class="gap-2">
-                <Text class="text-xs font-medium text-muted-foreground">改成分类</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.category")}</Text>
                 <View class="flex-row flex-wrap gap-2">
                   <Each of={batchCategories()} key={(category) => category.id}>
                     {(category) => (
@@ -781,7 +808,7 @@ function HistoryList() {
             </If>
             <View class="flex-row gap-3">
               <View class="flex-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">改成日期</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.date")}</Text>
                 <Input
                   testID="batch-date"
                   value={batchDate()}
@@ -791,7 +818,7 @@ function HistoryList() {
                 />
               </View>
               <View class="flex-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">改成备注</Text>
+                <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.description")}</Text>
                 <Input
                   testID="batch-desc"
                   value={batchDescription()}
@@ -800,24 +827,26 @@ function HistoryList() {
                 />
               </View>
             </View>
-            <Button label="应用修改" testID="batch-apply" onPress={applyBatch} />
+            <Button label={t("activity.batch.apply")} testID="batch-apply" onPress={applyBatch} />
             <If when={confirmingReverse()}>
               <Button
-                label={`确认冲正 ${selectedIds().length} 笔`}
+                label={t("activity.batch.confirmReverseButton", {
+                  count: selectedIds().length,
+                })}
                 testID="batch-reverse-confirm"
                 onPress={reverseBatch}
               />
             </If>
             <If when={!confirmingReverse()}>
               <Button
-                label="冲正所选"
+                label={t("activity.batch.reverseSelected")}
                 testID="batch-reverse"
                 variant="ghost"
                 onPress={reverseBatch}
               />
             </If>
             <Button
-              label="清空选择"
+              label={t("activity.batch.clearSelection")}
               testID="batch-cancel"
               variant="quiet"
               onPress={() => {
@@ -838,8 +867,8 @@ function HistoryList() {
             <View class="px-4 py-8">
               <Text class="text-sm text-muted-foreground">
                 {shown().transactions.length === 0
-                  ? "还没有流水。回首页记录期初余额，或去「记一笔」。"
-                  : "没有符合筛选条件的流水。"}
+                  ? t("activity.empty.none")
+                  : t("activity.empty.filtered")}
               </Text>
             </View>
           </If>
@@ -861,7 +890,9 @@ function HistoryList() {
 
         <If when={filtered().length > visible().length}>
           <Button
-            label={`加载更多（还有 ${filtered().length - visible().length} 笔）`}
+            label={t("activity.action.loadMore", {
+              count: filtered().length - visible().length,
+            })}
             testID="activity-more"
             variant="ghost"
             onPress={() => limit.set(limit() + PAGE)}

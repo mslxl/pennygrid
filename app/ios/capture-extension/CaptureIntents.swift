@@ -11,13 +11,11 @@ struct WealthCaptureExtension: AppIntentsExtension {}
 /// this extension; the app only sees a wealth:// link, and still asks the user
 /// to confirm before anything enters the ledger.
 struct CaptureScreenshotIntent: AppIntent {
-    static var title: LocalizedStringResource = "Wealth 截图记账"
-    static var description = IntentDescription(
-        "在本机 OCR 一张支付截图，用你配置的 AI 解析后打开 Wealth 确认；不会自动记账。"
-    )
+    static var title: LocalizedStringResource = "intent.capture.title"
+    static var description = IntentDescription("intent.capture.description")
     static var openAppWhenRun = true
 
-    @Parameter(title: "截图", supportedContentTypes: [.image])
+    @Parameter(title: "param.screenshot", supportedContentTypes: [.image])
     var screenshot: IntentFile
 
     func perform() async throws -> some IntentResult & OpensIntent {
@@ -45,8 +43,8 @@ struct CaptureScreenshotIntent: AppIntent {
 /// Quick entry points shared with Android's launcher shortcuts: each one only
 /// opens a wealth:// link, so the app still owns every write.
 struct AddRecordIntent: AppIntent {
-    static var title: LocalizedStringResource = "Wealth 记一笔"
-    static var description = IntentDescription("打开 Wealth 的记一笔表单；不会自动记账。")
+    static var title: LocalizedStringResource = "intent.add.title"
+    static var description = IntentDescription("intent.add.description")
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult & OpensIntent {
@@ -55,8 +53,8 @@ struct AddRecordIntent: AppIntent {
 }
 
 struct OpenCaptureIntent: AppIntent {
-    static var title: LocalizedStringResource = "Wealth 截图记账"
-    static var description = IntentDescription("打开 Wealth 的截图记账入口；截图仍要你确认后才写入。")
+    static var title: LocalizedStringResource = "intent.openCapture.title"
+    static var description = IntentDescription("intent.openCapture.description")
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult & OpensIntent {
@@ -65,8 +63,8 @@ struct OpenCaptureIntent: AppIntent {
 }
 
 struct SearchRecordsIntent: AppIntent {
-    static var title: LocalizedStringResource = "Wealth 搜索流水"
-    static var description = IntentDescription("打开 Wealth 的流水列表。")
+    static var title: LocalizedStringResource = "intent.search.title"
+    static var description = IntentDescription("intent.search.description")
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult & OpensIntent {
@@ -80,20 +78,20 @@ struct WealthShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: AddRecordIntent(),
-            phrases: ["用 \(.applicationName) 记一笔"],
-            shortTitle: "记一笔",
+            phrases: ["Record with \(.applicationName)"],
+            shortTitle: "shortcut.add.title",
             systemImageName: "square.and.pencil"
         )
         AppShortcut(
             intent: OpenCaptureIntent(),
-            phrases: ["用 \(.applicationName) 截图记账"],
-            shortTitle: "截图记账",
+            phrases: ["Capture an expense with \(.applicationName)"],
+            shortTitle: "shortcut.capture.title",
             systemImageName: "camera.viewfinder"
         )
         AppShortcut(
             intent: SearchRecordsIntent(),
-            phrases: ["用 \(.applicationName) 找流水"],
-            shortTitle: "搜索",
+            phrases: ["Search activity with \(.applicationName)"],
+            shortTitle: "shortcut.search.title",
             systemImageName: "magnifyingglass"
         )
     }
@@ -102,16 +100,14 @@ struct WealthShortcuts: AppShortcutsProvider {
 /// Stores the user's own endpoint in Keychain. The parse intent only reads it;
 /// the key is never passed into the TSX app.
 struct ConfigureBYOKIntent: AppIntent {
-    static var title: LocalizedStringResource = "Wealth 配置 AI"
-    static var description = IntentDescription(
-        "保存兼容 OpenAI 的接口地址、模型和 API Key 到 Keychain；Key 为空时清除配置。"
-    )
+    static var title: LocalizedStringResource = "intent.byok.title"
+    static var description = IntentDescription("intent.byok.description")
     static var openAppWhenRun = false
 
-    @Parameter(title: "接口地址", description: "完整的 /chat/completions 地址")
+    @Parameter(title: "param.endpoint", description: "param.endpoint.description")
     var endpoint: String
 
-    @Parameter(title: "模型")
+    @Parameter(title: "param.model")
     var model: String
 
     @Parameter(title: "API Key")
@@ -121,7 +117,7 @@ struct ConfigureBYOKIntent: AppIntent {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if key.isEmpty {
             BYOKKeychain.clear()
-            return .result(dialog: "已清除 Wealth 的 AI 配置，截图记账只保留本地候选。")
+            return .result(dialog: "dialog.byok.cleared")
         }
         let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: cleanEndpoint),
@@ -131,11 +127,11 @@ struct ConfigureBYOKIntent: AppIntent {
         }
         let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanModel.isEmpty else {
-            throw CaptureFailure.badResponse("模型不能为空")
+            throw CaptureFailure.badResponse(String(localized: "error.modelEmpty"))
         }
         try BYOKKeychain.save(
             BYOKConfig(endpoint: cleanEndpoint, model: cleanModel, apiKey: key)
         )
-        return .result(dialog: "已存入 Keychain；截图记账会用 \(cleanModel) 解析。")
+        return .result(dialog: IntentDialog(stringLiteral: String(format: String(localized: "dialog.byok.saved"), cleanModel)))
     }
 }

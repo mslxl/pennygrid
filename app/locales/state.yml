@@ -1,0 +1,50 @@
+_version: 2
+
+state:
+  error:
+    bulkUpdate:
+      en: Couldn't update the transactions
+      zh: 批量修改失败
+    bulkReverse:
+      en: Couldn't reverse the transactions
+      zh: 批量冲正失败
+    save:
+      en: "The ledger could not be saved: %{reason}"
+      zh: "账本保存失败：%{reason}"
+  kind:
+    cash:
+      en: Cash
+      zh: 现金
+    bank:
+      en: Bank
+      zh: 银行
+    credit:
+      en: Credit card
+      zh: 信用卡
+    loan:
+      en: Loan
+      zh: 贷款
+    investment:
+      en: Investment
+      zh: 投资
+    property:
+      en: Property
+      zh: 房产
+    vehicle:
+      en: Vehicle
+      zh: 车辆
+    collectible:
+      en: Collectible
+      zh: 收藏品
+    receivable:
+      en: Receivable
+      zh: 应收
+    payable:
+      en: Payable
+      zh: 应付
+    saving:
+      en: Savings
+      zh: 储蓄
+    other:
+      en: Other
+      zh: 其他

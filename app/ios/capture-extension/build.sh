@@ -41,6 +41,9 @@ build() {
       -o "$bundle/CaptureIntents"
   )
   cp "$root/Info.plist" "$bundle/Info.plist"
+  for lproj in "$root"/*.lproj; do
+    [ -d "$lproj" ] && cp -R "$lproj" "$bundle/"
+  done
   case "$target" in
     *simulator) plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$bundle/Info.plist" ;;
     *) plutil -replace CFBundleSupportedPlatforms -json '["iPhoneOS"]' "$bundle/Info.plist" ;;

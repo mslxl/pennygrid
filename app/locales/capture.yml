@@ -1,0 +1,216 @@
+_version: 2
+
+capture:
+  draft:
+    screenPayment:
+      en: "Screen-reading payment"
+      zh: "读屏支付"
+    screenSource:
+      en: "%{source} screen reading"
+      zh: "%{source}读屏"
+  notice:
+    loadFailed:
+      en: "Couldn't load pending captures: %{error}"
+      zh: "读取待确认记录失败：%{error}"
+    savePendingFailed:
+      en: "Couldn't save pending captures: %{error}"
+      zh: "保存待确认记录失败：%{error}"
+    saveHandledFailed:
+      en: "Couldn't save the duplicate-check records: %{error}"
+      zh: "保存去重记录失败：%{error}"
+    alreadyConfirmed:
+      en: "This payment record was already confirmed and won't be added again"
+      zh: "这条支付记录已经确认过，不会重复加入"
+    alreadyPending:
+      en: "This payment page is already in the pending list"
+      zh: "这条支付页面已在待确认列表中"
+    addedCandidate:
+      en: "Added to pending: %{source}"
+      zh: "已加入待确认：%{source}"
+    addedUnrecognized:
+      en: "Added to pending: the local rules didn't recognize it. Use the cloud fallback or complete it manually"
+      zh: "已加入待确认：本地规则未识别，请用云端兜底或手动补全"
+    parseFailed:
+      en: "Couldn't parse the screen-reading snapshot: %{error}"
+      zh: "读屏快照解析失败：%{error}"
+    linkNoPayload:
+      en: "The screen-reading link has no page content"
+      zh: "读屏链接没有携带页面内容"
+    linkUndecodable:
+      en: "Couldn't decode the page content in the screen-reading link"
+      zh: "读屏链接的页面内容无法解码"
+    linkNoSnapshot:
+      en: "The screen-reading link is missing the page snapshot"
+      zh: "读屏链接缺少页面快照"
+    byokRejected:
+      en: "The BYOK result wasn't used: %{error}"
+      zh: "BYOK 结果未采用：%{error}"
+    readonly:
+      en: "You're currently read-only and can't write to the ledger"
+      zh: "当前角色是只读，不能写入账本"
+    selectAccount:
+      en: "Choose an account to record against"
+      zh: "先选择要记账的账户"
+    selectCategory:
+      en: "Choose a category that matches the income or expense direction"
+      zh: "请选择与收支方向一致的分类"
+    badAmount:
+      en: "Invalid amount format; use at most two decimal places"
+      zh: "金额格式不正确，最多两位小数"
+    badDate:
+      en: "The date format should be 2026-12-07"
+      zh: "日期格式应为 2026-12-07"
+    confirmFailed:
+      en: "Confirmation failed. Check the account, category and amount"
+      zh: "确认失败，请检查账户、分类与金额"
+    confirmed:
+      en: "Confirmed and written to the ledger: %{amount} %{description}"
+      zh: "已确认并写入账本：%{amount} %{description}"
+    ignored:
+      en: "Ignored this pending record; nothing was written to the ledger"
+      zh: "已忽略这条待确认记录，没有写入账本"
+    cloudCopied:
+      en: "Copied the cloud recognition request. Give this text only to your own AI tools."
+      zh: "云端识别请求已复制。只把这段文本交给你自己的 AI 工具。"
+    cloudRequestFailed:
+      en: "Couldn't generate a cloud request: %{error}"
+      zh: "无法生成云端请求：%{error}"
+    pasteCloudJson:
+      en: "Paste the JSON returned by the cloud first"
+      zh: "先粘贴云端返回的 JSON"
+    cloudApplied:
+      en: "Parsed the cloud result; review it before confirming"
+      zh: "已解析云端结果，请核对后确认"
+    cloudInvalid:
+      en: "The cloud result can't be used: %{error}"
+      zh: "云端结果无法使用：%{error}"
+    saveConsentFailed:
+      en: "Couldn't save the consent record: %{error}"
+      zh: "保存同意记录失败：%{error}"
+    openSettingsFailed:
+      en: "Couldn't open system settings. Open accessibility settings manually: %{error}"
+      zh: "无法打开系统设置，请手动打开无障碍设置：%{error}"
+    cloudEnabled:
+      en: "Cloud fallback is on: requests are generated only for unknown or low-confidence pages"
+      zh: "云端兜底已开启：只对未知或低置信页面生成请求"
+    cloudDisabled:
+      en: "Cloud fallback is off"
+      zh: "云端兜底已关闭"
+    saveCloudFailed:
+      en: "Couldn't save the cloud setting: %{error}"
+      zh: "保存云端设置失败：%{error}"
+  source:
+    lowConfidence:
+      en: "Low confidence %{confidence}"
+      zh: "低置信 %{confidence}"
+    localConfidence:
+      en: "Local confidence %{confidence}"
+      zh: "本地置信度 %{confidence}"
+    cloudFallback:
+      en: "Cloud fallback"
+      zh: "云端兜底"
+    noTemplate:
+      en: "No matching template"
+      zh: "未匹配模板"
+    detail:
+      en: "%{template} · %{time}"
+      zh: "%{template} · %{time}"
+  cloud:
+    reasonFallback:
+      en: "The local rules aren't confident enough; you can use the cloud fallback."
+      zh: "本地规则置信度不足，可用云端兜底。"
+    offHint:
+      en: "Cloud fallback is off by default. When on, it generates requests only for unknown or low-confidence pages like this, and never sends them automatically."
+      zh: "云端兜底默认关闭。开启后只对这类未知或低置信页面生成请求，不会自动发送。"
+    enable:
+      en: "Turn on cloud fallback"
+      zh: "开启云端兜底"
+    onHint:
+      en: "Copy the request and paste it into your own AI tool, then paste the returned JSON back. The request contains only this page's screen-reading text."
+      zh: "复制请求，粘贴到你自己的 AI 工具；再把返回的 JSON 粘贴回来。请求只包含这张页面的读屏文本。"
+    copy:
+      en: "Copy cloud recognition request"
+      zh: "复制云端识别请求"
+    apply:
+      en: "Parse cloud result"
+      zh: "解析云端结果"
+    disable:
+      en: "Turn off cloud fallback"
+      zh: "关闭云端兜底"
+  card:
+    noCandidateTitle:
+      en: "This page has no record ready to confirm"
+      zh: "这条页面还没有可确认的记录"
+    noCandidateDetail:
+      en: "No amount was recognized. Handle it with the cloud fallback below, or complete it manually with \"Record\"; this page is never written automatically."
+      zh: "没有识别到金额。可以在下面的云端兜底里处理，或用「记一笔」手动补全；本页不会自动写入。"
+    direction:
+      en: "Direction"
+      zh: "方向"
+    expense:
+      en: "Expense"
+      zh: "支出"
+    income:
+      en: "Income"
+      zh: "收入"
+    account:
+      en: "Account"
+      zh: "账户"
+    category:
+      en: "Category"
+      zh: "分类"
+    amount:
+      en: "Amount (%{currency})"
+      zh: "金额（%{currency}）"
+    date:
+      en: "Date"
+      zh: "日期"
+    description:
+      en: "Note"
+      zh: "备注"
+    confirm:
+      en: "Confirm record"
+      zh: "确认记账"
+    ignore:
+      en: "Ignore"
+      zh: "忽略"
+  inbox:
+    title:
+      en: "Automatic capture"
+      zh: "自动记账"
+    pendingCount:
+      en: "Pending records (%{count})"
+      zh: "待确认记录（%{count}）"
+    cloudOn:
+      en: "Cloud fallback: on"
+      zh: "云端兜底：开启"
+    cloudOff:
+      en: "Cloud fallback: off"
+      zh: "云端兜底：关闭"
+    summary:
+      en: "Android screen reading or iOS screenshots send only text here. Deterministic local rules or the AI you configure produce candidate records, and nothing is written to the ledger until you tap \"Confirm record\". No confirmation, no write."
+      zh: "Android 读屏或 iOS 截图只把文字送到这里；本地确定性规则或你配置的 AI 生成候选记录，只有你点「确认记账」才会写入账本。不确认就不写。"
+    androidHint:
+      en: "The screen-reading helper reads only the success-page text of the payment apps listed below: Alipay, WeChat, UnionPay QuickPass and nine banks. It doesn't take screenshots, tap, type, read password fields, or send pages over the network. You can turn it off at any time in system settings."
+      zh: "读屏助手只读取下面列出的支付应用成功页面文字：支付宝、微信、云闪付与九家银行。它不截图、不点击、不输入、不读取密码框，也不会把页面发送到网络。你可以在系统设置中随时关闭它。"
+    openSettings:
+      en: "Open system accessibility settings"
+      zh: "打开系统无障碍设置"
+    consent:
+      en: "I understand; turn on the screen-reading helper"
+      zh: "我已了解，去开启读屏助手"
+    iosHint:
+      en: "In Shortcuts, run \"Wealth Configure AI\" once (enter an OpenAI-compatible endpoint, model and key; the key is stored in Keychain), then combine \"Take Screenshot\" and \"Wealth Screenshot Capture\" into a shortcut. Screenshots and Vision OCR happen on this device; only the OCR text is sent to the endpoint you configure. Without configuration, only the local candidate is kept and nothing goes online."
+      zh: "在「快捷指令」中先运行一次「Wealth 配置 AI」（填兼容 OpenAI 的接口地址、模型和 Key，Key 存 Keychain），再把「截屏」和「Wealth 截图记账」组成快捷指令。 截图与 Vision OCR 都在本机完成，只有 OCR 文字会发送到你配置的接口；未配置时只保留本地候选，不联网。"
+    openShortcuts:
+      en: "Open Shortcuts"
+      zh: "打开快捷指令"
+    loading:
+      en: "Reading this device's pending records…"
+      zh: "正在读取本机的待确认记录…"
+    emptyTitle:
+      en: "No pending records yet."
+      zh: "还没有待确认记录。"
+    emptyDetail:
+      en: "Pages recognized by the Android screen-reading helper or the iOS screenshot shortcut appear here; on other platforms, record manually."
+      zh: "Android 读屏助手或 iOS 截图快捷指令识别到的页面会出现在这里；其他平台可用手动记账。"

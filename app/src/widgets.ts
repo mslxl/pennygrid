@@ -9,7 +9,9 @@
 // rendered in the app's gallery; the snapshot format is what a future native
 // widget renderer would read.
 
-import { Storage, signal } from "nsh";
+import { locale, Storage, signal } from "nsh";
+import { t } from "nsh/i18n";
+import { errorText, lt } from "./i18n-runtime";
 import { Wealth } from "wealth-native";
 import { secureGet, secureSet } from "./security";
 import type { Budget, CreditCardBill, Goal, Holding, Snapshot } from "wealth-native";
@@ -47,93 +49,155 @@ export interface WidgetDefinition {
   defaults: { days?: number; months?: number };
 }
 
+// Names, notes and sizes are getters so `t` follows the current locale at
+// access time instead of freezing the language at module import.
 export const WIDGETS: WidgetDefinition[] = [
   {
     id: "widget.networth",
-    name: "净资产",
-    note: "净资产、环比与 90 日曲线",
-    sizes: "小/中/大 · 2x2/4x2/4x4",
+    get name() {
+      return t("widgets.catalog.networth.name");
+    },
+    get note() {
+      return t("widgets.catalog.networth.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.networth.sizes");
+    },
     lockScreen: true,
     scopes: ["book"],
     defaults: {},
   },
   {
     id: "widget.daily",
-    name: "每日信息",
-    note: "今日支出/收入与本月累计",
-    sizes: "小/中 · 2x2/4x2",
+    get name() {
+      return t("widgets.catalog.daily.name");
+    },
+    get note() {
+      return t("widgets.catalog.daily.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.daily.sizes");
+    },
     lockScreen: true,
     scopes: ["book"],
     defaults: {},
   },
   {
     id: "widget.month",
-    name: "月度汇总",
-    note: "本月收入、支出、结余与预算进度",
-    sizes: "小/中 · 2x2/4x2",
+    get name() {
+      return t("widgets.catalog.month.name");
+    },
+    get note() {
+      return t("widgets.catalog.month.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.month.sizes");
+    },
     lockScreen: false,
     scopes: ["book"],
     defaults: {},
   },
   {
     id: "widget.budget",
-    name: "预算",
-    note: "已用/上限、进度条与剩余天数",
-    sizes: "小/中 · 2x2/4x2",
+    get name() {
+      return t("widgets.catalog.budget.name");
+    },
+    get note() {
+      return t("widgets.catalog.budget.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.budget.sizes");
+    },
     lockScreen: true,
     scopes: ["budget"],
     defaults: {},
   },
   {
     id: "widget.heatmap",
-    name: "消费热力图",
-    note: "按日消费的日历热力图",
-    sizes: "中/大 · 4x2/4x4",
+    get name() {
+      return t("widgets.catalog.heatmap.name");
+    },
+    get note() {
+      return t("widgets.catalog.heatmap.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.heatmap.sizes");
+    },
     lockScreen: false,
     scopes: ["months"],
     defaults: { months: 6 },
   },
   {
     id: "widget.recent",
-    name: "最近 X 天",
-    note: "每日支出柱状与合计",
-    sizes: "中/大 · 4x2/4x4",
+    get name() {
+      return t("widgets.catalog.recent.name");
+    },
+    get note() {
+      return t("widgets.catalog.recent.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.recent.sizes");
+    },
     lockScreen: false,
     scopes: ["days"],
     defaults: { days: 7 },
   },
   {
     id: "widget.monthbars",
-    name: "月度柱状",
-    note: "当月每日支出柱状",
-    sizes: "中/大 · 4x2/4x4",
+    get name() {
+      return t("widgets.catalog.monthbars.name");
+    },
+    get note() {
+      return t("widgets.catalog.monthbars.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.monthbars.sizes");
+    },
     lockScreen: false,
     scopes: ["month"],
     defaults: {},
   },
   {
     id: "widget.card",
-    name: "信用卡免息期",
-    note: "距还款日、本期账单与最低还款",
-    sizes: "小/中 · 2x2/4x2",
+    get name() {
+      return t("widgets.catalog.card.name");
+    },
+    get note() {
+      return t("widgets.catalog.card.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.card.sizes");
+    },
     lockScreen: true,
     scopes: ["card"],
     defaults: {},
   },
   {
     id: "widget.invest",
-    name: "投资组合",
-    note: "市值、未实现盈亏与主要持仓",
-    sizes: "小/中 · 2x2/4x2",
+    get name() {
+      return t("widgets.catalog.invest.name");
+    },
+    get note() {
+      return t("widgets.catalog.invest.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.invest.sizes");
+    },
     lockScreen: false,
     scopes: ["portfolio"],
     defaults: {},
   },
   {
     id: "widget.goal",
-    name: "目标进度",
-    note: "进度、已存/目标与预计达成",
-    sizes: "小/中 · 2x2/4x2",
+    get name() {
+      return t("widgets.catalog.goal.name");
+    },
+    get note() {
+      return t("widgets.catalog.goal.note");
+    },
+    get sizes() {
+      return t("widgets.catalog.goal.sizes");
+    },
     lockScreen: false,
     scopes: ["goal"],
     defaults: {},
@@ -431,7 +495,7 @@ export function buildWidgetSnapshot(book: Snapshot): WidgetSnapshot {
     bookName: book.bookName,
     baseCurrency: book.baseCurrency,
     baseScale: book.baseScale,
-    locale: "zh-CN",
+    locale: locale(),
     generatedAt: new Date().toISOString(),
     lastSyncAt: new Date().toISOString(),
     priceAsOf: latestPriceDay(book.holdings),
@@ -595,7 +659,7 @@ export function refreshWidgetSnapshot(): Promise<void> {
         bookId: book.bookId,
         generatedAt: new Date().toISOString(),
         bytes: 0,
-        error: String(reason).replace(/^Error: /, ""),
+        error: errorText(reason),
       });
     } finally {
       refreshPromise = null;

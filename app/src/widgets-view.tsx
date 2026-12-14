@@ -3,7 +3,9 @@
 // a reminder only opens a confirm page or finishes a local-only action, and a
 // shortcut is the same `wealth://` link on every platform.
 
-import { effect, signal, Text, View } from "nsh";
+import { effect, locale, signal, Text, View } from "nsh";
+import { t } from "nsh/i18n";
+import { lt } from "./i18n-runtime";
 import { Input } from "nsh/base";
 import { Button, Card, Chip, SectionLabel } from "./ui";
 import { routeUrl } from "./links";
@@ -56,13 +58,13 @@ export function WidgetsCard() {
     <Card testID="widgets-card" class="gap-3">
       <View class="flex-row items-start justify-between gap-2">
         <View class="flex-1 gap-1">
-          <SectionLabel>组件、提醒与快捷方式</SectionLabel>
+          <SectionLabel>{t("widgets.card.title")}</SectionLabel>
           <Text class="text-xs text-muted-foreground">
-            10 个只读组件、五类纯本地提醒和双端快捷入口。组件只读主 App 加密后的快照，不打开 Loro、不联网、不写账本。
+            {t("widgets.card.detail")}
           </Text>
         </View>
         <Button
-          label={widgetsOpen() ? "收起" : "打开"}
+          label={widgetsOpen() ? t("widgets.card.collapse") : t("widgets.card.open")}
           variant="ghost"
           testID="widgets-open"
           onPress={() => widgetsOpen.set(!widgetsOpen())}
@@ -98,52 +100,58 @@ function ReminderSettingsCard() {
   const settings = () => reminderSettings();
   const permissionText = () =>
     notificationPermission() === "granted"
-      ? "系统通知已授权"
+      ? t("widgets.reminder.permission.granted")
       : notificationPermission() === "denied"
-        ? "系统通知被拒绝"
+        ? t("widgets.reminder.permission.denied")
         : notificationPermission() === "unavailable"
-          ? "当前平台不能显示通知"
-          : "尚未请求通知权限";
+          ? t("widgets.reminder.permission.unavailable")
+          : t("widgets.reminder.permission.unknown");
+  const statusText = () => {
+    const detail = reminderStatus();
+    return detail
+      ? t("widgets.reminder.statusDetail", { permission: permissionText(), detail })
+      : permissionText();
+  };
   const objects = () => {
     const book = shown();
     const rows: { key: string; label: string }[] = [];
     for (const plan of book.plans) {
       if (plan.loanMethod !== "") {
-        rows.push({ key: `loan:${plan.id}`, label: `贷款 · ${plan.name}` });
+        rows.push({ key: `loan:${plan.id}`, label: t("widgets.reminder.object.loan", { name: plan.name }) });
       } else if (!plan.autoPost && plan.pausedOn === "") {
-        rows.push({ key: `plan:${plan.id}`, label: `待确认 · ${plan.name}` });
+        rows.push({ key: `plan:${plan.id}`, label: t("widgets.reminder.object.plan", { name: plan.name }) });
       }
     }
     for (const card of book.creditCards) {
-      rows.push({ key: `card:${card.accountId}`, label: `信用卡 · ${card.accountName}` });
+      rows.push({ key: `card:${card.accountId}`, label: t("widgets.reminder.object.card", { name: card.accountName }) });
     }
     for (const budget of book.budgets) {
-      rows.push({ key: `budget:${budget.id}`, label: `预算 · ${budget.name}` });
+      rows.push({ key: `budget:${budget.id}`, label: t("widgets.reminder.object.budget", { name: budget.name }) });
     }
     return rows;
   };
   return (
     <View testID="reminder-settings" class="gap-3 rounded-(--radius) border border-border bg-muted/20 p-3">
       <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-sm font-semibold text-foreground">提醒</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("widgets.reminder.title")}</Text>
         <Chip
-          label={settings().enabled ? "已开启" : "已关闭"}
+          label={settings().enabled ? t("widgets.reminder.enabled") : t("widgets.reminder.disabled")}
           selected={settings().enabled}
           testID="reminder-master"
           onPress={() => (settings().enabled ? disableReminders() : void enableReminders())}
         />
       </View>
       <Text class="text-xs text-muted-foreground">
-        全部为本地通知；基于最后一次同步到本机的数据。nsh 运行时不能预约系统闹钟，所以 App 打开或回到前台时检查并显示到期提醒。
+        {t("widgets.reminder.detail")}
       </Text>
       <Text testID="reminder-status" class="text-xs text-muted-foreground">
-        {`${permissionText()}${reminderStatus() ? ` · ${reminderStatus()}` : ""}`}
+        {statusText()}
       </Text>
       <View class="flex-row flex-wrap gap-1.5">
         <Each of={REMINDER_KINDS} key={(kind) => kind.id}>
           {(kind) => (
             <Chip
-              label={kind().label}
+              label={t(`widgets.reminder.kind.${kind().id}`)}
               selected={settings().types[kind().id]}
               testID={`reminder-type-${kind().id}`}
               onPress={() => toggleReminderType(kind().id)}
@@ -152,7 +160,7 @@ function ReminderSettingsCard() {
         </Each>
       </View>
       <View class="flex-row flex-wrap items-center gap-2">
-        <Text class="text-xs text-muted-foreground">每日记账时间</Text>
+        <Text class="text-xs text-muted-foreground">{t("widgets.reminder.dailyTime")}</Text>
         <Input
           testID="reminder-daily-time"
           value={settings().dailyTime}
@@ -166,7 +174,7 @@ function ReminderSettingsCard() {
           class="w-20 rounded-(--radius) border border-input bg-background px-2 py-1 text-xs text-foreground"
         />
         <Chip
-          label="显示金额"
+          label={t("widgets.reminder.showAmounts")}
           selected={settings().showAmounts}
           testID="reminder-show-amounts"
           onPress={() => updateReminderSettings({ showAmounts: !settings().showAmounts })}
@@ -174,7 +182,7 @@ function ReminderSettingsCard() {
       </View>
       <View class="flex-row flex-wrap items-center gap-2">
         <Chip
-          label="免打扰"
+          label={t("widgets.reminder.quiet.label")}
           selected={settings().quiet.enabled}
           testID="reminder-quiet"
           onPress={() =>
@@ -195,7 +203,7 @@ function ReminderSettingsCard() {
           }}
           class="w-16 rounded-(--radius) border border-input bg-background px-2 py-1 text-xs text-foreground"
         />
-        <Text class="text-xs text-muted-foreground">到</Text>
+        <Text class="text-xs text-muted-foreground">{t("widgets.reminder.quiet.until")}</Text>
         <Input
           testID="reminder-quiet-end"
           value={settings().quiet.end}
@@ -210,22 +218,22 @@ function ReminderSettingsCard() {
         />
       </View>
       <Text class="text-xs text-muted-foreground">
-        落在免打扰内的提醒顺延到结束时间；默认 22:00–08:00，按设备设置，不同步。通知默认不带金额。
+        {t("widgets.reminder.quiet.detail")}
       </Text>
       <View class="flex-row flex-wrap gap-2">
-        <Button label="立即检查" variant="ghost" testID="reminder-check" onPress={() => void evaluateReminders()} />
-        <Button label="测试通知" variant="ghost" testID="reminder-test" onPress={() => void sendTestNotification()} />
+        <Button label={t("widgets.reminder.action.check")} variant="ghost" testID="reminder-check" onPress={() => void evaluateReminders()} />
+        <Button label={t("widgets.reminder.action.test")} variant="ghost" testID="reminder-test" onPress={() => void sendTestNotification()} />
         <Button
-          label="显示金额风险"
+          label={t("widgets.reminder.action.hideAmounts")}
           variant="quiet"
           testID="widget-hide-amounts"
           onPress={() => {
             hideAllWidgetAmounts();
-            reminderStatus.set("已把现有组件全部设为隐藏金额");
+            reminderStatus.set(t("widgets.reminder.action.hiddenAll"));
           }}
         />
       </View>
-      <If when={reminderInbox().length > 0} else={<Text testID="reminder-inbox-empty" class="text-xs text-muted-foreground">这次运行还没有提醒。</Text>}>
+      <If when={reminderInbox().length > 0} else={<Text testID="reminder-inbox-empty" class="text-xs text-muted-foreground">{t("widgets.reminder.inboxEmpty")}</Text>}>
         <View testID="reminder-inbox" class="gap-2">
           <Each of={reminderInbox()} key={(reminder) => reminder.id}>
             {(reminder) => (
@@ -244,7 +252,7 @@ function ReminderSettingsCard() {
       </If>
       <If when={objects().length > 0}>
         <View class="gap-2">
-          <Text class="text-xs text-muted-foreground">按对象开关</Text>
+          <Text class="text-xs text-muted-foreground">{t("widgets.reminder.perObject")}</Text>
           <View class="flex-row flex-wrap gap-1.5">
             <Each of={objects()} key={(object) => object.key}>
               {(object) => (
@@ -262,7 +270,7 @@ function ReminderSettingsCard() {
         </View>
       </If>
       <If when={!reminderSettingsLoaded()}>
-        <Text class="text-xs text-muted-foreground">正在读取本机提醒设置…</Text>
+        <Text class="text-xs text-muted-foreground">{t("widgets.reminder.loading")}</Text>
       </If>
     </View>
   );
@@ -273,16 +281,18 @@ export function ReminderActionSheet() {
   return (
     <If when={reminder() !== null}>
       <View testID="reminder-action" class="gap-2 rounded-(--radius) border border-primary bg-card p-3">
-        <Text class="text-sm font-semibold text-foreground">通知动作 · {reminder()?.title ?? ""}</Text>
+        <Text class="text-sm font-semibold text-foreground">
+          {t("widgets.reminder.sheet.heading", { title: reminder()?.title ?? "" })}
+        </Text>
         <Text class="text-xs text-muted-foreground">{reminder()?.body ?? ""}</Text>
         <Text class="text-xs text-muted-foreground">
-          写入账本的动作会打开确认页，不会从通知直接写入。
+          {t("widgets.reminder.sheet.detail")}
         </Text>
         <View class="flex-row flex-wrap gap-2">
-          <Button label="打开确认页" testID="reminder-action-open" onPress={openReminderAction} />
+          <Button label={t("widgets.reminder.sheet.open")} testID="reminder-action-open" onPress={openReminderAction} />
           <If when={reminder()?.localAction === "daily-skip"}>
             <Button
-              label="今天跳过"
+              label={t("widgets.reminder.sheet.skip")}
               variant="ghost"
               testID="reminder-action-skip"
               onPress={() => resolveReminderAction("skip")}
@@ -290,14 +300,14 @@ export function ReminderActionSheet() {
           </If>
           <If when={reminder()?.localAction === "budget-mute"}>
             <Button
-              label="本周期不再提醒"
+              label={t("widgets.reminder.sheet.mute")}
               variant="ghost"
               testID="reminder-action-mute"
               onPress={() => resolveReminderAction("mute")}
             />
           </If>
           <Button
-            label="稍后"
+            label={t("widgets.reminder.sheet.snooze")}
             variant="quiet"
             testID="reminder-action-snooze"
             onPress={() => resolveReminderAction("snooze")}
@@ -313,14 +323,14 @@ export function ReminderActionSheet() {
 function ShortcutCard() {
   return (
     <View testID="shortcut-card" class="gap-2 rounded-(--radius) border border-border bg-muted/20 p-3">
-      <Text class="text-sm font-semibold text-foreground">快捷入口</Text>
+      <Text class="text-sm font-semibold text-foreground">{t("widgets.shortcut.title")}</Text>
       <Text class="text-xs text-muted-foreground">
-        Android 长按图标有「记一笔 / 截图记账 / 搜索」静态快捷方式，快捷设置磁贴与图片分享目标也走同一组链接；iOS 用 App Intents / 快捷指令。所有入口都只打开确认页，不会静默抓屏或入账。
+        {t("widgets.shortcut.detail")}
       </Text>
       <View class="flex-row flex-wrap gap-2">
-        <Button label="记一笔" variant="ghost" testID="link-add" onPress={() => routeUrl("wealth://add")} />
-        <Button label="截图记账" variant="ghost" testID="link-screenshot" onPress={() => routeUrl("wealth://screenshot")} />
-        <Button label="搜索" variant="ghost" testID="link-search" onPress={() => routeUrl("wealth://search")} />
+        <Button label={t("widgets.shortcut.add")} variant="ghost" testID="link-add" onPress={() => routeUrl("wealth://add")} />
+        <Button label={t("widgets.shortcut.screenshot")} variant="ghost" testID="link-screenshot" onPress={() => routeUrl("wealth://screenshot")} />
+        <Button label={t("widgets.shortcut.search")} variant="ghost" testID="link-search" onPress={() => routeUrl("wealth://search")} />
       </View>
     </View>
   );
@@ -332,16 +342,20 @@ function SnapshotCard() {
   const status = () => widgetRefreshStatus();
   const statusText = () => {
     const current = status();
-    if (!current) return "尚未刷新；组件会显示占位。";
-    if (current.error) return `刷新失败：${current.error}`;
-    return `${current.bookId} · ${new Date(current.generatedAt).toLocaleString("zh-CN")} · ${current.bytes} 字节密文`;
+    if (!current) return t("widgets.snapshot.empty");
+    if (current.error) return t("widgets.snapshot.error", { error: current.error });
+    return t("widgets.snapshot.status", {
+      book: current.bookId,
+      time: new Date(current.generatedAt).toLocaleString(locale()),
+      bytes: current.bytes,
+    });
   };
   return (
     <View testID="snapshot-card" class="gap-2 rounded-(--radius) border border-border bg-muted/20 p-3">
       <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-sm font-semibold text-foreground">加密快照</Text>
+        <Text class="text-sm font-semibold text-foreground">{t("widgets.snapshot.title")}</Text>
         <Button
-          label="刷新快照"
+          label={t("widgets.snapshot.refresh")}
           variant="ghost"
           testID="snapshot-refresh"
           onPress={() => void refreshWidgetSnapshot()}
@@ -351,7 +365,7 @@ function SnapshotCard() {
         {statusText()}
       </Text>
       <Text class="text-xs text-muted-foreground">
-        快照按账本一份，用 AES-256-GCM 加密后写入本机 Storage。密钥只在本机；预览只解密快照，不读取账本或网络。nsh 0.7.2 没有 Keychain/Keystore 接口，密钥与本机数据同目录，ticket 59 会把它移入系统密钥库。
+        {t("widgets.snapshot.detail")}
       </Text>
     </View>
   );
@@ -362,9 +376,9 @@ function SnapshotCard() {
 function WidgetCatalog() {
   return (
     <View testID="widget-gallery" class="gap-3">
-      <Text class="text-sm font-semibold text-foreground">10 个只读组件</Text>
+      <Text class="text-sm font-semibold text-foreground">{t("widgets.catalog.title")}</Text>
       <If when={!widgetConfigsLoaded()}>
-        <Text class="text-xs text-muted-foreground">正在读取本机组件…</Text>
+        <Text class="text-xs text-muted-foreground">{t("widgets.catalog.loading")}</Text>
       </If>
       <Each of={WIDGETS} key={(widget) => widget.id}>
         {(widget) => <WidgetSection definition={widget()} />}
@@ -381,10 +395,12 @@ function WidgetSection(props: { definition: WidgetDefinition }) {
       <View class="flex-row items-start justify-between gap-2">
         <View class="flex-1 gap-0.5">
           <Text class="text-sm font-medium text-foreground">{props.definition.name}</Text>
-          <Text class="text-xs text-muted-foreground">{`${props.definition.note} · ${props.definition.sizes}`}</Text>
+          <Text class="text-xs text-muted-foreground">
+            {t("widgets.section.meta", { note: props.definition.note, sizes: props.definition.sizes })}
+          </Text>
         </View>
         <Button
-          label="添加"
+          label={t("widgets.section.add")}
           variant="ghost"
           testID={`widget-add-${slug()}`}
           onPress={() => {
@@ -394,7 +410,7 @@ function WidgetSection(props: { definition: WidgetDefinition }) {
         />
       </View>
       <If when={instances().length === 0}>
-        <Text class="text-xs text-muted-foreground">还没有实例；每个实例绑定一个账本。</Text>
+        <Text class="text-xs text-muted-foreground">{t("widgets.section.empty")}</Text>
       </If>
       <Each of={instances()} key={(config) => config.instanceId}>
         {(config) => <WidgetInstance config={config()} definition={props.definition} />}
@@ -410,10 +426,12 @@ function WidgetInstance(props: { config: WidgetConfig; definition: WidgetDefinit
   return (
     <View testID={`widget-instance-${props.config.instanceId}`} class="gap-2 rounded-(--radius) bg-muted/30 p-2.5">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <Text class="text-xs text-muted-foreground">{`账本 · ${label()}`}</Text>
+        <Text class="text-xs text-muted-foreground">
+          {t("widgets.instance.book", { name: label() })}
+        </Text>
         <View class="flex-row flex-wrap gap-1.5">
           <Chip
-            label="显示金额"
+            label={t("widgets.instance.showAmounts")}
             selected={props.config.showAmounts}
             testID={`widget-amount-${props.config.instanceId}`}
             onPress={() =>
@@ -422,7 +440,7 @@ function WidgetInstance(props: { config: WidgetConfig; definition: WidgetDefinit
           />
           <If when={props.definition.lockScreen}>
             <Chip
-              label="锁屏形态"
+              label={t("widgets.instance.lockScreen")}
               selected={props.config.lockScreen}
               testID={`widget-lock-${props.config.instanceId}`}
               onPress={() =>
@@ -431,7 +449,7 @@ function WidgetInstance(props: { config: WidgetConfig; definition: WidgetDefinit
             />
             <If when={props.config.lockScreen}>
               <Chip
-                label="锁屏显示金额"
+                label={t("widgets.instance.lockScreenAmounts")}
                 selected={props.config.lockScreenAmounts}
                 testID={`widget-lock-amounts-${props.config.instanceId}`}
                 onPress={() =>
@@ -443,7 +461,7 @@ function WidgetInstance(props: { config: WidgetConfig; definition: WidgetDefinit
             </If>
           </If>
           <Button
-            label="删除"
+            label={t("widgets.instance.remove")}
             variant="quiet"
             testID={`widget-remove-${props.config.instanceId}`}
             onPress={() => removeWidget(props.config.instanceId)}
@@ -451,7 +469,7 @@ function WidgetInstance(props: { config: WidgetConfig; definition: WidgetDefinit
         </View>
       </View>
       <If when={props.config.lockScreen && !props.config.lockScreenAmounts}>
-        <Text class="text-xs text-muted-foreground">锁屏默认隐藏金额，只显示百分比、天数或趋势。</Text>
+        <Text class="text-xs text-muted-foreground">{t("widgets.instance.lockHidden")}</Text>
       </If>
       <WidgetScopePicker config={props.config} definition={props.definition} snapshot={snapshot()} />
       <WidgetPreview config={props.config} snapshot={snapshot()} />
@@ -481,12 +499,12 @@ function WidgetScopePicker(props: {
       case "widget.goal":
         return data.goals.map((goal) => ({ key: "goalId", id: goal.id, label: goal.name }));
       case "widget.recent":
-        return [7, 15, 30].map((days) => ({ key: "days" as const, id: String(days), label: `${days} 天` }));
+        return [7, 15, 30].map((days) => ({ key: "days" as const, id: String(days), label: t("widgets.scope.days", { count: days }) }));
       case "widget.heatmap":
         return [3, 6, 12].map((months) => ({
           key: "months" as const,
           id: String(months),
-          label: `${months} 月`,
+          label: t("widgets.scope.months", { count: months }),
         }));
       default:
         return [];
@@ -563,11 +581,11 @@ function WidgetPreview(props: { config: WidgetConfig; snapshot: WidgetSnapshot |
       <Text class="text-xs font-medium text-foreground">{widgetDefinition(props.config.widgetId).name}</Text>
       <If when={data() === null} else={<PreviewBody config={props.config} snapshot={data()} />}>
         <Text testID={`widget-missing-${props.config.instanceId}`} class="text-xs text-muted-foreground">
-          还没有这个账本的加密快照；点「刷新快照」。
+          {t("widgets.preview.missing")}
         </Text>
       </If>
       <If when={data() !== null && !show()}>
-        <Text class="text-xs text-muted-foreground">金额已隐藏</Text>
+        <Text class="text-xs text-muted-foreground">{t("widgets.preview.hidden")}</Text>
       </If>
     </View>
   );
@@ -589,7 +607,9 @@ function PreviewBody(props: { config: WidgetConfig; snapshot: WidgetSnapshot | n
           <Text class="text-lg font-semibold text-foreground">
             {visibleMoney({ minor: nw.totalMinor, scale: nw.scale, currency: nw.currency }, props.config) ?? "••••"}
           </Text>
-          <Text class="text-xs text-muted-foreground">{`本月 ${change} · 近 90 日`}</Text>
+          <Text class="text-xs text-muted-foreground">
+            {t("widgets.preview.networth.change", { change })}
+          </Text>
           <Sparkline values={nw.sparkline.slice(-30)} />
         </View>
       );
@@ -599,10 +619,15 @@ function PreviewBody(props: { config: WidgetConfig; snapshot: WidgetSnapshot | n
       return (
         <View class="gap-1">
           <Text class="text-sm text-foreground">
-            {`今日支出 ${moneyOr(todayData.expenseMinor, todayData.scale, todayData.currency, "已记")}`}
+            {t("widgets.preview.daily.today", {
+              amount: moneyOr(todayData.expenseMinor, todayData.scale, todayData.currency, t("widgets.preview.fallback.recorded")),
+            })}
           </Text>
           <Text class="text-xs text-muted-foreground">
-            {`本月支出 ${moneyOr(data.month.expenseMinor, data.month.scale, data.month.currency, "已记")} · 收入 ${moneyOr(data.month.incomeMinor, data.month.scale, data.month.currency, "已记")}`}
+            {t("widgets.preview.daily.month", {
+              expense: moneyOr(data.month.expenseMinor, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
+              income: moneyOr(data.month.incomeMinor, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
+            })}
           </Text>
         </View>
       );
@@ -611,24 +636,36 @@ function PreviewBody(props: { config: WidgetConfig; snapshot: WidgetSnapshot | n
       return (
         <View class="gap-1">
           <Text class="text-sm text-foreground">
-            {`${data.month.key} · 结余 ${moneyOr(data.month.balanceMinor, data.month.scale, data.month.currency, "已记")}`}
+            {t("widgets.preview.month.balance", {
+              month: data.month.key,
+              amount: moneyOr(data.month.balanceMinor, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
+            })}
           </Text>
           <Text class="text-xs text-muted-foreground">
-            {`收入 ${moneyOr(data.month.incomeMinor, data.month.scale, data.month.currency, "—")} · 支出 ${moneyOr(data.month.expenseMinor, data.month.scale, data.month.currency, "—")}`}
+            {t("widgets.preview.month.detail", {
+              income: moneyOr(data.month.incomeMinor, data.month.scale, data.month.currency, "—"),
+              expense: moneyOr(data.month.expenseMinor, data.month.scale, data.month.currency, "—"),
+            })}
           </Text>
         </View>
       );
     }
     case "widget.budget": {
       const budget = data.budgets.find((entry) => entry.id === scope.budgetId) ?? data.budgets[0];
-      if (!budget) return <Text class="text-xs text-muted-foreground">还没有预算。</Text>;
+      if (!budget) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.budget.empty")}</Text>;
       const days = Math.max(0, daysBetween(today(), budget.periodEnd));
       return (
         <View class="gap-1">
-          <Text class="text-sm text-foreground">{`${budget.name} · 已用 ${budget.usedPercent}%`}</Text>
+          <Text class="text-sm text-foreground">
+            {t("widgets.preview.budget.used", { name: budget.name, percent: budget.usedPercent })}
+          </Text>
           <Progress percent={budget.usedPercent} />
           <Text class="text-xs text-muted-foreground">
-            {`${moneyOr(budget.actualMinor, budget.scale, budget.currency, "已用")} / ${moneyOr(budget.budgetMinor, budget.scale, budget.currency, "—")} · 剩 ${days} 天`}
+            {t("widgets.preview.budget.detail", {
+              used: moneyOr(budget.actualMinor, budget.scale, budget.currency, t("widgets.preview.fallback.used")),
+              limit: moneyOr(budget.budgetMinor, budget.scale, budget.currency, "—"),
+              days,
+            })}
           </Text>
         </View>
       );
@@ -646,7 +683,10 @@ function PreviewBody(props: { config: WidgetConfig; snapshot: WidgetSnapshot | n
         <View class="gap-1">
           <Bars values={rows.map((row) => row.expenseMinor)} />
           <Text class="text-xs text-muted-foreground">
-            {`近 ${days} 天 · ${moneyOr(total, data.month.scale, data.month.currency, "已记")}`}
+            {t("widgets.preview.recent.total", {
+              days,
+              total: moneyOr(total, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
+            })}
           </Text>
         </View>
       );
@@ -655,47 +695,71 @@ function PreviewBody(props: { config: WidgetConfig; snapshot: WidgetSnapshot | n
       return (
         <View class="gap-1">
           <Bars values={data.monthDaily.map((row) => row.expenseMinor)} />
-          <Text class="text-xs text-muted-foreground">{`${data.month.key} · 每日支出`}</Text>
+          <Text class="text-xs text-muted-foreground">
+            {t("widgets.preview.monthbars.title", { month: data.month.key })}
+          </Text>
         </View>
       );
     }
     case "widget.card": {
       const card = data.cards.find((entry) => entry.accountId === scope.cardAccountId) ?? data.cards[0];
-      if (!card) return <Text class="text-xs text-muted-foreground">还没有信用卡账单。</Text>;
+      if (!card) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.card.empty")}</Text>;
       const days = daysBetween(today(), card.dueOn);
       return (
         <View class="gap-0.5">
-          <Text class="text-sm text-foreground">{`${card.name} · ${days >= 0 ? `还有 ${days} 天` : "已到期"}`}</Text>
+          <Text class="text-sm text-foreground">
+            {days >= 0
+              ? t("widgets.preview.card.dueIn", { name: card.name, days })
+              : t("widgets.preview.card.overdue", { name: card.name })}
+          </Text>
           <Text class="text-xs text-muted-foreground">
-            {`${card.status} · ${moneyOr(card.remainingMinor, card.scale, card.currency, "金额已隐藏")} · 免息至 ${card.graceUntil}`}
+            {t("widgets.preview.card.detail", {
+              status: lt(card.status),
+              amount: moneyOr(card.remainingMinor, card.scale, card.currency, t("widgets.preview.fallback.hidden")),
+              date: card.graceUntil,
+            })}
           </Text>
         </View>
       );
     }
     case "widget.invest": {
       const portfolio = data.portfolios.find((entry) => entry.accountId === scope.portfolioId) ?? data.portfolios[0];
-      if (!portfolio) return <Text class="text-xs text-muted-foreground">还没有投资账户。</Text>;
+      if (!portfolio) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.invest.empty")}</Text>;
       return (
         <View class="gap-0.5">
           <Text class="text-sm text-foreground">
-            {`${portfolio.name} · ${moneyOr(portfolio.marketValueMinor, portfolio.scale, portfolio.currency, "金额已隐藏")}`}
+            {t("widgets.preview.invest.value", {
+              name: portfolio.name,
+              value: moneyOr(portfolio.marketValueMinor, portfolio.scale, portfolio.currency, t("widgets.preview.fallback.hidden")),
+            })}
           </Text>
           <Text class="text-xs text-muted-foreground">
-            {`未实现 ${moneyOr(portfolio.unrealizedMinor, portfolio.scale, portfolio.currency, "—")} · ${portfolio.top.map((holding) => holding.ticker).join(" / ") || "无持仓"}`}
+            {t("widgets.preview.invest.detail", {
+              amount: moneyOr(portfolio.unrealizedMinor, portfolio.scale, portfolio.currency, "—"),
+              holdings: portfolio.top.map((holding) => holding.ticker).join(" / ") || t("widgets.preview.noHoldings"),
+            })}
           </Text>
-          <Text class="text-xs text-muted-foreground">{`价格截至 ${data.priceAsOf || "—"}`}</Text>
+          <Text class="text-xs text-muted-foreground">
+            {t("widgets.preview.invest.priceAsOf", { date: data.priceAsOf || "—" })}
+          </Text>
         </View>
       );
     }
     case "widget.goal": {
       const goal = data.goals.find((entry) => entry.id === scope.goalId) ?? data.goals[0];
-      if (!goal) return <Text class="text-xs text-muted-foreground">还没有目标。</Text>;
+      if (!goal) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.goal.empty")}</Text>;
       return (
         <View class="gap-1">
-          <Text class="text-sm text-foreground">{`${goal.name} · ${goal.progressPercent}%`}</Text>
+          <Text class="text-sm text-foreground">
+            {t("widgets.preview.goal.progress", { name: goal.name, percent: goal.progressPercent })}
+          </Text>
           <Progress percent={goal.progressPercent} />
           <Text class="text-xs text-muted-foreground">
-            {`${moneyOr(goal.currentMinor, goal.scale, goal.currency, "已存")} / ${moneyOr(goal.targetMinor, goal.scale, goal.currency, "—")} · ${goal.monthsLeft} 个月`}
+            {t("widgets.preview.goal.detail", {
+              current: moneyOr(goal.currentMinor, goal.scale, goal.currency, t("widgets.preview.fallback.saved")),
+              target: moneyOr(goal.targetMinor, goal.scale, goal.currency, "—"),
+              months: goal.monthsLeft,
+            })}
           </Text>
         </View>
       );

@@ -1,0 +1,162 @@
+_version: 2
+
+backup:
+  title:
+    en: "Backup and data lifecycle"
+    zh: "备份与数据生命周期"
+  detail:
+    en: "An encrypted .wealth file holds the Profile, Book, ACL and the key material needed to open them. The passphrase must be at least 8 characters; the recovery code also opens it. The package contains no plaintext recovery code, relay token or other books."
+    zh: "加密 .wealth 包含 Profile、Book、ACL 和必要密钥材料；口令至少 8 位，恢复码也能打开。包内没有恢复码原文、relay 令牌或其他账本的明文。"
+  noMessage:
+    en: "No backup exported or restored yet"
+    zh: "尚未导出或恢复备份"
+  exportSection:
+    en: "Export encrypted backup"
+    zh: "导出加密备份"
+  passphrasePlaceholder:
+    en: "Backup passphrase, at least 8 characters"
+    zh: "备份口令，至少 8 位"
+  exportButton:
+    en: "Export .wealth"
+    zh: "导出 .wealth"
+  manualSave:
+    en: "To save manually, copy the whole ciphertext below into a .wealth file. It contains no plaintext amounts."
+    zh: "手动保存：复制下面整段密文，存成 .wealth 文件。内容不含金额明文。"
+  copyButton:
+    en: "Copy backup ciphertext"
+    zh: "复制备份密文"
+  restoreSection:
+    en: "Restore from encrypted backup"
+    zh: "从加密备份恢复"
+  importPassPlaceholder:
+    en: "Backup passphrase (or use the recovery code)"
+    zh: "备份口令（与恢复码二选一）"
+  recoveryPlaceholder:
+    en: "Or a 24-word recovery code"
+    zh: "或 24 个单词的恢复码"
+  chooseFile:
+    en: "Choose a .wealth file"
+    zh: "选择 .wealth 文件"
+  pasteLabel:
+    en: "Or paste backup ciphertext:"
+    zh: "或粘贴备份密文："
+  pastePlaceholder:
+    en: "Paste the whole .wealth ciphertext"
+    zh: "粘贴整段 .wealth 密文"
+  restorePasteButton:
+    en: "Restore from pasted text"
+    zh: "从粘贴内容恢复"
+  deleteSection:
+    en: "Four deletion levels"
+    zh: "四级删除"
+  deleteDetail:
+    en: "Remote erasure is not promised: local-first means other devices, backups and exports may still hold copies. Each level states its boundary before it runs."
+    zh: "不承诺远端彻底删除：本地优先意味着其他设备、备份和导出里可能仍有副本。每一级都先给出边界再执行。"
+  bookLine:
+    en: "%{name} · %{role}"
+    zh: "%{name} · %{role}"
+  bookLineCurrent:
+    en: "%{name} · %{role} · Current"
+    zh: "%{name} · %{role} · 当前"
+  localButton:
+    en: "Delete this device's copy"
+    zh: "删本设备副本"
+  leaveButton:
+    en: "Leave shared book"
+    zh: "退出共享账本"
+  deleteButton:
+    en: "Owner delete book"
+    zh: "Owner 删除账本"
+  confirmLocal:
+    en: "Delete “%{name}” documents and cache on this device. Other devices are unaffected; if this is the only copy and there is no backup, the data will be lost."
+    zh: "删除「%{name}」在本设备的文档和缓存。其他设备不受影响；如果这是唯一副本且没有备份，数据会丢失。"
+  confirmLeave:
+    en: "First sign a leave request, then delete the local copy. Future data becomes unreadable to you only after the Owner processes the removal and rotates the epoch; copies you already saved remain."
+    zh: "先签署退出请求，再删本机副本。Owner 处理移除并轮换 epoch 后，未来数据才对你不可读；你已保存的旧副本仍在。"
+  confirmDelete:
+    en: "Owner deleting “%{name}” signs a tombstone and deletes the local copy. Backups, exports and copies other members already saved may still exist, and this cannot be undone."
+    zh: "Owner 删除「%{name}」会签 tombstone 并删本机副本。备份、导出和其他成员已保存的副本可能仍在，且不可逆。"
+  confirmNamePlaceholder:
+    en: "Type the book name “%{name}”"
+    zh: "输入账本名「%{name}」"
+  confirmAction:
+    en: "Confirm"
+    zh: "确认执行"
+  cancel:
+    en: "Cancel"
+    zh: "取消"
+  requestHint:
+    en: "Give this signed leave request or tombstone to the Owner / other devices:"
+    zh: "把这段签名的退出请求或 tombstone 交给 Owner / 其他设备："
+  copyRequest:
+    en: "Copy request"
+    zh: "复制请求"
+  processLeaveLabel:
+    en: "Owner processes a member's leave request:"
+    zh: "Owner 处理成员退出请求："
+  processLeavePlaceholder:
+    en: "Paste the member's signed leave request"
+    zh: "粘贴成员的签名退出请求"
+  processLeaveButton:
+    en: "Verify and remove member"
+    zh: "验证并移除成员"
+  memberRemoved:
+    en: "Member removed and epoch rotated"
+    zh: "已移除成员并轮换 epoch"
+  destroyTitle:
+    en: "Destroy local profile"
+    zh: "销毁本地 profile"
+  destroyDetail:
+    en: "First transfer or delete your own books and leave all shared books. Destroying clears this device's keys, recovery code and relay token and creates a new profile; there is no server account to delete, and other members' devices, backups and exports are out of your control."
+    zh: "先把自有账本转让或删除，并退出所有共享账本。销毁会清除本机密钥、恢复码和 relay 令牌，生成新的 profile；没有服务端账号可删，其他成员设备/备份/导出不受控。"
+  destroyWordPlaceholder:
+    en: "Type “%{word}” to confirm"
+    zh: "输入「%{word}」确认"
+  confirmWord:
+    en: "DELETE"
+    zh: "删除"
+  pinPlaceholder:
+    en: "Current PIN"
+    zh: "当前 PIN"
+  passphraseTooShort:
+    en: "Backup passphrase must be at least 8 characters"
+    zh: "备份口令至少 8 个字符"
+  copiedClipboard:
+    en: "Encrypted backup copied to the clipboard; paste it into a .wealth file"
+    zh: "已把加密备份复制到剪贴板；请粘贴保存为 .wealth 文件"
+  savedAndCopied:
+    en: "Backup saved to %{path}; the contents were also copied to the clipboard"
+    zh: "备份已保存到 %{path}，内容也复制到了剪贴板"
+  shareTitle:
+    en: "Wealth encrypted backup"
+    zh: "Wealth 加密备份"
+  exported:
+    en: "Exported encrypted backup to %{path}"
+    zh: "已导出加密备份 %{path}"
+  saved:
+    en: "Backup saved to %{path}"
+    zh: "备份已保存在 %{path}"
+  restored:
+    en: "Restored from encrypted backup; the ledger, ACL and key material were replaced"
+    zh: "已从加密备份恢复；账本、ACL 和密钥材料都已替换"
+  tooLarge:
+    en: "Backup file is over 16 MiB and was not read"
+    zh: "备份文件超过 16 MiB，未读取"
+  localDeleted:
+    en: "Deleted this device's copy of “%{name}”"
+    zh: "已删除本设备上的「%{name}」副本"
+  left:
+    en: "Left “%{name}” and deleted the local copy; give the leave request to the Owner"
+    zh: "已退出「%{name}」并删除本机副本；把退出请求交给 Owner"
+  deleted:
+    en: "Deleted “%{name}” and signed a tombstone; other devices must sync before they clean up"
+    zh: "已删除「%{name}」并签署 tombstone；其他设备需同步后清理"
+  confirmWordRequired:
+    en: "Type “%{word}” to confirm"
+    zh: "请输入「%{word}」确认"
+  wrongPin:
+    en: "Incorrect PIN"
+    zh: "PIN 不正确"
+  profileDestroyed:
+    en: "Local profile destroyed; old keys, recovery code and relay token were cleared and a new recovery code was generated"
+    zh: "本地 profile 已销毁；旧密钥、恢复码和 relay 令牌已清除，新恢复码已生成"

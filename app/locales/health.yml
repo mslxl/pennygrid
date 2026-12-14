@@ -1,0 +1,56 @@
+_version: 2
+
+health:
+  title:
+    en: Data health
+    zh: 数据健康
+  description:
+    en: Checks references, posting balance, exchange rates, prices and permissions. Read-only; your ledger stays untouched.
+    zh: 检查引用、借贷平衡、汇率、价格和权限；只读取，不改动账本。
+  run:
+    idle:
+      en: Run check
+      zh: 运行检查
+    running:
+      en: Checking…
+      zh: 检查中…
+  summary:
+    healthy:
+      en: No issues found
+      zh: 未发现问题
+    counts:
+      en: "Errors: %{errors} · Warnings: %{warnings}"
+      zh: "%{errors} 个错误 · %{warnings} 个提醒"
+    checkedAt:
+      en: "Checked %{date}"
+      zh: "检查于 %{date}"
+  empty:
+    en: References, posting balances, exchange rates, prices and permissions all pass.
+    zh: 引用、分录平衡、汇率、价格和权限都通过检查。
+  category:
+    reference:
+      en: References
+      zh: 引用
+    balance:
+      en: Balance
+      zh: 平衡
+    fx:
+      en: Exchange rates
+      zh: 汇率
+    price:
+      en: Prices
+      zh: 价格
+    acl:
+      en: Permissions
+      zh: 权限
+  severity:
+    error:
+      en: Error
+      zh: 错误
+    warning:
+      en: Warning
+      zh: 提醒
+  issue:
+    suggestion:
+      en: "Suggestion: %{suggestion}"
+      zh: "建议：%{suggestion}"

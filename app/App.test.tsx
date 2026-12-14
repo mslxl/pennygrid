@@ -7,14 +7,14 @@ import { expect, open, test } from "nsh/test";
 import type { StubRequest, StubResponse } from "nsh/test";
 
 test("shows the empty ledger and its net worth", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   expect(app.texts()).toContain("现金");
   expect(app.texts()).toContain("¥0.00");
 });
 
 test("records an opening balance and derives the net worth", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "12345.67");
   await app.press("id:post-opening");
@@ -23,7 +23,7 @@ test("records an opening balance and derives the net worth", async () => {
 });
 
 test("records an expense and moves balances, category totals and net worth", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -45,7 +45,7 @@ test("records an expense and moves balances, category totals and net worth", asy
 });
 
 test("edits a transaction and re-derives its totals", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -73,7 +73,7 @@ test("edits a transaction and re-derives its totals", async () => {
 });
 
 test("repays a credit card without counting the transfer as spending", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -124,7 +124,7 @@ test("repays a credit card without counting the transfer as spending", async () 
 });
 
 test("links a refund and a reimbursement to an expense", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -180,7 +180,7 @@ test("links a refund and a reimbursement to an expense", async () => {
 });
 
 test("reverses a mistaken transaction and keeps the original", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -216,7 +216,7 @@ test("reverses a mistaken transaction and keeps the original", async () => {
 });
 
 test("holds multiple currencies, converts at the rate and books FX loss", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -282,7 +282,7 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
 });
 
 test("groups, hides, values and archives a manually valued account", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.scroll("id:home-scroll", 900);
   await app.type("id:account-name", "自住房");
@@ -331,7 +331,7 @@ test("groups, hides, values and archives a manually valued account", async () =>
 });
 
 test("creates a local identity and recovers it on a new device", async () => {
-  const first = await open("./App.tsx", { storage: {} });
+  const first = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await first.waitFor("净资产");
   await first.scroll("id:home-scroll", 900);
   await first.scroll("id:home-scroll", 900);
@@ -351,7 +351,7 @@ test("creates a local identity and recovers it on a new device", async () => {
 
   // A separate app with empty storage is a new device: it starts with its own
   // identity, then the old 24-word code restores the user root.
-  const second = await open("./App.tsx", { storage: {} });
+  const second = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await second.waitFor("净资产");
   await second.scroll("id:home-scroll", 900);
   await second.scroll("id:home-scroll", 900);
@@ -376,7 +376,7 @@ test("creates a local identity and recovers it on a new device", async () => {
 });
 
 test("stores the ledger as ciphertext without plaintext amounts", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "12345.67");
   await app.press("id:post-opening");
@@ -394,7 +394,7 @@ test("stores the ledger as ciphertext without plaintext amounts", async () => {
 });
 
 test("switches roles, enforces write access and rotates the book key", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "100");
   await app.press("id:post-opening");
@@ -451,7 +451,7 @@ test("switches roles, enforces write access and rotates the book key", async () 
 });
 
 test("pairs two devices over the LAN and converges their edits", async () => {
-  const first = await open("./App.tsx", { storage: {} });
+  const first = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await first.waitFor("净资产");
   await first.type("id:opening-amount", "100");
   await first.press("id:post-opening");
@@ -470,7 +470,7 @@ test("pairs two devices over the LAN and converges their edits", async () => {
 
   // A second, empty install joins by the invitation. It receives the root,
   // ACL and Book, but keeps its own device key.
-  const second = await open("./App.tsx", { storage: {} });
+  const second = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await second.waitFor("净资产");
   await second.scroll("id:home-scroll", 900);
   await second.scroll("id:home-scroll", 900);
@@ -508,7 +508,7 @@ test("pairs two devices over the LAN and converges their edits", async () => {
 });
 
 test("invites a member who keeps an identity and adds a second device", async () => {
-  const owner = await open("./App.tsx", { storage: {} });
+  const owner = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await owner.waitFor("净资产");
   await owner.type("id:opening-amount", "100");
   await owner.press("id:post-opening");
@@ -530,7 +530,7 @@ test("invites a member who keeps an identity and adds a second device", async ()
   if (!memberInvite) return;
 
   // The member joins with its own UserID and device key, then shares the book.
-  const member = await open("./App.tsx", { storage: {} });
+  const member = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await member.waitFor("净资产");
   await member.scroll("id:home-scroll", 900);
   await member.scroll("id:home-scroll", 900);
@@ -563,7 +563,7 @@ test("invites a member who keeps an identity and adds a second device", async ()
   expect(deviceInvite !== undefined).toBe(true);
   if (!deviceInvite) return;
 
-  const second = await open("./App.tsx", { storage: {} });
+  const second = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await second.waitFor("净资产");
   await second.scroll("id:home-scroll", 900);
   await second.scroll("id:home-scroll", 900);
@@ -590,7 +590,7 @@ test("invites a member who keeps an identity and adds a second device", async ()
 });
 
 test("rejects used, revoked and expired invitations and keeps viewers read-only", async () => {
-  const owner = await open("./App.tsx", { storage: {} });
+  const owner = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await owner.waitFor("净资产");
   await owner.type("id:opening-amount", "50");
   await owner.press("id:post-opening");
@@ -607,7 +607,7 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   expect(firstInvite !== undefined).toBe(true);
   if (!firstInvite) return;
 
-  const member = await open("./App.tsx", { storage: {} });
+  const member = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await member.waitFor("净资产");
   await member.scroll("id:home-scroll", 900);
   await member.scroll("id:home-scroll", 900);
@@ -621,7 +621,7 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await member.waitFor("已加入账本");
 
   // The same one-time invitation cannot be used by a third install.
-  const outsider = await open("./App.tsx", { storage: {} });
+  const outsider = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await outsider.waitFor("净资产");
   await outsider.scroll("id:home-scroll", 900);
   await outsider.scroll("id:home-scroll", 900);
@@ -697,7 +697,7 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
 });
 
 test("keeps the ledger in storage across a reload", async () => {
-  const first = await open("./App.tsx", { storage: {} });
+  const first = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await first.waitFor("净资产");
   await first.type("id:opening-amount", "987.65");
   await first.press("id:post-opening");
@@ -705,13 +705,13 @@ test("keeps the ledger in storage across a reload", async () => {
   await first.waitUntil(() => Object.keys(first.storage()).length > 0);
   const saved = first.storage();
 
-  const second = await open("./App.tsx", { storage: saved });
+  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
   await second.waitFor("¥987.65");
   expect(second.texts()).toContain("现金");
 });
 
 test("keeps books apart, transfers across them and records audit entries", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "100");
   await app.press("id:post-opening");
@@ -769,7 +769,7 @@ test("keeps books apart, transfers across them and records audit entries", async
   // Both books survive a relaunch; the travel book is the active one.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved });
+  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
   await second.waitFor("¥80.00");
   await second.scroll("id:home-scroll", 600);
   await second.press("id:book-switch-我的账本");
@@ -777,7 +777,7 @@ test("keeps books apart, transfers across them and records audit entries", async
 });
 
 test("configures a relay, shows ciphertext limits and surfaces transport errors", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.scroll("id:home-scroll", 900);
   await app.scroll("id:home-scroll", 900);
@@ -812,7 +812,7 @@ test("configures a relay, shows ciphertext limits and surfaces transport errors"
   // The provider, address and anonymous token survive a relaunch.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved });
+  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
   await second.waitFor("净资产");
   await second.scroll("id:home-scroll", 900);
   await second.scroll("id:home-scroll", 900);
@@ -946,7 +946,7 @@ const QIANJI_MINI = JSON.stringify([
 ]);
 
 test("imports a Qianji export with preview, reconciliation and idempotency", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1001,7 +1001,7 @@ const BROKER_CSV =
   "2026-01-23,15:00:00,,,银行转证券,,,,50000.00,CNY,0.00,0.00,0.00,0.00,50000.00,A3\n";
 
 test("imports a broker CSV into an investment account and stays idempotent", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1069,7 +1069,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
 });
 
 test("derives analytics reports, keeps report conventions apart and persists panels", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1143,7 +1143,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
     return typeof stored === "string" && !stored.includes("\"top\"");
   });
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved });
+  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
   await second.waitFor("净资产");
   await second.press("id:tab-analytics");
   await second.waitFor("id:analytics-scroll");
@@ -1153,7 +1153,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
 });
 
 test("warns about consumption rows without an FX rate", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -1176,7 +1176,7 @@ test("warns about consumption rows without an FX rate", async () => {
 });
 
 test("builds an annual report and shares all five templates from the ledger", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.clear("id:opening-date");
@@ -1252,7 +1252,7 @@ const QIANJI_CSV =
   "k3,2026-01-04 10:00:00,日常账本,,,转账,100.00,CNY,现金,支付宝,充值,2.00,,\n";
 
 test("imports a Qianji CSV with header mapping and a saved template", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1319,7 +1319,7 @@ const WECHAT_BILL =
   "2026-01-09 08:00:00,商户消费,示例咖啡,咖啡,支出,¥18.00,零钱,支付成功,w2,M2,\n";
 
 test("imports Alipay and WeChat bills and flags cross-source candidates", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1362,7 +1362,7 @@ test("imports Alipay and WeChat bills and flags cross-source candidates", async 
 });
 
 test("creates recurring plans, reviews due occurrences and never posts twice", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.press("id:tab-plans");
   await app.waitFor("id:plan-save");
@@ -1402,7 +1402,7 @@ test("creates recurring plans, reviews due occurrences and never posts twice", a
   // A relaunch catches up again and still finds nothing new to post.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved });
+  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
   await second.waitFor("-¥50.00");
   await second.press("id:tab-plans");
   await second.waitFor("没有到期的周期记账");
@@ -1410,7 +1410,7 @@ test("creates recurring plans, reviews due occurrences and never posts twice", a
 });
 
 test("posts a merchant installment and settles the card", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "100");
   await app.press("id:post-opening");
@@ -1449,7 +1449,7 @@ test("posts a merchant installment and settles the card", async () => {
 });
 
 test("repays a bill installment without counting principal twice", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "100");
   await app.press("id:post-opening");
@@ -1493,7 +1493,7 @@ test("repays a bill installment without counting principal twice", async () => {
 });
 
 test("creates a loan plan and derives its amortization schedule", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -1523,7 +1523,7 @@ test("creates a loan plan and derives its amortization schedule", async () => {
 });
 
 test("creates a saving plan whose progress comes from the account balance", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -1550,7 +1550,7 @@ test("creates a saving plan whose progress comes from the account balance", asyn
 });
 
 test("tracks a goal from linked balances and switches actual and nominal views", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.clear("id:opening-date");
@@ -1591,7 +1591,7 @@ test("tracks a goal from linked balances and switches actual and nominal views",
 });
 
 test("embeds a FIRE plan in a retirement goal and projects coverage", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.clear("id:opening-date");
@@ -1637,7 +1637,7 @@ test("embeds a FIRE plan in a retirement goal and projects coverage", async () =
 });
 
 test("runs Risk Lab with reproducible seeds and local-only results", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.clear("id:opening-date");
@@ -1690,7 +1690,7 @@ test("runs Risk Lab with reproducible seeds and local-only results", async () =>
 });
 
 test("derives budget actuals and flags spending over the threshold", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -1721,7 +1721,7 @@ test("derives budget actuals and flags spending over the threshold", async () =>
 });
 
 test("shows a credit card statement derived from its postings", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "100");
   await app.press("id:post-opening");
@@ -1771,7 +1771,7 @@ test("shows a credit card statement derived from its postings", async () => {
 });
 
 test("records a buy and values the holding with a manual price", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -1815,7 +1815,7 @@ test("records a buy and values the holding with a manual price", async () => {
 });
 
 test("records dividends, withholding tax, fees and reinvestment without losing the holding", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -1873,7 +1873,7 @@ test("records dividends, withholding tax, fees and reinvestment without losing t
 });
 
 test("shows time-weighted performance for an investment account", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "2000");
   await app.press("id:post-opening");
@@ -1935,7 +1935,7 @@ test("shows time-weighted performance for an investment account", async () => {
 });
 
 test("switches cost basis with confirmation and records a stock split", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -1995,7 +1995,7 @@ test("switches cost basis with confirmation and records a stock split", async ()
 });
 
 test("opens a short position and covers it back to zero", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -2035,7 +2035,7 @@ test("opens a short position and covers it back to zero", async () => {
 });
 
 test("creates an option with a multiplier and expires it", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -2102,7 +2102,7 @@ const ALIPAY_PAGE = {
 };
 
 test("keeps a read payment page pending until the user confirms it", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -2131,7 +2131,7 @@ test("keeps a read payment page pending until the user confirms it", async () =>
 });
 
 test("applies an iOS App Intent cloud answer only to the OCR screenshot", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   const page = {
     package: "ios.shortcut",
@@ -2168,7 +2168,7 @@ test("applies an iOS App Intent cloud answer only to the OCR screenshot", async 
 });
 
 test("repeats of one captured page are ignored after confirmation", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitFor("待确认记录（1）");
@@ -2184,7 +2184,7 @@ test("repeats of one captured page are ignored after confirmation", async () => 
 });
 
 test("cloud fallback is off by default and only handles a low-confidence page", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.openWithUrl(
@@ -2232,7 +2232,7 @@ test("cloud fallback is off by default and only handles a low-confidence page", 
 });
 
 test("creates a bond, pays a coupon and matures it", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.scroll("id:home-scroll", 600);
@@ -2331,7 +2331,7 @@ function alpacaStubs(input: {
 }
 
 async function openWithInvestmentAccount(network: Record<string, AlpacaStub>) {
-  const app = await open("./App.tsx", { storage: {}, network });
+  const app = await open("./App.tsx", { storage: {}, network, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.scroll("id:home-scroll", 600);
   await app.type("id:account-name", "美股券商");
@@ -2468,7 +2468,7 @@ async function openWidgets(app: AppHandle) {
 }
 
 test("renders the ten widgets from an encrypted snapshot and hides amounts", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1234.56");
   await app.press("id:post-opening");
@@ -2517,6 +2517,7 @@ test("defers a budget reminder in quiet hours, shows it once and mutes it", asyn
     storage: {},
     clock: { time: new Date(2026, 11, 13, 23, 30) },
     modules: notificationStubs(calls),
+    locale: "zh-CN",
   });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
@@ -2569,6 +2570,7 @@ test("routes a wealth:// add link into the record form without writing", async (
   const app = await open("./App.tsx", {
     storage: {},
     urlScheme: "wealth://add?kind=transfer&amount=42.5&description=%E4%BB%8E%E9%93%BE%E6%8E%A5",
+    locale: "zh-CN",
   });
   await app.waitFor("id:record-amount");
   expect(app.value("id:record-amount")).toBe("42.5");
@@ -2581,6 +2583,7 @@ test("routes the screenshot shortcut to the import screen", async () => {
   const app = await open("./App.tsx", {
     storage: {},
     urlScheme: "wealth://screenshot",
+    locale: "zh-CN",
   });
   await app.waitFor("text:导入与自动记账");
 });
@@ -2589,8 +2592,26 @@ test("routes the search shortcut to the ledger list", async () => {
   const app = await open("./App.tsx", {
     storage: {},
     urlScheme: "wealth://search",
+    locale: "zh-CN",
   });
   await app.waitFor("id:activity-scroll");
+});
+
+test("switches the interface language and remembers the choice", async () => {
+  const app = await open("./App.tsx", { storage: {}, locale: "en-US" });
+  await app.waitFor("text:Net worth");
+  await app.press("id:tab-record");
+  await app.waitFor("text:Record an entry");
+  await app.press("id:tab-home");
+  await app.scroll("id:home-scroll", 900);
+  await app.scroll("id:home-scroll", 900);
+  await app.scroll("id:home-scroll", 900);
+  await app.press("id:language-zh");
+  await app.waitFor("text:净资产");
+
+  const saved = app.storage();
+  const second = await open("./App.tsx", { storage: saved, locale: "en-US" });
+  await second.waitFor("text:净资产");
 });
 
 async function openSecurity(app: AppHandle) {
@@ -2630,7 +2651,7 @@ async function openSyncJoin(app: AppHandle) {
 }
 
 test("exports and restores an encrypted .wealth backup", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "987654.32");
   await app.press("id:post-opening");
@@ -2683,7 +2704,7 @@ test("exports and restores an encrypted .wealth backup", async () => {
 });
 
 test("transfers ownership with a new epoch and demotes the old owner", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.scroll("id:home-scroll", 900);
   await app.scroll("id:home-scroll", 900);
@@ -2705,7 +2726,7 @@ test("transfers ownership with a new epoch and demotes the old owner", async () 
 });
 
 test("deletes a local copy and an owned book with its signed tombstone", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.scroll("id:home-scroll", 900);
   await app.type("id:book-name", "第二本");
@@ -2733,7 +2754,7 @@ test("deletes a local copy and an owned book with its signed tombstone", async (
 });
 
 test("locks with a six-digit PIN, masks amounts and unlocks", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1234.56");
   await app.press("id:post-opening");
@@ -2779,7 +2800,7 @@ test("locks with a six-digit PIN, masks amounts and unlocks", async () => {
 });
 
 test("delays unlock after repeated wrong PINs", async () => {
-  const app = await open("./App.tsx", { storage: {}, clock: {} });
+  const app = await open("./App.tsx", { storage: {}, clock: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await openSecurity(app);
   await app.type("id:security-pin", "135790");
@@ -2817,7 +2838,7 @@ test("delays unlock after repeated wrong PINs", async () => {
 });
 
 test("encrypts local files, survives a reload and verifies before disabling", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "4321.09");
   await app.press("id:post-opening");
@@ -2844,7 +2865,7 @@ test("encrypts local files, survives a reload and verifies before disabling", as
   // holds no ledger data.
   expect(String(app.storage()["wealth.security.settings"] ?? "")).toContain('"localEncryption":true');
 
-  const second = await open("./App.tsx", { storage: app.storage() });
+  const second = await open("./App.tsx", { storage: app.storage(), locale: "zh-CN" });
   await second.waitFor("id:lock-screen");
   await second.type("id:unlock-pin", "246810");
   await second.press("id:unlock-submit");
@@ -2874,7 +2895,7 @@ test("encrypts local files, survives a reload and verifies before disabling", as
 });
 
 test("runs a data health check without changing the ledger", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -2891,7 +2912,7 @@ test("runs a data health check without changing the ledger", async () => {
 });
 
 test("filters the ledger by text, type and date without changing it", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");
@@ -2936,7 +2957,7 @@ test("filters the ledger by text, type and date without changing it", async () =
 });
 
 test("bulk-edits and bulk-reverses selected rows while keeping the originals", async () => {
-  const app = await open("./App.tsx", { storage: {} });
+  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.type("id:opening-amount", "1000");
   await app.press("id:post-opening");

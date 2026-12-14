@@ -51,8 +51,8 @@ live in the same double-entry book; by default it is stored only on the local de
 - **Platform scope**: this release was verified on macOS, Web, the iOS simulator, and the Android emulator/APK;
   Windows/Linux desktop was not part of this release verification. The Android RC uses a debug key, and iOS uses
   temporary simulator signing; store submission requires release certificates.
-- **Language and scope**: v1 is Chinese only; multi-Profile, Addons, contribution limits/full tax
-  reports, futures/derivatives, and securities lending are not supported.
+- **Language and scope**: v1 ships in Simplified Chinese and English, following the system language by default; multi-Profile, Addons,
+  contribution limits/full tax reports, futures/derivatives, and securities lending are not supported.
 - **Security trade-offs**: local encryption at rest is off by default and requires an extra unlock when enabled; if the PIN is forgotten, the
   recovery code/backup can restore access, but the recovery code and backup files themselves must be kept by the user.
 

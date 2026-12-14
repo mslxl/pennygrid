@@ -3,6 +3,10 @@
   "id": "com.mslxl.wealth",
   "version": "1.0.0",
   "build": 1,
+  "locales": [
+    "en",
+    "zh"
+  ],
   "theme": "theme.json",
   "appearance": "system",
   "dependencies": {
@@ -23,8 +27,12 @@
     "clipboard": true,
     "picker": true,
     "fs": {
-      "read": ["${dataDir}"],
-      "write": ["${dataDir}"]
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${dataDir}"
+      ]
     },
     "openUrl": true,
     "share": true,
@@ -32,7 +40,15 @@
   },
   "ios": {
     "infoPlist": {
-      "NSLocalNetworkUsageDescription": "配对同一局域网内的设备以同步账本；账本内容端到端加密，不经过开发者服务器。"
+      "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server."
+    },
+    "infoPlistStrings": {
+      "en": {
+        "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server."
+      },
+      "zh-Hans": {
+        "NSLocalNetworkUsageDescription": "配对同一局域网内的设备以同步账本；账本内容端到端加密，不经过开发者服务器。"
+      }
     },
     "extensions": [
       {

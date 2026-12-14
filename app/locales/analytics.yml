@@ -1,0 +1,653 @@
+_version: 2
+
+analytics:
+  title:
+    en: "Analytics"
+    zh: "分析"
+  subtitle:
+    en: "Spending, investments and net worth are all calculated from the current ledger. Panels can be added, removed and reordered; the layout is saved on this device."
+    zh: "消费、投资和净资产都从当前账本计算。面板可以增删、排序，布局保存在本机。"
+  openReport:
+    en: "Annual report"
+    zh: "年度报告"
+
+  template:
+    annual:
+      en: "Annual report"
+      zh: "年度报告"
+    monthly:
+      en: "Monthly summary"
+      zh: "月度总结"
+    daily:
+      en: "Daily statement"
+      zh: "每日账单"
+    networth:
+      en: "Net worth card"
+      zh: "净资产卡片"
+    investment:
+      en: "Investment performance card"
+      zh: "投资绩效卡片"
+
+  panel:
+    remove:
+      en: "Remove"
+      zh: "移除"
+    add:
+      en: "Add panel"
+      zh: "添加面板"
+    managerNote:
+      en: "Panel order and visibility are saved on this device; report figures always come from the ledger."
+      zh: "面板顺序和显示状态保存在这台设备；报表数字始终来自账本。"
+    allShown:
+      en: "All panels are shown"
+      zh: "全部面板都已显示"
+    addChip:
+      en: "+ %{title}"
+      zh: "+ %{title}"
+
+  panels:
+    consumption:
+      summary:
+        title:
+          en: "Consumption overview"
+          zh: "消费概览"
+        note:
+          en: "Expenses, income and surplus under the income/expense convention"
+          zh: "收支口径的支出、收入与结余"
+      category:
+        title:
+          en: "Category ranking"
+          zh: "分类排行"
+        note:
+          en: "Qianji-style: net spending by category"
+          zh: "钱迹式：按分类看净支出"
+      trend:
+        title:
+          en: "Monthly trend"
+          zh: "月度趋势"
+        note:
+          en: "Qianji-style: monthly net spending"
+          zh: "钱迹式：逐月净支出"
+      accounts:
+        title:
+          en: "Account spending"
+          zh: "账户支出"
+        note:
+          en: "Wealthfolio Spending-style: which account the money came from"
+          zh: "Wealthfolio Spending 式：钱从哪个账户花出"
+      top:
+        title:
+          en: "Largest expenses"
+          zh: "大额支出"
+        note:
+          en: "Wealthfolio Spending-style: largest individual expenses"
+          zh: "Wealthfolio Spending 式：最大单笔支出"
+      budgets:
+        title:
+          en: "Budget usage"
+          zh: "预算执行"
+        note:
+          en: "Budget convention: transactions excluded from budgets don't count as actual spending"
+          zh: "预算口径：不计预算的流水不进入实际支出"
+    investment:
+      overview:
+        title:
+          en: "Investment overview"
+          zh: "投资总览"
+        note:
+          en: "Holdings value, investment account cash and gaps"
+          zh: "持仓市值、投资账户现金与缺口"
+      performance:
+        title:
+          en: "Performance"
+          zh: "绩效"
+        note:
+          en: "TWR, IRR, drawdown and benchmark"
+          zh: "TWR、IRR、回撤与基准"
+      income:
+        title:
+          en: "Income"
+          zh: "收入"
+        note:
+          en: "Dividends, interest and other investment income"
+          zh: "股息、利息与其他投资收入"
+      holdings:
+        title:
+          en: "Holdings"
+          zh: "持仓"
+        note:
+          en: "Quantity, market value and unrealized P&L"
+          zh: "数量、市值与未实现盈亏"
+      exposure:
+        title:
+          en: "Exposure"
+          zh: "敞口"
+        note:
+          en: "Exposure by type, currency, account and concentration"
+          zh: "按类型、币种、账户与集中度看暴露"
+    networth:
+      trend:
+        title:
+          en: "Net worth trend"
+          zh: "净资产趋势"
+        note:
+          en: "Daily assets, liabilities and net worth"
+          zh: "逐日资产、负债与净资产"
+      attribution:
+        title:
+          en: "Change attribution"
+          zh: "变动归因"
+        note:
+          en: "Investment P&L, FX, net flow and income/expense"
+          zh: "投资损益、FX、净流入与收支"
+      summary:
+        title:
+          en: "Net worth overview"
+          zh: "净资产概览"
+        note:
+          en: "Assets, liabilities and net worth"
+          zh: "资产、负债与净资产"
+      accounts:
+        title:
+          en: "Account balances"
+          zh: "账户余额"
+        note:
+          en: "Balances by account, converted to the base currency"
+          zh: "按账户折算到本位币"
+      mix:
+        title:
+          en: "Asset mix"
+          zh: "资产构成"
+        note:
+          en: "Assets and liabilities split by account type"
+          zh: "按账户类型拆分资产与负债"
+
+  budget:
+    scope:
+      category:
+        en: "Category"
+        zh: "分类"
+      group:
+        en: "Group"
+        zh: "分组"
+      total:
+        en: "Total"
+        zh: "总额"
+    state:
+      over:
+        en: "Over budget"
+        zh: "超支"
+      warning:
+        en: "Near limit"
+        zh: "接近上限"
+      normal:
+        en: "On track"
+        zh: "正常"
+    empty:
+      en: "Create a budget on the Plans page to see actual spending against it here."
+      zh: "在计划页创建预算后，这里显示预算口径的实际支出。"
+    target:
+      en: "%{scope} · %{name}"
+      zh: "%{scope} · %{name}"
+    targetMissingFx:
+      en: "%{scope} · %{name} · Missing FX rate"
+      zh: "%{scope} · %{name} · 缺汇率"
+    progress:
+      en: "%{actual} / %{budget} · %{percent}% · %{state}"
+      zh: "%{actual} / %{budget} · %{percent}% · %{state}"
+    missingFx:
+      en: "Some budget targets lack an FX rate; unconverted entries are excluded from actual spending."
+      zh: "有预算目标缺少汇率，未折算的分录没有进入实际支出。"
+
+  consumption:
+    empty:
+      en: "No spending in this period"
+      zh: "这个期间还没有消费"
+    expense:
+      en: "Spending"
+      zh: "消费支出"
+    income:
+      en: "Income"
+      zh: "收入"
+    recovery:
+      en: "Refunds and reimbursements"
+      zh: "退款与报销"
+    net:
+      en: "Surplus"
+      zh: "结余"
+    conventionNote:
+      en: "Income/expense convention: entries excluded from income and expense are omitted; transfers and investment trades don't count as spending; refunds and reimbursements only reduce their linked category."
+      zh: "收支口径：不计收支的流水已排除；转账和投资买卖不算消费；退款、报销只冲减关联分类。"
+    missingFx:
+      en: "Some foreign-currency spending lacks an FX rate; unconverted amounts are excluded from the report."
+      zh: "有外币消费缺少汇率，未折算的金额没有进入报表。"
+    topFallback:
+      en: "Spending"
+      zh: "支出"
+    topMeta:
+      en: "%{date} · %{category} · %{account}"
+      zh: "%{date} · %{category} · %{account}"
+
+  investment:
+    holdingsValue:
+      en: "Holdings value"
+      zh: "持仓市值"
+    cash:
+      en: "Investment account cash"
+      zh: "投资账户现金"
+    total:
+      en: "Total investment assets"
+      zh: "投资资产合计"
+    holdingCount:
+      en: "Holdings"
+      zh: "持仓数"
+    missingPrices:
+      en: "Some holdings lack prices; unpriced market value is excluded from the total."
+      zh: "有持仓缺少价格，未定价的市值没有进入合计。"
+    missingFx:
+      en: "Some foreign-currency balances or holdings lack an FX rate; unconverted amounts are excluded from the total."
+      zh: "有外币余额或持仓缺少汇率，未折算的金额没有进入合计。"
+    incomeEmpty:
+      en: "No dividend or interest income in this period"
+      zh: "这个期间还没有股息或利息收入"
+    incomeLabel:
+      en: "Investment income"
+      zh: "投资收入"
+    incomeCount:
+      en: "Income entries"
+      zh: "收入笔数"
+    incomeMissingFx:
+      en: "Some investment income lacks an FX rate; unconverted amounts are excluded from the total."
+      zh: "有投资收入缺少汇率，未折算的金额没有进入合计。"
+
+  exposure:
+    gross:
+      en: "Gross exposure"
+      zh: "总敞口"
+    net:
+      en: "Net exposure"
+      zh: "净敞口"
+    top1:
+      en: "Top 1 concentration"
+      zh: "Top 1 集中度"
+    top5:
+      en: "Top 5 concentration"
+      zh: "Top 5 集中度"
+    byType:
+      en: "By security type"
+      zh: "按证券类型"
+    byCurrency:
+      en: "By currency (including investment cash)"
+      zh: "按币种（含投资现金）"
+    byAccount:
+      en: "By account"
+      zh: "按账户"
+    note:
+      en: "Exposure uses absolute values, so shorts don't offset longs; net exposure keeps its sign."
+      zh: "敞口按绝对值统计，做空不会抵消多头；净敞口保留方向。"
+    sliceIncomplete:
+      en: "%{name} · Incomplete data"
+      zh: "%{name} · 数据不完整"
+    missingPrices:
+      en: "Some holdings lack prices; unpriced market value is excluded from exposure."
+      zh: "有持仓缺少价格，未定价的市值没有进入敞口。"
+    missingFx:
+      en: "Some holdings or cash lack an FX rate; unconverted amounts are excluded from exposure."
+      zh: "有持仓或现金缺少汇率，未折算的部分没有进入敞口。"
+
+  performance:
+    empty:
+      en: "No performance data for investment accounts yet"
+      zh: "还没有投资账户的表现数据"
+    metrics:
+      en: "TWR %{twr} · IRR %{irr} · Max drawdown %{drawdown}"
+      zh: "TWR %{twr} · IRR %{irr} · 最大回撤 %{drawdown}"
+    volatility:
+      en: "Volatility %{volatility} · Annualized %{annualized}"
+      zh: "波动 %{volatility} · 年化 %{annualized}"
+    volatilityWithBenchmark:
+      en: "Volatility %{volatility} · Annualized %{annualized} · Benchmark %{benchmarkName} %{benchmarkReturn} · Excess %{excess}"
+      zh: "波动 %{volatility} · 年化 %{annualized} · 基准 %{benchmarkName} %{benchmarkReturn} · 超额 %{excess}"
+    incomplete:
+      en: "Incomplete data"
+      zh: "数据不完整"
+    incompletePrices:
+      en: "Incomplete data · Missing prices"
+      zh: "数据不完整 · 缺价格"
+    incompleteFx:
+      en: "Incomplete data · Missing FX rate"
+      zh: "数据不完整 · 缺汇率"
+    incompletePricesFx:
+      en: "Incomplete data · Missing prices · Missing FX rate"
+      zh: "数据不完整 · 缺价格 · 缺汇率"
+    incompleteEstimated:
+      en: "Incomplete data · FX rates backfilled from latest values"
+      zh: "数据不完整 · 汇率由最新值回推"
+    incompletePricesEstimated:
+      en: "Incomplete data · Missing prices · FX rates backfilled from latest values"
+      zh: "数据不完整 · 缺价格 · 汇率由最新值回推"
+    incompleteFxEstimated:
+      en: "Incomplete data · Missing FX rate · FX rates backfilled from latest values"
+      zh: "数据不完整 · 缺汇率 · 汇率由最新值回推"
+    incompletePricesFxEstimated:
+      en: "Incomplete data · Missing prices · Missing FX rate · FX rates backfilled from latest values"
+      zh: "数据不完整 · 缺价格 · 缺汇率 · 汇率由最新值回推"
+
+  holding:
+    nameShort:
+      en: "%{name} · Short"
+      zh: "%{name} · 空头"
+    detail:
+      en: "Quantity %{quantity} · Market value %{value} · Unrealized %{unrealized}"
+      zh: "%{quantity} 股 · 市值 %{value} · 未实现 %{unrealized}"
+    empty:
+      en: "No holdings yet"
+      zh: "还没有持仓"
+    incomplete:
+      en: "Incomplete data"
+      zh: "数据不完整"
+    incompletePrice:
+      en: "Incomplete data · Missing price"
+      zh: "数据不完整 · 缺价格"
+    incompleteFx:
+      en: "Incomplete data · Missing FX rate"
+      zh: "数据不完整 · 缺汇率"
+    incompletePriceFx:
+      en: "Incomplete data · Missing price · Missing FX rate"
+      zh: "数据不完整 · 缺价格 · 缺汇率"
+
+  networth:
+    assets:
+      en: "Assets"
+      zh: "资产"
+    liabilities:
+      en: "Liabilities"
+      zh: "负债"
+    netWorth:
+      en: "Net worth"
+      zh: "净资产"
+    missingFx:
+      en: "Some account balances lack an FX rate; unconverted balances are excluded from assets and liabilities."
+      zh: "有账户余额缺少汇率，未折算的余额没有进入资产和负债。"
+    missingPrices:
+      en: "Some holdings lack prices; unpriced market value is excluded from net worth."
+      zh: "有持仓缺少价格，未定价的市值没有进入净资产。"
+    accountsEmpty:
+      en: "No accounts yet"
+      zh: "还没有账户"
+    accountLine:
+      en: "%{kind}"
+      zh: "%{kind}"
+    accountLineArchived:
+      en: "%{kind} · Archived"
+      zh: "%{kind} · 已归档"
+    accountLineMissingFx:
+      en: "%{kind} · Missing FX rate"
+      zh: "%{kind} · 缺汇率"
+    accountLineArchivedMissingFx:
+      en: "%{kind} · Archived · Missing FX rate"
+      zh: "%{kind} · 已归档 · 缺汇率"
+    accountNote:
+      en: "Investment accounts show cash balances only here; holdings value is on the Investment tab."
+      zh: "投资账户这里只列现金余额；持仓市值在投资子页。"
+    mixEmpty:
+      en: "No assets or liabilities yet"
+      zh: "还没有资产或负债"
+    liabilityLine:
+      en: "Liabilities %{amount}"
+      zh: "负债 %{amount}"
+    mixNote:
+      en: "Holdings value in investment accounts counts as investment assets and isn't double-counted with cash balances."
+      zh: "投资账户的持仓市值计入投资类资产，不会和现金余额重复。"
+
+  trend:
+    period6m:
+      en: "Last 6 months"
+      zh: "近 6 月"
+    period1y:
+      en: "Last year"
+      zh: "近 1 年"
+    periodAll:
+      en: "All"
+      zh: "全部"
+    loading:
+      en: "Calculating net worth trend…"
+      zh: "正在计算净资产趋势…"
+    endNetWorth:
+      en: "Closing net worth"
+      zh: "期末净资产"
+    change:
+      en: "Change over period"
+      zh: "区间变化"
+    pointCount:
+      en: "Data points"
+      zh: "数据天数"
+    lastValuation:
+      en: "Last valuation date"
+      zh: "最后估值日"
+    note:
+      en: "Valued daily at closing prices and that day's FX rates; only the latest 12 data points are shown here."
+      zh: "逐日按收盘价和当日汇率估值；这里只展示最近的 12 个数据点。"
+    estimatedFx:
+      en: "FX rates before the period start are backfilled from the earliest history; results may differ."
+      zh: "区间开始前的汇率由最早一条历史记录回推，结果可能有偏差。"
+    missingPrices:
+      en: "Some holdings lack prices on the valuation date; unpriced market value is excluded from the trend."
+      zh: "有持仓在估值日缺少价格，未定价的市值没有进入趋势。"
+    missingFx:
+      en: "Some balances or holdings lack FX rates on the valuation date; unconverted amounts are excluded from the trend."
+      zh: "有余额或持仓在估值日缺少汇率，未折算的金额没有进入趋势。"
+
+  attribution:
+    start:
+      en: "Opening net worth"
+      zh: "期初净资产"
+    end:
+      en: "Closing net worth"
+      zh: "期末净资产"
+    change:
+      en: "Net worth change"
+      zh: "净资产变化"
+    assets:
+      en: "Asset change"
+      zh: "资产变化"
+    liabilities:
+      en: "Liability change"
+      zh: "负债变化"
+    investment:
+      en: "Investment P&L"
+      zh: "投资损益"
+    fx:
+      en: "FX impact"
+      zh: "汇率影响"
+    flow:
+      en: "Net flow"
+      zh: "净流入"
+    other:
+      en: "Income/expense and other"
+      zh: "收支与其他"
+    loading:
+      en: "Calculating change attribution…"
+      zh: "正在计算变动归因…"
+    note:
+      en: "Net worth change = investment P&L + FX impact + net flow + income/expense and other; higher liabilities reduce net worth."
+      zh: "净资产变化 = 投资损益 + 汇率影响 + 净流入 + 收支与其他；负债增加会减少净资产。"
+    missingPrices:
+      en: "Some holdings lack prices; investment P&L and net worth may be incomplete."
+      zh: "有持仓缺少价格，投资损益和净资产可能不完整。"
+    missingFx:
+      en: "Some balances or holdings lack FX rates; attribution may be incomplete."
+      zh: "有余额或持仓缺少汇率，归因可能不完整。"
+    estimatedFx:
+      en: "Opening FX rates are backfilled from the latest values; the FX impact is an estimate."
+      zh: "期初汇率由最新值回推，汇率影响是估算值。"
+
+  report:
+    heading:
+      en: "Annual report and sharing"
+      zh: "年度报告与分享"
+    subtitle:
+      en: "Choose a year and a share template; preview and exported figures come from the current ledger."
+      zh: "选择一个年份和分享模板；预览和导出的数字都来自当前账本。"
+    back:
+      en: "Back"
+      zh: "返回"
+    year:
+      en: "Year"
+      zh: "年份"
+    template:
+      en: "Share template"
+      zh: "分享模板"
+    share:
+      en: "Share"
+      zh: "分享"
+    copy:
+      en: "Copy text"
+      zh: "复制文本"
+    shareTitle:
+      en: "Wealth report · %{year}"
+      zh: "Wealth 报告 · %{year}"
+    nwLoading:
+      en: "Calculating annual net worth data…"
+      zh: "正在计算年度净资产数据…"
+    missingPrices:
+      en: "Some holdings lack prices; net worth in the annual report may be incomplete."
+      zh: "有持仓缺少价格，年度报告中的净资产可能不完整。"
+    missingFx:
+      en: "Some balances or holdings lack FX rates; net worth in the annual report may be incomplete."
+      zh: "有余额或持仓缺少汇率，年度报告中的净资产可能不完整。"
+    message:
+      shared:
+        en: "Share sheet opened"
+        zh: "已打开系统分享面板"
+      unsupported:
+        en: "Sharing isn't available on this platform; the report was copied to the clipboard"
+        zh: "当前平台不支持分享，报告已复制到剪贴板"
+      copied:
+        en: "Report copied to the clipboard"
+        zh: "报告已复制到剪贴板"
+    monthly:
+      empty:
+        en: "Wealth monthly summary · %{year}\nNo transactions this month yet."
+        zh: "Wealth 月度总结 · %{year}\n本月还没有流水。"
+      title:
+        en: "Wealth monthly summary · %{month}"
+        zh: "Wealth 月度总结 · %{month}"
+      income:
+        en: "Income %{amount}"
+        zh: "收入 %{amount}"
+      expense:
+        en: "Expenses %{amount}"
+        zh: "支出 %{amount}"
+      net:
+        en: "Surplus %{amount} · Savings rate %{rate}"
+        zh: "结余 %{amount} · 储蓄率 %{rate}"
+      topCategory:
+        en: "Top category %{name} %{amount}"
+        zh: "最大分类 %{name} %{amount}"
+      noCategory:
+        en: "No categorized spending this month"
+        zh: "本月没有分类支出"
+    daily:
+      empty:
+        en: "Wealth daily statement · %{year}\nNo transactions on this day yet."
+        zh: "Wealth 每日账单 · %{year}\n这一天还没有流水。"
+      title:
+        en: "Wealth daily statement · %{day}"
+        zh: "Wealth 每日账单 · %{day}"
+      expenseIncome:
+        en: "Expenses %{expense} · Income %{income}"
+        zh: "支出 %{expense} · 收入 %{income}"
+      topCategory:
+        en: "Top category %{name} %{amount}"
+        zh: "最大分类 %{name} %{amount}"
+      noCategory:
+        en: "No categorized spending on this day"
+        zh: "这一天没有分类支出"
+    networth:
+      unavailable:
+        en: "Wealth net worth card · %{year}\nNet worth data is unavailable."
+        zh: "Wealth 净资产卡片 · %{year}\n净资产数据暂不可用。"
+      title:
+        en: "Wealth net worth card · %{year}"
+        zh: "Wealth 净资产卡片 · %{year}"
+      netWorth:
+        en: "Net worth %{amount}"
+        zh: "净资产 %{amount}"
+      yearChange:
+        en: "Change this year %{amount}"
+        zh: "年内变化 %{amount}"
+      pnlFx:
+        en: "Investment P&L %{pnl} · FX %{fx}"
+        zh: "投资损益 %{pnl} · FX %{fx}"
+      flowOther:
+        en: "Net flow %{flow} · Income/expense and other %{other}"
+        zh: "净流入 %{flow} · 收支与其他 %{other}"
+      missingFx:
+        en: "Data note: some balances or holdings lack an FX rate; results may be incomplete."
+        zh: "口径提示：有余额或持仓缺少汇率，结果可能不完整。"
+      missingPrices:
+        en: "Data note: some holdings lack prices; results may be incomplete."
+        zh: "口径提示：有持仓缺少价格，结果可能不完整。"
+    investment:
+      title:
+        en: "Wealth investment performance card · %{year}"
+        zh: "Wealth 投资绩效卡片 · %{year}"
+      holdingsCash:
+        en: "Holdings value %{holdings} · Investment cash %{cash}"
+        zh: "持仓市值 %{holdings} · 投资现金 %{cash}"
+      pnl:
+        en: "Investment P&L this year %{amount}"
+        zh: "年内投资损益 %{amount}"
+      income:
+        en: "Investment income %{amount}"
+        zh: "投资收入 %{amount}"
+      noPerformance:
+        en: "No performance data yet"
+        zh: "还没有绩效数据"
+      performance:
+        en: "%{account} TWR %{twr}"
+        zh: "%{account} TWR %{twr}"
+      performanceBenchmark:
+        en: "%{account} TWR %{twr} · Benchmark %{benchmark}"
+        zh: "%{account} TWR %{twr} · 基准 %{benchmark}"
+      missingPrices:
+        en: "Data note: some holdings lack prices; value and P&L may be incomplete."
+        zh: "口径提示：有持仓缺少价格，市值与损益可能不完整。"
+    annual:
+      title:
+        en: "Wealth annual report · %{year}"
+        zh: "Wealth 年度报告 · %{year}"
+      titleYtd:
+        en: "Wealth annual report · %{year} (YTD)"
+        zh: "Wealth 年度报告 · %{year}（YTD）"
+      totals:
+        en: "Income %{income} · Expenses %{expense} · Surplus %{net}"
+        zh: "收入 %{income} · 支出 %{expense} · 结余 %{net}"
+      savings:
+        en: "Savings rate %{rate} · Posted transactions %{count}"
+        zh: "储蓄率 %{rate} · 已入账 %{count} 笔"
+      topCategory:
+        en: "Most spending: %{name} %{amount}"
+        zh: "支出最多 %{name} %{amount}"
+      noCategory:
+        en: "No categorized spending this year"
+        zh: "今年没有分类支出"
+      largest:
+        en: "Largest transaction: %{name} %{amount}"
+        zh: "最大一笔 %{name} %{amount}"
+      noLargest:
+        en: "No individual spending this year"
+        zh: "今年没有单笔支出"
+      netWorthChange:
+        en: "Net worth %{start} → %{end} (%{change})"
+        zh: "净资产 %{start} → %{end}（%{change}）"
+      pnl:
+        en: "Investment P&L %{pnl} · FX %{fx} · Net flow %{flow}"
+        zh: "投资损益 %{pnl} · FX %{fx} · 净流入 %{flow}"
+      missingPrices:
+        en: "Data note: some holdings lack prices; net worth and investment P&L may be incomplete."
+        zh: "口径提示：有持仓缺少价格，净资产与投资损益可能不完整。"
+    shareMissingFx:
+      en: "Data note: some foreign-currency amounts lack an FX rate; unconverted amounts are excluded."
+      zh: "口径提示：有外币金额缺少汇率，未折算部分已排除。"

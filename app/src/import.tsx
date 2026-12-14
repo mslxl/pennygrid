@@ -6,6 +6,8 @@
 
 import { Picker, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
+import { errorText, lt } from "./i18n-runtime";
 import type { ImportPreview, ImportReport, ImportTemplate } from "wealth-native";
 import {
   canWrite,
@@ -51,24 +53,28 @@ const balances = signal<Record<string, string>>({});
 const PAGE = 50;
 
 function cleanError(reason: unknown): string {
-  return String(reason).replace(/^Error: /, "");
+  return errorText(reason);
 }
 
 function statusLabel(status: string): string {
   switch (status) {
     case "ready":
-      return "可导入";
+      return t("import.status.ready");
     case "warning":
-      return "警告";
+      return t("import.status.warning");
     case "duplicate":
-      return "重复";
+      return t("import.status.duplicate");
     case "skipped":
-      return "跳过";
+      return t("import.status.skipped");
     case "error":
-      return "错误";
+      return t("import.status.error");
     default:
       return status;
   }
+}
+
+function mappingLabel(field: string, format: string): string {
+  return t(`import.mapping.${format === "broker" ? "broker" : "qianji"}.${field}`);
 }
 
 function statusColor(status: string): string {
@@ -104,13 +110,13 @@ async function pickFile() {
   try {
     const [picked] = await Picker.pickFiles({
       filters: [
-        { name: "账单文件", extensions: ["json", "csv", "xlsx", "txt"] },
+        { name: t("import.pick.filterName"), extensions: ["json", "csv", "xlsx", "txt"] },
       ],
       maxSize: 128 * 1024 * 1024,
     });
     if (!picked || !picked.file) return;
     if (picked.status === "tooLarge") {
-      message.set("文件超过 128 MiB，未读取");
+      message.set(t("import.error.tooLarge"));
       return;
     }
     const bytes = new Uint8Array(await picked.file.arrayBuffer());
@@ -194,7 +200,7 @@ function applyTemplate(templateId: string) {
     mappingJson.set(mappingText(updated));
     amountMode.set(updated.amountMode);
     refresh(updated);
-    templateMessage.set("已套用映射模板");
+    templateMessage.set(t("import.mapping.applied"));
   } catch (reason) {
     downloadError(reason);
   }
@@ -204,14 +210,14 @@ function saveTemplate() {
   const currentPreview = preview();
   if (!currentPreview) return;
   if (templateName().trim() === "") {
-    templateMessage.set("先给模板起个名字");
+    templateMessage.set(t("import.mapping.nameRequired"));
     return;
   }
   try {
     importSaveTemplate(currentPreview.batchId, templateName().trim());
     templates.set(importTemplates());
     templateName.set("");
-    templateMessage.set("映射模板已保存");
+    templateMessage.set(t("import.mapping.saved"));
   } catch (reason) {
     downloadError(reason);
   }
@@ -305,15 +311,15 @@ function commit() {
   const current = preview();
   if (!current) return;
   if (!canWrite()) {
-    message.set("当前角色是只读，不能导入");
+    message.set(t("import.error.readOnly"));
     return;
   }
   if (!current.canCommit) {
-    message.set("还有错误行需要跳过或修正");
+    message.set(t("import.error.unresolvedRows"));
     return;
   }
   if (!validDate(cutoffOn())) {
-    message.set("对账日格式应为 YYYY-MM-DD");
+    message.set(t("import.error.badCutoff"));
     return;
   }
   busy.set(true);
@@ -362,9 +368,9 @@ function ReportView(props: { report: ImportReport }) {
   return (
     <Card testID="import-report" class="gap-3">
       <View class="gap-1">
-        <Text class="text-lg font-semibold text-foreground">导入报告</Text>
+        <Text class="text-lg font-semibold text-foreground">{t("import.report.title")}</Text>
         <Text testID="import-report-message" class="text-sm text-muted-foreground">
-          {props.report.message}
+          {lt(props.report.message)}
         </Text>
         <Text class="text-xs text-muted-foreground">
           {`${props.report.fileName} → ${props.report.bookName}`}
@@ -372,37 +378,37 @@ function ReportView(props: { report: ImportReport }) {
       </View>
       <View class="flex-row flex-wrap gap-4">
         <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">成功</Text>
+          <Text class="text-xs text-muted-foreground">{t("import.report.imported")}</Text>
           <Text testID="import-report-imported" class="text-base font-semibold text-foreground">
             {String(props.report.importedRows)}
           </Text>
         </View>
         <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">跳过</Text>
+          <Text class="text-xs text-muted-foreground">{t("import.report.skipped")}</Text>
           <Text class="text-base font-semibold text-foreground">{String(props.report.skippedRows)}</Text>
         </View>
         <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">重复</Text>
+          <Text class="text-xs text-muted-foreground">{t("import.report.duplicate")}</Text>
           <Text class="text-base font-semibold text-foreground">{String(props.report.duplicateRows)}</Text>
         </View>
         <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">候选重复</Text>
+          <Text class="text-xs text-muted-foreground">{t("import.report.candidate")}</Text>
           <Text testID="import-report-candidates" class="text-base font-semibold text-foreground">
             {String(props.report.candidateRows)}
           </Text>
         </View>
         <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">待解释</Text>
+          <Text class="text-xs text-muted-foreground">{t("import.report.pending")}</Text>
           <Text class="text-base font-semibold text-foreground">{String(props.report.pendingRows)}</Text>
         </View>
         <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">失败</Text>
+          <Text class="text-xs text-muted-foreground">{t("import.report.failed")}</Text>
           <Text class="text-base font-semibold text-foreground">{String(props.report.failedRows)}</Text>
         </View>
       </View>
       <If when={props.report.reconcile.length > 0}>
         <View class="gap-2">
-          <SectionLabel>对账</SectionLabel>
+          <SectionLabel>{t("import.report.reconcile")}</SectionLabel>
           <Each of={props.report.reconcile} key={(item) => `${item.accountName}-${item.currency}`}>
             {(item) => (
               <View class="gap-0.5 rounded-(--radius) border border-border px-3 py-2">
@@ -410,11 +416,11 @@ function ReportView(props: { report: ImportReport }) {
                   {`${item().accountName} · ${item().currency}`}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
-                  {`期初 ${money(item().openingMinor, item().scale, item().currency)} · 导入流水 ${money(
-                    item().importedFlowMinor,
-                    item().scale,
-                    item().currency,
-                  )} · 源期末 ${money(item().sourceEndMinor, item().scale, item().currency)}`}
+                  {t("import.report.reconcileLine", {
+                    opening: money(item().openingMinor, item().scale, item().currency),
+                    flow: money(item().importedFlowMinor, item().scale, item().currency),
+                    sourceEnd: money(item().sourceEndMinor, item().scale, item().currency),
+                  })}
                 </Text>
                 <Text
                   class="text-xs"
@@ -424,10 +430,12 @@ function ReportView(props: { report: ImportReport }) {
                   }}
                 >
                   {item().status === "matched"
-                    ? "已对平"
+                    ? t("import.report.matched")
                     : item().status === "unreconciled"
-                      ? "未提供源期末余额，未对账"
-                      : `差额 ${money(item().differenceMinor, item().scale, item().currency)}`}
+                      ? t("import.report.unreconciled")
+                      : t("import.report.difference", {
+                          amount: money(item().differenceMinor, item().scale, item().currency),
+                        })}
                 </Text>
               </View>
             )}
@@ -436,17 +444,22 @@ function ReportView(props: { report: ImportReport }) {
       </If>
       <If when={props.report.issues.length > 0}>
         <View class="gap-1.5">
-          <SectionLabel>需要关注</SectionLabel>
+          <SectionLabel>{t("import.report.issues")}</SectionLabel>
           <Each of={props.report.issues.slice(0, 12)} key={(issue) => `${issue.rowNumber}-${issue.level}-${issue.message}`}>
             {(issue) => (
               <Text class="text-xs text-muted-foreground">
-                {`第 ${issue().rowNumber} 行 · ${issue().message}`}
+                {t("import.report.issue", { row: issue().rowNumber, message: lt(issue().message) })}
               </Text>
             )}
           </Each>
         </View>
       </If>
-      <Button label="再导入一个文件" variant="ghost" testID="import-again" onPress={reset} />
+      <Button
+        label={t("import.report.again")}
+        variant="ghost"
+        testID="import-again"
+        onPress={reset}
+      />
     </Card>
   );
 }
@@ -463,10 +476,8 @@ export function Import() {
     <Scroll testID="import-scroll" class="flex-1">
       <View class="gap-5 p-5 pt-6">
         <View class="gap-1">
-          <Text class="text-2xl font-semibold text-foreground">导入与自动记账</Text>
-          <Text class="text-sm text-muted-foreground">
-            支持钱迹 JSON/CSV/XLSX，以及 A 股、港股、美股券商 CSV；先预览账户与逐行状态，列映射可保存复用；提交按签名分块写入，重复导入不会产生重复流水。海外券商还可以用官方 API 只读同步。Android 读屏记录先进入待确认，不会自动写入。
-          </Text>
+          <Text class="text-2xl font-semibold text-foreground">{t("import.title")}</Text>
+          <Text class="text-sm text-muted-foreground">{t("import.intro")}</Text>
         </View>
 
         <CaptureInbox />
@@ -481,12 +492,16 @@ export function Import() {
         <If when={report() !== null} else={
           <View class="gap-5">
             <Card class="gap-3">
-              <SectionLabel>目标账本</SectionLabel>
+              <SectionLabel>{t("import.targetBook.section")}</SectionLabel>
               <View class="flex-row flex-wrap gap-2">
                 <Each of={books()} key={(book) => book.id}>
                   {(book) => (
                     <Chip
-                      label={`${book().name}${book().active ? "（当前）" : ""}`}
+                      label={
+                        book().active
+                          ? t("import.targetBook.currentChip", { name: book().name })
+                          : book().name
+                      }
                       selected={(targetBookId() || shown().bookId) === book().id}
                       testID={`import-target-${book().id}`}
                       onPress={() => chooseTargetBook(book().id)}
@@ -496,7 +511,7 @@ export function Import() {
               </View>
               <View class="flex-row flex-wrap items-center gap-2">
                 <Button
-                  label={busy() ? "读取中…" : "选择账单文件"}
+                  label={busy() ? t("import.pick.reading") : t("import.pick.choose")}
                   testID="import-pick"
                   disabled={busy()}
                   onPress={() => void pickFile()}
@@ -514,16 +529,21 @@ export function Import() {
                 <Card class="gap-3">
                   <View class="flex-row flex-wrap items-center justify-between gap-2">
                     <View class="gap-1">
-                      <Text class="text-base font-semibold text-foreground">预览</Text>
+                      <Text class="text-base font-semibold text-foreground">{t("import.preview.title")}</Text>
                       <Text testID="import-summary" class="text-xs text-muted-foreground">
                         {current()?.message ?? ""}
                       </Text>
                       <Text testID="import-format" class="text-xs text-muted-foreground">
-                        {`${(current()?.format ?? "").toUpperCase()}${(current()?.headers.length ?? 0) > 0 ? ` · ${current()?.headers.length} 列` : ""}`}
+                        {(current()?.headers.length ?? 0) > 0
+                          ? t("import.preview.formatWithColumns", {
+                              format: (current()?.format ?? "").toUpperCase(),
+                              count: current()?.headers.length ?? 0,
+                            })
+                          : (current()?.format ?? "").toUpperCase()}
                       </Text>
                     </View>
                     <Button
-                      label="提交导入"
+                      label={t("import.preview.commit")}
                       testID="import-commit"
                       disabled={busy() || !(current()?.canCommit ?? false)}
                       onPress={commit}
@@ -531,12 +551,15 @@ export function Import() {
                   </View>
                   <If when={(current()?.sourceBooks.length ?? 0) > 1}>
                     <View class="gap-1.5">
-                      <SectionLabel>来源钱迹账本</SectionLabel>
+                      <SectionLabel>{t("import.sourceBook.section")}</SectionLabel>
                       <View class="flex-row flex-wrap gap-2">
                         <Each of={current()?.sourceBooks ?? []} key={(book) => book.id}>
                           {(book) => (
                             <Chip
-                              label={`${book().name}（${book().rows}）`}
+                              label={t("import.sourceBook.chip", {
+                                name: book().name,
+                                count: book().rows,
+                              })}
                               selected={current()?.sourceBookId === book().id}
                               testID={`import-source-${book().id}`}
                               onPress={() => chooseSourceBook(book().id)}
@@ -551,21 +574,21 @@ export function Import() {
                 <If when={["csv", "xlsx", "broker"].includes(current()?.format ?? "")}>
                   <Card class="gap-3">
                     <View class="flex-row flex-wrap items-center justify-between gap-2">
-                      <SectionLabel>列映射</SectionLabel>
+                      <SectionLabel>{t("import.mapping.section")}</SectionLabel>
                       <Text class="text-xs text-muted-foreground">
-                        {`${(current()?.headers.length ?? 0)} 列`}
+                        {t("import.mapping.columns", { count: current()?.headers.length ?? 0 })}
                       </Text>
                     </View>
                     <If when={current()?.format !== "broker"}>
                       <View class="flex-row flex-wrap gap-1.5">
                         <Chip
-                          label="金额是净额"
+                          label={t("import.mapping.amountNet")}
                           selected={amountMode() === "net"}
                           testID="import-amount-net"
                           onPress={() => chooseAmountMode("net")}
                         />
                         <Chip
-                          label="金额含费/优惠"
+                          label={t("import.mapping.amountGross")}
                           selected={amountMode() === "gross"}
                           testID="import-amount-gross"
                           onPress={() => chooseAmountMode("gross")}
@@ -574,17 +597,21 @@ export function Import() {
                     </If>
                     <If when={(current()?.unknownColumns.length ?? 0) > 0}>
                       <Text testID="import-unknown" class="text-xs text-down">
-                        {`未识别列：${(current()?.unknownColumns ?? []).join("、")}`}
+                        {t("import.mapping.unknownColumns", {
+                          columns: (current()?.unknownColumns ?? []).join(
+                            t("import.mapping.listSeparator"),
+                          ),
+                        })}
                       </Text>
                     </If>
                     <Each of={current()?.mapping ?? []} key={(item) => item.field}>
                       {(item) => (
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class="text-xs text-foreground">
-                            {`${item().label}${item().required ? " *" : ""}`}
+                            {`${mappingLabel(item().field, current()?.format ?? "")}${item().required ? " *" : ""}`}
                           </Text>
                           <Button
-                            label={item().header || "不导入"}
+                            label={item().header || t("import.mapping.skip")}
                             variant="quiet"
                             testID={`import-map-${item().field}`}
                             onPress={() => cycleMapping(item().field, item().header)}
@@ -594,12 +621,15 @@ export function Import() {
                     </Each>
                     <If when={templates().length > 0}>
                       <View class="gap-1.5">
-                        <SectionLabel>已保存的模板</SectionLabel>
+                        <SectionLabel>{t("import.mapping.templates")}</SectionLabel>
                         <View class="flex-row flex-wrap gap-1.5">
                           <Each of={templates()} key={(template) => template.id}>
                             {(template) => (
                               <Chip
-                                label={`${template().name}（${template().format}）`}
+                                label={t("import.mapping.templateChip", {
+                                  name: template().name,
+                                  format: template().format,
+                                })}
                                 selected={false}
                                 testID={`import-template-${template().id}`}
                                 onPress={() => applyTemplate(template().id)}
@@ -613,12 +643,12 @@ export function Import() {
                       <Input
                         testID="import-template-name"
                         value={templateName()}
-                        placeholder="模板名称"
+                        placeholder={t("import.mapping.templateName")}
                         onChange={(event) => templateName.set(event.value)}
                         class="w-40 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
                       />
                       <Button
-                        label="保存映射模板"
+                        label={t("import.mapping.saveTemplate")}
                         variant="ghost"
                         testID="import-template-save"
                         disabled={busy()}
@@ -634,19 +664,30 @@ export function Import() {
                 </If>
 
                 <Card class="gap-3">
-                  <SectionLabel>账户映射</SectionLabel>
+                  <SectionLabel>{t("import.account.section")}</SectionLabel>
                   <Each of={accounts()} key={(account) => account.sourceId}>
                     {(account) => (
                       <View class="gap-1.5 rounded-(--radius) border border-border px-3 py-2">
                         <Text class="text-sm font-medium text-foreground">
-                          {`${account().label} · ${account().currency} · ${account().rows} 行`}
+                          {t("import.account.line", {
+                            label: account().label,
+                            currency: account().currency,
+                            count: account().rows,
+                          })}
                         </Text>
                         <Text class="text-xs text-muted-foreground">
-                          {`${account().mappedAccountName}（现有 ${money(account().currentMinor, account().scale, account().currency)}）`}
+                          {t("import.account.existing", {
+                            name: lt(account().mappedAccountName),
+                            amount: money(
+                              account().currentMinor,
+                              account().scale,
+                              account().currency,
+                            ),
+                          })}
                         </Text>
                         <View class="flex-row flex-wrap gap-1.5">
                           <Chip
-                            label="新建账户"
+                            label={t("import.account.createNew")}
                             selected={account().createNew}
                             testID={`import-account-new-${account().sourceId}`}
                             onPress={() => mapAccount(account().sourceId, "")}
@@ -669,19 +710,27 @@ export function Import() {
 
                 <If when={categories().length > 0}>
                 <Card class="gap-3">
-                  <SectionLabel>分类映射</SectionLabel>
+                  <SectionLabel>{t("import.category.section")}</SectionLabel>
                   <Each of={categories()} key={(category) => `${category.kind}-${category.name}`}>
                     {(category) => (
                       <View class="gap-1.5 rounded-(--radius) border border-border px-3 py-2">
                         <Text class="text-sm font-medium text-foreground">
-                          {`${category().name} · ${category().kind === "expense" ? "支出" : "收入"} · ${category().rows} 行`}
+                          {category().kind === "expense"
+                            ? t("import.category.expenseLine", {
+                                name: category().name,
+                                count: category().rows,
+                              })
+                            : t("import.category.incomeLine", {
+                                name: category().name,
+                                count: category().rows,
+                              })}
                         </Text>
                         <Text class="text-xs text-muted-foreground">
-                          {category().mappedCategoryName}
+                          {lt(category().mappedCategoryName)}
                         </Text>
                         <View class="flex-row flex-wrap gap-1.5">
                           <Chip
-                            label="新建分类"
+                            label={t("import.category.createNew")}
                             selected={category().createNew}
                             testID={`import-category-new-${category().kind}-${category().name}`}
                             onPress={() => mapCategory(category().name, category().kind, "")}
@@ -714,10 +763,8 @@ export function Import() {
                 </If>
 
                 <Card class="gap-3">
-                  <SectionLabel>期末对账</SectionLabel>
-                  <Text class="text-xs text-muted-foreground">
-                    填入源账单的账户期末余额；期初由「源期末 − 源流水」倒推。券商账单可分别填写每个币种的现金期末余额。
-                  </Text>
+                  <SectionLabel>{t("import.reconcile.section")}</SectionLabel>
+                  <Text class="text-xs text-muted-foreground">{t("import.reconcile.detail")}</Text>
                   <Each of={balancesToShow()} key={(balance) => balanceKey(balance.sourceId, balance.currency)}>
                     {(balance) => {
                       const key = balanceKey(balance().sourceId, balance().currency);
@@ -728,13 +775,19 @@ export function Import() {
                               {`${balance().accountLabel} · ${balance().currency}`}
                             </Text>
                             <Text class="text-xs text-muted-foreground">
-                              {`当前 ${money(balance().currentMinor, balance().scale, balance().currency)}`}
+                              {t("import.reconcile.current", {
+                                amount: money(
+                                  balance().currentMinor,
+                                  balance().scale,
+                                  balance().currency,
+                                ),
+                              })}
                             </Text>
                           </View>
                           <Input
                             testID={`import-balance-${balance().sourceId}-${balance().currency}`}
                             value={balances()[key] ?? ""}
-                            placeholder="源期末余额"
+                            placeholder={t("import.reconcile.placeholder")}
                             keyboardType="decimal-pad"
                             onChange={(event) => setBalance(key, event.value)}
                             class="w-40 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -745,7 +798,7 @@ export function Import() {
                   </Each>
                   <View class="flex-row flex-wrap items-end gap-3">
                     <View class="flex-1 gap-1.5">
-                      <Text class="text-xs text-muted-foreground">对账日</Text>
+                      <Text class="text-xs text-muted-foreground">{t("import.reconcile.cutoff")}</Text>
                       <Input
                         testID="import-cutoff"
                         value={cutoffOn()}
@@ -755,22 +808,24 @@ export function Import() {
                       />
                     </View>
                     <View class="gap-1.5">
-                      <Text class="text-xs text-muted-foreground">差异处理</Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {t("import.reconcile.differenceMode")}
+                      </Text>
                       <View class="flex-row flex-wrap gap-1.5">
                         <Chip
-                          label="待解释调整"
+                          label={t("import.reconcile.suspense")}
                           selected={differenceMode() === "suspense"}
                           testID="import-mode-suspense"
                           onPress={() => differenceMode.set("suspense")}
                         />
                         <Chip
-                          label="调期初"
+                          label={t("import.reconcile.opening")}
                           selected={differenceMode() === "opening"}
                           testID="import-mode-opening"
                           onPress={() => differenceMode.set("opening")}
                         />
                         <Chip
-                          label="保留未对账"
+                          label={t("import.reconcile.leave")}
                           selected={differenceMode() === "leave"}
                           testID="import-mode-leave"
                           onPress={() => differenceMode.set("leave")}
@@ -782,17 +837,22 @@ export function Import() {
 
                 <Card class="gap-2">
                   <View class="flex-row flex-wrap items-center justify-between gap-2">
-                    <SectionLabel>{`逐行预览 ${current()?.rowOffset ?? 0}–${(current()?.rowOffset ?? 0) + rows().length}`}</SectionLabel>
+                    <SectionLabel>
+                      {t("import.rows.section", {
+                        start: current()?.rowOffset ?? 0,
+                        end: (current()?.rowOffset ?? 0) + rows().length,
+                      })}
+                    </SectionLabel>
                     <View class="flex-row gap-2">
                       <Button
-                        label="上一页"
+                        label={t("import.rows.previous")}
                         variant="ghost"
                         testID="import-prev"
                         disabled={(current()?.rowOffset ?? 0) <= 0}
                         onPress={() => page(Math.max(0, rowOffset() - PAGE))}
                       />
                       <Button
-                        label="下一页"
+                        label={t("import.rows.next")}
                         variant="ghost"
                         testID="import-next"
                         disabled={(current()?.nextOffset ?? -1) < 0}
@@ -809,7 +869,7 @@ export function Import() {
                               {`${row().occurredOn} · ${row().description || row().sourceType}`}
                             </Text>
                             <Text class="text-xs text-muted-foreground">
-                              {`${row().sourceType} · ${row().accountLabel} · ${row().categoryLabel || "无分类"} · ${money(
+                              {`${row().sourceType} · ${row().accountLabel} · ${row().categoryLabel || t("import.rows.uncategorized")} · ${money(
                                 row().amountMinor,
                                 row().scale,
                                 row().currency,
@@ -820,7 +880,7 @@ export function Import() {
                             {statusLabel(row().status)}
                           </Text>
                           <Button
-                            label={row().included ? "跳过" : "恢复"}
+                            label={row().included ? t("import.rows.skip") : t("import.rows.restore")}
                             variant="quiet"
                             testID={`import-row-${row().rowNumber}`}
                             disabled={row().status === "duplicate"}
@@ -828,7 +888,7 @@ export function Import() {
                           />
                         </View>
                         <If when={row().message !== ""}>
-                          <Text class="text-xs text-muted-foreground">{row().message}</Text>
+                          <Text class="text-xs text-muted-foreground">{lt(row().message)}</Text>
                         </If>
                       </View>
                     )}

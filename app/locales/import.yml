@@ -1,0 +1,368 @@
+_version: 2
+
+import:
+  title:
+    en: Import and auto-booking
+    zh: 导入与自动记账
+  intro:
+    en: Import Qianji JSON/CSV/XLSX and A-share, Hong Kong or US broker CSV files. Preview accounts and row status first, and save column mappings for reuse. Commits are written in signed chunks, so re-importing never duplicates entries. Overseas brokers can also sync read-only through their official APIs. Android screen-reader captures wait for confirmation and are never written automatically.
+    zh: 支持钱迹 JSON/CSV/XLSX，以及 A 股、港股、美股券商 CSV；先预览账户与逐行状态，列映射可保存复用；提交按签名分块写入，重复导入不会产生重复流水。海外券商还可以用官方 API 只读同步。Android 读屏记录先进入待确认，不会自动写入。
+  status:
+    ready:
+      en: Ready
+      zh: 可导入
+    warning:
+      en: Warning
+      zh: 警告
+    duplicate:
+      en: Duplicate
+      zh: 重复
+    skipped:
+      en: Skipped
+      zh: 跳过
+    error:
+      en: Error
+      zh: 错误
+  pick:
+    filterName:
+      en: Bill file
+      zh: 账单文件
+    choose:
+      en: Choose a bill file
+      zh: 选择账单文件
+    reading:
+      en: Reading…
+      zh: 读取中…
+  error:
+    tooLarge:
+      en: The file is over 128 MiB and was not read
+      zh: 文件超过 128 MiB，未读取
+    readOnly:
+      en: Your current role is read-only and cannot import
+      zh: 当前角色是只读，不能导入
+    unresolvedRows:
+      en: Some rows still have errors; skip or fix them first
+      zh: 还有错误行需要跳过或修正
+    badCutoff:
+      en: The reconciliation date must use YYYY-MM-DD
+      zh: 对账日格式应为 YYYY-MM-DD
+  targetBook:
+    section:
+      en: Target book
+      zh: 目标账本
+    currentChip:
+      en: "%{name} (current)"
+      zh: "%{name}（当前）"
+  preview:
+    title:
+      en: Preview
+      zh: 预览
+    formatWithColumns:
+      en: "%{format} · %{count} columns"
+      zh: "%{format} · %{count} 列"
+    commit:
+      en: Commit import
+      zh: 提交导入
+  sourceBook:
+    section:
+      en: Source Qianji book
+      zh: 来源钱迹账本
+    chip:
+      en: "%{name} (%{count})"
+      zh: "%{name}（%{count}）"
+  mapping:
+    section:
+      en: Column mapping
+      zh: 列映射
+    columns:
+      en: "%{count} columns"
+      zh: "%{count} 列"
+    amountNet:
+      en: Amounts are net
+      zh: 金额是净额
+    amountGross:
+      en: Amounts include fees/discounts
+      zh: 金额含费/优惠
+    unknownColumns:
+      en: "Unrecognized columns: %{columns}"
+      zh: "未识别列：%{columns}"
+    listSeparator:
+      en: ", "
+      zh: "、"
+    skip:
+      en: Do not import
+      zh: 不导入
+    templates:
+      en: Saved templates
+      zh: 已保存的模板
+    templateChip:
+      en: "%{name} (%{format})"
+      zh: "%{name}（%{format}）"
+    templateName:
+      en: Template name
+      zh: 模板名称
+    saveTemplate:
+      en: Save mapping template
+      zh: 保存映射模板
+    applied:
+      en: Mapping template applied
+      zh: 已套用映射模板
+    nameRequired:
+      en: Give the template a name first
+      zh: 先给模板起个名字
+    saved:
+      en: Mapping template saved
+      zh: 映射模板已保存
+    qianji:
+      id:
+        en: ID
+        zh: ID
+      date:
+        en: Date
+        zh: 时间
+      book:
+        en: Book
+        zh: 账本
+      category:
+        en: Category
+        zh: 分类
+      subcategory:
+        en: Subcategory
+        zh: 二级分类
+      type:
+        en: Type
+        zh: 类型
+      amount:
+        en: Amount
+        zh: 金额
+      currency:
+        en: Currency
+        zh: 币种
+      account:
+        en: Account 1
+        zh: 账户1
+      target:
+        en: Account 2
+        zh: 账户2
+      remark:
+        en: Note
+        zh: 备注
+      fee:
+        en: Fee
+        zh: 手续费
+      discount:
+        en: Discount
+        zh: 优惠券
+      member:
+        en: Recorder
+        zh: 记账者
+      flag:
+        en: Bill flag
+        zh: 账单标记
+      reimbursed:
+        en: Reimbursed
+        zh: 已报销
+      tags:
+        en: Tags
+        zh: 标签
+      images:
+        en: Receipt images
+        zh: 账单图片
+      link:
+        en: Linked bill
+        zh: 关联账单
+    broker:
+      date:
+        en: Trade date
+        zh: 成交日期
+      time:
+        en: Trade time
+        zh: 成交时间
+      market:
+        en: Market
+        zh: 市场
+      code:
+        en: Ticker
+        zh: 证券代码
+      name:
+        en: Security name
+        zh: 证券名称
+      action:
+        en: Activity type
+        zh: 业务类型
+      side:
+        en: Side
+        zh: 买卖方向
+      instrument_type:
+        en: Security type
+        zh: 证券类型
+      price:
+        en: Trade price
+        zh: 成交价格
+      quantity:
+        en: Quantity
+        zh: 成交数量
+      amount:
+        en: Trade amount
+        zh: 成交金额
+      cash_amount:
+        en: Net amount
+        zh: 发生金额
+      currency:
+        en: Currency
+        zh: 币种
+      account:
+        en: Cash account
+        zh: 资金账户
+      commission:
+        en: Commission
+        zh: 佣金
+      stamp_tax:
+        en: Stamp duty
+        zh: 印花税
+      transfer_fee:
+        en: Transfer fee
+        zh: 过户费
+      other_fee:
+        en: Other fees
+        zh: 其他费用
+      platform_fee:
+        en: Platform fee
+        zh: 平台使用费
+      settlement_fee:
+        en: Settlement fee
+        zh: 交收费
+      trading_fee:
+        en: Trading fee
+        zh: 交易费
+      exchange_fee:
+        en: Exchange fee
+        zh: 交易征费
+      withholding:
+        en: Withholding tax
+        zh: 预扣税
+      fee:
+        en: Fee
+        zh: 手续费
+      id:
+        en: Trade ID
+        zh: 成交编号
+  account:
+    section:
+      en: Account mapping
+      zh: 账户映射
+    line:
+      en: "%{label} · %{currency} · rows: %{count}"
+      zh: "%{label} · %{currency} · %{count} 行"
+    existing:
+      en: "%{name} (current %{amount})"
+      zh: "%{name}（现有 %{amount}）"
+    createNew:
+      en: New account
+      zh: 新建账户
+  category:
+    section:
+      en: Category mapping
+      zh: 分类映射
+    expenseLine:
+      en: "%{name} · Expense · rows: %{count}"
+      zh: "%{name} · 支出 · %{count} 行"
+    incomeLine:
+      en: "%{name} · Income · rows: %{count}"
+      zh: "%{name} · 收入 · %{count} 行"
+    createNew:
+      en: New category
+      zh: 新建分类
+  reconcile:
+    section:
+      en: Ending reconciliation
+      zh: 期末对账
+    detail:
+      en: Enter the account's ending balance from the source bill; the opening balance is derived as source ending minus source flow. Broker statements can take a cash ending balance for each currency.
+      zh: 填入源账单的账户期末余额；期初由「源期末 − 源流水」倒推。券商账单可分别填写每个币种的现金期末余额。
+    current:
+      en: "Current %{amount}"
+      zh: "当前 %{amount}"
+    placeholder:
+      en: Source ending balance
+      zh: 源期末余额
+    cutoff:
+      en: Reconciliation date
+      zh: 对账日
+    differenceMode:
+      en: Difference handling
+      zh: 差异处理
+    suspense:
+      en: Suspense adjustment
+      zh: 待解释调整
+    opening:
+      en: Adjust opening
+      zh: 调期初
+    leave:
+      en: Leave unreconciled
+      zh: 保留未对账
+  rows:
+    section:
+      en: "Rows %{start}–%{end}"
+      zh: "逐行预览 %{start}–%{end}"
+    previous:
+      en: Previous
+      zh: 上一页
+    next:
+      en: Next
+      zh: 下一页
+    uncategorized:
+      en: Uncategorized
+      zh: 无分类
+    skip:
+      en: Skip
+      zh: 跳过
+    restore:
+      en: Restore
+      zh: 恢复
+  report:
+    title:
+      en: Import report
+      zh: 导入报告
+    imported:
+      en: Imported
+      zh: 成功
+    skipped:
+      en: Skipped
+      zh: 跳过
+    duplicate:
+      en: Duplicates
+      zh: 重复
+    candidate:
+      en: Candidate duplicates
+      zh: 候选重复
+    pending:
+      en: Pending
+      zh: 待解释
+    failed:
+      en: Failed
+      zh: 失败
+    reconcile:
+      en: Reconciliation
+      zh: 对账
+    reconcileLine:
+      en: "Opening %{opening} · Imported flow %{flow} · Source ending %{sourceEnd}"
+      zh: "期初 %{opening} · 导入流水 %{flow} · 源期末 %{sourceEnd}"
+    matched:
+      en: Reconciled
+      zh: 已对平
+    unreconciled:
+      en: No source ending balance provided; not reconciled
+      zh: 未提供源期末余额，未对账
+    difference:
+      en: "Difference %{amount}"
+      zh: "差额 %{amount}"
+    issues:
+      en: Needs attention
+      zh: 需要关注
+    issue:
+      en: "Row %{row} · %{message}"
+      zh: "第 %{row} 行 · %{message}"
+    again:
+      en: Import another file
+      zh: 再导入一个文件

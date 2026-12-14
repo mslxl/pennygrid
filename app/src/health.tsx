@@ -3,16 +3,18 @@
 // states that prevent signing, and gives each issue a concrete repair.
 
 import { signal, Text, View } from "nsh";
+import { t } from "nsh/i18n";
 import type { HealthIssue, HealthReport } from "wealth-native";
+import { errorText, lt } from "./i18n-runtime";
 import { runDataHealth } from "./state";
 import { Button, Card } from "./ui";
 
 const CATEGORY_LABELS: Record<string, string> = {
-  reference: "引用",
-  balance: "平衡",
-  fx: "汇率",
-  price: "价格",
-  acl: "权限",
+  reference: "health.category.reference",
+  balance: "health.category.balance",
+  fx: "health.category.fx",
+  price: "health.category.price",
+  acl: "health.category.acl",
 };
 
 const CATEGORY_ORDER = ["reference", "balance", "fx", "price", "acl"];
@@ -28,7 +30,7 @@ function run() {
     message.set(null);
   } catch (reason) {
     report.set(null);
-    message.set(String(reason).replace(/^Error: /, ""));
+    message.set(errorText(reason));
   } finally {
     running.set(false);
   }
@@ -42,7 +44,7 @@ function IssueRow(props: { issue: HealthIssue }) {
       class="gap-1 border-t border-border px-4 py-3"
     >
       <View class="flex-row items-center justify-between gap-2">
-        <Text class="flex-1 text-sm font-medium text-foreground">{issue.title}</Text>
+        <Text class="flex-1 text-sm font-medium text-foreground">{lt(issue.title)}</Text>
         <Text
           class="text-xs font-medium"
           classList={{
@@ -50,11 +52,13 @@ function IssueRow(props: { issue: HealthIssue }) {
             "text-muted-foreground": issue.severity !== "error",
           }}
         >
-          {issue.severity === "error" ? "错误" : "提醒"}
+          {t(issue.severity === "error" ? "health.severity.error" : "health.severity.warning")}
         </Text>
       </View>
-      <Text class="text-xs text-muted-foreground">{issue.detail}</Text>
-      <Text class="text-xs text-foreground">{`建议：${issue.suggestion}`}</Text>
+      <Text class="text-xs text-muted-foreground">{lt(issue.detail)}</Text>
+      <Text class="text-xs text-foreground">
+        {t("health.issue.suggestion", { suggestion: lt(issue.suggestion) })}
+      </Text>
     </View>
   );
 }
@@ -63,7 +67,7 @@ function CategoryGroup(props: { category: string; issues: HealthIssue[] }) {
   return (
     <View class="gap-2">
       <Text class="px-4 text-xs font-medium tracking-wider text-muted-foreground">
-        {CATEGORY_LABELS[props.category] ?? props.category}
+        {t(CATEGORY_LABELS[props.category] ?? props.category)}
       </Text>
       <View class="rounded-(--radius) border border-border bg-background">
         <Each of={props.issues} key={(issue) => issue.id}>
@@ -87,13 +91,11 @@ export function HealthCard() {
   return (
     <Card testID="health-card" class="gap-4">
       <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">数据健康</Text>
-        <Text class="text-sm text-muted-foreground">
-          检查引用、借贷平衡、汇率、价格和权限；只读取，不改动账本。
-        </Text>
+        <Text class="text-base font-semibold text-foreground">{t("health.title")}</Text>
+        <Text class="text-sm text-muted-foreground">{t("health.description")}</Text>
       </View>
       <Button
-        label={running() ? "检查中…" : "运行检查"}
+        label={running() ? t("health.run.running") : t("health.run.idle")}
         testID="health-run"
         disabled={running()}
         onPress={run}
@@ -108,15 +110,18 @@ export function HealthCard() {
           <View class="flex-row items-center justify-between">
             <Text testID="health-summary" class="text-sm font-medium text-foreground">
               {report()?.healthy
-                ? "未发现问题"
-                : `${report()?.errors ?? 0} 个错误 · ${report()?.warnings ?? 0} 个提醒`}
+                ? t("health.summary.healthy")
+                : t("health.summary.counts", {
+                    errors: report()?.errors ?? 0,
+                    warnings: report()?.warnings ?? 0,
+                  })}
             </Text>
-            <Text class="text-xs text-muted-foreground">{`检查于 ${report()?.checkedAt ?? ""}`}</Text>
+            <Text class="text-xs text-muted-foreground">
+              {t("health.summary.checkedAt", { date: report()?.checkedAt ?? "" })}
+            </Text>
           </View>
           <If when={(report()?.issues.length ?? 0) === 0}>
-            <Text class="text-xs text-muted-foreground">
-              引用、分录平衡、汇率、价格和权限都通过检查。
-            </Text>
+            <Text class="text-xs text-muted-foreground">{t("health.empty")}</Text>
           </If>
           <Each of={groups()} key={(group) => group.category}>
             {(group) => (

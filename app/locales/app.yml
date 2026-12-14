@@ -1,0 +1,40 @@
+_version: 2
+
+app:
+  tab:
+    home:
+      en: Home
+      zh: 首页
+    record:
+      en: Record
+      zh: 记一笔
+    activity:
+      en: Activity
+      zh: 流水
+    analytics:
+      en: Analytics
+      zh: 分析
+    plans:
+      en: Plans
+      zh: 计划
+    import:
+      en: Import
+      zh: 导入
+  sidebar:
+    subtitle:
+      en: Local-first ledger
+      zh: Local-first ledger
+  loading:
+    title:
+      en: Opening your books…
+      zh: 正在打开账本…
+    detail:
+      en: Reading the local Loro documents
+      zh: 读取本地 Loro 文档
+  failure:
+    title:
+      en: Couldn't open the ledger
+      zh: 账本读取失败
+    retry:
+      en: Retry
+      zh: 重试

@@ -6,6 +6,8 @@
 
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
+import { errorText, lt } from "./i18n-runtime";
 import { secureGet, secureSet } from "./security";
 import type { ImportPreview } from "wealth-native";
 import {
@@ -123,7 +125,7 @@ class BrokerImportError extends Error {
 }
 
 function cleanError(reason: unknown): string {
-  return String(reason).replace(/^Error: /, "");
+  return errorText(reason);
 }
 
 function parseJson<T>(text: string | null): T | null {
@@ -259,21 +261,26 @@ async function request(
       signal: controller.signal,
     });
   } catch (reason) {
-    throw new BrokerError("network", `无法连接券商 API：${cleanError(reason)}`);
+    throw new BrokerError(
+      "network",
+      t("broker.error.network", { detail: cleanError(reason) }),
+    );
   } finally {
     clearTimeout(timer);
   }
   if (response.status === 401) {
-    throw new BrokerError("auth", "券商拒绝了这组密钥，请检查 Key ID 与 Secret", 401);
+    throw new BrokerError("auth", t("broker.error.authRejected"), 401);
   }
   if (response.status === 403) {
-    throw new BrokerError("auth", "这组密钥没有读取账户的权限（需要只读权限）", 403);
+    throw new BrokerError("auth", t("broker.error.authForbidden"), 403);
   }
   if (response.status === 429) {
     const retryAfter = Number(response.headers.get("retry-after") ?? "0");
     throw new BrokerError(
       "rate",
-      retryAfter > 0 ? `券商限流，${retryAfter} 秒后再试` : "券商限流，请稍后再试",
+      retryAfter > 0
+        ? t("broker.error.rateLimitedRetry", { seconds: retryAfter })
+        : t("broker.error.rateLimited"),
       429,
       Number.isFinite(retryAfter) ? retryAfter : 0,
     );
@@ -282,7 +289,12 @@ async function request(
     const detail = (await response.text()).slice(0, 160).trim();
     throw new BrokerError(
       "http",
-      `券商返回 HTTP ${response.status}${detail ? `：${detail}` : ""}`,
+      detail
+        ? t("broker.error.httpWithDetail", {
+            status: response.status,
+            detail,
+          })
+        : t("broker.error.http", { status: response.status }),
       response.status,
     );
   }
@@ -293,7 +305,7 @@ async function readJson<T>(response: Response): Promise<T> {
   try {
     return (await response.json()) as T;
   } catch {
-    throw new BrokerError("data", "券商返回了无法解析的数据");
+    throw new BrokerError("data", t("broker.error.parse"));
   }
 }
 
@@ -504,17 +516,31 @@ function positionWarnings(
     if (quantity === null) continue;
     const current = ledger.get(symbol);
     if (current === undefined) {
-      warnings.push(`持仓差异：${symbol} 券商 ${fromScaled(quantity)}，账本没有该持仓`);
+      warnings.push(
+        t("broker.warning.positionMissingInLedger", {
+          symbol,
+          qty: fromScaled(quantity),
+        }),
+      );
     } else if (current !== quantity) {
       warnings.push(
-        `持仓差异：${symbol} 券商 ${fromScaled(quantity)}，账本 ${fromScaled(current)}`,
+        t("broker.warning.positionDifference", {
+          symbol,
+          broker: fromScaled(quantity),
+          ledger: fromScaled(current),
+        }),
       );
     }
     ledger.delete(symbol);
     if (warnings.length >= MAX_WARNINGS) return warnings;
   }
   for (const [ticker, quantity] of ledger) {
-    warnings.push(`持仓差异：${ticker} 券商没有，账本 ${fromScaled(quantity)}`);
+    warnings.push(
+      t("broker.warning.positionMissingAtBroker", {
+        symbol: ticker,
+        qty: fromScaled(quantity),
+      }),
+    );
     if (warnings.length >= MAX_WARNINGS) break;
   }
   return warnings;
@@ -525,12 +551,17 @@ function describeError(reason: unknown): BrokerStatus {
   if (reason instanceof BrokerError) {
     switch (reason.kind) {
       case "auth":
-        return { tone: "error", message: `权限错误：${reason.message}`, warnings: [], at };
+        return {
+          tone: "error",
+          message: t("broker.error.permission", { detail: reason.message }),
+          warnings: [],
+          at,
+        };
       case "rate":
         return {
           tone: "warn",
           message: reason.message,
-          warnings: ["券商限流时不要连续重试；稍后同步即可。"],
+          warnings: [t("broker.warning.rateLimitHint")],
           at,
         };
       case "network":
@@ -538,10 +569,20 @@ function describeError(reason: unknown): BrokerStatus {
       case "data":
         return { tone: "error", message: reason.message, warnings: [], at };
       default:
-        return { tone: "error", message: `同步失败：${reason.message}`, warnings: [], at };
+        return {
+          tone: "error",
+          message: t("broker.error.syncFailed", { detail: reason.message }),
+          warnings: [],
+          at,
+        };
     }
   }
-  return { tone: "error", message: `同步失败：${cleanError(reason)}`, warnings: [], at };
+  return {
+    tone: "error",
+    message: t("broker.error.syncFailed", { detail: cleanError(reason) }),
+    warnings: [],
+    at,
+  };
 }
 
 async function sync() {
@@ -551,18 +592,18 @@ async function sync() {
   const keySecret = secret().trim();
   const accountId = selectedAccount();
   if (!keyId || !keySecret) {
-    setStatus("error", "请先填写 Alpaca Key ID 与 Secret");
+    setStatus("error", t("broker.error.missingCredentials"));
     return;
   }
   if (!accountId) {
-    setStatus("error", "请先在首页新建一个投资账户，再选择同步目标");
+    setStatus("error", t("broker.error.noAccountToSync"));
     return;
   }
   busy.set(true);
   persistQuietly();
   let batchId = "";
   let committed = false;
-  setStatus("info", "正在连接券商…");
+  setStatus("info", t("broker.status.connecting"));
   try {
     const account = await fetchAccount(mode, keyId, keySecret);
     const positions = await fetchPositions(mode, keyId, keySecret);
@@ -587,9 +628,11 @@ async function sync() {
           reason instanceof BrokerError &&
           (reason.kind === "rate" || reason.kind === "auth")
         ) {
-          assetWarning = `取证券信息时出错：${reason.message}；已按美股默认市场处理`;
+          assetWarning = t("broker.warning.assetFetchFailed", {
+            detail: reason.message,
+          });
         } else if (!assetWarning) {
-          assetWarning = "部分证券信息未取到，已按美股默认市场处理";
+          assetWarning = t("broker.warning.assetFetchPartial");
         }
       }
     }
@@ -599,11 +642,14 @@ async function sync() {
     const built = buildBrokerCsv(activities, assets, source, currency);
     const warnings: string[] = [];
     if (built.skipped > 0) {
-      warnings.push(`跳过 ${built.skipped} 笔暂不支持的业务（期权、加密货币等）`);
+      warnings.push(t("broker.warning.skippedActivities", { count: built.skipped }));
     }
     if (assetWarning) warnings.push(assetWarning);
 
-    let summary = `已读取 ${activities.length} 笔流水、${positions.length} 个持仓`;
+    let summary = t("broker.status.readSummary", {
+      activities: activities.length,
+      positions: positions.length,
+    });
     let failed = 0;
     if (built.csv !== "") {
       const preview: ImportPreview = previewQianjiImport(
@@ -619,9 +665,14 @@ async function sync() {
         const issues = preview.rows
           .filter((row) => row.status === "error")
           .slice(0, 4)
-          .map((row) => `第 ${row.rowNumber} 行：${row.message}`);
+          .map((row) =>
+            t("broker.warning.rowIssue", {
+              row: row.rowNumber,
+              message: lt(row.message),
+            }),
+          );
         throw new BrokerImportError(
-          `有 ${preview.errorRows} 行券商流水无法导入，本次没有写入任何流水`,
+          t("broker.error.importRows", { count: preview.errorRows }),
           issues,
         );
       }
@@ -631,7 +682,7 @@ async function sync() {
       }
       if (mapped.errorRows > 0) {
         throw new BrokerImportError(
-          `有 ${mapped.errorRows} 行券商流水无法导入，本次没有写入任何流水`,
+          t("broker.error.importRows", { count: mapped.errorRows }),
           [],
         );
       }
@@ -644,34 +695,57 @@ async function sync() {
       );
       committed = true;
       failed = report.failedRows;
-      summary =
-        `同步完成：新增 ${report.importedRows} 笔，重复 ${report.duplicateRows} 笔，` +
-        `跳过 ${report.skippedRows} 笔`;
-      if (report.failedRows > 0) summary += `，失败 ${report.failedRows} 笔`;
       const cashScaled = toScaled(cash);
       const cashText =
         cashScaled === null ? cash : money(Math.round(cashScaled / 1_000_000), 2, currency);
-      summary += `；券商现金 ${cashText}`;
+      let reconciled = false;
+      let flowText = "";
+      let differenceText = "";
       for (const item of report.reconcile) {
         if (item.currency !== currency) continue;
-        summary +=
-          `，本次流水净额 ${money(item.importedFlowMinor, item.scale, item.currency)}` +
-          `，差额 ${money(item.differenceMinor, item.scale, item.currency)}`;
+        reconciled = true;
+        flowText = money(item.importedFlowMinor, item.scale, item.currency);
+        differenceText = money(item.differenceMinor, item.scale, item.currency);
         if (item.differenceMinor !== 0) {
-          warnings.push("券商现金与账本流水有差额，未自动调整；请核对期初或遗漏的流水");
+          warnings.push(t("broker.warning.reconcileDifference"));
         }
+      }
+      const summaryParams = {
+        imported: report.importedRows,
+        duplicate: report.duplicateRows,
+        skipped: report.skippedRows,
+        failed: report.failedRows,
+        cash: cashText,
+        flow: flowText,
+        difference: differenceText,
+      };
+      if (failed > 0 && reconciled) {
+        summary = t("broker.status.syncCompleteFailedReconciled", summaryParams);
+      } else if (failed > 0) {
+        summary = t("broker.status.syncCompleteFailed", summaryParams);
+      } else if (reconciled) {
+        summary = t("broker.status.syncCompleteReconciled", summaryParams);
+      } else {
+        summary = t("broker.status.syncComplete", summaryParams);
       }
       for (const issue of report.issues) {
         if (issue.level !== "error" && issue.level !== "warning") continue;
         if (warnings.length >= MAX_WARNINGS) break;
-        warnings.push(`第 ${issue.rowNumber} 行：${issue.message}`);
+        warnings.push(
+          t("broker.warning.rowIssue", {
+            row: issue.rowNumber,
+            message: lt(issue.message),
+          }),
+        );
       }
     } else {
-      summary = "同步完成：券商没有可导入的流水";
+      summary = t("broker.status.syncCompleteEmpty");
     }
 
     if ((account.status ?? "").toUpperCase() !== "ACTIVE" && account.status) {
-      warnings.push(`券商账户状态：${account.status}`);
+      warnings.push(
+        t("broker.warning.accountStatus", { status: account.status }),
+      );
     }
     warnings.push(...positionWarnings(positions, assets));
     setStatus(failed > 0 ? "error" : warnings.length > 0 ? "warn" : "ok", summary, warnings);
@@ -702,10 +776,8 @@ export function BrokerSyncCard() {
 
   return (
     <Card class="gap-3" testID="broker-card">
-      <SectionLabel>海外券商 API（只读）</SectionLabel>
-      <Text class="text-xs text-muted-foreground">
-        用券商官方 API 只读同步交易、股息、费用与现金。流水进入当前账本，和手工导入走同一条签名路径；持仓与现金只做对比，不会覆盖手工修改。目前支持 Alpaca（Paper 与 Live）。
-      </Text>
+      <SectionLabel>{t("broker.section")}</SectionLabel>
+      <Text class="text-xs text-muted-foreground">{t("broker.detail")}</Text>
       <View class="flex-row flex-wrap gap-2">
         <Chip
           label="Paper"
@@ -746,7 +818,7 @@ export function BrokerSyncCard() {
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
       <Chip
-        label={config().remember ? "已在本机记住密钥" : "仅本次会话使用密钥"}
+        label={t(config().remember ? "broker.remember.on" : "broker.remember.off")}
         selected={config().remember}
         testID="broker-remember"
         onPress={() => {
@@ -755,13 +827,11 @@ export function BrokerSyncCard() {
         }}
       />
       <If when={config().remember}>
-        <Text class="text-xs text-down">
-          密钥会以明文保存在本机 Storage；nsh 0.7.2 没有跨平台 Keychain 接口。共享设备上请保持关闭。
-        </Text>
+        <Text class="text-xs text-down">{t("broker.remember.warning")}</Text>
       </If>
       <If when={accounts().length === 0}>
         <Text testID="broker-no-account" class="text-xs text-muted-foreground">
-          还没有投资账户。先在首页新建一个投资账户，再回到这里同步。
+          {t("broker.noAccount")}
         </Text>
       </If>
       <If when={accounts().length > 0}>
@@ -782,7 +852,7 @@ export function BrokerSyncCard() {
         </View>
       </If>
       <Button
-        label={busy() ? "同步中…" : "只读同步"}
+        label={t(busy() ? "broker.sync.busy" : "broker.sync.action")}
         testID="broker-sync"
         disabled={busy()}
         onPress={() => void sync()}

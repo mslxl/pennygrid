@@ -4,6 +4,8 @@
 
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
+import { errorText, lt } from "./i18n-runtime";
 import {
   amountsMasked,
   autoLock,
@@ -34,11 +36,15 @@ const closePin = signal("");
 const encryptionPin = signal("");
 const notice = signal<string | null>(null);
 
-const AUTO_LOCK_OPTIONS: { value: AutoLock; label: string }[] = [
-  { value: "immediate", label: "立即" },
-  { value: "1", label: "1 分钟" },
-  { value: "5", label: "5 分钟" },
-  { value: "15", label: "15 分钟" },
+const AUTO_LOCK_OPTIONS: {
+  value: AutoLock;
+  key: string;
+  params?: { count: number };
+}[] = [
+  { value: "immediate", key: "security.autoLock.immediate" },
+  { value: "1", key: "security.autoLock.minutes", params: { count: 1 } },
+  { value: "5", key: "security.autoLock.minutes", params: { count: 5 } },
+  { value: "15", key: "security.autoLock.minutes", params: { count: 15 } },
 ];
 
 function PinField(props: {
@@ -68,7 +74,7 @@ async function run(action: () => Promise<void>, success: string) {
     await action();
     notice.set(success);
   } catch (reason) {
-    notice.set(String(reason).replace(/^Error: /, ""));
+    notice.set(errorText(reason));
   }
 }
 
@@ -87,19 +93,23 @@ export function LockScreen() {
       class="flex-1 items-center justify-center gap-5 bg-background p-8"
     >
       <View class="w-full max-w-sm gap-2">
-        <Text class="text-2xl font-semibold tracking-tight text-foreground">Wealth 已锁定</Text>
-        <Text class="text-sm text-muted-foreground">
-          输入 6 位 PIN 解锁。本机版本的生物识别接口尚未提供，因此使用 PIN。
+        <Text class="text-2xl font-semibold tracking-tight text-foreground">
+          {t("security.lock.title")}
         </Text>
+        <Text class="text-sm text-muted-foreground">{t("security.lock.detail")}</Text>
       </View>
       <View class="w-full max-w-sm gap-4 rounded-(--radius) border border-border bg-card p-6">
-        <PinField id="unlock-pin" label="PIN" value={pin} onInput={pin.set} />
+        <PinField id="unlock-pin" label={t("security.lock.pin")} value={pin} onInput={pin.set} />
         <If when={securityError() !== null}>
           <Text testID="unlock-error" class="text-sm text-destructive">
             {securityError() ?? ""}
           </Text>
         </If>
-        <Button testID="unlock-submit" label="解锁" onPress={() => void submit()} />
+        <Button
+          testID="unlock-submit"
+          label={t("security.lock.unlock")}
+          onPress={() => void submit()}
+        />
       </View>
     </View>
   );
@@ -108,18 +118,16 @@ export function LockScreen() {
 function EnableLock() {
   return (
     <View class="gap-3">
-      <Text class="text-sm text-muted-foreground">
-        用 6 位 PIN 锁住应用。开启后金额默认遮罩，离开应用时立即遮罩。
-      </Text>
-      <PinField id="security-pin" label="设置 PIN" value={pin} onInput={pin.set} />
+      <Text class="text-sm text-muted-foreground">{t("security.enable.detail")}</Text>
+      <PinField id="security-pin" label={t("security.enable.pin")} value={pin} onInput={pin.set} />
       <Button
         testID="security-enable"
-        label="开启应用锁"
+        label={t("security.enable.action")}
         onPress={() =>
           void run(async () => {
             await enableLock(pin());
             pin.set("");
-          }, "应用锁已开启")
+          }, t("security.enable.success"))
         }
       />
     </View>
@@ -129,13 +137,13 @@ function EnableLock() {
 function AutoLockSetting() {
   return (
     <View class="gap-2">
-      <Text class="text-xs font-medium text-muted-foreground">离开后自动锁定</Text>
+      <Text class="text-xs font-medium text-muted-foreground">{t("security.autoLock.label")}</Text>
       <View class="flex-row flex-wrap gap-2">
         <Each of={AUTO_LOCK_OPTIONS} key={(option) => option.value}>
           {(option) => (
             <Chip
               testID={`security-auto-${option().value}`}
-              label={option().label}
+              label={t(option().key, option().params)}
               selected={autoLock() === option().value}
               onPress={() => void setAutoLock(option().value).catch(() => undefined)}
             />
@@ -151,13 +159,13 @@ function MaskSettings() {
     <View class="flex-row flex-wrap items-center gap-2">
       <Chip
         testID="security-mask-default"
-        label="金额默认遮罩"
+        label={t("security.mask.default")}
         selected={maskAmountsByDefault()}
         onPress={() => void setMaskAmounts(!maskAmountsByDefault()).catch(() => undefined)}
       />
       <Chip
         testID="security-reveal"
-        label={amountsMasked() ? "显示金额" : "隐藏金额"}
+        label={amountsMasked() ? t("security.mask.show") : t("security.mask.hide")}
         selected={!amountsMasked()}
         onPress={() => {
           if (amountsMasked()) revealAmounts();
@@ -166,7 +174,7 @@ function MaskSettings() {
       />
       <Chip
         testID="security-erase-toggle"
-        label="连续失败 10 次清除本机数据"
+        label={t("security.mask.erase")}
         selected={eraseAfterFailures()}
         onPress={() => void setEraseAfterFailures(!eraseAfterFailures()).catch(() => undefined)}
       />
@@ -178,40 +186,42 @@ function EncryptionSetting() {
   return (
     <View class="gap-2 border-t border-border pt-3">
       <Text testID="security-encryption-state" class="text-sm font-medium text-foreground">
-        {localEncryption() ? "本地静态加密已开启" : "本地静态加密未开启（默认关闭）"}
+        {localEncryption() ? t("security.encryption.stateOn") : t("security.encryption.stateOff")}
       </Text>
       <Text class="text-xs text-muted-foreground">
         {localEncryption()
-          ? "本机 Storage 中的账本与设置已是密文；关闭需要再次验证 PIN。"
-          : "开启后本机 Storage 中的账本与设置改写为 AES-256-GCM 密文。"}
+          ? t("security.encryption.detailOn")
+          : t("security.encryption.detailOff")}
       </Text>
       <If
         when={localEncryption()}
         else={
           <Button
             testID="security-encrypt-on"
-            label="开启本地静态加密"
+            label={t("security.encryption.enable")}
             variant="ghost"
-            onPress={() => void run(enableLocalEncryption, "本地静态加密已开启，现有数据已改写为密文")}
+            onPress={() =>
+              void run(enableLocalEncryption, t("security.encryption.enableSuccess"))
+            }
           />
         }
       >
         <View class="gap-2">
           <PinField
             id="security-encrypt-pin"
-            label="验证 PIN 后关闭"
+            label={t("security.encryption.disablePin")}
             value={encryptionPin}
             onInput={encryptionPin.set}
           />
           <Button
             testID="security-encrypt-off"
-            label="关闭本地静态加密"
+            label={t("security.encryption.disable")}
             variant="ghost"
             onPress={() =>
               void run(async () => {
                 await disableLocalEncryption(encryptionPin());
                 encryptionPin.set("");
-              }, "本地静态加密已关闭，数据已恢复为明文")
+              }, t("security.encryption.disableSuccess"))
             }
           />
         </View>
@@ -223,19 +233,24 @@ function EncryptionSetting() {
 function ChangePin() {
   return (
     <View class="gap-2 border-t border-border pt-3">
-      <Text class="text-xs font-medium text-muted-foreground">修改 PIN</Text>
-      <PinField id="security-current-pin" label="当前 PIN" value={currentPin} onInput={currentPin.set} />
-      <PinField id="security-new-pin" label="新 PIN" value={newPin} onInput={newPin.set} />
+      <Text class="text-xs font-medium text-muted-foreground">{t("security.pin.section")}</Text>
+      <PinField
+        id="security-current-pin"
+        label={t("security.pin.current")}
+        value={currentPin}
+        onInput={currentPin.set}
+      />
+      <PinField id="security-new-pin" label={t("security.pin.new")} value={newPin} onInput={newPin.set} />
       <Button
         testID="security-change-pin"
-        label="修改 PIN"
+        label={t("security.pin.change")}
         variant="ghost"
         onPress={() =>
           void run(async () => {
             await changePin(currentPin(), newPin());
             currentPin.set("");
             newPin.set("");
-          }, "PIN 已修改")
+          }, t("security.pin.changed"))
         }
       />
     </View>
@@ -247,19 +262,19 @@ function CloseLock() {
     <View class="gap-2 border-t border-border pt-3">
       <PinField
         id="security-close-pin"
-        label="验证 PIN 后关闭应用锁"
+        label={t("security.close.pin")}
         value={closePin}
         onInput={closePin.set}
       />
       <Button
         testID="security-close"
-        label="关闭应用锁"
+        label={t("security.close.action")}
         variant="quiet"
         onPress={() =>
           void run(async () => {
             await disableLock(closePin());
             closePin.set("");
-          }, "应用锁已关闭")
+          }, t("security.close.success"))
         }
       />
     </View>
@@ -271,9 +286,9 @@ function LockSettings() {
     <View class="gap-4">
       <View class="flex-row items-center justify-between">
         <Text testID="security-lock-state" class="text-sm font-medium text-foreground">
-          应用锁已开启
+          {t("security.lockSettings.state")}
         </Text>
-        <Text class="text-xs text-muted-foreground">PIN + 时长自动锁定</Text>
+        <Text class="text-xs text-muted-foreground">{t("security.lockSettings.summary")}</Text>
       </View>
       <AutoLockSetting />
       <MaskSettings />
@@ -289,11 +304,9 @@ export function SecurityCard() {
   return (
     <Card testID="security-card" class="gap-4">
       <View class="gap-1">
-        <SectionLabel>安全</SectionLabel>
-        <Text class="text-base font-semibold text-foreground">应用锁与本地加密</Text>
-        <Text class="text-xs text-muted-foreground">
-          端到端加密始终开启；本地静态加密只保护这台设备上的文件，不替代 E2EE。
-        </Text>
+        <SectionLabel>{t("security.card.section")}</SectionLabel>
+        <Text class="text-base font-semibold text-foreground">{t("security.card.title")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("security.card.detail")}</Text>
       </View>
 
       <If when={lockEnabled()} else={<EnableLock />}>
@@ -306,9 +319,7 @@ export function SecurityCard() {
         </Text>
       </If>
 
-      <Text class="text-xs text-muted-foreground">
-        PIN 只在本机校验；恢复码不包含本地加密密钥。
-      </Text>
+      <Text class="text-xs text-muted-foreground">{t("security.card.footer")}</Text>
     </Card>
   );
 }

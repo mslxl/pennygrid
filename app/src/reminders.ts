@@ -10,6 +10,8 @@
 
 import { Notifications, signal } from "nsh";
 import type { NotificationPermission } from "nsh";
+import { t } from "nsh/i18n";
+import { errorText, lt } from "./i18n-runtime";
 import { secureGet, secureSet } from "./security";
 import {
   daysBetween,
@@ -25,12 +27,54 @@ const SNOOZE_MS = 60 * 60_000;
 
 export type ReminderKind = "daily" | "plan" | "card" | "loan" | "budget";
 
+// Labels and notes are getters so `t` follows the current locale at access
+// time instead of freezing the language at module import.
 export const REMINDER_KINDS: { id: ReminderKind; label: string; note: string }[] = [
-  { id: "daily", label: "每日记账", note: "当天还没有流水时提醒" },
-  { id: "plan", label: "计划待确认", note: "待确认的计划到期时提醒" },
-  { id: "card", label: "信用卡账单", note: "还款日 T-3 与当天" },
-  { id: "loan", label: "贷款还款", note: "还款日 T-1 与当天" },
-  { id: "budget", label: "预算阈值", note: "跨过 80% / 100% 时提醒" },
+  {
+    id: "daily",
+    get label() {
+      return t("reminders.kind.daily.label");
+    },
+    get note() {
+      return t("reminders.kind.daily.note");
+    },
+  },
+  {
+    id: "plan",
+    get label() {
+      return t("reminders.kind.plan.label");
+    },
+    get note() {
+      return t("reminders.kind.plan.note");
+    },
+  },
+  {
+    id: "card",
+    get label() {
+      return t("reminders.kind.card.label");
+    },
+    get note() {
+      return t("reminders.kind.card.note");
+    },
+  },
+  {
+    id: "loan",
+    get label() {
+      return t("reminders.kind.loan.label");
+    },
+    get note() {
+      return t("reminders.kind.loan.note");
+    },
+  },
+  {
+    id: "budget",
+    get label() {
+      return t("reminders.kind.budget.label");
+    },
+    get note() {
+      return t("reminders.kind.budget.note");
+    },
+  },
 ];
 
 export interface QuietHours {
@@ -201,7 +245,7 @@ export function loadReminders(): Promise<void> {
         notificationPermission.set("unavailable");
       }
     } catch (reason) {
-      reminderStatus.set(String(reason).replace(/^Error: /, ""));
+      reminderStatus.set(errorText(reason));
     } finally {
       reminderSettingsLoaded.set(true);
     }
@@ -260,14 +304,14 @@ export async function enableReminders(): Promise<void> {
     notificationPermission.set(permission);
     reminderStatus.set(
       permission === "granted"
-        ? "提醒已开启"
+        ? t("reminders.status.enabled")
         : permission === "denied"
-          ? "系统拒绝了通知权限；可在系统设置中重新开启"
-          : "当前平台不能显示通知",
+          ? t("reminders.status.permissionDenied")
+          : t("reminders.status.permissionUnavailable"),
     );
   } catch (reason) {
     notificationPermission.set("unavailable");
-    reminderStatus.set(String(reason).replace(/^Error: /, ""));
+    reminderStatus.set(errorText(reason));
   }
 }
 
@@ -280,13 +324,13 @@ export async function sendTestNotification(): Promise<void> {
   try {
     await Notifications.show({
       id: `wealth.reminder.test.${Date.now()}`,
-      title: "Wealth 测试提醒",
-      body: "通知可以显示；金额默认不会出现在提醒里。",
+      title: t("reminders.test.title"),
+      body: t("reminders.test.body"),
       silent: false,
     });
-    reminderStatus.set("测试提醒已发送");
+    reminderStatus.set(t("reminders.status.testSent"));
   } catch (reason) {
-    reminderStatus.set(String(reason).replace(/^Error: /, ""));
+    reminderStatus.set(errorText(reason));
   }
 }
 
@@ -303,8 +347,8 @@ export function dueReminders(now = new Date()): Reminder[] {
       reminders.push({
         id: `wealth.reminder.daily.${book.bookId}.${day}`,
         kind: "daily",
-        title: "今天还没有记账",
-        body: "花一分钟记下今天的支出；也可以在提醒里选择今天跳过。",
+        title: t("reminders.daily.title"),
+        body: t("reminders.daily.body"),
         target: { type: "record", kind: "expense" },
         day,
         localAction: "daily-skip",
@@ -317,14 +361,16 @@ export function dueReminders(now = new Date()): Reminder[] {
       if (occurrence.scheduledOn > day) continue;
       const plan = book.plans.find((entry) => entry.id === occurrence.planId);
       if (!plan || plan.autoPost || !objectReminderEnabled(`plan:${plan.id}`)) continue;
-      const amount = settings.showAmounts
-        ? `，${money(occurrence.amountMinor, occurrence.scale, occurrence.currency)}`
-        : "";
       reminders.push({
         id: `wealth.reminder.plan.${book.bookId}.${occurrence.id}`,
         kind: "plan",
-        title: `${plan.name}待确认`,
-        body: `${occurrence.scheduledOn} 的这期计划在等你确认${amount}。`,
+        title: t("reminders.plan.title", { name: plan.name }),
+        body: settings.showAmounts
+          ? t("reminders.plan.bodyWithAmount", {
+              date: occurrence.scheduledOn,
+              amount: money(occurrence.amountMinor, occurrence.scale, occurrence.currency),
+            })
+          : t("reminders.plan.body", { date: occurrence.scheduledOn }),
         target: { type: "plan-review" },
         day,
         localAction: null,
@@ -338,14 +384,19 @@ export function dueReminders(now = new Date()): Reminder[] {
       if (card.remainingMinor <= 0 || card.status === "已还" || card.status === "无账单") continue;
       const offset = daysBetween(day, card.dueOn);
       if (offset !== 3 && offset !== 0) continue;
-      const amount = settings.showAmounts
-        ? `，本期剩余 ${money(card.remainingMinor, card.scale, card.currency)}`
-        : "";
       reminders.push({
         id: `wealth.reminder.card.${book.bookId}.${card.accountId}.${card.dueOn}.${offset}`,
         kind: "card",
-        title: offset === 0 ? `${card.accountName}今天还款` : `${card.accountName}还有 3 天还款`,
-        body: `${card.dueOn} 到期${amount}。打开账单或记一笔还款。`,
+        title:
+          offset === 0
+            ? t("reminders.card.titleToday", { name: card.accountName })
+            : t("reminders.card.titleInDays", { name: card.accountName }),
+        body: settings.showAmounts
+          ? t("reminders.card.bodyWithAmount", {
+              date: card.dueOn,
+              amount: money(card.remainingMinor, card.scale, card.currency),
+            })
+          : t("reminders.card.body", { date: card.dueOn }),
         target: { type: "card", id: card.accountId },
         day,
         localAction: null,
@@ -361,14 +412,19 @@ export function dueReminders(now = new Date()): Reminder[] {
       if (!payment) continue;
       const offset = daysBetween(day, payment.scheduledOn);
       if (offset !== 1 && offset !== 0) continue;
-      const amount = settings.showAmounts
-        ? `，本期 ${money(payment.paymentMinor, plan.scale, plan.currency)}`
-        : "";
       reminders.push({
         id: `wealth.reminder.loan.${book.bookId}.${plan.id}.${payment.scheduledOn}.${offset}`,
         kind: "loan",
-        title: offset === 0 ? `${plan.name}今天还款` : `${plan.name}明天还款`,
-        body: `${payment.scheduledOn} 的还款在等你${amount}。`,
+        title:
+          offset === 0
+            ? t("reminders.loan.titleToday", { name: plan.name })
+            : t("reminders.loan.titleTomorrow", { name: plan.name }),
+        body: settings.showAmounts
+          ? t("reminders.loan.bodyWithAmount", {
+              date: payment.scheduledOn,
+              amount: money(payment.paymentMinor, plan.scale, plan.currency),
+            })
+          : t("reminders.loan.body", { date: payment.scheduledOn }),
         target: { type: "loan", id: plan.id },
         day,
         localAction: null,
@@ -385,14 +441,26 @@ export function dueReminders(now = new Date()): Reminder[] {
           if (target.usedPercent < threshold) continue;
           const scopeKey = `${book.bookId}:${budget.id}:${target.scope}:${target.targetId}:${budget.periodKey}`;
           if (state.mutedBudget[scopeKey]) continue;
-          const amount = settings.showAmounts
-            ? `${money(target.actualMinor, budget.scale, budget.currency)} / ${money(target.amountMinor, budget.scale, budget.currency)}`
-            : `已用 ${target.usedPercent}%`;
+          const days = String(Math.max(0, daysBetween(day, budget.periodEnd)));
           reminders.push({
             id: `wealth.reminder.budget.${book.bookId}.${budget.id}.${target.scope}.${target.targetId}.${budget.periodKey}.${threshold}`,
             kind: "budget",
-            title: threshold >= 100 ? `${budget.name}已超预算` : `${budget.name}接近上限`,
-            body: `${target.name}${amount}，本周期还剩 ${Math.max(0, daysBetween(day, budget.periodEnd))} 天。`,
+            title:
+              threshold >= 100
+                ? t("reminders.budget.titleOver", { name: budget.name })
+                : t("reminders.budget.titleNear", { name: budget.name }),
+            body: settings.showAmounts
+              ? t("reminders.budget.bodyWithAmount", {
+                  name: target.name,
+                  actual: money(target.actualMinor, budget.scale, budget.currency),
+                  total: money(target.amountMinor, budget.scale, budget.currency),
+                  days,
+                })
+              : t("reminders.budget.body", {
+                  name: target.name,
+                  percent: `${target.usedPercent}%`,
+                  days,
+                }),
             target: { type: "budget", id: budget.id },
             day,
             localAction: "budget-mute",
@@ -426,7 +494,7 @@ function hasPostedToday(
 export async function evaluateReminders(now = new Date()): Promise<Reminder[]> {
   const settings = reminderSettings();
   if (!settings.enabled) {
-    reminderStatus.set("提醒未开启");
+    reminderStatus.set(t("reminders.status.disabled"));
     return [];
   }
   const book = shown();
@@ -440,12 +508,18 @@ export async function evaluateReminders(now = new Date()): Promise<Reminder[]> {
     if (state.notified[key]) continue;
     const deferred = state.deferred[key];
     if (deferred && deferred > now.toISOString()) {
-      reminderStatus.set(`免打扰中；提醒顺延到 ${toMinutes(new Date(deferred))}`);
+      reminderStatus.set(
+        t("reminders.status.deferred", { time: toMinutes(new Date(deferred)) }),
+      );
       continue;
     }
     if (quiet) {
       state.deferred[key] = deferredUntil;
-      reminderStatus.set(`免打扰中；提醒顺延到 ${toMinutes(quietEnd(now, settings.quiet))}`);
+      reminderStatus.set(
+        t("reminders.status.deferred", {
+          time: toMinutes(quietEnd(now, settings.quiet)),
+        }),
+      );
       continue;
     }
     state.notified[key] = now.toISOString();
@@ -464,18 +538,19 @@ export async function evaluateReminders(now = new Date()): Promise<Reminder[]> {
           silent: false,
         });
         if (!shownNow) {
-          reminderStatus.set("通知没有显示；检查系统通知权限");
+          reminderStatus.set(t("reminders.status.notShown"));
           break;
         }
         shownCount += 1;
       } catch (reason) {
-        reminderStatus.set(String(reason).replace(/^Error: /, ""));
+        reminderStatus.set(errorText(reason));
         break;
       }
     }
-    if (shownCount > 0) reminderStatus.set(`已提醒 ${shownCount} 条`);
+    if (shownCount > 0)
+      reminderStatus.set(t("reminders.status.shownCount", { count: shownCount }));
   } else if (!quiet) {
-    reminderStatus.set("没有到期的提醒");
+    reminderStatus.set(t("reminders.status.noneDue"));
   }
   persistState();
   return fresh;
@@ -496,7 +571,7 @@ export function startReminders(openTarget: (target: ReminderTarget) => void): vo
       openTarget(reminder.target);
     });
   } catch (reason) {
-    reminderStatus.set(String(reason).replace(/^Error: /, ""));
+    reminderStatus.set(errorText(reason));
   }
   if (timer !== null) clearInterval(timer);
   timer = setInterval(() => {
@@ -518,8 +593,8 @@ function fromId(id: string): Reminder | null {
       return {
         id,
         kind,
-        title: "今天还没有记账",
-        body: "记一笔，或今天跳过。",
+        title: t("reminders.daily.title"),
+        body: t("reminders.daily.fallbackBody"),
         target: { type: "record", kind: "expense" },
         day: today(),
         localAction: "daily-skip",
@@ -528,8 +603,8 @@ function fromId(id: string): Reminder | null {
       return {
         id,
         kind,
-        title: "有一期计划待确认",
-        body: "打开计划页确认入账或跳过。",
+        title: t("reminders.plan.fallbackTitle"),
+        body: t("reminders.plan.fallbackBody"),
         target: { type: "plan-review" },
         day: today(),
         localAction: null,
@@ -538,8 +613,8 @@ function fromId(id: string): Reminder | null {
       return {
         id,
         kind,
-        title: "信用卡还款提醒",
-        body: "打开账单查看本期应还。",
+        title: t("reminders.card.fallbackTitle"),
+        body: t("reminders.card.fallbackBody"),
         target: { type: "card", id: parts[4] ?? "" },
         day: today(),
         localAction: null,
@@ -548,8 +623,8 @@ function fromId(id: string): Reminder | null {
       return {
         id,
         kind,
-        title: "贷款还款提醒",
-        body: "打开计划页查看下一期。",
+        title: t("reminders.loan.fallbackTitle"),
+        body: t("reminders.loan.fallbackBody"),
         target: { type: "loan", id: parts[4] ?? "" },
         day: today(),
         localAction: null,
@@ -558,8 +633,8 @@ function fromId(id: string): Reminder | null {
       return {
         id,
         kind,
-        title: "预算提醒",
-        body: "打开预算查看执行情况。",
+        title: t("reminders.budget.fallbackTitle"),
+        body: t("reminders.budget.fallbackBody"),
         target: { type: "budget", id: parts[4] ?? "" },
         day: today(),
         localAction: "budget-mute",
@@ -578,7 +653,7 @@ export function resolveReminderAction(action: "skip" | "mute" | "snooze"): void 
   const key = `${book.bookId}:${reminder.id}`;
   if (action === "skip" && reminder.kind === "daily") {
     state.skippedDaily[`${book.bookId}:${today()}`] = today();
-    reminderStatus.set("今天不再提醒记账");
+    reminderStatus.set(t("reminders.status.skipDaily"));
   } else if (action === "mute" && reminder.kind === "budget") {
     const parts = reminder.id.split(".");
     const budgetId = parts[4] ?? "";
@@ -587,10 +662,10 @@ export function resolveReminderAction(action: "skip" | "mute" | "snooze"): void 
     const periodKey = parts[7] ?? "";
     const scopeKey = `${book.bookId}:${budgetId}:${scope}:${targetId}:${periodKey}`;
     state.mutedBudget[scopeKey] = today();
-    reminderStatus.set("本周期不再提醒这个预算");
+    reminderStatus.set(t("reminders.status.muteBudget"));
   } else if (action === "snooze") {
     state.deferred[key] = new Date(Date.now() + SNOOZE_MS).toISOString();
-    reminderStatus.set("1 小时后再提醒");
+    reminderStatus.set(t("reminders.status.snooze"));
   }
   state.notified[key] = new Date().toISOString();
   persistState();

@@ -8,6 +8,7 @@
 // trades never count as spending, and refunds/reimbursements only reduce the
 // category they were linked to.
 
+import { t } from "nsh/i18n";
 import type {
   Account,
   Budget,
@@ -20,16 +21,16 @@ export type AnalyticsPage = "consumption" | "investment" | "networth";
 export type ConsumptionPeriod = "all" | "month" | "quarter" | "year";
 
 export const ANALYTICS_PAGES: { id: AnalyticsPage; label: string }[] = [
-  { id: "consumption", label: "消费" },
-  { id: "investment", label: "投资" },
-  { id: "networth", label: "净资产" },
+  { id: "consumption", label: "reports.page.consumption" },
+  { id: "investment", label: "reports.page.investment" },
+  { id: "networth", label: "reports.page.networth" },
 ];
 
 export const CONSUMPTION_PERIODS: { id: ConsumptionPeriod; label: string }[] = [
-  { id: "all", label: "全部" },
-  { id: "month", label: "本月" },
-  { id: "quarter", label: "近三月" },
-  { id: "year", label: "今年" },
+  { id: "all", label: "reports.period.all" },
+  { id: "month", label: "reports.period.month" },
+  { id: "quarter", label: "reports.period.quarter" },
+  { id: "year", label: "reports.period.year" },
 ];
 
 export interface PanelDefinition {
@@ -40,26 +41,90 @@ export interface PanelDefinition {
 
 export const PANELS: Record<AnalyticsPage, PanelDefinition[]> = {
   consumption: [
-    { id: "summary", title: "消费概览", note: "收支口径的支出、收入与结余" },
-    { id: "category", title: "分类排行", note: "钱迹式：按分类看净支出" },
-    { id: "trend", title: "月度趋势", note: "钱迹式：逐月净支出" },
-    { id: "accounts", title: "账户支出", note: "Wealthfolio Spending 式：钱从哪个账户花出" },
-    { id: "top", title: "大额支出", note: "Wealthfolio Spending 式：最大单笔支出" },
-    { id: "budgets", title: "预算执行", note: "预算口径：不计预算的流水不进入实际支出" },
+    {
+      id: "summary",
+      title: "reports.panel.consumption.summary.title",
+      note: "reports.panel.consumption.summary.note",
+    },
+    {
+      id: "category",
+      title: "reports.panel.consumption.category.title",
+      note: "reports.panel.consumption.category.note",
+    },
+    {
+      id: "trend",
+      title: "reports.panel.consumption.trend.title",
+      note: "reports.panel.consumption.trend.note",
+    },
+    {
+      id: "accounts",
+      title: "reports.panel.consumption.accounts.title",
+      note: "reports.panel.consumption.accounts.note",
+    },
+    {
+      id: "top",
+      title: "reports.panel.consumption.top.title",
+      note: "reports.panel.consumption.top.note",
+    },
+    {
+      id: "budgets",
+      title: "reports.panel.consumption.budgets.title",
+      note: "reports.panel.consumption.budgets.note",
+    },
   ],
   investment: [
-    { id: "overview", title: "投资总览", note: "持仓市值、投资账户现金与缺口" },
-    { id: "performance", title: "绩效", note: "TWR、IRR、回撤与基准" },
-    { id: "income", title: "收入", note: "股息、利息与其他投资收入" },
-    { id: "holdings", title: "持仓", note: "数量、市值与未实现盈亏" },
-    { id: "exposure", title: "敞口", note: "按类型、币种、账户与集中度看暴露" },
+    {
+      id: "overview",
+      title: "reports.panel.investment.overview.title",
+      note: "reports.panel.investment.overview.note",
+    },
+    {
+      id: "performance",
+      title: "reports.panel.investment.performance.title",
+      note: "reports.panel.investment.performance.note",
+    },
+    {
+      id: "income",
+      title: "reports.panel.investment.income.title",
+      note: "reports.panel.investment.income.note",
+    },
+    {
+      id: "holdings",
+      title: "reports.panel.investment.holdings.title",
+      note: "reports.panel.investment.holdings.note",
+    },
+    {
+      id: "exposure",
+      title: "reports.panel.investment.exposure.title",
+      note: "reports.panel.investment.exposure.note",
+    },
   ],
   networth: [
-    { id: "trend", title: "净资产趋势", note: "逐日资产、负债与净资产" },
-    { id: "attribution", title: "变动归因", note: "投资损益、FX、净流入与收支" },
-    { id: "summary", title: "净资产概览", note: "资产、负债与净资产" },
-    { id: "accounts", title: "账户余额", note: "按账户折算到本位币" },
-    { id: "mix", title: "资产构成", note: "按账户类型拆分资产与负债" },
+    {
+      id: "trend",
+      title: "reports.panel.networth.trend.title",
+      note: "reports.panel.networth.trend.note",
+    },
+    {
+      id: "attribution",
+      title: "reports.panel.networth.attribution.title",
+      note: "reports.panel.networth.attribution.note",
+    },
+    {
+      id: "summary",
+      title: "reports.panel.networth.summary.title",
+      note: "reports.panel.networth.summary.note",
+    },
+    {
+      id: "accounts",
+      title: "reports.panel.networth.accounts.title",
+      note: "reports.panel.networth.accounts.note",
+    },
+    {
+      id: "mix",
+      title: "reports.panel.networth.mix.title",
+      note: "reports.panel.networth.mix.note",
+    },
   ],
 };
 
@@ -109,7 +174,8 @@ export function parseLayout(raw: string | null): PanelLayout {
 }
 
 export function panelTitle(page: AnalyticsPage, id: string): string {
-  return PANELS[page].find((panel) => panel.id === id)?.title ?? id;
+  const panel = PANELS[page].find((panel) => panel.id === id);
+  return panel ? t(panel.title) : id;
 }
 
 export interface MoneyValue {
@@ -155,7 +221,11 @@ export function periodBounds(period: ConsumptionPeriod, today: string): PeriodBo
   if (period === "month") {
     const nextYear = month === 12 ? year + 1 : year;
     const nextMonth = month === 12 ? 1 : month + 1;
-    return { start: iso(year, month), end: iso(nextYear, nextMonth), label: "本月" };
+    return {
+      start: iso(year, month),
+      end: iso(nextYear, nextMonth),
+      label: t("reports.period.month"),
+    };
   }
   if (period === "quarter") {
     const startMonth = month - 2;
@@ -166,13 +236,17 @@ export function periodBounds(period: ConsumptionPeriod, today: string): PeriodBo
     return {
       start: iso(startYear, normalized),
       end: iso(nextYear, nextMonth),
-      label: "近三月",
+      label: t("reports.period.quarter"),
     };
   }
   if (period === "year") {
-    return { start: iso(year, 1), end: iso(year + 1, 1), label: "今年" };
+    return {
+      start: iso(year, 1),
+      end: iso(year + 1, 1),
+      label: t("reports.period.year"),
+    };
   }
-  return { start: "", end: "9999-12-31", label: "全部" };
+  return { start: "", end: "9999-12-31", label: t("reports.period.all") };
 }
 
 export interface SpendRow {
@@ -307,7 +381,7 @@ export function consumptionBetween(
     if (row.signedMinor < 0) recoveryMinor += -row.signedMinor;
     const category = categoryMap.get(transaction.categoryId) ?? {
       id: transaction.categoryId,
-      name: transaction.categoryName || "未分类",
+      name: transaction.categoryName || t("reports.consumption.uncategorized"),
       minor: 0,
       missingFx: false,
     };
@@ -485,21 +559,6 @@ export interface MixSlice {
   liabilitiesMinor: number;
 }
 
-const ASSET_KIND_LABELS: Record<string, string> = {
-  cash: "现金",
-  bank: "银行",
-  saving: "储蓄",
-  investment: "投资",
-  property: "房产",
-  vehicle: "车辆",
-  collectible: "收藏品",
-  receivable: "应收",
-  other: "其他",
-  credit: "信用卡",
-  loan: "贷款",
-  payable: "应付",
-};
-
 export function assetMix(snapshot: Snapshot): MixSlice[] {
   const slices = new Map<string, MixSlice>();
   const add = (kind: string, value: number) => {
@@ -587,7 +646,7 @@ export function investmentIncomeReport(
     count += 1;
     const category = categories.get(transaction.categoryId) ?? {
       id: transaction.categoryId,
-      name: transaction.categoryName || "投资收入",
+      name: transaction.categoryName || t("reports.income.uncategorized"),
       minor: 0,
       missingFx: false,
     };
@@ -610,13 +669,18 @@ export function investmentIncomeReport(
 }
 
 const INSTRUMENT_LABELS: Record<string, string> = {
-  stock: "股票",
-  etf: "ETF",
-  fund: "基金",
-  crypto: "加密货币",
-  option: "期权",
-  bond: "债券",
+  stock: "reports.instrument.stock",
+  etf: "reports.instrument.etf",
+  fund: "reports.instrument.fund",
+  crypto: "reports.instrument.crypto",
+  option: "reports.instrument.option",
+  bond: "reports.instrument.bond",
 };
+
+export function instrumentName(typeId: string): string {
+  const key = INSTRUMENT_LABELS[typeId];
+  return key ? t(key) : typeId;
+}
 
 export interface ExposureSlice {
   id: string;
@@ -668,15 +732,27 @@ export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
     const typeId = holding.instrumentType || "other";
     if (holding.missingPrice) {
       missingPrices = true;
-      addSlice(typeSlices, typeId, INSTRUMENT_LABELS[typeId] ?? typeId, 0, true);
-      addSlice(currencySlices, holding.currency || "?", holding.currency || "未定币种", 0, true);
+      addSlice(typeSlices, typeId, instrumentName(typeId), 0, true);
+      addSlice(
+        currencySlices,
+        holding.currency || "?",
+        holding.currency || t("reports.exposure.unknownCurrency"),
+        0,
+        true,
+      );
       addSlice(accountSlices, account.id, account.name, 0, true);
       continue;
     }
     if (holding.missingFx) {
       missingFx = true;
-      addSlice(typeSlices, typeId, INSTRUMENT_LABELS[typeId] ?? typeId, 0, true);
-      addSlice(currencySlices, holding.currency || "?", holding.currency || "未定币种", 0, true);
+      addSlice(typeSlices, typeId, instrumentName(typeId), 0, true);
+      addSlice(
+        currencySlices,
+        holding.currency || "?",
+        holding.currency || t("reports.exposure.unknownCurrency"),
+        0,
+        true,
+      );
       addSlice(accountSlices, account.id, account.name, 0, true);
       continue;
     }
@@ -685,8 +761,14 @@ export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
     netMinor += value;
     holdingValueMinor += value;
     holdingValues.push(Math.abs(value));
-    addSlice(typeSlices, typeId, INSTRUMENT_LABELS[typeId] ?? typeId, value, false);
-    addSlice(currencySlices, holding.currency || "?", holding.currency || "未定币种", value, false);
+    addSlice(typeSlices, typeId, instrumentName(typeId), value, false);
+    addSlice(
+      currencySlices,
+      holding.currency || "?",
+      holding.currency || t("reports.exposure.unknownCurrency"),
+      value,
+      false,
+    );
     addSlice(accountSlices, account.id, account.name, value, false);
   }
   for (const account of investmentAccounts) {
@@ -734,8 +816,4 @@ export function yearBounds(year: number): { start: string; end: string } {
 /** The last day net worth can be valued in `year`: the year end or today. */
 export function yearEndFor(year: number, today: string): string {
   return today < `${year}-12-31` ? today : `${year}-12-31`;
-}
-
-export function kindName(kind: string): string {
-  return ASSET_KIND_LABELS[kind] ?? kind;
 }

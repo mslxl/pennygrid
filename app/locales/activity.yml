@@ -1,0 +1,272 @@
+_version: 2
+
+activity:
+  title:
+    en: Activity
+    zh: 流水
+  primitive:
+    expense:
+      en: Expense
+      zh: 支出
+    income:
+      en: Income
+      zh: 收入
+    transfer:
+      en: Transfer
+      zh: 转账
+    adjustment:
+      en: Adjustment
+      zh: 调整
+  label:
+    reverse:
+      en: Reversal
+      zh: 冲正
+    refund:
+      en: Refund
+      zh: 退款
+    reimbursement:
+      en: Reimbursement
+      zh: 报销
+  reimbursement:
+    full:
+      en: Reimbursed
+      zh: 已报销
+    partial:
+      en: Partially reimbursed
+      zh: 部分报销
+    none:
+      en: Not reimbursed
+      zh: 未报销
+  kind:
+    all:
+      en: All
+      zh: 全部
+    trade:
+      en: Trade
+      zh: 交易
+  row:
+    meta:
+      en: "%{label} · %{route} · %{date}"
+      zh: "%{label} · %{route} · %{date}"
+    metaReversed:
+      en: "Reversed · %{label} · %{route} · %{date}"
+      zh: "已冲正 · %{label} · %{route} · %{date}"
+  detail:
+    back:
+      en: ← Back to activity
+      zh: ← 返回流水
+    title:
+      en: Transaction details
+      zh: 流水详情
+    subtitle:
+      en: "%{label} · %{account}"
+      zh: "%{label} · %{account}"
+    reimbursementStatus:
+      en: Reimbursement
+      zh: 报销状态
+    refunded:
+      en: Refunded
+      zh: 已退款
+    reimbursed:
+      en: Reimbursed
+      zh: 已报销
+    unreimbursed:
+      en: Unreimbursed
+      zh: 未报销
+    received:
+      en: "Received %{amount}"
+      zh: "到账 %{amount}"
+    reversed:
+      en: Reversed
+      zh: 已冲正
+    reverseHint:
+      en: Reversing creates an opposite transaction; the original stays in the ledger.
+      zh: 冲正会生成一笔反向事务，原交易保留在流水中。
+    recoveriesHint:
+      en: This expense has refunds or reimbursements. Reverse those first, then the original.
+      zh: 已有关联退款/报销；先冲正这些事务，才能冲正原支出。
+  context:
+    reversed:
+      en: This transaction has been reversed; the original record stays in the ledger.
+      zh: 这笔交易已冲正，原纪录保留在流水中。
+    reverseOffsets:
+      en: "This reversal offsets “%{description}”."
+      zh: 这笔冲正抵销了「%{description}」。
+    linkedOriginal:
+      en: "Linked to original expense “%{description}”; reduces that category's total."
+      zh: 关联原支出「%{description}」，冲减其分类合计。
+    unlinkedOriginal:
+      en: Not linked to an original expense; recorded as an “unexplained” adjustment, not income.
+      zh: 未关联原支出，已进入「待解释」调整，不算收入。
+    openingAdjustment:
+      en: Opening adjustments are read-only; separate adjustment editing will come later.
+      zh: 期初调整只读；后续会提供单独的调整编辑。
+  field:
+    amountWithCurrency:
+      en: "Amount (%{currency})"
+      zh: 金额（%{currency}）
+    date:
+      en: Date
+      zh: 日期
+    category:
+      en: Category
+      zh: 分类
+    description:
+      en: Note
+      zh: 备注
+  error:
+    noCategory:
+      en: No categories for this direction yet
+      zh: 这个方向还没有分类
+    amountFormat:
+      en: Invalid amount; at most two decimal places
+      zh: 金额格式不正确，最多两位小数
+    amountPositive:
+      en: Amount must be greater than zero
+      zh: 金额必须大于零
+    amountBelowRecovered:
+      en: Amount cannot be less than the refunded and reimbursed total
+      zh: 金额不能低于已退款与已报销金额
+    categoryLocked:
+      en: Refunds or reimbursements are linked; the category cannot be changed
+      zh: 已有关联退款/报销，不能改分类
+    dateFormat:
+      en: Date should look like 2026-12-07
+      zh: 日期格式应为 2026-12-07
+    saveFailed:
+      en: Save failed; check the amount, category and date
+      zh: 保存失败，请检查金额、分类与日期
+    reverseFailed:
+      en: Reversal failed
+      zh: 冲正失败
+  action:
+    save:
+      en: Save changes
+      zh: 保存修改
+    reverse:
+      en: Reverse this transaction
+      zh: 冲正这笔交易
+    batchSelect:
+      en: Batch select
+      zh: 批量选择
+    loadMore:
+      en: "Load more (%{count} left)"
+      zh: "加载更多（还有 %{count} 笔）"
+  batch:
+    noSelectionEdit:
+      en: Select transactions to edit first
+      zh: 先选择要修改的流水
+    nothingToEdit:
+      en: Choose at least a category, date or note
+      zh: 请至少选择分类、日期或备注中的一项
+    updated:
+      en: "Updated %{count} transactions; original values remain in history"
+      zh: "已修改 %{count} 笔，原值仍保留在历史中"
+    noSelectionReverse:
+      en: Select transactions to reverse first
+      zh: 先选择要冲正的流水
+    confirmReverse:
+      en: "About to reverse %{count}; originals are kept—tap again to confirm"
+      zh: "将冲正 %{count} 笔；原记录保留，再点一次确认"
+    reversed:
+      en: "Reversed %{count} transactions; originals remain in the ledger"
+      zh: "已冲正 %{count} 笔，原记录仍在流水中"
+    selected:
+      en: "%{count} selected"
+      zh: "已选 %{count} 笔"
+    hint:
+      en: Tap “Batch select” to pick several transactions
+      zh: 点「批量选择」后勾选多笔流水
+    exitSelect:
+      en: Exit selection
+      zh: 退出选择
+    title:
+      en: Batch actions
+      zh: 批量操作
+    selectAll:
+      en: Select all results
+      zh: 全选当前结果
+    editScopeHint:
+      en: Batch edit works on one kind—expenses or income. Transfers, trades and adjustments can be batch reversed.
+      zh: 批量修改只支持同一类支出或收入；转账、交易和调整可以批量冲正。
+    category:
+      en: Change category
+      zh: 改成分类
+    date:
+      en: Change date
+      zh: 改成日期
+    description:
+      en: Change note
+      zh: 改成备注
+    apply:
+      en: Apply changes
+      zh: 应用修改
+    confirmReverseButton:
+      en: "Confirm reverse %{count}"
+      zh: "确认冲正 %{count} 笔"
+    reverseSelected:
+      en: Reverse selected
+      zh: 冲正所选
+    clearSelection:
+      en: Clear selection
+      zh: 清空选择
+  filter:
+    queryPlaceholder:
+      en: Search note, account, category, date or amount
+      zh: 搜索备注、账户、分类、日期或金额
+    activeCount:
+      en: "%{count} filters active"
+      zh: 已启用 %{count} 个筛选条件
+    hint:
+      en: Filter by type, account, category, date or amount
+      zh: 按类型、账户、分类、日期或金额筛选
+    collapse:
+      en: Hide filters
+      zh: 收起筛选
+    showCount:
+      en: "Filters (%{count})"
+      zh: 筛选（%{count}）
+    show:
+      en: Filters
+      zh: 筛选
+    kind:
+      en: Type
+      zh: 类型
+    from:
+      en: Start date
+      zh: 起始日期
+    to:
+      en: End date
+      zh: 结束日期
+    account:
+      en: Account
+      zh: 账户
+    allAccounts:
+      en: All accounts
+      zh: 全部账户
+    allCategories:
+      en: All categories
+      zh: 全部分类
+    min:
+      en: Min amount
+      zh: 最小金额
+    max:
+      en: Max amount
+      zh: 最大金额
+    clear:
+      en: Clear filters
+      zh: 清除筛选
+  count:
+    filtered:
+      en: "Showing %{filtered} of %{total}"
+      zh: 已筛选 %{filtered} / %{total} 笔
+    total:
+      en: "%{count} total"
+      zh: "%{count} 笔"
+  empty:
+    none:
+      en: No transactions yet. Set opening balances on Home, or go to “Record”.
+      zh: 还没有流水。回首页记录期初余额，或去「记一笔」。
+    filtered:
+      en: No transactions match these filters.
+      zh: 没有符合筛选条件的流水。
