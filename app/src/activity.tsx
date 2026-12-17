@@ -3,13 +3,14 @@
 // transactions linked to the original, so nothing is deleted and every total
 // is derived again, never patched in place.
 
-import { Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Transaction } from "wealth-native";
 import {
   apply,
   bulkReverseTransactions,
+  canWrite,
   bulkUpdateTransactions,
   decimalText,
   money,
@@ -20,9 +21,12 @@ import {
   validDate,
 } from "./state";
 import { filterTransactions, type TransactionFilter } from "./search";
-import { Button, Card, Chip } from "./ui";
+import { categoryColor, categoryIcon, IconBadge } from "./icons";
+import { recordOpen, tab } from "./links";
+import { startRecovery } from "./record";
+import { Action, Button, Card, Chip, pad, WithSheet } from "./ui";
 
-const opened = signal<Transaction | null>(null);
+export const opened = signal<Transaction | null>(null);
 const PAGE = 200;
 const query = signal("");
 const kindFilter = signal("all");
@@ -33,6 +37,7 @@ const toFilter = signal("");
 const minFilter = signal("");
 const maxFilter = signal("");
 const filtersOpen = signal(false);
+const batchEditOpen = signal(false);
 const limit = signal(PAGE);
 const selecting = signal(false);
 const selectedIds = signal<string[]>([]);
@@ -67,6 +72,11 @@ function reimbursementLabel(status: string): string {
       : t("activity.reimbursement.none");
 }
 
+function signedAmount(transaction: Transaction): string {
+  const value = money(transaction.amountMinor, transaction.scale, transaction.currency);
+  return transaction.primitive === "expense" ? `-${value}` : transaction.primitive === "income" ? `+${value}` : value;
+}
+
 function Row(props: {
   transaction: Transaction;
   selecting: boolean;
@@ -77,25 +87,27 @@ function Row(props: {
     props.transaction.primitive === "transfer"
       ? `${props.transaction.accountName} → ${props.transaction.toAccountName}`
       : `${props.transaction.accountName}${props.transaction.categoryName ? ` · ${props.transaction.categoryName}` : ""}`;
+  const icon = () =>
+    categoryIcon(props.transaction.categoryId, props.transaction.categoryName, props.transaction.primitive);
 
   return (
     <View
       role="button"
       testID={`tx-${props.transaction.id}`}
       onPress={props.onPress}
-      class="flex-row items-center gap-3 border-border px-4 py-3.5 active:opacity-70"
-      classList={{ "bg-muted": props.selecting && props.selected }}
+      class="flex-row items-center gap-3 rounded-(--radius) py-2 active:opacity-70"
+      classList={{ "bg-muted": props.selecting && props.selected, "opacity-50": props.transaction.reversedBy !== "" }}
     >
       <If when={props.selecting}>
-        <Text
+        <View
           testID={`tx-check-${props.transaction.id}`}
-          class="text-base text-foreground"
-        >
-          {props.selected ? "☑" : "☐"}
-        </Text>
+          class="h-5 w-5 rounded-full border"
+          classList={{ "border-primary bg-primary": props.selected, "border-input": !props.selected }}
+        />
       </If>
-      <View class="flex-1 gap-1">
-        <Text class="text-sm font-medium text-foreground">{props.transaction.description}</Text>
+      <IconBadge name={icon()} color={categoryColor(icon())} />
+      <View class="flex-1 gap-0.5">
+        <Text class="text-sm text-foreground">{props.transaction.description}</Text>
         <Text class="text-xs text-muted-foreground">
           {props.transaction.reversedBy
             ? t("activity.row.metaReversed", {
@@ -110,14 +122,88 @@ function Row(props: {
               })}
         </Text>
       </View>
-      <Text class="text-sm font-semibold text-foreground">
-        {money(props.transaction.amountMinor, props.transaction.scale, props.transaction.currency)}
+      <Text
+        class="text-sm font-medium"
+        style={{
+          color:
+            props.transaction.primitive === "expense"
+              ? token("down")
+              : props.transaction.primitive === "income"
+                ? token("up")
+                : token("foreground"),
+        }}
+      >
+        {signedAmount(props.transaction)}
       </Text>
     </View>
   );
 }
 
-function Detail(props: { transaction: Transaction }) {
+/** Rows under one heading per day, with that day's spending and income in the
+ * book currency. */
+export function TransactionDays(props: {
+  transactions: Transaction[];
+  selecting?: boolean;
+  isSelected?: (id: string) => boolean;
+  onPress?: (transaction: Transaction) => void;
+}) {
+  const days = () => {
+    const groups: { day: string; rows: Transaction[]; expense: number; income: number }[] = [];
+    for (const transaction of props.transactions) {
+      let last = groups[groups.length - 1];
+      if (!last || last.day !== transaction.occurredOn) {
+        last = { day: transaction.occurredOn, rows: [], expense: 0, income: 0 };
+        groups.push(last);
+      }
+      last.rows.push(transaction);
+      if (transaction.currency !== shown().totals.currency || transaction.reversedBy) continue;
+      if (transaction.primitive === "expense") last.expense += transaction.amountMinor;
+      if (transaction.primitive === "income") last.income += transaction.amountMinor;
+    }
+    return groups;
+  };
+  const total = (minor: number) => money(minor, shown().totals.scale, shown().totals.currency);
+  // Outside the ledger screen a row opens its detail there.
+  const open = (transaction: Transaction) => {
+    if (props.onPress) return props.onPress(transaction);
+    recordOpen.set(false);
+    tab.set("activity");
+    opened.set(transaction);
+  };
+  return (
+    <View class="gap-4">
+      <Each of={days()} key={(group) => group.day}>
+        {(group) => (
+          <View class="gap-0.5">
+            <View class="flex-row justify-between border-b border-border pb-1">
+              <Text class="text-xs text-muted-foreground">{group().day}</Text>
+              <Text class="text-xs text-muted-foreground">
+                {[
+                  group().expense ? t("activity.day.expense", { amount: total(group().expense) }) : "",
+                  group().income ? t("activity.day.income", { amount: total(group().income) }) : "",
+                ]
+                  .filter(Boolean)
+                  .join("  ")}
+              </Text>
+            </View>
+            <Each of={group().rows} key={(transaction) => transaction.id}>
+              {(transaction) => (
+                <Row
+                  transaction={transaction()}
+                  selecting={props.selecting === true}
+                  selected={props.isSelected?.(transaction().id) ?? false}
+                  onPress={() => open(transaction())}
+                />
+              )}
+            </Each>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+export function Detail(props: { transaction: Transaction }) {
   const transaction = props.transaction;
   const editable =
     (transaction.primitive === "expense" || transaction.primitive === "income") &&
@@ -235,20 +321,21 @@ function Detail(props: { transaction: Transaction }) {
     }
   };
 
+  // Only an expense with money still open can be refunded or reimbursed.
+  const canRecover = () =>
+    canWrite() &&
+    transaction.primitive === "expense" &&
+    transaction.reversedBy === "" &&
+    transaction.amountMinor - transaction.refundedMinor - transaction.reimbursedMinor > 0;
   return (
-    <Scroll testID="tx-detail" class="flex-1">
-      <View class="gap-5 p-5 pt-6">
-        <View class="gap-3">
-          <View
-            role="button"
-            testID="back-to-activity"
-            onPress={() => opened.set(null)}
-            class="self-start rounded-(--radius) border border-border bg-card px-3 py-1.5 active:opacity-70"
-          >
-            <Text class="text-sm text-foreground">{t("activity.detail.back")}</Text>
-          </View>
-          <View class="gap-1">
-            <Text class="text-2xl font-semibold text-foreground">{t("activity.detail.title")}</Text>
+    <View testID="tx-detail" class="gap-5">
+        <View class="flex-row items-center gap-3">
+          <IconBadge
+            name={categoryIcon(transaction.categoryId, transaction.categoryName, transaction.primitive)}
+            color={categoryColor(categoryIcon(transaction.categoryId, transaction.categoryName, transaction.primitive))}
+          />
+          <View class="flex-1 gap-0.5">
+            <Text class="text-base font-semibold text-foreground">{transaction.description || labelOf(transaction)}</Text>
             <Text class="text-sm text-muted-foreground">
               {t("activity.detail.subtitle", {
                 label: labelOf(transaction),
@@ -256,7 +343,31 @@ function Detail(props: { transaction: Transaction }) {
               })}
             </Text>
           </View>
+          <Text class="text-lg font-semibold text-foreground">{signedAmount(transaction)}</Text>
         </View>
+
+        <If when={canRecover()}>
+          <View class="flex-row gap-2">
+            <Action
+              testID="start-refund"
+              icon="fx"
+              label={t("activity.action.refund")}
+              onPress={() => {
+                opened.set(null);
+                startRecovery("refund", transaction);
+              }}
+            />
+            <Action
+              testID="start-reimbursement"
+              icon="fee"
+              label={t("activity.action.reimburse")}
+              onPress={() => {
+                opened.set(null);
+                startRecovery("reimbursement", transaction);
+              }}
+            />
+          </View>
+        </If>
 
         <If when={transaction.primitive === "expense"}>
           <Card class="gap-3">
@@ -391,9 +502,6 @@ function Detail(props: { transaction: Transaction }) {
 
         <If when={canReverse()}>
           <Card class="gap-2">
-            <Text class="text-xs text-muted-foreground">
-              {t("activity.detail.reverseHint")}
-            </Text>
             <Button
               label={t("activity.action.reverse")}
               testID="reverse-tx"
@@ -407,8 +515,7 @@ function Detail(props: { transaction: Transaction }) {
             {t("activity.detail.recoveriesHint")}
           </Text>
         </If>
-      </View>
-    </Scroll>
+    </View>
   );
 }
 
@@ -557,359 +664,342 @@ function HistoryList() {
     .categories
     .filter((category) => kindFilter() === "all" || category.kind === kindFilter());
 
-  return (
-    <Scroll testID="activity-scroll" class="flex-1">
-      <View class="gap-1 px-5 pt-6 pb-4">
-        <Text class="text-2xl font-semibold text-foreground">{t("activity.title")}</Text>
-        <Text testID="activity-count" class="text-sm text-muted-foreground">
-          {filteredActive()
-            ? t("activity.count.filtered", {
-                filtered: filtered().length,
-                total: shown().transactions.length,
-              })
-            : t("activity.count.total", { count: shown().transactions.length })}
-        </Text>
-      </View>
-      <View class="gap-4 px-5 pb-8">
-        <View class="gap-4 rounded-(--radius) border border-border bg-card p-4">
-          <Input
-            testID="filter-query"
-            value={query()}
-            placeholder={t("activity.filter.queryPlaceholder")}
-            onChange={(event) => {
-              query.set(event.value);
-              resetPage();
-            }}
-            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-          />
-          <View class="flex-row items-center justify-between gap-3">
-            <Text class="flex-1 text-xs text-muted-foreground">
-              {advancedFilterCount() > 0
-                ? t("activity.filter.activeCount", { count: advancedFilterCount() })
-                : t("activity.filter.hint")}
-            </Text>
-            <Button
-              label={
-                filtersOpen()
-                  ? t("activity.filter.collapse")
-                  : advancedFilterCount() > 0
-                    ? t("activity.filter.showCount", { count: advancedFilterCount() })
-                    : t("activity.filter.show")
-              }
-              testID="filter-toggle"
-              variant="ghost"
-              onPress={() => filtersOpen.set(!filtersOpen())}
-            />
-          </View>
-          <If when={filtersOpen()}>
-            <View class="gap-4">
-              <View class="gap-2">
-                <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.kind")}</Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Each of={kinds} key={(item) => item.id}>
-                {(item) => (
-                  <Chip
-                    label={t(item().labelKey)}
-                    testID={`filter-kind-${item().id}`}
-                    selected={kindFilter() === item().id}
-                    onPress={() => {
-                      kindFilter.set(item().id);
-                      categoryFilter.set("");
-                      resetPage();
-                    }}
-                  />
-                )}
-              </Each>
-            </View>
-          </View>
-          <View class="flex-row gap-3">
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.from")}</Text>
-              <Input
-                testID="filter-from"
-                value={fromFilter()}
-                placeholder="2026-12-01"
-                onChange={(event) => {
-                  fromFilter.set(event.value);
-                  resetPage();
-                }}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-              />
-            </View>
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.to")}</Text>
-              <Input
-                testID="filter-to"
-                value={toFilter()}
-                placeholder="2026-12-31"
-                onChange={(event) => {
-                  toFilter.set(event.value);
-                  resetPage();
-                }}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-              />
-            </View>
-          </View>
-          <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.account")}</Text>
-            <View class="flex-row flex-wrap gap-2">
+  const filterFields = () => (
+    <View class="gap-4">
+      <View class="gap-2">
+        <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.kind")}</Text>
+        <View class="flex-row flex-wrap gap-2">
+          <Each of={kinds} key={(item) => item.id}>
+            {(item) => (
               <Chip
-                label={t("activity.filter.allAccounts")}
-                testID="filter-account-all"
-                selected={accountFilter() === ""}
+                label={t(item().labelKey)}
+                testID={`filter-kind-${item().id}`}
+                selected={kindFilter() === item().id}
                 onPress={() => {
-                  accountFilter.set("");
-                  resetPage();
-                }}
-              />
-              <Each of={accounts} key={(account) => account.id}>
-                {(account) => (
-                  <Chip
-                    label={account().name}
-                    testID={`filter-account-${account().id}`}
-                    selected={accountFilter() === account().id}
-                    onPress={() => {
-                      accountFilter.set(accountFilter() === account().id ? "" : account().id);
-                      resetPage();
-                    }}
-                  />
-                )}
-              </Each>
-            </View>
-          </View>
-          <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.category")}</Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Chip
-                label={t("activity.filter.allCategories")}
-                testID="filter-category-all"
-                selected={categoryFilter() === ""}
-                onPress={() => {
+                  kindFilter.set(item().id);
                   categoryFilter.set("");
                   resetPage();
                 }}
               />
-              <Each of={categories} key={(category) => category.id}>
-                {(category) => (
-                  <Chip
-                    label={category().name}
-                    testID={`filter-category-${category().id}`}
-                    selected={categoryFilter() === category().id}
-                    onPress={() => {
-                      categoryFilter.set(
-                        categoryFilter() === category().id ? "" : category().id,
-                      );
-                      resetPage();
-                    }}
-                  />
-                )}
-              </Each>
-            </View>
-          </View>
-          <View class="flex-row gap-3">
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.min")}</Text>
-              <Input
-                testID="filter-min"
-                value={minFilter()}
-                keyboardType="decimal-pad"
-                onChange={(event) => {
-                  minFilter.set(event.value);
-                  resetPage();
-                }}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-              />
-            </View>
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.max")}</Text>
-              <Input
-                testID="filter-max"
-                value={maxFilter()}
-                keyboardType="decimal-pad"
-                onChange={(event) => {
-                  maxFilter.set(event.value);
-                  resetPage();
-                }}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-              />
-            </View>
-          </View>
-              <Button
-                label={t("activity.filter.clear")}
-                testID="filter-clear"
-                variant="ghost"
-                onPress={clearFilters}
-              />
-            </View>
-          </If>
+            )}
+          </Each>
         </View>
-
-        <View class="flex-row items-center justify-between gap-3">
-          <Text class="flex-1 text-sm text-muted-foreground">
-            {selecting()
-              ? t("activity.batch.selected", { count: selectedIds().length })
-              : t("activity.batch.hint")}
-          </Text>
-          <Button
-            label={selecting() ? t("activity.batch.exitSelect") : t("activity.action.batchSelect")}
-            testID="batch-toggle"
-            variant="ghost"
-            onPress={toggleSelecting}
+      </View>
+      <View class="flex-row gap-3">
+        <View class="flex-1 gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.from")}</Text>
+          <Input
+            testID="filter-from"
+            value={fromFilter()}
+            placeholder="2026-12-01"
+            onChange={(event) => {
+              fromFilter.set(event.value);
+              resetPage();
+            }}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
           />
         </View>
-
-        <If when={selecting()}>
-          <View class="gap-4 rounded-(--radius) border border-primary bg-card p-4">
-            <Text class="text-base font-semibold text-foreground">{t("activity.batch.title")}</Text>
-            <Text testID="batch-count" class="text-sm text-muted-foreground">
-              {t("activity.batch.selected", { count: selectedIds().length })}
-            </Text>
-            <Button
-              label={t("activity.batch.selectAll")}
-              testID="batch-select-all"
-              variant="ghost"
-              onPress={() =>
-                selectedIds.set([
-                  ...new Set([...selectedIds(), ...visible().map((row) => row.id)]),
-                ])
-              }
-            />
-            <If
-              when={
-                selectedIds().length > 0 &&
-                selectedKind() !== "expense" &&
-                selectedKind() !== "income"
-              }
-            >
-              <Text class="text-xs text-muted-foreground">
-                {t("activity.batch.editScopeHint")}
-              </Text>
-            </If>
-            <If when={selectedKind() === "expense" || selectedKind() === "income"}>
-              <View class="gap-2">
-                <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.category")}</Text>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={batchCategories()} key={(category) => category.id}>
-                    {(category) => (
-                      <Chip
-                        label={category().name}
-                        testID={`batch-category-${category().id}`}
-                        selected={batchCategory() === category().id}
-                        onPress={() =>
-                          batchCategory.set(
-                            batchCategory() === category().id ? "" : category().id,
-                          )
-                        }
-                      />
-                    )}
-                  </Each>
-                </View>
-              </View>
-            </If>
-            <View class="flex-row gap-3">
-              <View class="flex-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.date")}</Text>
-                <Input
-                  testID="batch-date"
-                  value={batchDate()}
-                  placeholder="2026-12-08"
-                  onChange={(event) => batchDate.set(event.value)}
-                  class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-                />
-              </View>
-              <View class="flex-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.description")}</Text>
-                <Input
-                  testID="batch-desc"
-                  value={batchDescription()}
-                  onChange={(event) => batchDescription.set(event.value)}
-                  class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-                />
-              </View>
-            </View>
-            <Button label={t("activity.batch.apply")} testID="batch-apply" onPress={applyBatch} />
-            <If when={confirmingReverse()}>
-              <Button
-                label={t("activity.batch.confirmReverseButton", {
-                  count: selectedIds().length,
-                })}
-                testID="batch-reverse-confirm"
-                onPress={reverseBatch}
-              />
-            </If>
-            <If when={!confirmingReverse()}>
-              <Button
-                label={t("activity.batch.reverseSelected")}
-                testID="batch-reverse"
-                variant="ghost"
-                onPress={reverseBatch}
-              />
-            </If>
-            <Button
-              label={t("activity.batch.clearSelection")}
-              testID="batch-cancel"
-              variant="quiet"
-              onPress={() => {
-                selectedIds.set([]);
-                confirmingReverse.set(false);
-              }}
-            />
-            <If when={batchMessage() !== null}>
-              <Text testID="batch-message" class="text-xs text-foreground">
-                {batchMessage() ?? ""}
-              </Text>
-            </If>
-          </View>
-        </If>
-
-        <View class="rounded-(--radius) border border-border bg-card">
-          <If when={filtered().length === 0}>
-            <View class="px-4 py-8">
-              <Text class="text-sm text-muted-foreground">
-                {shown().transactions.length === 0
-                  ? t("activity.empty.none")
-                  : t("activity.empty.filtered")}
-              </Text>
-            </View>
-          </If>
-          <Each of={visible()} key={(transaction) => transaction.id}>
-            {(transaction) => (
-              <Row
-                transaction={transaction()}
-                selecting={selecting()}
-                selected={selectedIds().includes(transaction().id)}
-                onPress={() =>
-                  selecting()
-                    ? toggleSelection(transaction().id)
-                    : opened.set(transaction())
-                }
+        <View class="flex-1 gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.to")}</Text>
+          <Input
+            testID="filter-to"
+            value={toFilter()}
+            placeholder="2026-12-31"
+            onChange={(event) => {
+              toFilter.set(event.value);
+              resetPage();
+            }}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
+          />
+        </View>
+      </View>
+      <View class="gap-2">
+        <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.account")}</Text>
+        <View class="flex-row flex-wrap gap-2">
+          <Chip
+            label={t("activity.filter.allAccounts")}
+            testID="filter-account-all"
+            selected={accountFilter() === ""}
+            onPress={() => {
+              accountFilter.set("");
+              resetPage();
+            }}
+          />
+          <Each of={accounts} key={(account) => account.id}>
+            {(account) => (
+              <Chip
+                label={account().name}
+                testID={`filter-account-${account().id}`}
+                selected={accountFilter() === account().id}
+                onPress={() => {
+                  accountFilter.set(accountFilter() === account().id ? "" : account().id);
+                  resetPage();
+                }}
               />
             )}
           </Each>
         </View>
-
-        <If when={filtered().length > visible().length}>
-          <Button
-            label={t("activity.action.loadMore", {
-              count: filtered().length - visible().length,
-            })}
-            testID="activity-more"
-            variant="ghost"
-            onPress={() => limit.set(limit() + PAGE)}
-          />
-        </If>
-
       </View>
-    </Scroll>
+      <View class="gap-2">
+        <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.category")}</Text>
+        <View class="flex-row flex-wrap gap-2">
+          <Chip
+            label={t("activity.filter.allCategories")}
+            testID="filter-category-all"
+            selected={categoryFilter() === ""}
+            onPress={() => {
+              categoryFilter.set("");
+              resetPage();
+            }}
+          />
+          <Each of={categories} key={(category) => category.id}>
+            {(category) => (
+              <Chip
+                label={category().name}
+                testID={`filter-category-${category().id}`}
+                selected={categoryFilter() === category().id}
+                onPress={() => {
+                  categoryFilter.set(categoryFilter() === category().id ? "" : category().id);
+                  resetPage();
+                }}
+              />
+            )}
+          </Each>
+        </View>
+      </View>
+      <View class="flex-row gap-3">
+        <View class="flex-1 gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.min")}</Text>
+          <Input
+            testID="filter-min"
+            value={minFilter()}
+            keyboardType="decimal-pad"
+            onChange={(event) => {
+              minFilter.set(event.value);
+              resetPage();
+            }}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
+          />
+        </View>
+        <View class="flex-1 gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.max")}</Text>
+          <Input
+            testID="filter-max"
+            value={maxFilter()}
+            keyboardType="decimal-pad"
+            onChange={(event) => {
+              maxFilter.set(event.value);
+              resetPage();
+            }}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
+          />
+        </View>
+      </View>
+      <Button label={t("activity.filter.clear")} testID="filter-clear" variant="ghost" onPress={clearFilters} />
+    </View>
+  );
+
+  const batchFields = () => (
+    <View class="gap-4">
+      <Text testID="batch-count" class="text-sm text-muted-foreground">
+        {t("activity.batch.selected", { count: selectedIds().length })}
+      </Text>
+      <If when={selectedIds().length > 0 && selectedKind() !== "expense" && selectedKind() !== "income"}>
+        <Text class="text-xs text-muted-foreground">{t("activity.batch.editScopeHint")}</Text>
+      </If>
+      <If when={selectedKind() === "expense" || selectedKind() === "income"}>
+        <View class="gap-2">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.category")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={batchCategories()} key={(category) => category.id}>
+              {(category) => (
+                <Chip
+                  label={category().name}
+                  testID={`batch-category-${category().id}`}
+                  selected={batchCategory() === category().id}
+                  onPress={() => batchCategory.set(batchCategory() === category().id ? "" : category().id)}
+                />
+              )}
+            </Each>
+          </View>
+        </View>
+      </If>
+      <View class="flex-row gap-3">
+        <View class="flex-1 gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.date")}</Text>
+          <Input
+            testID="batch-date"
+            value={batchDate()}
+            placeholder="2026-12-08"
+            onChange={(event) => batchDate.set(event.value)}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
+          />
+        </View>
+        <View class="flex-1 gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.description")}</Text>
+          <Input
+            testID="batch-desc"
+            value={batchDescription()}
+            onChange={(event) => batchDescription.set(event.value)}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
+          />
+        </View>
+      </View>
+      <Button label={t("activity.batch.apply")} testID="batch-apply" onPress={applyBatch} />
+      <If when={batchMessage() !== null}>
+        <Text class="text-xs text-foreground">{batchMessage() ?? ""}</Text>
+      </If>
+    </View>
+  );
+
+  const sheetTitle = () =>
+    opened()
+      ? t("activity.sheet.detail")
+      : batchEditOpen() && selecting()
+        ? t("activity.batch.title")
+        : filtersOpen()
+          ? t("activity.sheet.filters")
+          : null;
+
+  return (
+    <WithSheet
+      title={sheetTitle()}
+      onClose={() => {
+        opened.set(null);
+        filtersOpen.set(false);
+        batchEditOpen.set(false);
+      }}
+      sheet={() => (
+        <If when={opened()} else={batchEditOpen() && selecting() ? batchFields() : filterFields()}>
+          {(transaction) => <Detail transaction={transaction()} />}
+        </If>
+      )}
+    >
+      <View class="flex-1">
+        <Scroll testID="activity-scroll" class="flex-1">
+          <View class={`gap-5 ${pad()}`}>
+            <View class="flex-row items-end justify-between gap-3">
+              <Text class="text-xl font-semibold text-foreground">{t("activity.title")}</Text>
+              <Text testID="activity-count" class="text-xs text-muted-foreground">
+                {filteredActive()
+                  ? t("activity.count.filtered", { filtered: filtered().length, total: shown().transactions.length })
+                  : t("activity.count.total", { count: shown().transactions.length })}
+              </Text>
+            </View>
+            <View class="flex-row items-center gap-2">
+              <Input
+                testID="filter-query"
+                value={query()}
+                placeholder={t("activity.filter.queryPlaceholder")}
+                onChange={(event) => {
+                  query.set(event.value);
+                  resetPage();
+                }}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+              <Action
+                testID="filter-toggle"
+                icon="filter"
+                active={filtersOpen()}
+                label={
+                  advancedFilterCount() > 0
+                    ? t("activity.filter.showCount", { count: advancedFilterCount() })
+                    : t("activity.filter.show")
+                }
+                onPress={() => {
+                  opened.set(null);
+                  batchEditOpen.set(false);
+                  filtersOpen.set(!filtersOpen());
+                }}
+              />
+              <Action
+                testID="batch-toggle"
+                icon="check"
+                active={selecting()}
+                label={selecting() ? t("activity.batch.exitSelect") : t("activity.action.batchSelect")}
+                onPress={() => {
+                  batchEditOpen.set(false);
+                  toggleSelecting();
+                }}
+              />
+            </View>
+            <If when={filtered().length === 0}>
+              <Text class="py-8 text-center text-sm text-muted-foreground">
+                {shown().transactions.length === 0 ? t("activity.empty.none") : t("activity.empty.filtered")}
+              </Text>
+            </If>
+            <TransactionDays
+              transactions={visible()}
+              selecting={selecting()}
+              isSelected={(id) => selectedIds().includes(id)}
+              onPress={(transaction) => {
+                if (selecting()) return toggleSelection(transaction.id);
+                filtersOpen.set(false);
+                batchEditOpen.set(false);
+                opened.set(transaction);
+              }}
+            />
+            <If when={filtered().length > visible().length}>
+              <Button
+                label={t("activity.action.loadMore", { count: filtered().length - visible().length })}
+                testID="activity-more"
+                variant="ghost"
+                onPress={() => limit.set(limit() + PAGE)}
+              />
+            </If>
+          </View>
+        </Scroll>
+        <If when={selecting()}>
+          <View class="gap-2 border-t border-border bg-card px-5 py-3">
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Text class="flex-1 text-sm text-foreground">
+                {t("activity.batch.selected", { count: selectedIds().length })}
+              </Text>
+              <Action
+                testID="batch-select-all"
+                label={t("activity.batch.selectAll")}
+                onPress={() => selectedIds.set([...new Set([...selectedIds(), ...visible().map((row) => row.id)])])}
+              />
+              <Action
+                testID="batch-edit"
+                label={t("activity.batch.edit")}
+                active={batchEditOpen()}
+                onPress={() => {
+                  opened.set(null);
+                  filtersOpen.set(false);
+                  batchEditOpen.set(!batchEditOpen());
+                }}
+              />
+              <If
+                when={confirmingReverse()}
+                else={<Action testID="batch-reverse" label={t("activity.batch.reverseSelected")} onPress={reverseBatch} />}
+              >
+                <Action
+                  primary
+                  testID="batch-reverse-confirm"
+                  label={t("activity.batch.confirmReverseButton", { count: selectedIds().length })}
+                  onPress={reverseBatch}
+                />
+              </If>
+              <Action
+                testID="batch-cancel"
+                label={t("activity.batch.clearSelection")}
+                onPress={() => {
+                  selectedIds.set([]);
+                  confirmingReverse.set(false);
+                }}
+              />
+            </View>
+            <If when={batchMessage() !== null}>
+              <Text testID="batch-message" class="text-xs text-foreground">{batchMessage() ?? ""}</Text>
+            </If>
+          </View>
+        </If>
+      </View>
+    </WithSheet>
   );
 }
 
 export function Activity() {
-  return (
-    <View class="flex-1">
-      <If when={opened()} else={<HistoryList />}>
-        {(transaction) => <Detail transaction={transaction()} />}
-      </If>
-    </View>
-  );
+  return <HistoryList />;
 }

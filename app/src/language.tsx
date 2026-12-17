@@ -12,26 +12,32 @@ const CHOICES: { id: LocaleChoice; label: string }[] = [
   { id: "en", label: "language.en" },
 ];
 
+/** The three language chips: follow the system, 中文, English. */
+export function LanguageChoices() {
+  return (
+    <View class="flex-row flex-wrap gap-2">
+      <Each of={CHOICES} key={(choice) => choice.id}>
+        {(choice) => (
+          <Chip
+            label={t(choice().label)}
+            selected={localeChoice() === choice().id}
+            testID={`language-${choice().id}`}
+            onPress={() => chooseLocale(choice().id)}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
 export function LanguageCard() {
   return (
     <Card testID="language-card" class="gap-4">
       <View class="gap-1">
         <SectionLabel>{t("language.section")}</SectionLabel>
         <Text class="text-base font-semibold text-foreground">{t("language.title")}</Text>
-        <Text class="text-xs text-muted-foreground">{t("language.detail")}</Text>
       </View>
-      <View class="flex-row flex-wrap gap-2">
-        <Each of={CHOICES} key={(choice) => choice.id}>
-          {(choice) => (
-            <Chip
-              label={t(choice().label)}
-              selected={localeChoice() === choice().id}
-              testID={`language-${choice().id}`}
-              onPress={() => chooseLocale(choice().id)}
-            />
-          )}
-        </Each>
-      </View>
+      <LanguageChoices />
     </Card>
   );
 }

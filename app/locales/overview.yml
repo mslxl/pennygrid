@@ -47,9 +47,6 @@ overview:
     title:
       en: "Record opening balance"
       zh: "记录期初余额"
-    detail:
-      en: "Start from the right point; later balances are derived from transactions."
-      zh: "从正确的起点开始，之后的余额都由流水推导。"
     amountLabel:
       en: "Amount (%{currency})"
       zh: "金额（%{currency}）"
@@ -70,9 +67,6 @@ overview:
     title:
       en: "Add account"
       zh: "添加账户"
-    detail:
-      en: "Credit cards and loans are negative-balance accounts; repay them with transfers."
-      zh: "信用卡和贷款是负余额账户，还款用转账。"
     namePlaceholder:
       en: "e.g. CMB credit card"
       zh: "例如：招行信用卡"
@@ -93,9 +87,6 @@ overview:
     title:
       en: "Exchange rates"
       zh: "汇率"
-    detail:
-      en: "Net worth and category totals are converted at these rates; missing rates are flagged, never treated as 1:1."
-      zh: "净资产与分类合计按这里的汇率折算；缺汇率时明确警告，不按 1:1。"
     onlyBaseCurrency:
       en: "The book only has its base currency."
       zh: "账本只有基础币种。"
@@ -129,9 +120,6 @@ overview:
     title:
       en: "Credit card bill"
       zh: "信用卡账单"
-    detail:
-      en: "The bill is a derived view: spending is grouped by statement day; due day and grace period only affect status and create no extra transactions."
-      zh: "账单是派生视图：按账单日汇总消费，还款日与宽限期只影响状态，不生成额外事务。"
     empty:
       en: "Set the statement and due days to see the bill."
       zh: "设置账单日和还款日后显示账单。"
@@ -297,9 +285,6 @@ overview:
       namePlaceholder:
         en: "Name (optional)"
         zh: "名称（可选）"
-      optionDetail:
-        en: "Options need an underlying, strike, expiry and multiplier; cash settles as quantity × premium × multiplier."
-        zh: "期权需要标的、行权价、到期日和乘数；现金按「数量 × 权利金 × 乘数」结算。"
       underlying:
         en: "Underlying security"
         zh: "标的证券"
@@ -312,9 +297,6 @@ overview:
       expiry:
         en: "Expiry"
         zh: "到期日"
-      bondDetail:
-        en: "Bonds pay coupons on face value and redeem at maturity; convertible bonds can set a conversion target and ratio."
-        zh: "债券按面值付息和到期兑付；可转债可设置转股目标与比例。"
       faceValue:
         en: "Face value"
         zh: "面值"
@@ -368,9 +350,6 @@ overview:
       title:
         en: "Corporate actions"
         zh: "公司行动"
-      detail:
-        en: "Splits, bonus shares, rights offerings and conversions only adjust quantity and cost; rights offerings deduct from cash."
-        zh: "拆股、送股、配股和转换只调整数量与成本；配股会从现金桶扣款。"
       conversionTarget:
         en: "Conversion target"
         zh: "转换目标"
@@ -393,9 +372,6 @@ overview:
       title:
         en: "Option expiry / exercise / assignment"
         zh: "期权到期 / 行权 / 指派"
-      detail:
-        en: "Expiry recognizes P&L on the premium; exercise exchanges long options for the underlying, and assignment closes short options."
-        zh: "到期按权利金确认损益；行权用多头期权换标的，指派平掉空头期权。"
       expire:
         en: "Expire"
         zh: "到期"
@@ -412,9 +388,6 @@ overview:
       title:
         en: "Bond coupon / maturity / conversion"
         zh: "债券付息 / 到期 / 转股"
-      detail:
-        en: "Coupons are derived from holding face value and the annual coupon; maturity redeems face value and recognizes P&L; conversion swaps shares at the set ratio."
-        zh: "票息按持仓面值和年票息推导；到期兑付面值并确认损益；转股按设定比例换股。"
       coupon:
         en: "Coupon"
         zh: "付息"
@@ -455,9 +428,6 @@ overview:
       reinvestPrice:
         en: "Reinvestment price"
         zh: "再投资价格"
-      detail:
-        en: "Withholding tax is expensed and not added to cost; reinvestment buys at the after-tax net amount, increasing both cost and quantity."
-        zh: "预扣税记支出、不进入持仓成本；再投资按扣税后的净额买入，成本和数量同时增加。"
       submit:
         en: "Record income / fee"
         zh: "记录收入 / 费用"
@@ -465,9 +435,6 @@ overview:
       title:
         en: "Manual price"
         zh: "手工价格"
-      detail:
-        en: "Manual prices are written to the shared book; automatic quotes are cached locally only, and manual prices take priority."
-        zh: "手工价格写入共享账本；自动行情只缓存在本机，手工价优先。"
       price:
         en: "Price"
         zh: "价格"
@@ -685,9 +652,6 @@ overview:
     archive:
       en: "Archive account"
       zh: "归档账户"
-    visibilityHint:
-      en: "Archiving requires zero balances in all currencies; hidden accounts still count toward net worth and remain in the list."
-      zh: "归档要求所有币种余额为零；隐藏账户仍计入净资产，也会继续显示在列表中。"
     valuationTitle:
       en: "Manual valuation"
       zh: "手工估值"
@@ -839,9 +803,6 @@ overview:
     transferTitle:
       en: "Transfer ownership"
       zh: "转让所有权"
-    transferDetail:
-      en: "Transfer is a signed ACL revision that rotates the epoch; the old Owner takes the role selected below. You can only transfer to an active editor."
-      zh: "转让是一条签名的 ACL 修订并轮换 epoch；旧 Owner 按下面选择的角色处理。只能转让给活跃编辑者。"
     oldOwnerEditor:
       en: "Demote old Owner to editor"
       zh: "旧 Owner 降为编辑者"
@@ -885,9 +846,6 @@ overview:
     title:
       en: "My books"
       zh: "我的账本"
-    detail:
-      en: "Each book has its own accounts, members and keys; switching does not merge data."
-      zh: "每个账本有自己的账目、成员和密钥；切换不会合并数据。"
     roleActive:
       en: "%{role} · Current"
       zh: "%{role} · 当前"
@@ -910,9 +868,6 @@ overview:
     title:
       en: "Cross-book transfer"
       zh: "跨账本转账"
-    detail:
-      en: "Record one leg in the current book and one in the target book; both legs share a group id. Clearing accounts do not count toward net worth."
-      zh: "在当前账本和目标账本各记一腿，两腿共享同一个组号；清算账户不计入净资产。"
     fromAccount:
       en: "From account"
       zh: "转出账户"
@@ -957,9 +912,6 @@ overview:
     title:
       en: "Audit log"
       zh: "审计记录"
-    detail:
-      en: "Member, device, invite, role and key changes are written to the signed ACL and cannot be silently rewritten."
-      zh: "成员、设备、邀请、角色和密钥变更都写进签名 ACL，不能被静默改写。"
     empty:
       en: "No audit entries yet."
       zh: "还没有审计记录。"
@@ -1019,9 +971,6 @@ overview:
     inviteMemberTitle:
       en: "Invite member"
       zh: "邀请成员"
-    inviteMemberDetail:
-      en: "Members keep their own user identity and device keys, and write to the shared book by role."
-      zh: "成员保留自己的用户身份和设备密钥，按角色写入共享账本。"
     regenerateMemberInvite:
       en: "Regenerate member invite"
       zh: "重新生成成员邀请"
@@ -1040,9 +989,6 @@ overview:
     addMyDeviceTitle:
       en: "Add my other device"
       zh: "添加我的另一台设备"
-    addMyDeviceDetail:
-      en: "The new device keeps the current member's UserID and role, and its device certificate is written to the ACL."
-      zh: "新设备沿用当前成员的 UserID 和角色，自己的设备证书写入 ACL。"
     joinTitle:
       en: "Join shared book"
       zh: "加入共享账本"
@@ -1123,9 +1069,6 @@ overview:
     urlPlaceholder:
       en: "host:port, e.g. 127.0.0.1:8787"
       zh: "host:port，例如 127.0.0.1:8787"
-    providerDetail:
-      en: "Official hosting uses the built-in address; self-hosting runs the single-file wealth-relay behind a TLS reverse proxy."
-      zh: "官方托管使用内置地址；自托管运行 wealth-relay 单文件，并把 TLS 反代放在前面。"
     save:
       en: "Save settings"
       zh: "保存设置"
@@ -1156,61 +1099,13 @@ overview:
     visibilityPersonal:
       en: "Relay can see only the random mailbox, ciphertext size and time; it cannot see the book ID, membership or amounts."
       zh: "relay 只能看到随机邮箱、密文大小和时间；看不到账本 ID、成员关系或金额。"
-    disableNote:
-      en: "Device direct still works after relay is off; background catch-up on mobile is slower. Official and self-hosted relays expose the same metadata, and self-hosted admins do not hold the keys."
-      zh: "关闭 relay 后设备直连仍然可用；移动端后台补课会变慢。官方与自托管 relay 的元数据相同，自托管管理员也不持有密钥。"
-  home:
-    netWorth:
-      en: "Net worth"
-      zh: "净资产"
-    totalAssets:
-      en: "Total assets"
-      zh: "总资产"
-    totalLiabilities:
-      en: "Total liabilities"
-      zh: "总负债"
-    accountsTitle:
-      en: "Accounts"
-      zh: "账户"
-    accountCount:
-      en: "%{count} total"
-      zh: "%{count} 个"
-    ungrouped:
-      en: "Ungrouped"
-      zh: "未分组"
-    missingFxNote:
-      en: "Some foreign-currency balances lack exchange rates and are excluded from net worth."
-      zh: "有外币余额缺少汇率，未计入净资产。"
-    missingPricesNote:
-      en: "Some holdings lack prices and are excluded from net worth."
-      zh: "有持仓缺少价格，未计入净资产。"
-    hiddenNote:
-      en: "Hidden accounts still count toward net worth and remain in the account list."
-      zh: "有隐藏账户：它们仍计入净资产，也会继续显示在账户列表中。"
-    categoryTotals:
-      en: "Category totals"
-      zh: "分类合计"
-    allTransactions:
-      en: "All transactions"
-      zh: "全部流水"
-    emptyCategoryTotals:
-      en: "No category totals yet; record an expense or income."
-      zh: "还没有分类合计，记一笔支出或收入。"
-    categoryIncome:
-      en: "Income"
-      zh: "收入"
-    categoryExpense:
-      en: "Expense"
-      zh: "支出"
-    categoryIncomeMissingFx:
-      en: "Income · Missing FX rate"
-      zh: "收入 · 缺汇率"
-    categoryExpenseMissingFx:
-      en: "Expense · Missing FX rate"
-      zh: "支出 · 缺汇率"
-    recentTransactions:
-      en: "Recent transactions"
-      zh: "最近流水"
-    emptyTransactions:
-      en: "No transactions yet; record an opening balance first."
-      zh: "还没有流水，先记录期初余额。"
+  defaults:
+    opening:
+      en: Opening balance
+      zh: 期初余额
+    valuation:
+      en: Manual valuation
+      zh: 手工估值
+    crossBook:
+      en: Cross-book transfer
+      zh: 跨账本转账

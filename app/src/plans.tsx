@@ -57,7 +57,7 @@ const interval = signal("1");
 const startOn = signal(today());
 const endOn = signal("");
 const autoPost = signal(true);
-const message = signal<string | null>(null);
+export const message = signal<string | null>(null);
 
 const installName = signal("");
 const installKind = signal<"merchant" | "bill">("merchant");
@@ -1195,14 +1195,11 @@ function allReview() {
   }));
 }
 
-function InstallmentForm() {
+export function InstallmentForm() {
   const categories = () => shown().categories.filter((item) => item.kind === "expense");
   return (
     <Card testID="install-form" class="gap-3">
       <SectionLabel>{t("plans.installment.title")}</SectionLabel>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.installment.hint")}
-      </Text>
       <Input
         testID="install-name"
         value={installName()}
@@ -1339,14 +1336,11 @@ function InstallmentForm() {
   );
 }
 
-function LoanForm() {
+export function LoanForm() {
   const categories = () => shown().categories.filter((item) => item.kind === "expense");
   return (
     <Card testID="loan-form" class="gap-3">
       <SectionLabel>{t("plans.loan.title")}</SectionLabel>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.loan.hint")}
-      </Text>
       <Input
         testID="loan-name"
         value={loanName()}
@@ -1460,13 +1454,10 @@ function LoanForm() {
   );
 }
 
-function SavingForm() {
+export function SavingForm() {
   return (
     <Card testID="saving-form" class="gap-3">
       <SectionLabel>{t("plans.saving.title")}</SectionLabel>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.saving.hint")}
-      </Text>
       <Input
         testID="saving-name"
         value={savingName()}
@@ -1590,15 +1581,12 @@ function SavingForm() {
   );
 }
 
-function BudgetForm() {
+export function BudgetForm() {
   const categories = () => shown().categories.filter((item) => item.kind === "expense");
   const groups = () => shown().groups;
   return (
     <Card testID="budget-form" class="gap-3">
       <SectionLabel>{t("plans.budget.title")}</SectionLabel>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.budget.hint")}
-      </Text>
       <Input
         testID="budget-name"
         value={budgetName()}
@@ -1750,7 +1738,7 @@ function BudgetForm() {
   );
 }
 
-function BudgetRow(props: { budget: Budget }) {
+export function BudgetRow(props: { budget: Budget }) {
   const budget = () => props.budget;
   return (
     <View testID={`budget-${budget().id}`} class="gap-1.5 border-b border-border py-2 last:border-b-0">
@@ -1832,7 +1820,7 @@ function BudgetRow(props: { budget: Budget }) {
   );
 }
 
-function PlanForm() {
+export function PlanForm() {
   const categories = () => shown().categories.filter((item) => item.kind === kind());
   return (
     <Card class="gap-3">
@@ -1984,7 +1972,7 @@ function countsLabel(plan: Plan): string {
   });
 }
 
-function PlanRow(props: { plan: Plan }) {
+export function PlanRow(props: { plan: Plan }) {
   const plan = () => props.plan;
   return (
     <View testID={`plan-${plan().id}`} class="gap-1.5 border-b border-border py-2 last:border-b-0">
@@ -2163,7 +2151,7 @@ function PlanRow(props: { plan: Plan }) {
   );
 }
 
-function Review() {
+export function Review() {
   const review = () => planDue()?.review ?? [];
   return (
     <Card testID="plan-review" class="gap-2">
@@ -2220,7 +2208,7 @@ function Review() {
   );
 }
 
-function GoalRow(props: { goal: Goal }) {
+export function GoalRow(props: { goal: Goal }) {
   const goal = () => props.goal;
   const current = () =>
     goalView() === "nominal" ? goal().currentNominalMinor : goal().currentMinor;
@@ -2535,7 +2523,7 @@ function FirePlanCard(props: { plan: FirePlan }) {
 
 let fireLoadedKey = "";
 
-function FirePlanSection() {
+export function FirePlanSection() {
   const plans = () => shown().firePlans;
   const planFor = (goal: Goal | null) =>
     goal === null ? undefined : plans().find((plan) => plan.goalId === goal.id);
@@ -2574,9 +2562,6 @@ function FirePlanSection() {
           />
         </View>
       </View>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.fire.description")}
-      </Text>
       <If
         when={retirementGoals().length > 0}
         else={
@@ -2991,14 +2976,11 @@ function RiskReportView(props: { report: RiskLabReport }) {
           </Each>
         </View>
       </If>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.risk.footer")}
-      </Text>
     </View>
   );
 }
 
-function RiskLabSection() {
+export function RiskLabSection() {
   const plan = () => firePlanForSelectedGoal();
   effect(() => {
     const key = riskCacheKey();
@@ -3040,9 +3022,6 @@ function RiskLabSection() {
           />
         </View>
       </View>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.risk.description")}
-      </Text>
       <If
         when={plan() !== null}
         else={
@@ -3073,7 +3052,7 @@ function RiskLabSection() {
   );
 }
 
-function GoalsSection() {
+export function GoalsSection() {
   return (
     <Card testID="goals-card" class="gap-3">
       <View class="flex-row flex-wrap items-center justify-between gap-2">
@@ -3093,9 +3072,6 @@ function GoalsSection() {
           />
         </View>
       </View>
-      <Text class="text-xs text-muted-foreground">
-        {t("plans.goal.description")}
-      </Text>
       <If
         when={shown().goals.length > 0}
         else={<Text class="text-sm text-muted-foreground">{t("plans.goal.empty")}</Text>}
@@ -3111,7 +3087,7 @@ function GoalsSection() {
   );
 }
 
-function GoalForm() {
+export function GoalForm() {
   return (
     <Card testID="goal-form" class="gap-3">
       <SectionLabel>{t("plans.goal.formTitle")}</SectionLabel>
@@ -3258,7 +3234,7 @@ function GoalForm() {
   );
 }
 
-function focusText(focus: PlansFocus): string {
+export function focusText(focus: PlansFocus): string {
   if (focus.kind === "review") return t("plans.focus.review");
   if (focus.kind === "budget") {
     const budget = shown().budgets.find((entry) => entry.id === focus.id);
@@ -3281,61 +3257,4 @@ function focusText(focus: PlansFocus): string {
         name: plan.name,
       })
     : t("plans.focus.planUnavailable");
-}
-
-export function Plans() {
-  const focus = plansFocus();
-  return (
-    <Scroll testID="plans-scroll" class="flex-1">
-      <View class="gap-5 p-5 pt-6">
-        <View class="gap-1">
-          <Text class="text-2xl font-semibold text-foreground">{t("plans.title")}</Text>
-          <Text class="text-sm text-muted-foreground">
-            {t("plans.subtitle")}
-          </Text>
-        </View>
-        <If when={focus !== null}>
-          <View testID="plans-focus" class="flex-row items-center justify-between gap-2 rounded-(--radius) border border-border bg-muted/40 px-3 py-2">
-            <Text class="text-sm text-foreground">{focus ? focusText(focus) : ""}</Text>
-            <Button label={t("plans.close")} variant="quiet" testID="plans-focus-close" onPress={() => plansFocus.set(null)} />
-          </View>
-        </If>
-        <GoalsSection />
-        <FirePlanSection />
-        <RiskLabSection />
-        <GoalForm />
-        <If when={message() !== null}>
-          <Text testID="plan-message" class="text-sm text-muted-foreground">{message() ?? ""}</Text>
-        </If>
-        <Review />
-        <Card class="gap-1">
-          <SectionLabel>{t("plans.sections.plans")}</SectionLabel>
-          <If
-            when={shown().plans.length > 0}
-            else={<Text class="text-sm text-muted-foreground">{t("plans.empty.plans")}</Text>}
-          >
-            <Each of={shown().plans} key={(plan) => plan.id}>
-              {(plan) => <PlanRow plan={plan()} />}
-            </Each>
-          </If>
-        </Card>
-        <Card class="gap-1">
-          <SectionLabel>{t("plans.sections.budgets")}</SectionLabel>
-          <If
-            when={shown().budgets.length > 0}
-            else={<Text class="text-sm text-muted-foreground">{t("plans.empty.budgets")}</Text>}
-          >
-            <Each of={shown().budgets} key={(budget) => budget.id}>
-              {(budget) => <BudgetRow budget={budget()} />}
-            </Each>
-          </If>
-        </Card>
-        <PlanForm />
-        <InstallmentForm />
-        <LoanForm />
-        <SavingForm />
-        <BudgetForm />
-      </View>
-    </Scroll>
-  );
 }

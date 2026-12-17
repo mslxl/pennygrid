@@ -48,3 +48,7 @@ state:
     other:
       en: Other
       zh: 其他
+  defaults:
+    bulkReverse:
+      en: Bulk reversal
+      zh: 批量冲正

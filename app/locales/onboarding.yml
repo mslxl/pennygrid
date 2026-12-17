@@ -1,0 +1,85 @@
+_version: 2
+
+onboarding:
+  welcome:
+    en: Welcome to Wealth
+    zh: 欢迎使用 Wealth
+  back:
+    en: Back
+    zh: 返回
+  next:
+    en: Continue
+    zh: 继续
+  finish:
+    en: Get started
+    zh: 开始使用
+  start:
+    subtitle:
+      en: Two ways to begin.
+      zh: 两种开始方式。
+    footnote:
+      en: You can import or record by hand at any time.
+      zh: 之后随时可以导入，也可以手动记账。
+    fresh:
+      title:
+        en: Start fresh
+        zh: 从零开始
+      subtitle:
+        en: A new book
+        zh: 新账本
+      badge:
+        en: Best if you are new to bookkeeping.
+        zh: 适合第一次记账。
+      features:
+        record:
+          en: Record in seconds
+          zh: 几秒记一笔
+        capture:
+          en: Auto-capture from payment apps
+          zh: 支付应用自动记账
+        plans:
+          en: Budgets and recurring plans
+          zh: 预算与周期计划
+        networth:
+          en: Net worth and investments
+          zh: 净资产与投资
+    import:
+      title:
+        en: Import
+        zh: 导入已有账单
+      subtitle:
+        en: Bring your history
+        zh: 带上历史记录
+      badge:
+        en: Best if you already keep records elsewhere.
+        zh: 适合已在别处记账。
+      features:
+        qianji:
+          en: Qianji JSON, CSV and XLSX
+          zh: 钱迹 JSON、CSV、XLSX
+        wallets:
+          en: Alipay and WeChat bills
+          zh: 支付宝、微信账单
+        broker:
+          en: Broker CSV
+          zh: 券商 CSV
+        dedupe:
+          en: Duplicate checks and reconciliation
+          zh: 重复检测与对账
+  preferences:
+    subtitle:
+      en: A couple of preferences to get started.
+      zh: 先设几个偏好。
+    language:
+      en: Language
+      zh: 语言
+    opening:
+      en: Opening balance (optional)
+      zh: 期初余额（可选）
+  appearance:
+    subtitle:
+      en: Make it yours.
+      zh: 选一个外观。
+    later:
+      en: You can change this anytime in Settings.
+      zh: 之后可在设置中随时更改。

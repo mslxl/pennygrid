@@ -119,9 +119,6 @@ capture:
     reasonFallback:
       en: "The local rules aren't confident enough; you can use the cloud fallback."
       zh: "本地规则置信度不足，可用云端兜底。"
-    offHint:
-      en: "Cloud fallback is off by default. When on, it generates requests only for unknown or low-confidence pages like this, and never sends them automatically."
-      zh: "云端兜底默认关闭。开启后只对这类未知或低置信页面生成请求，不会自动发送。"
     enable:
       en: "Turn on cloud fallback"
       zh: "开启云端兜底"

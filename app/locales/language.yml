@@ -7,9 +7,6 @@ language:
   title:
     en: App language
     zh: 应用语言
-  detail:
-    en: Choose the language for the interface. Amounts, dates and numbers follow it too.
-    zh: 选择界面语言；金额、日期和数字格式也会随之切换。
   system:
     en: System
     zh: 跟随系统

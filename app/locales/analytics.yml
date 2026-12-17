@@ -35,9 +35,6 @@ analytics:
     add:
       en: "Add panel"
       zh: "添加面板"
-    managerNote:
-      en: "Panel order and visibility are saved on this device; report figures always come from the ledger."
-      zh: "面板顺序和显示状态保存在这台设备；报表数字始终来自账本。"
     allShown:
       en: "All panels are shown"
       zh: "全部面板都已显示"
@@ -215,9 +212,6 @@ analytics:
     net:
       en: "Surplus"
       zh: "结余"
-    conventionNote:
-      en: "Income/expense convention: entries excluded from income and expense are omitted; transfers and investment trades don't count as spending; refunds and reimbursements only reduce their linked category."
-      zh: "收支口径：不计收支的流水已排除；转账和投资买卖不算消费；退款、报销只冲减关联分类。"
     missingFx:
       en: "Some foreign-currency spending lacks an FX rate; unconverted amounts are excluded from the report."
       zh: "有外币消费缺少汇率，未折算的金额没有进入报表。"
@@ -282,9 +276,6 @@ analytics:
     byAccount:
       en: "By account"
       zh: "按账户"
-    note:
-      en: "Exposure uses absolute values, so shorts don't offset longs; net exposure keeps its sign."
-      zh: "敞口按绝对值统计，做空不会抵消多头；净敞口保留方向。"
     sliceIncomplete:
       en: "%{name} · Incomplete data"
       zh: "%{name} · 数据不完整"
@@ -387,18 +378,12 @@ analytics:
     accountLineArchivedMissingFx:
       en: "%{kind} · Archived · Missing FX rate"
       zh: "%{kind} · 已归档 · 缺汇率"
-    accountNote:
-      en: "Investment accounts show cash balances only here; holdings value is on the Investment tab."
-      zh: "投资账户这里只列现金余额；持仓市值在投资子页。"
     mixEmpty:
       en: "No assets or liabilities yet"
       zh: "还没有资产或负债"
     liabilityLine:
       en: "Liabilities %{amount}"
       zh: "负债 %{amount}"
-    mixNote:
-      en: "Holdings value in investment accounts counts as investment assets and isn't double-counted with cash balances."
-      zh: "投资账户的持仓市值计入投资类资产，不会和现金余额重复。"
 
   trend:
     period6m:
@@ -425,9 +410,6 @@ analytics:
     lastValuation:
       en: "Last valuation date"
       zh: "最后估值日"
-    note:
-      en: "Valued daily at closing prices and that day's FX rates; only the latest 12 data points are shown here."
-      zh: "逐日按收盘价和当日汇率估值；这里只展示最近的 12 个数据点。"
     estimatedFx:
       en: "FX rates before the period start are backfilled from the earliest history; results may differ."
       zh: "区间开始前的汇率由最早一条历史记录回推，结果可能有偏差。"
@@ -469,9 +451,6 @@ analytics:
     loading:
       en: "Calculating change attribution…"
       zh: "正在计算变动归因…"
-    note:
-      en: "Net worth change = investment P&L + FX impact + net flow + income/expense and other; higher liabilities reduce net worth."
-      zh: "净资产变化 = 投资损益 + 汇率影响 + 净流入 + 收支与其他；负债增加会减少净资产。"
     missingPrices:
       en: "Some holdings lack prices; investment P&L and net worth may be incomplete."
       zh: "有持仓缺少价格，投资损益和净资产可能不完整。"
@@ -651,3 +630,35 @@ analytics:
     shareMissingFx:
       en: "Data note: some foreign-currency amounts lack an FX rate; unconverted amounts are excluded."
       zh: "口径提示：有外币金额缺少汇率，未折算部分已排除。"
+  period:
+    custom:
+      en: Pick dates
+      zh: 选择日期
+    add:
+      en: Add
+      zh: 添加
+    remove:
+      en: Remove
+      zh: 删除
+    kindThis:
+      en: This (calendar)
+      zh: 本（自然周期）
+    kindLast:
+      en: Last N
+      zh: 近 N
+    unit:
+      day:
+        en: Days
+        zh: 天
+      week:
+        en: Week
+        zh: 周
+      month:
+        en: Month
+        zh: 月
+      quarter:
+        en: Quarter
+        zh: 季度
+      year:
+        en: Year
+        zh: 年

@@ -1,0 +1,187 @@
+// The first-run guide, after Wealthfolio's: a logo and step dots on top, one
+// step at a time in the middle, back/continue fixed at the bottom. Three
+// steps: how to start (a new book or an import), preferences (language and an
+// optional opening balance), and appearance. A book that already has entries
+// never sees it.
+
+import { createMotion, Scroll, signal, Storage, Text, token, View } from "nsh";
+import type { JSX } from "nsh";
+import { t } from "nsh/i18n";
+import { AppearancePicker } from "./appearance";
+import { Icon, IconBadge } from "./icons";
+import { LanguageChoices } from "./language";
+import { openSetting, tab } from "./links";
+import { OpeningForm } from "./overview";
+import { shown } from "./state";
+import { Action, layout } from "./ui";
+
+const DONE_KEY = "wealth.onboarding";
+const STEPS = 3;
+
+/** Whether the guide was finished; `null` until the saved answer is read. */
+export const onboardingDone = signal<boolean | null>(null);
+const step = signal(1);
+const start = signal<"fresh" | "import">("fresh");
+
+export async function startOnboarding(): Promise<void> {
+  if (onboardingDone() !== null) return;
+  try {
+    onboardingDone.set((await Storage.getItem(DONE_KEY)) === "done");
+  } catch {
+    onboardingDone.set(true);
+  }
+}
+
+/** The guide shows on a fresh install only: once finished, or once the book
+ * has entries (an upgrade, a restored backup), it stays away. */
+export function showOnboarding(): boolean {
+  return onboardingDone() === false && shown().transactions.length === 0;
+}
+
+function finish() {
+  onboardingDone.set(true);
+  void Storage.setItem(DONE_KEY, "done");
+  if (start() === "import") openSetting("import");
+  else tab.set("home");
+}
+
+function Dots() {
+  return (
+    <View class="flex-row gap-2">
+      <Each of={Array.from({ length: STEPS }, (_, index) => index + 1)} key={(index) => index}>
+        {(index) => (
+          <View
+            class="h-1.5 rounded-full"
+            style={{
+              width: index() === step() ? 32 : 6,
+              backgroundColor: index() <= step() ? token("primary") : token("muted"),
+              opacity: index() < step() ? 0.5 : 1,
+              transitionProperty: "width, opacity",
+              transitionDuration: 300,
+            }}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** One step, fading in when it appears. */
+function StepFrame(props: { subtitle: string; children: JSX.Element }) {
+  const motion = createMotion({ enter: { keyframes: { opacity: [0, 1], translateY: [8, 0] }, duration: 200, easing: "easeOut" } });
+  return (
+    <View class="w-full items-center gap-6" style={{ maxWidth: 880, ...motion.style }}>
+      <Text class="text-center text-base text-muted-foreground">{props.subtitle}</Text>
+      {props.children}
+    </View>
+  );
+}
+
+function ChoiceCard(props: {
+  id: "fresh" | "import";
+  icon: string;
+  color: string;
+  features: string[];
+}) {
+  const selected = () => start() === props.id;
+  return (
+    <View
+      role="button"
+      testID={`onboarding-start-${props.id}`}
+      onPress={() => start.set(props.id)}
+      class="flex-1 gap-4 rounded-2xl border-2 bg-card p-5 active:opacity-90"
+      style={{ borderColor: selected() ? token("primary") : token("border"), minWidth: 260 }}
+    >
+      <View class="flex-row items-center gap-3">
+        <IconBadge name={props.icon} color={props.color} />
+        <View class="flex-1 gap-0.5">
+          <Text class="text-lg font-semibold text-foreground">{t(`onboarding.start.${props.id}.title`)}</Text>
+          <Text class="text-sm text-muted-foreground">{t(`onboarding.start.${props.id}.subtitle`)}</Text>
+        </View>
+      </View>
+      <View class="rounded-(--radius) px-3 py-2" style={{ backgroundColor: `${props.color.slice(0, 7)}1f` }}>
+        <Text class="text-sm" style={{ color: props.color }}>{t(`onboarding.start.${props.id}.badge`)}</Text>
+      </View>
+      <View class="gap-2.5">
+        <Each of={props.features} key={(feature) => feature}>
+          {(feature) => (
+            <View class="flex-row items-center gap-2.5">
+              <Icon size="sm" name="check" color={props.color} />
+              <Text class="text-sm text-foreground">{t(`onboarding.start.${props.id}.features.${feature()}`)}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
+  );
+}
+
+function StepStart() {
+  return (
+    <StepFrame subtitle={t("onboarding.start.subtitle")}>
+      <View class="w-full gap-5" classList={{ "flex-row": layout() !== "compact" }}>
+        <ChoiceCard id="fresh" icon="record" color={token("chart-2")} features={["record", "capture", "plans", "networth"]} />
+        <ChoiceCard id="import" icon="import" color={token("chart-1")} features={["qianji", "wallets", "broker", "dedupe"]} />
+      </View>
+      <Text class="text-center text-xs text-muted-foreground">{t("onboarding.start.footnote")}</Text>
+    </StepFrame>
+  );
+}
+
+function StepPreferences() {
+  return (
+    <StepFrame subtitle={t("onboarding.preferences.subtitle")}>
+      <View class="w-full gap-6" style={{ maxWidth: 520 }}>
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("onboarding.preferences.language")}</Text>
+          <LanguageChoices />
+        </View>
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("onboarding.preferences.opening")}</Text>
+          <OpeningForm />
+        </View>
+      </View>
+    </StepFrame>
+  );
+}
+
+function StepAppearance() {
+  return (
+    <StepFrame subtitle={t("onboarding.appearance.subtitle")}>
+      <AppearancePicker />
+      <Text class="text-center text-xs text-muted-foreground">{t("onboarding.appearance.later")}</Text>
+    </StepFrame>
+  );
+}
+
+export function Onboarding() {
+  return (
+    <View testID="onboarding" class="flex-1 bg-background">
+      <View class="items-center gap-3 px-6 pt-8">
+        <View class="h-14 w-14 items-center justify-center rounded-2xl bg-primary">
+          <Icon name="sparkle" color={token("primary-foreground")} />
+        </View>
+        <Text class="text-lg font-semibold text-foreground">{t("onboarding.welcome")}</Text>
+        <Dots />
+      </View>
+      <Scroll class="flex-1">
+        <View class="items-center px-6 py-8">
+          <If when={step() === 1}><StepStart /></If>
+          <If when={step() === 2}><StepPreferences /></If>
+          <If when={step() === 3}><StepAppearance /></If>
+        </View>
+      </Scroll>
+      <View class="flex-row items-center justify-between border-t border-border px-6 py-4">
+        <View style={{ opacity: step() > 1 ? 1 : 0 }}>
+          <Action testID="onboarding-back" label={t("onboarding.back")} onPress={() => step.set(Math.max(1, step() - 1))} />
+        </View>
+        <If
+          when={step() === STEPS}
+          else={<Action primary testID="onboarding-next" label={t("onboarding.next")} onPress={() => step.set(step() + 1)} />}
+        >
+          <Action primary testID="onboarding-finish" icon="check" label={t("onboarding.finish")} onPress={finish} />
+        </If>
+      </View>
+    </View>
+  );
+}

@@ -4,12 +4,18 @@
 
 import { Clipboard, effect, Scroll, Share, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
+import { DatePicker, Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { secureGet, secureSet } from "./security";
 import type { Holding, NetWorthPoint, NetWorthReport } from "wealth-native";
 import {
   ANALYTICS_PAGES,
-  CONSUMPTION_PERIODS,
+  customPeriod,
+  LAST_UNITS,
+  parsePeriods,
+  periodLabel,
+  THIS_UNITS,
+  type PeriodUnit,
   PANELS,
   accountValues,
   assetMix,
@@ -33,19 +39,31 @@ import { kindLabel, money, netWorthReport, shown, today } from "./state";
 import { Button, Card, Chip, SectionLabel } from "./ui";
 
 const LAYOUT_KEY = "wealth.analytics.panels";
+const PERIODS_KEY = "wealth.analytics.periods";
 const QUANTITY_SCALE = 8;
 
-const page = signal<AnalyticsPage>("consumption");
-const period = signal<ConsumptionPeriod>("all");
+export const page = signal<AnalyticsPage>("consumption");
+export const period = signal<ConsumptionPeriod>("all");
 const investmentPeriod = signal<ConsumptionPeriod>("all");
 const nwPeriod = signal<"6m" | "1y" | "all">("1y");
 const nwReport = signal<NetWorthReport | null>(null);
 const nwError = signal<string | null>(null);
-const reportOpen = signal(false);
+export const reportOpen = signal(false);
 const reportYear = signal(Number(today().slice(0, 4)));
 const reportTemplate = signal<ShareTemplate>("annual");
 const reportMessage = signal<string | null>(null);
 const savedLayout = signal<PanelLayout | null>(null);
+const savedPeriods = signal<ConsumptionPeriod[] | null>(null);
+
+/** The period presets this device offers, in the user's order. */
+export function periodList(): ConsumptionPeriod[] {
+  return savedPeriods() ?? parsePeriods(null);
+}
+
+function savePeriods(next: ConsumptionPeriod[]) {
+  savedPeriods.set(next);
+  void secureSet(PERIODS_KEY, JSON.stringify(next));
+}
 
 type ShareTemplate = "annual" | "monthly" | "daily" | "networth" | "investment";
 
@@ -124,9 +142,15 @@ export async function loadAnalyticsLayout(): Promise<void> {
   } catch {
     if (savedLayout() === null) savedLayout.set(DEFAULT_LAYOUT);
   }
+  try {
+    const raw = await secureGet(PERIODS_KEY);
+    if (savedPeriods() === null) savedPeriods.set(parsePeriods(raw));
+  } catch {
+    if (savedPeriods() === null) savedPeriods.set(parsePeriods(null));
+  }
 }
 
-function layout(): PanelLayout {
+export function layout(): PanelLayout {
   return savedLayout() ?? DEFAULT_LAYOUT;
 }
 
@@ -484,14 +508,11 @@ function Panel(props: { page: AnalyticsPage; id: string; children?: JSX.Element 
   );
 }
 
-function PanelManager(props: { page: AnalyticsPage }) {
+export function PanelManager(props: { page: AnalyticsPage }) {
   const hidden = () => PANELS[props.page].filter((panel) => !layout()[props.page].includes(panel.id));
   return (
     <Card testID={`panel-manager-${props.page}`} class="gap-3">
       <SectionLabel>{t("analytics.panel.add")}</SectionLabel>
-      <Text class="text-xs text-muted-foreground">
-        {t("analytics.panel.managerNote")}
-      </Text>
       <If
         when={hidden().length > 0}
         else={<Text class="text-xs text-muted-foreground">{t("analytics.panel.allShown")}</Text>}
@@ -653,7 +674,132 @@ function BudgetUsage() {
   );
 }
 
-function ConsumptionPanel(props: { id: string }) {
+/** The saved presets as chips, then a date-range picker for a one-off range. */
+export function PeriodChooser(props: {
+  value: ConsumptionPeriod;
+  onChange: (period: ConsumptionPeriod) => void;
+  testPrefix: string;
+}) {
+  const custom = () => props.value.startsWith("custom:");
+  const range = (): [string, string] | null => {
+    const parts = props.value.split(":");
+    return custom() ? [parts[1], parts[2]] : null;
+  };
+  return (
+    <View class="flex-row flex-wrap items-center gap-2">
+      <Each of={periodList()} key={(id) => id}>
+        {(id) => (
+          <Chip
+            label={periodLabel(id())}
+            selected={props.value === id()}
+            testID={`${props.testPrefix}-${id()}`}
+            onPress={() => props.onChange(id())}
+          />
+        )}
+      </Each>
+      <DatePicker
+        range
+        testID={`${props.testPrefix}-custom`}
+        accessibilityLabel={t("analytics.period.custom")}
+        value={range()}
+        onChange={(event) => {
+          const value = event.value;
+          if (!Array.isArray(value) || !value[0] || !value[1]) return;
+          const next = customPeriod(value[0].slice(0, 10), value[1].slice(0, 10));
+          if (next) props.onChange(next);
+        }}
+        class="rounded-full border px-3 py-1.5"
+        classList={{ "border-primary bg-muted": custom(), "border-input": !custom() }}
+      />
+    </View>
+  );
+}
+
+const newPeriodKind = signal<"this" | "last">("this");
+const newPeriodUnit = signal<PeriodUnit>("week");
+const newPeriodCount = signal("7");
+
+/** Settings: add, remove and reorder the period presets. */
+export function PeriodSettings() {
+  const list = () => periodList();
+  const move = (index: number, delta: number) => {
+    const next = [...list()];
+    const target = index + delta;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    savePeriods(next);
+  };
+  const units = () => (newPeriodKind() === "this" ? THIS_UNITS : LAST_UNITS);
+  const candidate = () => {
+    const count = Number(newPeriodCount());
+    if (newPeriodKind() === "this") return `this-${newPeriodUnit()}`;
+    return Number.isInteger(count) && count >= 1 && count <= 999 ? `last-${count}-${newPeriodUnit()}` : null;
+  };
+  const canAdd = () => {
+    const next = candidate();
+    return next !== null && units().includes(newPeriodUnit()) && !list().includes(next);
+  };
+  return (
+    <View class="gap-5">
+      <View testID="period-settings-list" class="rounded-(--radius) border border-border bg-card px-4">
+        <Each of={list()} key={(id) => id}>
+          {(id, index) => (
+            <View class="flex-row items-center gap-2 border-b border-border py-2.5">
+              <Text class="flex-1 text-sm text-foreground">{periodLabel(id())}</Text>
+              <Button label="↑" variant="quiet" testID={`period-up-${id()}`} disabled={index() === 0} onPress={() => move(index(), -1)} />
+              <Button label="↓" variant="quiet" testID={`period-down-${id()}`} disabled={index() === list().length - 1} onPress={() => move(index(), 1)} />
+              <Button
+                label={t("analytics.period.remove")}
+                variant="quiet"
+                testID={`period-remove-${id()}`}
+                disabled={list().length === 1}
+                onPress={() => savePeriods(list().filter((item) => item !== id()))}
+              />
+            </View>
+          )}
+        </Each>
+      </View>
+      <View class="gap-3">
+        <Text class="text-sm font-semibold text-foreground">{t("analytics.period.add")}</Text>
+        <View class="flex-row gap-2">
+          <Chip label={t("analytics.period.kindThis")} selected={newPeriodKind() === "this"} testID="period-kind-this" onPress={() => { newPeriodKind.set("this"); newPeriodUnit.set("week"); }} />
+          <Chip label={t("analytics.period.kindLast")} selected={newPeriodKind() === "last"} testID="period-kind-last" onPress={() => { newPeriodKind.set("last"); newPeriodUnit.set("day"); }} />
+        </View>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <If when={newPeriodKind() === "last"}>
+            <Input
+              testID="period-count"
+              value={newPeriodCount()}
+              onChange={(event) => newPeriodCount.set(event.value)}
+              class="w-16 rounded-(--radius) border border-input bg-background px-3 py-1.5 text-sm text-foreground"
+            />
+          </If>
+          <Each of={units()} key={(unit) => unit}>
+            {(unit) => (
+              <Chip
+                label={t(`analytics.period.unit.${unit()}`)}
+                selected={newPeriodUnit() === unit()}
+                testID={`period-unit-${unit()}`}
+                onPress={() => newPeriodUnit.set(unit())}
+              />
+            )}
+          </Each>
+        </View>
+        <Button
+          label={candidate() && canAdd() ? `${t("analytics.period.add")}「${periodLabel(candidate()!)}」` : t("analytics.period.add")}
+          testID="period-add"
+          disabled={!canAdd()}
+          onPress={() => {
+            const next = candidate();
+            if (next && canAdd()) savePeriods([...list(), next]);
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function ConsumptionPanel(props: { id: string }) {
   const report = () => consumptionReport(shown(), period(), today());
   switch (props.id) {
     case "summary":
@@ -682,9 +828,6 @@ function ConsumptionPanel(props: { id: string }) {
               accent={token(report().netMinor >= 0 ? "up" : "down")}
             />
           </View>
-          <Text class="text-xs text-muted-foreground">
-            {t("analytics.consumption.conventionNote")}
-          </Text>
           <If when={report().missingFx}>
             <Text testID="analytics-missing-fx" class="text-xs text-down">
               {t("analytics.consumption.missingFx")}
@@ -824,18 +967,7 @@ function IncomePanel() {
   const report = () => investmentIncomeReport(shown(), bounds().start, bounds().end);
   return (
     <View class="gap-3">
-      <View class="flex-row flex-wrap gap-2">
-        <Each of={CONSUMPTION_PERIODS} key={(item) => item.id}>
-          {(item) => (
-            <Chip
-              label={t(item().label)}
-              selected={investmentPeriod() === item().id}
-              testID={`analytics-investment-period-${item().id}`}
-              onPress={() => investmentPeriod.set(item().id)}
-            />
-          )}
-        </Each>
-      </View>
+      <PeriodChooser value={investmentPeriod()} onChange={(next) => investmentPeriod.set(next)} testPrefix="analytics-investment-period" />
       <View class="flex-row flex-wrap gap-4">
         <Stat
           label={t("analytics.investment.incomeLabel")}
@@ -965,9 +1097,6 @@ function ExposurePanel() {
         slices={exposure().byAccount}
         grossMinor={exposure().grossMinor}
       />
-      <Text class="text-xs text-muted-foreground">
-        {t("analytics.exposure.note")}
-      </Text>
       <If when={exposure().missingPrices}>
         <Text testID="analytics-exposure-missing-prices" class="text-xs text-down">
           {t("analytics.exposure.missingPrices")}
@@ -1074,7 +1203,7 @@ function HoldingsPanel() {
   );
 }
 
-function InvestmentPanel(props: { id: string }) {
+export function InvestmentPanel(props: { id: string }) {
   switch (props.id) {
     case "overview":
       return (
@@ -1176,7 +1305,6 @@ function AccountBalancesPanel() {
           )}
         </Each>
       </If>
-      <Text class="text-xs text-muted-foreground">{t("analytics.networth.accountNote")}</Text>
     </View>
   );
 }
@@ -1209,7 +1337,6 @@ function AssetMixPanel() {
           )}
         </Each>
       </If>
-      <Text class="text-xs text-muted-foreground">{t("analytics.networth.mixNote")}</Text>
     </View>
   );
 }
@@ -1312,9 +1439,6 @@ function TrendPanel() {
             );
           }}
         </Each>
-        <Text class="text-xs text-muted-foreground">
-          {t("analytics.trend.note")}
-        </Text>
       </If>
       <If when={report()?.estimatedFx ?? false}>
         <Text testID="analytics-nw-estimated-fx" class="text-xs text-down">
@@ -1377,9 +1501,6 @@ function AttributionPanel() {
             </View>
           )}
         </Each>
-        <Text class="text-xs text-muted-foreground">
-          {t("analytics.attribution.note")}
-        </Text>
       </If>
       <If when={report()?.missingPrices ?? false}>
         <Text testID="analytics-attribution-missing-prices" class="text-xs text-down">
@@ -1400,7 +1521,7 @@ function AttributionPanel() {
   );
 }
 
-function NetWorthPanel(props: { id: string }) {
+export function NetWorthPanel(props: { id: string }) {
   switch (props.id) {
     case "trend":
       return (
@@ -1436,50 +1557,6 @@ function NetWorthPanel(props: { id: string }) {
       return null;
   }
 }
-function ConsumptionPage() {
-  return (
-    <View class="gap-4">
-      <View class="flex-row flex-wrap gap-2">
-        <Each of={CONSUMPTION_PERIODS} key={(item) => item.id}>
-          {(item) => (
-            <Chip
-              label={t(item().label)}
-              selected={period() === item().id}
-              testID={`analytics-period-${item().id}`}
-              onPress={() => period.set(item().id)}
-            />
-          )}
-        </Each>
-      </View>
-      <Each of={layout().consumption} key={(id) => id}>
-        {(id) => <ConsumptionPanel id={id()} />}
-      </Each>
-      <PanelManager page="consumption" />
-    </View>
-  );
-}
-
-function InvestmentPage() {
-  return (
-    <View class="gap-4">
-      <Each of={layout().investment} key={(id) => id}>
-        {(id) => <InvestmentPanel id={id()} />}
-      </Each>
-      <PanelManager page="investment" />
-    </View>
-  );
-}
-
-function NetWorthPage() {
-  return (
-    <View class="gap-4">
-      <Each of={layout().networth} key={(id) => id}>
-        {(id) => <NetWorthPanel id={id()} />}
-      </Each>
-      <PanelManager page="networth" />
-    </View>
-  );
-}
 
 function templateLines(): { id: string; text: string }[] {
   return templateText(reportTemplate())
@@ -1487,7 +1564,7 @@ function templateLines(): { id: string; text: string }[] {
     .map((text, index) => ({ id: String(index), text }));
 }
 
-function AnnualReport() {
+export function AnnualReport() {
   const report = () => annualReport();
   return (
     <View class="gap-4">
@@ -1583,7 +1660,8 @@ function AnnualReport() {
   );
 }
 
-export function Analytics() {
+/** The report effects the analytics screen needs: run once while it is mounted. */
+export function analyticsEffects() {
   effect(() => {
     if (page() !== "networth" && !reportOpen()) return;
     const snapshot = shown();
@@ -1608,55 +1686,4 @@ export function Analytics() {
       annualReport.set(null);
     }
   });
-  return (
-    <Scroll testID="analytics-scroll" class="flex-1">
-      <View class="gap-5 p-5 pt-6">
-        <View class="flex-row items-start justify-between gap-2">
-          <View class="flex-1 gap-1">
-            <Text class="text-2xl font-semibold text-foreground">{t("analytics.title")}</Text>
-            <Text class="text-sm text-muted-foreground">
-              {t("analytics.subtitle")}
-            </Text>
-          </View>
-          <If when={!reportOpen()}>
-            <Button
-              label={t("analytics.openReport")}
-              variant="ghost"
-              testID="analytics-report-open"
-              onPress={() => {
-                reportMessage.set(null);
-                reportOpen.set(true);
-              }}
-            />
-          </If>
-        </View>
-        <If when={reportOpen()}>
-          <AnnualReport />
-        </If>
-        <If when={!reportOpen()}>
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={ANALYTICS_PAGES} key={(item) => item.id}>
-              {(item) => (
-                <Chip
-                  label={t(item().label)}
-                  selected={page() === item().id}
-                  testID={`analytics-page-${item().id}`}
-                  onPress={() => page.set(item().id)}
-                />
-              )}
-            </Each>
-          </View>
-          <If when={page() === "consumption"}>
-            <ConsumptionPage />
-          </If>
-          <If when={page() === "investment"}>
-            <InvestmentPage />
-          </If>
-          <If when={page() === "networth"}>
-            <NetWorthPage />
-          </If>
-        </If>
-      </View>
-    </Scroll>
-  );
 }

@@ -5,14 +5,37 @@
 
 import { UrlScheme, signal } from "nsh";
 import { handleCaptureLink } from "./capture";
-import { openAccountDetail } from "./overview";
 import { focusPlansItem } from "./plans";
 import { prefillRecord } from "./record";
 import type { ReminderTarget } from "./reminders";
 
-export type Tab = "home" | "record" | "activity" | "analytics" | "plans" | "import";
+export type Tab = "home" | "activity" | "analytics" | "plans" | "assets" | "settings";
 
+/** Where the app is: the shell, links, widgets and reminders all move these. */
 export const tab = signal<Tab>("home");
+/** The record form is a panel over the current screen, not a screen. */
+export const recordOpen = signal(false);
+/** The open settings row (`import`, `capture`, `sync`, …), when on settings. */
+export const settingOpen = signal<string | null>(null);
+/** The account whose detail the assets screen shows. */
+export const openedAccount = signal<string | null>(null);
+
+function openRecord(): void {
+  recordOpen.set(true);
+}
+
+export function openSetting(id: string): void {
+  recordOpen.set(false);
+  tab.set("settings");
+  settingOpen.set(id);
+}
+
+/** Opens one account's detail from a widget, notification or deep link. */
+export function openAccountDetail(accountId: string): void {
+  recordOpen.set(false);
+  tab.set("assets");
+  openedAccount.set(accountId);
+}
 
 let started = false;
 
@@ -30,16 +53,16 @@ export function routeUrl(url: string): void {
   const segment = parsed.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
 
   if (host === "capture") {
-    void handleCaptureLink(url, () => tab.set("import"));
+    void handleCaptureLink(url, () => openSetting("capture"));
     return;
   }
   if (host === "screenshot") {
-    tab.set("import");
+    openSetting("capture");
     return;
   }
   if (host === "add") {
     const kind = parsed.searchParams.get("kind");
-    tab.set("record");
+    openRecord();
     prefillRecord({
       kind:
         kind === "income" || kind === "transfer" || kind === "expense"
@@ -52,40 +75,44 @@ export function routeUrl(url: string): void {
     return;
   }
   if (host === "search") {
+    recordOpen.set(false);
     tab.set("activity");
     return;
   }
   if (host === "budget" && segment) {
+    recordOpen.set(false);
     tab.set("plans");
     focusPlansItem("budget", decodeURIComponent(segment));
     return;
   }
   if (host === "goal" && segment) {
+    recordOpen.set(false);
     tab.set("plans");
     focusPlansItem("goal", decodeURIComponent(segment));
     return;
   }
   if (host === "portfolio" && segment) {
-    tab.set("home");
     openAccountDetail(decodeURIComponent(segment));
     return;
   }
   if (host === "card" && segment) {
-    tab.set("home");
     openAccountDetail(decodeURIComponent(segment));
     return;
   }
   if (host === "plan-review") {
+    recordOpen.set(false);
     tab.set("plans");
     focusPlansItem("review", "");
     return;
   }
   if (host === "loan" && segment) {
+    recordOpen.set(false);
     tab.set("plans");
     focusPlansItem("loan", decodeURIComponent(segment));
     return;
   }
   if (host === "plan" && segment) {
+    recordOpen.set(false);
     tab.set("plans");
     focusPlansItem("plan", decodeURIComponent(segment));
   }
@@ -95,35 +122,39 @@ export function routeUrl(url: string): void {
 export function routeTarget(target: ReminderTarget): void {
   switch (target.type) {
     case "record":
-      tab.set("record");
+      openRecord();
       prefillRecord({
         kind: target.kind ?? "expense",
         description: target.description,
       });
       return;
     case "import":
-      tab.set("import");
+      openSetting("import");
       return;
     case "plans":
+      recordOpen.set(false);
       tab.set("plans");
       return;
     case "plan-review":
+      recordOpen.set(false);
       tab.set("plans");
       focusPlansItem("review", "");
       return;
     case "budget":
+      recordOpen.set(false);
       tab.set("plans");
       focusPlansItem("budget", target.id);
       return;
     case "goal":
+      recordOpen.set(false);
       tab.set("plans");
       focusPlansItem("goal", target.id);
       return;
     case "card":
-      tab.set("home");
       openAccountDetail(target.id);
       return;
     case "loan":
+      recordOpen.set(false);
       tab.set("plans");
       focusPlansItem("loan", target.id);
       return;

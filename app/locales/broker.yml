@@ -4,9 +4,6 @@ broker:
   section:
     en: "Overseas brokerage API (read-only)"
     zh: 海外券商 API（只读）
-  detail:
-    en: "Sync trades, dividends, fees and cash read-only through the brokerage's official API. Activity lands in the current book along the same signed path as manual imports; positions and cash are only compared, never written over manual edits. Currently supports Alpaca (Paper and Live)."
-    zh: 用券商官方 API 只读同步交易、股息、费用与现金。流水进入当前账本，和手工导入走同一条签名路径；持仓与现金只做对比，不会覆盖手工修改。目前支持 Alpaca（Paper 与 Live）。
   remember:
     "on":
       en: "Key remembered on this device"

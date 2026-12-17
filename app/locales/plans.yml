@@ -203,9 +203,6 @@ plans:
       inflation:
         en: "Inflation × withdrawal rate"
         zh: "通胀 × 提取率"
-    description:
-      en: "Runs only against retirement goals: stress scenarios, 10,000 Monte Carlo paths, SORR and a 5×5 sensitivity grid. Results are reproducible from the input hash and local nonce and cached on this device only."
-      zh: "只对退休目标运行：压力情景、10,000 条 Monte Carlo、SORR 和 5×5 敏感性矩阵。结果按输入哈希和本地 nonce 可复现，只缓存本机。"
     empty:
       en: "Save a FIRE plan first so Risk Lab can read the portfolio, spending and income streams."
       zh: "先保存一份 FIRE 计划，Risk Lab 才能读取组合、支出和收入流。"
@@ -267,9 +264,6 @@ plans:
       inflation:
         en: "Sensitivity: inflation (rows) × withdrawal rate (columns), 1,000 paths per cell"
         zh: "敏感性：通胀（行）× 提取率（列），每格 1,000 条路径"
-    footer:
-      en: "Fixed seed = input hash + local nonce; rerunning only changes the nonce. Results are cached on this device only and never written to the Loro ledger. This is a hypothetical projection, not investment advice."
-      zh: "固定种子 = 输入哈希 + 本地 nonce；重跑只改 nonce。结果只在本机缓存，不写入 Loro 账本。假设推演，不构成投资建议。"
   fire:
     error:
       streamAmount:
@@ -315,9 +309,6 @@ plans:
     saved:
       en: "FIRE plan saved (%{currency}); all inputs are in today's purchasing power"
       zh: "FIRE 计划已保存（%{currency}），输入均为今天购买力"
-    description:
-      en: "A FIRE plan lives inside a retirement goal and uses only the book's base currency and liquid assets; inputs are in today's purchasing power, and nominal values are converted only to retirement age. This is a hypothetical projection, not investment advice."
-      zh: "FIRE 计划内嵌在退休目标里，只用账本本位币和流动性资产；输入按今天购买力，名义值只换算到退休时。假设推演，不构成投资建议。"
     empty:
       en: "Create a “Retirement” goal and link asset accounts first, then come back to set ages, spending and income streams."
       zh: "先新建一个「退休」目标并关联资产账户，再回来配置年龄、支出和收入流。"
@@ -451,9 +442,6 @@ plans:
     complete:
       en: "Mark complete"
       zh: "标记完成"
-    description:
-      en: "Goals only read the current value of linked accounts, groups and savings plans; they never create transactions or change account ownership. Accounts can be reused across goals, so the total does not equal net worth."
-      zh: "目标只读取关联账户、组合和存钱计划的当前价值，不产生事务，也不改变账户归属。账户可以在多个目标中复用，所以合计不等于净资产。"
     empty:
       en: "No goals yet. Start with an emergency fund, a home, education or retirement."
       zh: "还没有目标，可以从应急金、购房、教育或退休开始。"
@@ -568,9 +556,6 @@ plans:
     feePlaceholder:
       en: "Fee"
       zh: "手续费"
-    hint:
-      en: "A merchant installment creates the credit card purchase right away; a statement installment creates only the repayments and never double-counts the principal. Due periods are caught up automatically after creation."
-      zh: "商户分期会立即生成信用卡消费；账单分期只生成每期还款，不会重复计本金。创建后自动补记已到期的期次。"
     kind:
       bill:
         en: "Statement installment"
@@ -633,9 +618,6 @@ plans:
       settleDate:
         en: "The settlement date must use YYYY-MM-DD"
         zh: "结清日期格式应为 YYYY-MM-DD"
-    hint:
-      en: "Each period moves principal from the repayment account to the loan account and records interest as an expense. Rate revisions affect future periods only; early settlement repays the remaining principal."
-      zh: "每期把本金从还款账户转到贷款账户，并把利息记成支出。利率修订只影响未来期；提前结清会还清剩余本金。"
     label:
       account:
         en: "Loan account"
@@ -713,9 +695,6 @@ plans:
     goalIdPlaceholder:
       en: "Linked goal ID (optional)"
       zh: "关联目标 ID（可空）"
-    hint:
-      en: "A savings plan moves money from an everyday account into a savings account without changing net worth; progress always comes from the savings account balance."
-      zh: "存钱计划把资金从日常账户转入储蓄账户，净资产不变；进度始终来自储蓄账户余额。"
     label:
       account:
         en: "Savings account"
@@ -917,9 +896,6 @@ plans:
       targetPositive:
         en: "The target amount must be greater than 0"
         zh: "目标金额应大于 0"
-    hint:
-      en: "Budgets are derived from category entries by occurrence date; refunds reduce the current period. Rollover carries unused amounts into the next period for the same target."
-      zh: "预算按发生日从分类分录派生；退款会冲减当期。结转把上期未用额度带到同目标的下期。"
     namePlaceholder:
       en: "Name, e.g. December budget"
       zh: "名称，如十二月预算"

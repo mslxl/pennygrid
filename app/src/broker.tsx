@@ -777,7 +777,6 @@ export function BrokerSyncCard() {
   return (
     <Card class="gap-3" testID="broker-card">
       <SectionLabel>{t("broker.section")}</SectionLabel>
-      <Text class="text-xs text-muted-foreground">{t("broker.detail")}</Text>
       <View class="flex-row flex-wrap gap-2">
         <Chip
           label="Paper"

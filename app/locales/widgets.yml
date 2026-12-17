@@ -112,9 +112,6 @@ widgets:
     title:
       en: Widgets, reminders and shortcuts
       zh: 组件、提醒与快捷方式
-    detail:
-      en: Ten read-only widgets, five local-only reminder types and shortcuts on both platforms. Widgets read only the app's encrypted snapshot; they never open Loro, reach the network or write to the ledger.
-      zh: 10 个只读组件、五类纯本地提醒和双端快捷入口。组件只读主 App 加密后的快照，不打开 Loro、不联网、不写账本。
     collapse:
       en: Collapse
       zh: 收起
@@ -131,9 +128,6 @@ widgets:
     disabled:
       en: "Off"
       zh: 已关闭
-    detail:
-      en: All reminders are local and based on the last data synced to this device. The nsh runtime can't schedule system alarms, so the app checks and shows due reminders when it opens or returns to the foreground.
-      zh: 全部为本地通知；基于最后一次同步到本机的数据。nsh 运行时不能预约系统闹钟，所以 App 打开或回到前台时检查并显示到期提醒。
     permission:
       granted:
         en: System notifications are allowed
@@ -176,9 +170,6 @@ widgets:
       until:
         en: to
         zh: 到
-      detail:
-        en: Reminders inside do-not-disturb wait until it ends. Defaults to 22:00–08:00, per device, not synced. Notifications hide amounts by default.
-        zh: 落在免打扰内的提醒顺延到结束时间；默认 22:00–08:00，按设备设置，不同步。通知默认不带金额。
     action:
       check:
         en: Check now
@@ -221,9 +212,6 @@ widgets:
       heading:
         en: "Notification action · %{title}"
         zh: "通知动作 · %{title}"
-      detail:
-        en: Actions that write to the ledger open a confirmation page; nothing is written straight from the notification.
-        zh: 写入账本的动作会打开确认页，不会从通知直接写入。
       open:
         en: Open confirmation
         zh: 打开确认页
@@ -240,9 +228,6 @@ widgets:
     title:
       en: Shortcuts
       zh: 快捷入口
-    detail:
-      en: On Android, long-pressing the icon shows static shortcuts for Record, Screenshot and Search; the quick-settings tile and image share target use the same links. iOS uses App Intents / Shortcuts. Every entry opens a confirmation page; none captures the screen or posts silently.
-      zh: Android 长按图标有「记一笔 / 截图记账 / 搜索」静态快捷方式，快捷设置磁贴与图片分享目标也走同一组链接；iOS 用 App Intents / 快捷指令。所有入口都只打开确认页，不会静默抓屏或入账。
     add:
       en: Record
       zh: 记一笔
@@ -268,9 +253,6 @@ widgets:
     status:
       en: "%{book} · %{time} · %{bytes} bytes encrypted"
       zh: "%{book} · %{time} · %{bytes} 字节密文"
-    detail:
-      en: There is one snapshot per book, encrypted with AES-256-GCM and written to on-device Storage. The key stays on this device; previews only decrypt the snapshot and never read the ledger or network. nsh 0.7.2 has no Keychain/Keystore API, so the key sits beside on-device data; ticket 59 will move it into the system keystore.
-      zh: 快照按账本一份，用 AES-256-GCM 加密后写入本机 Storage。密钥只在本机；预览只解密快照，不读取账本或网络。nsh 0.7.2 没有 Keychain/Keystore 接口，密钥与本机数据同目录，ticket 59 会把它移入系统密钥库。
   section:
     add:
       en: Add

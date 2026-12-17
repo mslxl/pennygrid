@@ -4,12 +4,14 @@
 // account-only pair, and a refund or reimbursement into an account credit plus
 // a debit of the original expense's category (never income).
 
-import { Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
+import type { Transaction } from "wealth-native";
 import {
   apply,
   canWrite,
+  decimalText,
   money,
   nextCommandId,
   parseMinor,
@@ -17,7 +19,9 @@ import {
   today,
   validDate,
 } from "./state";
-import { Button, Card } from "./ui";
+import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
+import { recordOpen } from "./links";
+import { Button, Card, layout } from "./ui";
 
 type EntryKind = "expense" | "income" | "transfer" | "refund" | "reimbursement";
 
@@ -42,6 +46,22 @@ function pickKind(next: EntryKind) {
   toCurrency.set("");
   toAmount.set("");
   saved.set(false);
+}
+
+/** Starts a refund or reimbursement of one expense: the account, currency
+ * and the amount still open come from the expense. Only an expense's detail
+ * calls this, so a recovery is always linked to what it recovers. */
+export function startRecovery(next: "refund" | "reimbursement", expense: Transaction): void {
+  pickKind(next);
+  recoversId.set(expense.id);
+  accountId.set(expense.accountId);
+  currency.set(expense.currency);
+  amount.set(
+    decimalText(expense.amountMinor - expense.refundedMinor - expense.reimbursedMinor, expense.scale),
+  );
+  description.set("");
+  formError.set(null);
+  recordOpen.set(true);
 }
 
 /** Opens the form from a shortcut or deep link, optionally with fields filled
@@ -77,6 +97,8 @@ function KindButton(props: { value: EntryKind; label: string }) {
   );
 }
 
+const kindOf = (accountId: string) => shown().accounts.find((account) => account.id === accountId)?.kind ?? "other";
+
 function AccountChip(props: {
   account: { id: string; name: string };
   selected: boolean;
@@ -90,12 +112,13 @@ function AccountChip(props: {
       testID={props.testID}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class="rounded-full border px-3 py-1.5 active:opacity-70"
+      class="flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 active:opacity-70"
       classList={{
         "border-primary bg-muted": props.selected,
         "border-input": !props.selected,
       }}
     >
+      <Icon size="sm" name={accountIcon(kindOf(props.account.id))} color={accountColor(kindOf(props.account.id))} />
       <Text class="text-sm text-foreground">{props.account.name}</Text>
     </View>
   );
@@ -129,23 +152,14 @@ export function Record() {
         (rate.fromCurrency === code && rate.toCurrency === shown().baseCurrency) ||
         (rate.fromCurrency === shown().baseCurrency && rate.toCurrency === code),
     );
-  const linkableExpenses = () =>
-    shown()
-      .transactions.filter(
-        (transaction) =>
-          transaction.primitive === "expense" &&
-          transaction.reversedBy === "" &&
-          transaction.amountMinor - transaction.refundedMinor - transaction.reimbursedMinor > 0,
-      )
-      .slice(0, 8);
-  const recovers = () => linkableExpenses().find((transaction) => transaction.id === recoversId());
+  const recovers = () => shown().transactions.find((transaction) => transaction.id === recoversId());
   const canSave = () => {
     if (!account()) return false;
     if (isTransfer()) {
       const to = targetAccount();
       return to !== undefined && to.id !== account()?.id;
     }
-    if (isRecovery()) return true;
+    if (isRecovery()) return recovers() !== undefined;
     return category() !== undefined;
   };
 
@@ -267,6 +281,7 @@ export function Record() {
       );
       if (ok) {
         finish();
+        kind.set("expense");
       } else {
         formError.set(t("record.error.saveRecoveryFailed"));
       }
@@ -312,26 +327,39 @@ export function Record() {
     );
   };
 
-  const summary = () => {
-    if (isTransfer()) return t("record.summary.transfer");
-    if (isRecovery()) return t("record.summary.recovery");
-    return t("record.summary.standard");
-  };
 
   return (
     <Scroll testID="record-scroll" class="flex-1">
-      <View class="gap-5 p-5 pt-6">
-        <View class="gap-1">
-          <Text class="text-2xl font-semibold text-foreground">{t("record.heading")}</Text>
-          <Text class="text-sm text-muted-foreground">{summary()}</Text>
-        </View>
+      <View class="gap-5 p-4" classList={{ "pb-28": layout() === "compact" }}>
 
-        <View class="flex-row flex-wrap gap-2">
+        <If when={isRecovery() ? recovers() : undefined}>
+          {(original) => (
+            <View testID="recovery-target" class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card p-3">
+              <View class="flex-1 gap-0.5">
+                <Text class="text-sm font-medium text-foreground">
+                  {t(kind() === "refund" ? "record.recovery.refundOf" : "record.recovery.reimbursementOf", {
+                    description: original().description,
+                  })}
+                </Text>
+                <Text class="text-xs text-muted-foreground">
+                  {t("record.recovery.remaining", {
+                    amount: money(
+                      original().amountMinor - original().refundedMinor - original().reimbursedMinor,
+                      original().scale,
+                      original().currency,
+                    ),
+                    date: original().occurredOn,
+                  })}
+                </Text>
+              </View>
+              <Button label={t("record.recovery.cancel")} variant="quiet" testID="recovery-cancel" onPress={() => pickKind("expense")} />
+            </View>
+          )}
+        </If>
+        <View class="flex-row flex-wrap gap-2" style={{ display: isRecovery() ? "none" : "flex" }}>
           <KindButton value="expense" label={t("record.kind.expense")} />
           <KindButton value="income" label={t("record.kind.income")} />
           <KindButton value="transfer" label={t("record.kind.transfer")} />
-          <KindButton value="refund" label={t("record.kind.refund")} />
-          <KindButton value="reimbursement" label={t("record.kind.reimbursement")} />
         </View>
 
         <Card class="gap-4">
@@ -441,9 +469,6 @@ export function Record() {
                   </Each>
                 </View>
                 <If when={transferCurrency() !== entryCurrency()}>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("record.hint.fx")}
-                  </Text>
                 </If>
               </View>
             </View>
@@ -482,14 +507,16 @@ export function Record() {
                     <View
                       role="button"
                       testID={`record-category-${item().id}`}
+                      accessibilityLabel={item().name}
                       onPress={() => categoryId.set(item().id)}
-                      class="rounded-full border px-3 py-1.5 active:opacity-70"
-                      classList={{
-                        "border-primary bg-muted": category()?.id === item().id,
-                        "border-input": category()?.id !== item().id,
-                      }}
+                      class="w-16 items-center gap-1 rounded-(--radius) py-2 active:opacity-70"
+                      classList={{ "bg-muted": category()?.id === item().id }}
                     >
-                      <Text class="text-sm text-foreground">{item().name}</Text>
+                      <IconBadge
+                        name={categoryIcon(item().id, item().name)}
+                        color={category()?.id === item().id ? token("primary") : categoryColor(categoryIcon(item().id, item().name))}
+                      />
+                      <Text class="text-xs text-foreground">{item().name}</Text>
                     </View>
                   )}
                 </Each>
@@ -497,58 +524,6 @@ export function Record() {
             </View>
           </If>
 
-          <If when={isRecovery()}>
-            <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.linkExpense")}</Text>
-              <View class="flex-row flex-wrap gap-2">
-                <View
-                  role="button"
-                  testID="recovers-none"
-                  onPress={() => recoversId.set("")}
-                  class="rounded-full border px-3 py-1.5 active:opacity-70"
-                  classList={{
-                    "border-primary bg-muted": recovers() === undefined,
-                    "border-input": recovers() !== undefined,
-                  }}
-                >
-                  <Text class="text-sm text-foreground">{t("record.field.noLink")}</Text>
-                </View>
-                <Each of={linkableExpenses()} key={(transaction) => transaction.id}>
-                  {(transaction) => (
-                    <View
-                      role="button"
-                      testID={`recovers-${transaction().id}`}
-                      accessibilityLabel={t("record.field.linkExpenseLabel", {
-                        description: transaction().description,
-                      })}
-                      onPress={() => recoversId.set(transaction().id)}
-                      class="rounded-full border px-3 py-1.5 active:opacity-70"
-                      classList={{
-                        "border-primary bg-muted": recovers()?.id === transaction().id,
-                        "border-input": recovers()?.id !== transaction().id,
-                      }}
-                    >
-                      <Text class="text-sm text-foreground">
-                        {t("record.field.expenseRemaining", {
-                          description: transaction().description,
-                          amount: money(
-                            transaction().amountMinor -
-                              transaction().refundedMinor -
-                              transaction().reimbursedMinor,
-                            transaction().scale,
-                            transaction().currency,
-                          ),
-                        })}
-                      </Text>
-                    </View>
-                  )}
-                </Each>
-              </View>
-              <Text class="text-xs text-muted-foreground">
-                {t(recovers() ? "record.hint.linked" : "record.hint.unlinked")}
-              </Text>
-            </View>
-          </If>
 
           <View class="flex-col gap-3 sm:flex-row">
             <View class="flex-1 gap-1.5">

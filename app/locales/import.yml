@@ -1,12 +1,6 @@
 _version: 2
 
 import:
-  title:
-    en: Import and auto-booking
-    zh: 导入与自动记账
-  intro:
-    en: Import Qianji JSON/CSV/XLSX and A-share, Hong Kong or US broker CSV files. Preview accounts and row status first, and save column mappings for reuse. Commits are written in signed chunks, so re-importing never duplicates entries. Overseas brokers can also sync read-only through their official APIs. Android screen-reader captures wait for confirmation and are never written automatically.
-    zh: 支持钱迹 JSON/CSV/XLSX，以及 A 股、港股、美股券商 CSV；先预览账户与逐行状态，列映射可保存复用；提交按签名分块写入，重复导入不会产生重复流水。海外券商还可以用官方 API 只读同步。Android 读屏记录先进入待确认，不会自动写入。
   status:
     ready:
       en: Ready
@@ -277,9 +271,6 @@ import:
     section:
       en: Ending reconciliation
       zh: 期末对账
-    detail:
-      en: Enter the account's ending balance from the source bill; the opening balance is derived as source ending minus source flow. Broker statements can take a cash ending balance for each currency.
-      zh: 填入源账单的账户期末余额；期初由「源期末 − 源流水」倒推。券商账单可分别填写每个币种的现金期末余额。
     current:
       en: "Current %{amount}"
       zh: "当前 %{amount}"

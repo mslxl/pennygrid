@@ -79,9 +79,6 @@ activity:
     reversed:
       en: Reversed
       zh: 已冲正
-    reverseHint:
-      en: Reversing creates an opposite transaction; the original stays in the ledger.
-      zh: 冲正会生成一笔反向事务，原交易保留在流水中。
     recoveriesHint:
       en: This expense has refunds or reimbursements. Reverse those first, then the original.
       zh: 已有关联退款/报销；先冲正这些事务，才能冲正原支出。
@@ -140,6 +137,12 @@ activity:
       en: Reversal failed
       zh: 冲正失败
   action:
+    refund:
+      en: Refund
+      zh: 退款
+    reimburse:
+      en: Reimburse
+      zh: 报销
     save:
       en: Save changes
       zh: 保存修改
@@ -153,6 +156,9 @@ activity:
       en: "Load more (%{count} left)"
       zh: "加载更多（还有 %{count} 笔）"
   batch:
+    edit:
+      en: Edit…
+      zh: 批量修改…
     noSelectionEdit:
       en: Select transactions to edit first
       zh: 先选择要修改的流水
@@ -174,9 +180,6 @@ activity:
     selected:
       en: "%{count} selected"
       zh: "已选 %{count} 笔"
-    hint:
-      en: Tap “Batch select” to pick several transactions
-      zh: 点「批量选择」后勾选多笔流水
     exitSelect:
       en: Exit selection
       zh: 退出选择
@@ -214,15 +217,6 @@ activity:
     queryPlaceholder:
       en: Search note, account, category, date or amount
       zh: 搜索备注、账户、分类、日期或金额
-    activeCount:
-      en: "%{count} filters active"
-      zh: 已启用 %{count} 个筛选条件
-    hint:
-      en: Filter by type, account, category, date or amount
-      zh: 按类型、账户、分类、日期或金额筛选
-    collapse:
-      en: Hide filters
-      zh: 收起筛选
     showCount:
       en: "Filters (%{count})"
       zh: 筛选（%{count}）
@@ -270,3 +264,17 @@ activity:
     filtered:
       en: No transactions match these filters.
       zh: 没有符合筛选条件的流水。
+  day:
+    expense:
+      en: "Out %{amount}"
+      zh: "支 %{amount}"
+    income:
+      en: "In %{amount}"
+      zh: "收 %{amount}"
+  sheet:
+    detail:
+      en: Transaction
+      zh: 流水详情
+    filters:
+      en: Filters
+      zh: 筛选

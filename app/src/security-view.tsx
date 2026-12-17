@@ -306,7 +306,6 @@ export function SecurityCard() {
       <View class="gap-1">
         <SectionLabel>{t("security.card.section")}</SectionLabel>
         <Text class="text-base font-semibold text-foreground">{t("security.card.title")}</Text>
-        <Text class="text-xs text-muted-foreground">{t("security.card.detail")}</Text>
       </View>
 
       <If when={lockEnabled()} else={<EnableLock />}>
@@ -319,7 +318,6 @@ export function SecurityCard() {
         </Text>
       </If>
 
-      <Text class="text-xs text-muted-foreground">{t("security.card.footer")}</Text>
     </Card>
   );
 }

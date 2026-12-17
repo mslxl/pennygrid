@@ -1,29 +1,6 @@
 _version: 2
 
 app:
-  tab:
-    home:
-      en: Home
-      zh: 首页
-    record:
-      en: Record
-      zh: 记一笔
-    activity:
-      en: Activity
-      zh: 流水
-    analytics:
-      en: Analytics
-      zh: 分析
-    plans:
-      en: Plans
-      zh: 计划
-    import:
-      en: Import
-      zh: 导入
-  sidebar:
-    subtitle:
-      en: Local-first ledger
-      zh: Local-first ledger
   loading:
     title:
       en: Opening your books…
@@ -38,3 +15,108 @@ app:
     retry:
       en: Retry
       zh: 重试
+  sheet:
+    close:
+      en: Close
+      zh: 关闭
+  more:
+    en: More
+    zh: 更多
+  nav:
+    home:
+      en: Overview
+      zh: 概览
+    activity:
+      en: Ledger
+      zh: 流水
+    analytics:
+      en: Analytics
+      zh: 分析
+    plans:
+      en: Planning
+      zh: 规划
+    assets:
+      en: Assets
+      zh: 资产
+    settings:
+      en: Settings
+      zh: 设置
+    record:
+      en: Record
+      zh: 记一笔
+    more:
+      en: More
+      zh: 更多
+  settings:
+    groupBooks:
+      en: Books
+      zh: 账本
+    groupTools:
+      en: Bookkeeping tools
+      zh: 记账工具
+    groupSync:
+      en: Sync and members
+      zh: 同步与成员
+    groupData:
+      en: Data and security
+      zh: 数据与安全
+    groupPrefs:
+      en: Preferences
+      zh: 偏好
+    books:
+      en: Books
+      zh: 账本
+    cross:
+      en: Cross-book transfer
+      zh: 跨账本转账
+    capture:
+      en: Auto-capture inbox
+      zh: 自动记账收件箱
+    import:
+      en: Import bills
+      zh: 导入账单
+    broker:
+      en: Broker sync
+      zh: 券商同步
+    sync:
+      en: Device sync
+      zh: 设备同步
+    relay:
+      en: Relay
+      zh: 中继
+    members:
+      en: Members and permissions
+      zh: 成员与权限
+    identity:
+      en: Identity and recovery code
+      zh: 身份与恢复码
+    security:
+      en: Lock and encryption
+      zh: 锁屏与加密
+    backup:
+      en: Backup and deletion
+      zh: 备份与删除
+    health:
+      en: Data health
+      zh: 数据健康
+    audit:
+      en: Audit log
+      zh: 审计日志
+    language:
+      en: Language
+      zh: 语言
+    widgets:
+      en: Widgets and reminders
+      zh: 小组件与提醒
+    periods:
+      en: Analysis periods
+      zh: 分析时期
+    appearance:
+      en: Appearance
+      zh: 外观
+    bookCount:
+      en: "%{count} books"
+      zh: "%{count} 个账本"
+  back:
+    en: "‹ Back"
+    zh: "‹ 返回"

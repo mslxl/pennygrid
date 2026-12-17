@@ -36,7 +36,9 @@
     },
     "openUrl": true,
     "share": true,
-    "notifications": true
+    "notifications": true,
+    "windows": true,
+    "application": true
   },
   "ios": {
     "infoPlist": {

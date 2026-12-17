@@ -1,0 +1,205 @@
+_version: 2
+
+pages:
+  accounts:
+    ungrouped:
+      en: "Ungrouped"
+      zh: "未分组"
+    archived:
+      en: "Archived"
+      zh: "已归档"
+    hidden:
+      en: "Hidden"
+      zh: "已隐藏"
+    title:
+      en: "Accounts"
+      zh: "账户"
+  budget:
+    over:
+      en: "Over by %{amount} · %{period}"
+      zh: "超支 %{amount} · %{period}"
+    left:
+      en: "%{amount} left · %{percent}% · %{period}"
+      zh: "剩余 %{amount} · %{percent}% · %{period}"
+    count:
+      en: "%{count} total"
+      zh: "共 %{count} 个"
+    title:
+      en: "Budgets"
+      zh: "预算"
+    all:
+      en: "All budgets ›"
+      zh: "全部预算 ›"
+    usage:
+      en: "Budget usage"
+      zh: "预算执行"
+    empty:
+      en: "No budgets yet"
+      zh: "还没有预算"
+    new:
+      en: "New budget"
+      zh: "新建预算"
+  home:
+    rangeAll:
+      en: "All"
+      zh: "全部"
+    trendEmpty:
+      en: "Not enough data for a trend yet"
+      zh: "数据还不够画走势"
+    missingFx:
+      en: "Missing FX rate"
+      zh: "缺汇率"
+    missingPrices:
+      en: "Missing prices"
+      zh: "缺价格"
+    hidden:
+      en: "Includes hidden accounts"
+      zh: "含隐藏账户"
+    month:
+      en: "This month  out %{expense}  |  in %{income}"
+      zh: "本月  支出 %{expense}  |  收入 %{income}"
+    switchBook:
+      en: "Switch to %{name}"
+      zh: "切换到 %{name}"
+    syncNow:
+      en: "Sync now"
+      zh: "立即同步"
+  netWorth:
+    en: "Net worth"
+    zh: "净资产"
+  recent:
+    en: "Recent"
+    zh: "最近流水"
+  categories:
+    allTime:
+      en: "All time"
+      zh: "全部时间"
+    title:
+      en: "Category totals"
+      zh: "分类合计"
+    empty:
+      en: "No categorised entries yet"
+      zh: "还没有分类流水"
+  analytics:
+    consumption:
+      en: "Spending"
+      zh: "支出"
+    investment:
+      en: "Investing"
+      zh: "投资"
+    editPanels:
+      en: "Edit panels"
+      zh: "编辑面板"
+    back:
+      en: "‹ Analytics"
+      zh: "‹ 分析"
+    report:
+      en: "Annual report"
+      zh: "年度报告"
+  plans:
+    kind:
+      plan:
+        en: "Recurring"
+        zh: "周期记账"
+      installment:
+        en: "Installment"
+        zh: "分期"
+      loan:
+        en: "Loan"
+        zh: "贷款"
+      saving:
+        en: "Saving plan"
+        zh: "存钱计划"
+      budget:
+        en: "Budget"
+        zh: "预算"
+      goal:
+        en: "Goal"
+        zh: "目标"
+    fire:
+      en: "FIRE and Risk Lab"
+      zh: "FIRE 与风险实验室"
+    new:
+      en: "New"
+      zh: "新建"
+    newKind:
+      en: "New %{kind}"
+      zh: "新建%{kind}"
+    plans:
+      en: "Plans"
+      zh: "计划"
+    goals:
+      en: "Goals"
+      zh: "目标"
+    empty:
+      en: "No plans yet"
+      zh: "还没有计划"
+    newPlan:
+      en: "New plan"
+      zh: "新建计划"
+    fireOpen:
+      en: "FIRE and Risk Lab ›"
+      zh: "FIRE 与风险实验室 ›"
+  assets:
+    new:
+      en: "New account"
+      zh: "新建账户"
+    opening:
+      en: "Opening balances"
+      zh: "期初余额"
+    fx:
+      en: "FX rates"
+      zh: "汇率"
+    cross:
+      en: "Cross-book transfer"
+      zh: "跨账本转账"
+    totals:
+      en: "Assets %{assets}  ·  Liabilities %{liabilities}"
+      zh: "资产 %{assets}  ·  负债 %{liabilities}"
+  account:
+    records:
+      trade:
+        en: Buy / sell
+        zh: 买卖
+      action:
+        en: Corporate action
+        zh: 拆股送配
+      option:
+        en: Option
+        zh: 期权
+      bond:
+        en: Bond
+        zh: 债券
+      income:
+        en: Dividend / interest
+        zh: 股息利息
+      price:
+        en: Price
+        zh: 价格
+      instrument:
+        en: New security
+        zh: 新证券
+    overview:
+      en: "Overview"
+      zh: "概览"
+    activity:
+      en: "Ledger"
+      zh: "流水"
+    holdings:
+      en: "Holdings"
+      zh: "持仓"
+    bills:
+      en: "Bills"
+      zh: "账单"
+    settings:
+      en: "Settings"
+      zh: "设置"
+    recordTitle:
+      en: "Record an investment action"
+      zh: "记录投资操作"
+    back:
+      en: "‹ Assets"
+      zh: "‹ 资产"
+    record:
+      en: "Record"
+      zh: "记录"

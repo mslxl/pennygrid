@@ -509,7 +509,6 @@ function CloudFallbackCard(props: { item: () => PendingCapture }) {
           when={cloudFallback()}
         else={
           <View class="gap-1">
-            <Text class="text-xs text-muted-foreground">{t("capture.cloud.offHint")}</Text>
             <Button
               label={t("capture.cloud.enable")}
               variant="ghost"

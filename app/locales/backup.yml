@@ -4,9 +4,6 @@ backup:
   title:
     en: "Backup and data lifecycle"
     zh: "备份与数据生命周期"
-  detail:
-    en: "An encrypted .wealth file holds the Profile, Book, ACL and the key material needed to open them. The passphrase must be at least 8 characters; the recovery code also opens it. The package contains no plaintext recovery code, relay token or other books."
-    zh: "加密 .wealth 包含 Profile、Book、ACL 和必要密钥材料；口令至少 8 位，恢复码也能打开。包内没有恢复码原文、relay 令牌或其他账本的明文。"
   noMessage:
     en: "No backup exported or restored yet"
     zh: "尚未导出或恢复备份"

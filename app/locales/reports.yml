@@ -15,15 +15,29 @@ reports:
     all:
       en: All time
       zh: 全部
-    month:
-      en: This month
-      zh: 本月
-    quarter:
-      en: Last 3 months
-      zh: 近三月
-    year:
-      en: This year
-      zh: 今年
+    this:
+      week:
+        en: This week
+        zh: 本周
+      month:
+        en: This month
+        zh: 本月
+      quarter:
+        en: This quarter
+        zh: 本季度
+      year:
+        en: This year
+        zh: 今年
+    last:
+      day:
+        en: "Last %{count} days"
+        zh: "近 %{count} 天"
+      week:
+        en: "Last %{count} weeks"
+        zh: "近 %{count} 周"
+      month:
+        en: "Last %{count} months"
+        zh: "近 %{count} 个月"
   panel:
     consumption:
       summary:

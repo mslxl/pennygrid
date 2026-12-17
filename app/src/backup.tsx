@@ -176,9 +176,6 @@ export function BackupCard() {
       <Card class="gap-3">
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("backup.title")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("backup.detail")}
-          </Text>
           <Text testID="backup-message" class="text-sm text-foreground">
             {message() ?? t("backup.noMessage")}
           </Text>

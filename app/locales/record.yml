@@ -102,9 +102,6 @@ record:
     repayment:
       en: "This is a repayment: assets decrease, liabilities decrease, and it does not count as an expense."
       zh: 这是一笔还款：资产减少、负债减少，不计入支出。
-    fx:
-      en: Exchange gain or loss follows the home screen's rates; without a rate it is not recorded at 1:1.
-      zh: 按首页的汇率记汇兑损益；没有汇率时不会按 1:1 记账。
     linked:
       en: This refund or reimbursement reduces the original expense's category total.
       zh: 这笔退款/报销会冲减原支出的分类合计。
@@ -180,3 +177,16 @@ record:
     saveEntryFailed:
       en: Save failed; check the account, category and amount
       zh: 保存失败，请检查账户、分类与金额
+  recovery:
+    refundOf:
+      en: "Refund of %{description}"
+      zh: "退款 · %{description}"
+    reimbursementOf:
+      en: "Reimbursement of %{description}"
+      zh: "报销 · %{description}"
+    remaining:
+      en: "%{amount} still open · %{date}"
+      zh: "剩余 %{amount} · %{date}"
+    cancel:
+      en: Cancel
+      zh: 取消

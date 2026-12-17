@@ -59,9 +59,6 @@ export function WidgetsCard() {
       <View class="flex-row items-start justify-between gap-2">
         <View class="flex-1 gap-1">
           <SectionLabel>{t("widgets.card.title")}</SectionLabel>
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.card.detail")}
-          </Text>
         </View>
         <Button
           label={widgetsOpen() ? t("widgets.card.collapse") : t("widgets.card.open")}
@@ -141,9 +138,6 @@ function ReminderSettingsCard() {
           onPress={() => (settings().enabled ? disableReminders() : void enableReminders())}
         />
       </View>
-      <Text class="text-xs text-muted-foreground">
-        {t("widgets.reminder.detail")}
-      </Text>
       <Text testID="reminder-status" class="text-xs text-muted-foreground">
         {statusText()}
       </Text>
@@ -217,9 +211,6 @@ function ReminderSettingsCard() {
           class="w-16 rounded-(--radius) border border-input bg-background px-2 py-1 text-xs text-foreground"
         />
       </View>
-      <Text class="text-xs text-muted-foreground">
-        {t("widgets.reminder.quiet.detail")}
-      </Text>
       <View class="flex-row flex-wrap gap-2">
         <Button label={t("widgets.reminder.action.check")} variant="ghost" testID="reminder-check" onPress={() => void evaluateReminders()} />
         <Button label={t("widgets.reminder.action.test")} variant="ghost" testID="reminder-test" onPress={() => void sendTestNotification()} />
@@ -285,9 +276,6 @@ export function ReminderActionSheet() {
           {t("widgets.reminder.sheet.heading", { title: reminder()?.title ?? "" })}
         </Text>
         <Text class="text-xs text-muted-foreground">{reminder()?.body ?? ""}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("widgets.reminder.sheet.detail")}
-        </Text>
         <View class="flex-row flex-wrap gap-2">
           <Button label={t("widgets.reminder.sheet.open")} testID="reminder-action-open" onPress={openReminderAction} />
           <If when={reminder()?.localAction === "daily-skip"}>
@@ -324,9 +312,6 @@ function ShortcutCard() {
   return (
     <View testID="shortcut-card" class="gap-2 rounded-(--radius) border border-border bg-muted/20 p-3">
       <Text class="text-sm font-semibold text-foreground">{t("widgets.shortcut.title")}</Text>
-      <Text class="text-xs text-muted-foreground">
-        {t("widgets.shortcut.detail")}
-      </Text>
       <View class="flex-row flex-wrap gap-2">
         <Button label={t("widgets.shortcut.add")} variant="ghost" testID="link-add" onPress={() => routeUrl("wealth://add")} />
         <Button label={t("widgets.shortcut.screenshot")} variant="ghost" testID="link-screenshot" onPress={() => routeUrl("wealth://screenshot")} />
@@ -363,9 +348,6 @@ function SnapshotCard() {
       </View>
       <Text testID="snapshot-status" class="text-xs text-muted-foreground">
         {statusText()}
-      </Text>
-      <Text class="text-xs text-muted-foreground">
-        {t("widgets.snapshot.detail")}
       </Text>
     </View>
   );

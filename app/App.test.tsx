@@ -6,57 +6,224 @@
 import { expect, open, test } from "nsh/test";
 import type { StubRequest, StubResponse } from "nsh/test";
 
+/** Storage of an app whose first-run guide is already finished. */
+const ONBOARDED = { "wealth.onboarding": "done" };
+
+type AppHandle = Awaited<ReturnType<typeof open>>;
+
+// ---------------------------------------------------------------- navigation
+// The shell keeps account actions in 资产 (forms in a side sheet, rare ones
+// behind ⋮), settings as rows of 设置, and the record form as a panel.
+
+/** Presses a sidebar item, `tab-<id>`. The desktop sidebar drops its testIDs
+ * (shell.tsx `SideItem`), so fall back to its accessibility label. */
+const TAB_LABELS: Record<string, string> = {
+  home: "概览",
+  activity: "流水",
+  analytics: "分析",
+  plans: "规划",
+  assets: "资产",
+  settings: "设置",
+  record: "记一笔",
+  more: "更多",
+};
+async function tab(app: AppHandle, id: keyof typeof TAB_LABELS) {
+  await app.press(app.shows(`id:tab-${id}`) ? `id:tab-${id}` : `label:${TAB_LABELS[id]}`);
+}
+
+/** The 资产 account list, leaving any open account detail. */
+async function assetsList(app: AppHandle) {
+  await tab(app, "assets");
+  if (app.shows("id:account-back")) await app.press("id:account-back");
+}
+
+/** Opens a sheet from the 资产 ⋮ menu: `opening`, `fx` or `cross`. */
+async function assetsMenu(app: AppHandle, item: "opening" | "fx" | "cross") {
+  await assetsList(app);
+  await app.press("id:assets-more");
+  await app.press(`id:menu-${item}`);
+}
+
+/** Posts an opening balance from 资产 › ⋮ › 期初余额, then closes the sheet. */
+async function postOpening(app: AppHandle, amount: string, options: { date?: string } = {}) {
+  await assetsMenu(app, "opening");
+  await app.type("id:opening-amount", amount);
+  if (options.date) {
+    await app.clear("id:opening-date");
+    await app.type("id:opening-date", options.date);
+  }
+  await app.press("id:post-opening");
+  await closeSheet(app);
+}
+
+/** Creates an account from 资产 › 新建账户, then closes the sheet. */
+async function createAccount(app: AppHandle, name: string, kind: string) {
+  await assetsList(app);
+  await app.press("id:assets-new-account");
+  await app.type("id:account-name", name);
+  await app.press(`id:account-kind-${kind}`);
+  await app.press("id:create-account");
+  await app.waitFor("id:account-created");
+  await closeSheet(app);
+}
+
+/** Opens an account's detail in 资产, on one of its segments when given. */
+async function openAccount(
+  app: AppHandle,
+  name: string,
+  segment?: "overview" | "activity" | "holdings" | "bills" | "settings",
+) {
+  await assetsList(app);
+  if (app.shows("id:sheet-close")) await closeSheet(app);
+  await app.press(`text:${name} >> nth=0`);
+  await app.waitFor("id:account-back");
+  if (segment) await app.press(`id:seg-${segment}`);
+}
+
+/** Opens an investment account's record sheet (trades, instruments, prices…). */
+async function openInvestment(app: AppHandle, name: string) {
+  await openAccount(app, name);
+  await app.press("id:account-record");
+  await app.press("id:record-trade");
+  await app.waitFor("id:trade-save");
+}
+
+/** Opens one row of 设置. */
+async function goSetting(app: AppHandle, id: string) {
+  await tab(app, "settings");
+  await app.press(`id:setting-${id}`);
+}
+
+/** Closes the record panel and waits for it to slide out. */
+async function closeRecord(app: AppHandle) {
+  await app.press("id:record-close");
+  await app.waitUntil(() => !app.shows("id:record-amount"));
+}
+
+/** Closes the open sheet and waits for it to slide out. */
+async function closeSheet(app: AppHandle) {
+  await app.press("id:sheet-close");
+  await app.waitUntil(() => !app.shows("id:sheet-close"));
+}
+
+/** Opens the record panel; the sidebar item toggles it, so only when closed. */
+async function openRecord(app: AppHandle) {
+  if (!app.shows("id:record-amount")) await tab(app, "record");
+  await app.waitFor("id:record-amount");
+}
+
+/** Opens a 规划 form (`plan`, `installment`, `loan`, `saving`, `budget`,
+ * `goal`) in the sheet, on the sub-view that lists what it creates. */
+async function planForm(
+  app: AppHandle,
+  kind: "plan" | "installment" | "loan" | "saving" | "budget" | "goal",
+) {
+  const segment = kind === "budget" ? "budgets" : kind === "goal" ? "goals" : "plans";
+  await tab(app, "plans");
+  await app.press(`id:seg-${segment}`);
+  await app.press("id:plans-new");
+  await app.press(`id:plans-new-${kind}`);
+}
+
+/** Opens an expense's detail in 流水 and starts a linked refund or
+ * reimbursement from it in the record panel. */
+async function startRecovery(app: AppHandle, description: string, kind: "refund" | "reimbursement") {
+  await tab(app, "activity");
+  await app.press(`id:activity-scroll >> text:${description}`);
+  await app.waitFor("id:tx-detail");
+  await app.press(`id:start-${kind}`);
+  await app.waitFor("id:recovery-target");
+}
+
+/** Scrolls the scroll view around `selector` until it is fully on screen. */
+async function reveal(app: AppHandle, selector: string) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const box = app.layout(selector);
+    if (!box || !box.clipped) return;
+    await app.scroll(selector, box.y > 450 ? 400 : -400);
+  }
+}
+
 test("shows the empty ledger and its net worth", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   expect(app.texts()).toContain("现金");
   expect(app.texts()).toContain("¥0.00");
 });
 
+test("keeps Settings aligned at the bottom after switching between the sidebar and bottom bar", async () => {
+  const app = await open("./App.tsx", {
+    width: 1080,
+    height: 760,
+    locale: "zh-CN",
+    storage: { ...ONBOARDED, "wealth.appearance.theme": "glass" },
+  });
+  await app.waitFor("id:tab-settings");
+  await app.press("id:tab-settings");
+  for (const width of [1080, 600, 599, 369, 600, 1024, 1080]) {
+    await app.setViewport(width, 760);
+    if (width < 600) {
+      expect(app.shows("id:tab-settings")).toBe(false);
+      for (const id of ["home", "activity", "analytics", "more"]) {
+        expect(app.shows(`id:tab-${id} >> text:${TAB_LABELS[id]}`)).toBe(true);
+      }
+    } else {
+      expect(app.shows("id:tab-more")).toBe(false);
+      const home = app.layout("id:tab-home");
+      const settings = app.layout("id:tab-settings");
+      expect(settings?.x).toBe(home?.x);
+      expect(settings?.width).toBe(home?.width);
+      expect(settings?.height).toBe(home?.height);
+      expect(settings?.y ?? 0).toBeGreaterThan(640);
+      expect(app.shows("id:tab-settings >> text:设置")).toBe(true);
+    }
+  }
+});
+
 test("records an opening balance and derives the net worth", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "12345.67");
-  await app.press("id:post-opening");
+  await postOpening(app, "12345.67");
   await app.waitFor("¥12,345.67");
+  await tab(app, "home");
   expect(app.texts()).toContain("期初余额");
 });
 
 test("records an expense and moves balances, category totals and net worth", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "88.50");
   await app.type("id:record-description", "午饭");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥911.50");
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-food");
   expect(app.texts()).toContain("餐饮");
   expect(app.texts()).toContain("¥88.50");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.waitFor("午饭");
 });
 
 test("edits a transaction and re-derives its totals", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "88.50");
   await app.type("id:record-description", "午饭");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.press("text:午饭");
   await app.waitFor("流水详情");
   await app.clear("id:edit-amount");
@@ -64,59 +231,62 @@ test("edits a transaction and re-derives its totals", async () => {
   await app.press("id:edit-category-cat-transport");
   await app.press("id:save-edit");
   await app.waitFor("id:activity-scroll");
-  expect(app.texts()).toContain("¥125.50");
+  expect(app.texts()).toContain("-¥125.50");
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥874.50");
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-transport");
   expect(app.texts()).toContain("交通");
   expect(app.texts()).toContain("¥125.50");
 });
 
 test("repays a credit card without counting the transfer as spending", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "招行信用卡");
-  await app.press("id:account-kind-credit");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "招行信用卡", "credit");
 
   // Spend 200 on the card: the liability grows and net worth falls.
-  await app.press("id:tab-record");
-  await app.press("text:招行信用卡");
+  await openRecord(app);
+  await app.press("id:record-scroll >> text:招行信用卡");
   await app.type("id:record-amount", "200");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥800.00");
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-food");
   expect(app.texts()).toContain("餐饮");
   expect(app.texts()).toContain("¥200.00");
 
   // Repay 150 from cash: assets and liabilities fall together, net worth and
   // the category total stay where they were.
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.press("id:record-kind-transfer");
   await app.press("label:从 现金");
   await app.press("label:到 招行信用卡");
   await app.type("id:record-amount", "150");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥850.00");
+  await tab(app, "analytics");
+  await app.press("id:seg-networth");
+  await app.waitFor("id:analytics-liabilities");
   expect(app.texts()).toContain("¥50.00");
+  await app.press("id:seg-consumption");
+  await app.waitFor("id:analytics-category-cat-food");
   expect(app.texts()).toContain("¥200.00");
 
-  await app.press("label:账户 招行信用卡");
-  await app.waitFor("id:account-detail");
+  await openAccount(app, "招行信用卡");
+  await app.waitFor("id:account-direction");
   expect(app.texts()).toContain("负债账户");
   expect(app.texts()).toContain("-¥50.00");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.waitFor("还款");
   expect(
     app.texts().some((text) => text.startsWith("转账 · 现金 → 招行信用卡")),
@@ -124,142 +294,131 @@ test("repays a credit card without counting the transfer as spending", async () 
 });
 
 test("links a refund and a reimbursement to an expense", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "200");
   await app.type("id:record-description", "午饭");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:record-kind-refund");
-  await app.press("label:关联 午饭");
+  // A refund or reimbursement starts from the expense's detail, already
+  // linked to it, with the open amount prefilled.
+  await startRecovery(app, "午饭", "refund");
+  await app.clear("id:record-amount");
   await app.type("id:record-amount", "50");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:record-kind-reimbursement");
-  await app.press("label:关联 午饭");
+  await startRecovery(app, "午饭", "reimbursement");
+  await app.clear("id:record-amount");
   await app.type("id:record-amount", "120");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥970.00");
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-food");
   expect(app.texts()).toContain("餐饮");
   expect(app.texts()).toContain("¥30.00");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.press("text:午饭");
   await app.waitFor("id:tx-detail");
   expect(app.texts()).toContain("部分报销");
   expect(app.texts()).toContain("¥120.00");
   expect(app.texts()).toContain("¥80.00");
-  await app.press("id:back-to-activity");
+  await closeSheet(app);
   await app.waitFor("id:activity-scroll");
-
-  // A refund with no original goes to 待解释 and still never counts as income.
-  await app.press("id:tab-record");
-  await app.press("id:record-kind-refund");
-  await app.press("id:recovers-none");
-  await app.type("id:record-amount", "20");
-  await app.press("id:save-record");
-  await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
-  await app.waitFor("¥990.00");
-  expect(app.texts()).toContain("¥30.00");
-
-  await app.press("id:tab-activity");
-  await app.press("text:退款（待解释）");
-  await app.waitFor("id:tx-detail");
-  expect(app.texts()).toContain("未关联原支出，已进入「待解释」调整，不算收入。");
 });
 
 test("reverses a mistaken transaction and keeps the original", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.press("id:record-category-cat-transport");
   await app.type("id:record-amount", "30");
   await app.type("id:record-description", "打车");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥970.00");
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-transport");
   expect(app.texts()).toContain("交通");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.press("text:打车");
   await app.waitFor("id:tx-detail");
   await app.press("id:reverse-tx");
   await app.waitFor("id:activity-scroll");
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥1,000.00");
-  expect(app.shows("id:category-total-cat-transport")).toBe(false);
+  await tab(app, "analytics");
+  await app.waitFor("id:seg-consumption");
+  expect(app.shows("id:analytics-category-cat-transport")).toBe(false);
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.press("text:打车");
   await app.waitFor("id:tx-detail");
   expect(app.texts()).toContain("已冲正");
-  await app.press("id:back-to-activity");
+  await closeSheet(app);
   await app.waitFor("id:activity-scroll");
   await app.waitFor("text:冲正 · 打车");
 });
 
 test("holds multiple currencies, converts at the rate and books FX loss", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
   // The USD rate turns a foreign bucket into base-currency net worth.
+  await assetsMenu(app, "fx");
   await app.type("id:fx-rate-USD", "7");
   await app.press("id:save-fx-USD");
   await app.waitFor("text:= 7.00000000 CNY");
+  await assetsMenu(app, "opening");
   await app.press("id:opening-currency-USD");
   await app.type("id:opening-amount", "10");
   await app.press("id:post-opening");
   await app.waitFor("¥1,070.00");
+  await closeSheet(app);
 
-  await app.scroll("id:home-scroll", 900);
-  await app.type("id:account-name", "美元账户");
-  await app.press("id:account-kind-bank");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -3000);
+  await createAccount(app, "美元账户", "bank");
 
   // Spend USD 4 from the same cash account: the CNY and USD buckets coexist.
-  await app.press("id:tab-record");
-  await app.press("text:现金");
+  await openRecord(app);
+  await app.press("id:record-scroll >> text:现金");
   await app.press("id:record-currency-USD");
   await app.type("id:record-amount", "4");
   await app.type("id:record-description", "美元午餐");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥1,042.00");
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-food");
   expect(app.texts()).toContain("¥28.00");
 
-  await app.press("label:账户 现金");
-  await app.waitFor("id:account-detail");
+  await openAccount(app, "现金");
+  await app.waitFor("id:account-direction");
   expect(app.texts()).toContain("¥1,000.00");
   expect(app.texts()).toContain("$6.00");
-  await app.press("id:back-to-home");
+  await app.press("id:account-back");
 
   // CNY 72 buys USD 10 at 7.0: the extra CNY 2 is a realized FX loss, not a
   // silent net-worth change and not spending in a normal category.
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.press("id:record-kind-transfer");
   await app.press("label:从 现金");
   await app.press("label:到 美元账户");
@@ -270,28 +429,26 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥1,040.00");
+  await tab(app, "analytics");
+  await app.waitFor("id:seg-consumption");
+  await reveal(app, "id:category-total-cat-fx-loss");
   expect(app.texts()).toContain("汇兑损失");
   expect(app.texts()).toContain("¥2.00");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.press("text:购汇");
   await app.waitFor("id:tx-detail");
   expect(app.texts()).toContain("到账 $10.00");
 });
 
 test("groups, hides, values and archives a manually valued account", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.scroll("id:home-scroll", 900);
-  await app.type("id:account-name", "自住房");
-  await app.press("id:account-kind-property");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -3000);
+  await createAccount(app, "自住房", "property");
 
-  await app.press("label:账户 自住房");
+  await openAccount(app, "自住房", "settings");
   await app.waitFor("id:account-detail");
   await app.type("id:valuation-amount", "500000");
   await app.press("id:save-valuation");
@@ -301,23 +458,23 @@ test("groups, hides, values and archives a manually valued account", async () =>
   await app.type("id:group-name", "资产");
   await app.press("id:create-group");
   await app.waitFor("text:资产");
-  await app.press("text:资产");
-  await app.press("id:back-to-home");
+  await app.press("id:account-detail >> text:资产");
+  await app.press("id:account-back");
   await app.waitUntil(() => app.texts().includes("资产"));
 
   // Hiding keeps the value in net worth and keeps the account visible.
-  await app.press("label:账户 自住房");
+  await openAccount(app, "自住房", "settings");
   await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 600);
+  await reveal(app, "id:toggle-hidden");
   await app.press("id:toggle-hidden");
   await app.waitFor("取消隐藏");
-  await app.press("id:back-to-home");
+  await app.press("id:account-back");
   await app.waitFor("id:hidden-note");
   expect(app.texts()).toContain("已隐藏");
   expect(app.texts()).toContain("¥500,000.00");
 
   // Archiving is refused while the value is non-zero, then works at zero.
-  await app.press("label:账户 自住房");
+  await openAccount(app, "自住房", "settings");
   await app.waitFor("id:account-detail");
   expect(app.enabled("id:archive-account")).toBe(false);
   await app.type("id:valuation-amount", "0");
@@ -325,16 +482,15 @@ test("groups, hides, values and archives a manually valued account", async () =>
   await app.waitFor("¥0.00");
   await app.press("id:archive-account");
   await app.waitFor("取消归档");
-  await app.press("id:back-to-home");
+  await app.press("id:account-back");
   await app.waitFor("¥0.00");
   expect(app.texts()).toContain("已归档");
 });
 
 test("creates a local identity and recovers it on a new device", async () => {
-  const first = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const first = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await first.waitFor("净资产");
-  await first.scroll("id:home-scroll", 900);
-  await first.scroll("id:home-scroll", 900);
+  await goSetting(first, "identity");
   await first.waitFor("id:identity-card");
 
   const phrase = first.texts().find((text) => text.trim().split(/\s+/).length === 24);
@@ -351,10 +507,9 @@ test("creates a local identity and recovers it on a new device", async () => {
 
   // A separate app with empty storage is a new device: it starts with its own
   // identity, then the old 24-word code restores the user root.
-  const second = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await second.waitFor("净资产");
-  await second.scroll("id:home-scroll", 900);
-  await second.scroll("id:home-scroll", 900);
+  await goSetting(second, "identity");
   await second.waitFor("id:identity-card");
   const deviceBefore = second.texts().find((text) => text.startsWith("当前设备 "));
   expect(deviceBefore !== undefined).toBe(true);
@@ -368,18 +523,16 @@ test("creates a local identity and recovers it on a new device", async () => {
   expect(second.texts().find((text) => text.startsWith("当前设备 "))).not.toBe(deviceBefore);
 
   // The recovered device signs the next write, so the ledger stays usable.
-  await second.scroll("id:home-scroll", -4000);
-  await second.type("id:opening-amount", "1");
-  await second.press("id:post-opening");
+  await postOpening(second, "1");
   await second.waitFor("¥1.00");
+  await goSetting(second, "identity");
   expect(second.texts().some((text) => text.startsWith("cmd-"))).toBe(true);
 });
 
 test("stores the ledger as ciphertext without plaintext amounts", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "12345.67");
-  await app.press("id:post-opening");
+  await postOpening(app, "12345.67");
   await app.waitFor("¥12,345.67");
   await app.waitUntil(() =>
     Object.values(app.storage())
@@ -394,15 +547,12 @@ test("stores the ledger as ciphertext without plaintext amounts", async () => {
 });
 
 test("switches roles, enforces write access and rotates the book key", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "100");
-  await app.press("id:post-opening");
+  await postOpening(app, "100");
   await app.waitFor("¥100.00");
 
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
+  await goSetting(app, "members");
   await app.waitFor("id:permissions-card");
   expect(app.texts()).toContain("当前角色 所有者");
   expect(app.texts().some((text) => text.startsWith("AES-256-GCM · epoch 1"))).toBe(true);
@@ -423,25 +573,27 @@ test("switches roles, enforces write access and rotates the book key", async () 
   expect(app.shows("id:add-member")).toBe(false);
   expect(app.shows("id:rotate-epoch")).toBe(false);
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "10");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥90.00");
 
+  await goSetting(app, "members");
   await app.waitFor("id:permissions-card");
   await app.press("id:act-as-viewer");
   await app.waitFor("当前角色 只读");
   expect(app.shows("id:rotate-epoch")).toBe(false);
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.waitFor("id:record-read-only");
   expect(app.enabled("id:save-record")).toBe(false);
   await app.type("id:record-amount", "5");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥90.00");
 
+  await goSetting(app, "members");
   await app.waitFor("id:permissions-card");
   await app.press("id:act-as-owner");
   await app.waitFor("当前角色 所有者");
@@ -451,16 +603,13 @@ test("switches roles, enforces write access and rotates the book key", async () 
 });
 
 test("pairs two devices over the LAN and converges their edits", async () => {
-  const first = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const first = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await first.waitFor("净资产");
-  await first.type("id:opening-amount", "100");
-  await first.press("id:post-opening");
+  await postOpening(first, "100");
   await first.waitFor("¥100.00");
 
   // The owner makes a one-time invitation carrying this machine's LAN address.
-  await first.scroll("id:home-scroll", 900);
-  await first.scroll("id:home-scroll", 900);
-  await first.scroll("id:home-scroll", 900);
+  await goSetting(first, "sync");
   await first.waitFor("id:sync-card");
   await first.press("id:sync-start");
   await first.waitUntil(() => first.texts().some((text) => text.includes("\"book_id\"")));
@@ -470,11 +619,9 @@ test("pairs two devices over the LAN and converges their edits", async () => {
 
   // A second, empty install joins by the invitation. It receives the root,
   // ACL and Book, but keeps its own device key.
-  const second = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await second.waitFor("净资产");
-  await second.scroll("id:home-scroll", 900);
-  await second.scroll("id:home-scroll", 900);
-  await second.scroll("id:home-scroll", 900);
+  await goSetting(second, "sync");
   await second.waitFor("id:sync-card");
   await second.type("id:sync-invite-input", invite);
   await second.press("id:sync-preview");
@@ -482,43 +629,42 @@ test("pairs two devices over the LAN and converges their edits", async () => {
   await openSyncJoin(second);
   await second.press("id:sync-join");
   await second.waitFor("已加入账本");
+  await tab(second, "home");
   await second.waitFor("¥100.00");
 
   // Each side edits while connected; the other applies the signed command.
-  await second.press("id:tab-record");
+  await openRecord(second);
   await second.type("id:record-amount", "10");
   await second.type("id:record-description", "第二台");
   await second.press("id:save-record");
   await second.waitFor("id:record-saved");
+  await tab(first, "home");
   await first.waitFor("¥90.00");
 
-  await first.press("id:tab-record");
+  await openRecord(first);
   await first.type("id:record-amount", "5");
   await first.type("id:record-description", "第一台");
   await first.press("id:save-record");
   await first.waitFor("id:record-saved");
-  await second.press("id:tab-home");
+  await tab(second, "home");
   await second.waitFor("¥85.00");
 
   // Both command logs agree, including the commands signed before pairing.
-  await first.press("id:tab-activity");
+  await tab(first, "activity");
   await first.waitFor("第二台");
-  await second.press("id:tab-activity");
+  await tab(second, "activity");
   await second.waitFor("第一台");
 });
 
 test("invites a member who keeps an identity and adds a second device", async () => {
-  const owner = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const owner = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await owner.waitFor("净资产");
-  await owner.type("id:opening-amount", "100");
-  await owner.press("id:post-opening");
+  await postOpening(owner, "100");
   await owner.waitFor("¥100.00");
 
   // The owner invites a new member as an editor; the card shows the SAS the
   // member's screen must also show.
-  await owner.scroll("id:home-scroll", 900);
-  await owner.scroll("id:home-scroll", 900);
-  await owner.scroll("id:home-scroll", 900);
+  await goSetting(owner, "sync");
   await owner.waitFor("id:sync-card");
   await owner.press("id:sync-invite-role-editor");
   await owner.press("id:sync-invite-member");
@@ -530,11 +676,9 @@ test("invites a member who keeps an identity and adds a second device", async ()
   if (!memberInvite) return;
 
   // The member joins with its own UserID and device key, then shares the book.
-  const member = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const member = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await member.waitFor("净资产");
-  await member.scroll("id:home-scroll", 900);
-  await member.scroll("id:home-scroll", 900);
-  await member.scroll("id:home-scroll", 900);
+  await goSetting(member, "sync");
   await member.waitFor("id:sync-card");
   await member.type("id:sync-invite-input", memberInvite);
   await member.press("id:sync-preview");
@@ -542,18 +686,21 @@ test("invites a member who keeps an identity and adds a second device", async ()
   await openSyncJoin(member);
   await member.press("id:sync-join");
   await member.waitFor("已加入账本");
+  await tab(member, "home");
   await member.waitFor("¥100.00");
+  await goSetting(member, "members");
   await member.waitFor("当前角色 编辑者");
 
-  await member.press("id:tab-record");
+  await openRecord(member);
   await member.type("id:record-amount", "10");
   await member.type("id:record-description", "成员一笔");
   await member.press("id:save-record");
   await member.waitFor("id:record-saved");
+  await tab(owner, "home");
   await owner.waitFor("¥90.00");
 
   // The member adds another device under the same member user.
-  await member.press("id:tab-home");
+  await goSetting(member, "sync");
   await member.waitFor("id:sync-card");
   await member.press("id:sync-start-member-device");
   await member.waitUntil(() =>
@@ -563,11 +710,9 @@ test("invites a member who keeps an identity and adds a second device", async ()
   expect(deviceInvite !== undefined).toBe(true);
   if (!deviceInvite) return;
 
-  const second = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await second.waitFor("净资产");
-  await second.scroll("id:home-scroll", 900);
-  await second.scroll("id:home-scroll", 900);
-  await second.scroll("id:home-scroll", 900);
+  await goSetting(second, "sync");
   await second.waitFor("id:sync-card");
   await second.type("id:sync-invite-input", deviceInvite);
   await second.press("id:sync-preview");
@@ -575,29 +720,29 @@ test("invites a member who keeps an identity and adds a second device", async ()
   await openSyncJoin(second);
   await second.press("id:sync-join");
   await second.waitFor("已加入账本");
+  await tab(second, "home");
   await second.waitFor("¥90.00");
+  await goSetting(second, "members");
   await second.waitFor("当前角色 编辑者");
 
   // Three devices edit and converge.
-  await second.press("id:tab-record");
+  await openRecord(second);
   await second.type("id:record-amount", "5");
   await second.type("id:record-description", "成员第二台");
   await second.press("id:save-record");
   await second.waitFor("id:record-saved");
+  await tab(owner, "home");
   await owner.waitFor("¥85.00");
-  await member.press("id:tab-home");
+  await tab(member, "home");
   await member.waitFor("¥85.00");
 });
 
 test("rejects used, revoked and expired invitations and keeps viewers read-only", async () => {
-  const owner = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const owner = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await owner.waitFor("净资产");
-  await owner.type("id:opening-amount", "50");
-  await owner.press("id:post-opening");
+  await postOpening(owner, "50");
   await owner.waitFor("¥50.00");
-  await owner.scroll("id:home-scroll", 900);
-  await owner.scroll("id:home-scroll", 900);
-  await owner.scroll("id:home-scroll", 900);
+  await goSetting(owner, "sync");
   await owner.waitFor("id:sync-card");
   await owner.press("id:sync-invite-role-editor");
   await owner.press("id:sync-invite-member");
@@ -607,11 +752,9 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   expect(firstInvite !== undefined).toBe(true);
   if (!firstInvite) return;
 
-  const member = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const member = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await member.waitFor("净资产");
-  await member.scroll("id:home-scroll", 900);
-  await member.scroll("id:home-scroll", 900);
-  await member.scroll("id:home-scroll", 900);
+  await goSetting(member, "sync");
   await member.waitFor("id:sync-card");
   await member.type("id:sync-invite-input", firstInvite);
   await member.press("id:sync-preview");
@@ -621,11 +764,9 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await member.waitFor("已加入账本");
 
   // The same one-time invitation cannot be used by a third install.
-  const outsider = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const outsider = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await outsider.waitFor("净资产");
-  await outsider.scroll("id:home-scroll", 900);
-  await outsider.scroll("id:home-scroll", 900);
-  await outsider.scroll("id:home-scroll", 900);
+  await goSetting(outsider, "sync");
   await outsider.waitFor("id:sync-card");
   await outsider.type("id:sync-invite-input", firstInvite);
   await outsider.press("id:sync-preview");
@@ -661,12 +802,14 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await openSyncJoin(outsider);
   await outsider.press("id:sync-join");
   await outsider.waitFor("已加入账本");
+  await tab(outsider, "home");
   await outsider.waitFor("¥50.00");
+  await goSetting(outsider, "members");
   await outsider.waitFor("当前角色 只读");
-  await outsider.press("id:tab-record");
+  await openRecord(outsider);
   await outsider.waitFor("id:record-read-only");
   expect(outsider.enabled("id:save-record")).toBe(false);
-  await outsider.press("id:tab-home");
+  await tab(outsider, "home");
   await outsider.waitFor("¥50.00");
 
   // An expired invitation is rejected before any connection is made.
@@ -690,6 +833,7 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   if (!expiring) return;
   const expired = JSON.parse(expiring) as { expires_at: number };
   expired.expires_at = 1;
+  await goSetting(outsider, "sync");
   await outsider.clear("id:sync-invite-input");
   await outsider.type("id:sync-invite-input", JSON.stringify(expired));
   await outsider.press("id:sync-preview");
@@ -697,45 +841,40 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
 });
 
 test("keeps the ledger in storage across a reload", async () => {
-  const first = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const first = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await first.waitFor("净资产");
-  await first.type("id:opening-amount", "987.65");
-  await first.press("id:post-opening");
+  await postOpening(first, "987.65");
   await first.waitFor("¥987.65");
   await first.waitUntil(() => Object.keys(first.storage()).length > 0);
   const saved = first.storage();
 
-  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
   await second.waitFor("¥987.65");
   expect(second.texts()).toContain("现金");
 });
 
 test("keeps books apart, transfers across them and records audit entries", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "100");
-  await app.press("id:post-opening");
+  await postOpening(app, "100");
   await app.waitFor("¥100.00");
 
   // A second book starts empty and keeps its own balance.
-  await app.scroll("id:home-scroll", 600);
+  await goSetting(app, "books");
   await app.type("id:book-name", "旅行");
   await app.press("id:book-create");
   await app.waitFor("id:book-message");
+  await tab(app, "home");
   await app.waitFor("¥0.00");
-  await app.type("id:opening-amount", "50");
-  await app.press("id:post-opening");
+  await postOpening(app, "50");
   await app.waitFor("¥50.00");
 
   // Reopen the main book and transfer 30 to the travel book.
-  await app.scroll("id:home-scroll", -1200);
+  await goSetting(app, "books");
   await app.press("id:book-switch-我的账本");
+  await tab(app, "home");
   await app.waitFor("¥100.00");
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
+  await goSetting(app, "cross");
   await app.waitFor("id:cross-book-card");
   await app.press("id:cross-from-acc-cash");
   await app.press("id:cross-book-旅行");
@@ -744,17 +883,17 @@ test("keeps books apart, transfers across them and records audit entries", async
   await app.press("id:cross-submit");
   await app.waitFor("id:cross-message");
   expect(app.texts()).toContain("已记账");
+  await tab(app, "home");
   await app.waitFor("¥70.00");
 
   // The destination book received the other leg.
-  await app.scroll("id:home-scroll", -4000);
+  await goSetting(app, "books");
   await app.press("id:book-switch-旅行");
+  await tab(app, "home");
   await app.waitFor("¥80.00");
 
   // Member management and key rotation write signed audit entries.
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
+  await goSetting(app, "members");
   await app.waitFor("id:permissions-card");
   await app.type("id:member-name", "临时成员");
   await app.press("id:add-member");
@@ -763,24 +902,25 @@ test("keeps books apart, transfers across them and records audit entries", async
   await app.waitFor("id:acl-message");
   await app.press("text:撤销成员");
   await app.waitFor("成员已撤销");
+  await goSetting(app, "audit");
   expect(app.texts().some((text) => text.includes("密钥轮换"))).toBe(true);
   expect(app.texts().some((text) => text.includes("撤销成员"))).toBe(true);
 
   // Both books survive a relaunch; the travel book is the active one.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
   await second.waitFor("¥80.00");
-  await second.scroll("id:home-scroll", 600);
+  await goSetting(second, "books");
   await second.press("id:book-switch-我的账本");
+  await tab(second, "home");
   await second.waitFor("¥70.00");
 });
 
 test("configures a relay, shows ciphertext limits and surfaces transport errors", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
+  await goSetting(app, "relay");
   await app.waitFor("id:relay-card");
   expect(app.texts()).toContain("个人账本 · relay 只存随机邮箱里的密文");
 
@@ -812,10 +952,9 @@ test("configures a relay, shows ciphertext limits and surfaces transport errors"
   // The provider, address and anonymous token survive a relaunch.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
   await second.waitFor("净资产");
-  await second.scroll("id:home-scroll", 900);
-  await second.scroll("id:home-scroll", 900);
+  await goSetting(second, "relay");
   await second.waitFor("id:relay-card");
   expect(second.texts().some((text) => text.includes("匿名令牌 ••••"))).toBe(true);
   expect(second.texts().some((text) => text.includes("relay 已关闭"))).toBe(true);
@@ -946,7 +1085,7 @@ const QIANJI_MINI = JSON.stringify([
 ]);
 
 test("imports a Qianji export with preview, reconciliation and idempotency", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -956,7 +1095,7 @@ test("imports a Qianji export with preview, reconciliation and idempotency", asy
     },
   ]);
 
-  await app.press("id:tab-import");
+  await goSetting(app, "import");
   await app.waitFor("id:import-pick");
   await app.press("id:import-pick");
   await app.waitFor("id:import-file");
@@ -979,11 +1118,11 @@ test("imports a Qianji export with preview, reconciliation and idempotency", asy
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   // Net worth lands on the source ending balance.
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥1,000.00");
 
   // Re-importing the same file finds every row already imported.
-  await app.press("id:tab-import");
+  await goSetting(app, "import");
   await app.press("id:import-again");
   await app.waitFor("id:import-pick");
   await app.press("id:import-pick");
@@ -1001,7 +1140,7 @@ const BROKER_CSV =
   "2026-01-23,15:00:00,,,银行转证券,,,,50000.00,CNY,0.00,0.00,0.00,0.00,50000.00,A3\n";
 
 test("imports a broker CSV into an investment account and stays idempotent", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1011,7 +1150,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
     },
   ]);
 
-  await app.press("id:tab-import");
+  await goSetting(app, "import");
   await app.waitFor("id:import-pick");
   await app.press("id:import-pick");
   await app.waitFor("id:import-file");
@@ -1025,18 +1164,16 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   expect(app.texts()).toContain("3");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥200,000.00");
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "券商账户");
   await app.waitFor("100 股 · 平均成本 ¥1,680.00 · 成本合计 ¥168,000.00");
 
   // The analytics subpages derive the same investment value and net worth.
   // The imported trade has no price, so the holding is flagged rather than
   // valued at cost; the investment cash is still the reconciled 200,000.
-  await app.press("id:tab-analytics");
-  await app.press("id:analytics-page-investment");
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
   await app.waitFor("id:panel-investment-overview");
   await app.waitFor("id:analytics-investment-missing-prices");
   await app.waitFor("id:panel-investment-performance");
@@ -1049,7 +1186,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   await app.waitFor("id:analytics-exposure-missing-prices");
   await app.waitFor("text:¥200,000.00");
 
-  await app.press("id:analytics-page-networth");
+  await app.press("id:seg-networth");
   await app.waitFor("id:panel-networth-trend");
   await app.waitFor("id:analytics-nw-end");
   await app.waitFor("id:analytics-nw-missing-prices");
@@ -1060,7 +1197,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   await app.waitFor("id:analytics-networth");
   await app.waitFor("text:¥200,000.00");
 
-  await app.press("id:tab-import");
+  await goSetting(app, "import");
   await app.press("id:import-again");
   await app.waitFor("id:import-pick");
   await app.press("id:import-pick");
@@ -1069,7 +1206,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
 });
 
 test("derives analytics reports, keeps report conventions apart and persists panels", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1079,7 +1216,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
     },
   ]);
 
-  await app.press("id:tab-import");
+  await goSetting(app, "import");
   await app.waitFor("id:import-pick");
   await app.press("id:import-pick");
   await app.waitFor("id:import-file");
@@ -1091,7 +1228,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await app.waitFor("id:import-report");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
-  await app.press("id:tab-analytics");
+  await tab(app, "analytics");
   await app.waitFor("id:panel-consumption-summary");
 
   // Income/expense convention: 100 - 20 + 50. The 30 flagged 不计收支 and the
@@ -1105,7 +1242,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   // Budget convention: 100 + 30 - 20. The 30 flagged 不计收支 still counts
   // in the budget, while the 50 flagged 不计预算 stays out. This is why the
   // budget actual (110) differs from consumption spending (130).
-  await app.press("id:tab-plans");
+  await planForm(app, "budget");
   await app.waitFor("id:budget-save");
   await app.type("id:budget-name", "一月预算");
   await app.clear("id:budget-key");
@@ -1114,12 +1251,14 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await app.press("id:budget-add-target");
   await app.press("id:budget-save");
   await app.waitFor("预算已保存");
-  await app.press("id:tab-analytics");
+  await tab(app, "analytics");
   await app.waitFor("id:panel-consumption-budgets");
   await app.waitFor("text:¥110.00 / ¥200.00");
 
   // Panels can be removed, added back and reordered. The order is visible in
-  // the rendered text order.
+  // the rendered text order. Hidden panels are added back from 编辑面板.
+  await app.press("id:analytics-more");
+  await app.press("id:menu-panels");
   await app.press("id:panel-remove-consumption-top");
   expect(app.shows("id:panel-consumption-top")).toBe(false);
   expect(app.shows("id:panel-add-consumption-top")).toBe(true);
@@ -1129,62 +1268,60 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   expect(app.texts().indexOf("消费概览")).toBeGreaterThan(app.texts().indexOf("分类排行"));
 
   // The other two subpages share the same ledger-derived figures.
-  await app.press("id:analytics-page-investment");
+  await app.press("id:seg-investment");
   await app.waitFor("id:panel-investment-overview");
-  await app.press("id:analytics-page-networth");
+  await app.press("id:seg-networth");
   await app.waitFor("id:panel-networth-summary");
   await app.waitFor("text:¥840.00");
 
   // A panel removed now stays removed after a relaunch on this device.
-  await app.press("id:analytics-page-consumption");
+  await app.press("id:seg-consumption");
   await app.press("id:panel-remove-consumption-top");
   await app.waitUntil(() => {
     const stored = app.storage()["wealth.analytics.panels"];
     return typeof stored === "string" && !stored.includes("\"top\"");
   });
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
   await second.waitFor("净资产");
-  await second.press("id:tab-analytics");
-  await second.waitFor("id:analytics-scroll");
+  await tab(second, "analytics");
+  await second.waitFor("id:seg-consumption");
+  await second.press("id:analytics-more");
+  await second.press("id:menu-panels");
   expect(second.shows("id:panel-consumption-top")).toBe(false);
   expect(second.shows("id:panel-add-consumption-top")).toBe(true);
   expect(second.texts().indexOf("消费概览")).toBeGreaterThan(second.texts().indexOf("分类排行"));
 });
 
 test("warns about consumption rows without an FX rate", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "10");
   await app.press("id:record-currency-USD");
   await app.type("id:record-description", "美元午餐");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-analytics");
+  await tab(app, "analytics");
   await app.waitFor("id:panel-consumption-summary");
   await app.waitFor("id:analytics-missing-fx");
-  await app.press("id:analytics-page-networth");
+  await app.press("id:seg-networth");
   await app.waitFor("id:panel-networth-trend");
   await app.waitFor("id:analytics-nw-missing-fx");
   expect(app.texts().some((text) => text.includes("缺少汇率"))).toBe(true);
 });
 
 test("builds an annual report and shares all five templates from the ledger", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.clear("id:opening-date");
-  await app.type("id:opening-date", "2026-12-10");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.press("id:record-kind-income");
   await app.type("id:record-amount", "500");
   await app.type("id:record-description", "工资");
@@ -1201,12 +1338,13 @@ test("builds an annual report and shares all five templates from the ledger", as
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-analytics");
+  await tab(app, "analytics");
   await app.waitFor("id:panel-consumption-summary");
   await app.waitFor("text:¥400.00");
 
   // The annual report defaults to the current year and folds in net worth.
-  await app.press("id:analytics-report-open");
+  await app.press("id:analytics-more");
+  await app.press("id:menu-report");
   await app.waitFor("text:Wealth 年度报告 · 2026（YTD）");
   await app.waitFor("text:收入 ¥500.00 · 支出 ¥100.00 · 结余 ¥400.00");
   await app.waitFor("text:净资产 ¥0.00 → ¥1,400.00（¥1,400.00）");
@@ -1240,7 +1378,7 @@ test("builds an annual report and shares all five templates from the ledger", as
   await app.press("id:analytics-report-copy");
   await app.waitFor("text:报告已复制到剪贴板");
   await app.press("id:analytics-report-close");
-  await app.waitFor("id:analytics-page-consumption");
+  await app.waitFor("id:seg-consumption");
 });
 
 // A small Qianji CSV with a UTF-8 BOM, an unknown column, and a transfer with
@@ -1252,7 +1390,7 @@ const QIANJI_CSV =
   "k3,2026-01-04 10:00:00,日常账本,,,转账,100.00,CNY,现金,支付宝,充值,2.00,,\n";
 
 test("imports a Qianji CSV with header mapping and a saved template", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1262,7 +1400,7 @@ test("imports a Qianji CSV with header mapping and a saved template", async () =
     },
   ]);
 
-  await app.press("id:tab-import");
+  await goSetting(app, "import");
   await app.waitFor("id:import-pick");
   await app.press("id:import-pick");
   await app.waitFor("id:import-file");
@@ -1319,7 +1457,7 @@ const WECHAT_BILL =
   "2026-01-09 08:00:00,商户消费,示例咖啡,咖啡,支出,¥18.00,零钱,支付成功,w2,M2,\n";
 
 test("imports Alipay and WeChat bills and flags cross-source candidates", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
     {
@@ -1329,7 +1467,7 @@ test("imports Alipay and WeChat bills and flags cross-source candidates", async 
     },
   ]);
 
-  await app.press("id:tab-import");
+  await goSetting(app, "import");
   await app.waitFor("id:import-pick");
   await app.press("id:import-pick");
   await app.waitFor("id:import-file");
@@ -1362,9 +1500,9 @@ test("imports Alipay and WeChat bills and flags cross-source candidates", async 
 });
 
 test("creates recurring plans, reviews due occurrences and never posts twice", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.press("id:tab-plans");
+  await planForm(app, "plan");
   await app.waitFor("id:plan-save");
 
   // An auto-post plan starting today posts its first occurrence at once.
@@ -1396,34 +1534,29 @@ test("creates recurring plans, reviews due occurrences and never posts twice", a
   await app.waitFor("计划已恢复");
   expect(app.texts().filter((text) => text.startsWith("已记 1 · 跳过 0")).length).toBe(2);
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("-¥50.00");
 
   // A relaunch catches up again and still finds nothing new to post.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved, locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
   await second.waitFor("-¥50.00");
-  await second.press("id:tab-plans");
+  await tab(second, "plans");
+  await second.press("id:seg-plans");
   await second.waitFor("没有到期的周期记账");
   expect(second.texts().filter((text) => text.startsWith("已记 1 · 跳过 0")).length).toBe(2);
 });
 
 test("posts a merchant installment and settles the card", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "100");
-  await app.press("id:post-opening");
+  await postOpening(app, "100");
   await app.waitFor("¥100.00");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "招行信用卡");
-  await app.press("id:account-kind-credit");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "招行信用卡", "credit");
 
-  await app.press("id:tab-plans");
+  await planForm(app, "installment");
   await app.waitFor("id:install-save");
   await app.type("id:install-name", "空调分期");
   await app.press("id:install-category-cat-shopping");
@@ -1442,35 +1575,31 @@ test("posts a merchant installment and settles the card", async () => {
 
   // The purchase is one shopping expense; the three fees settle through the
   // card, leaving cash at 67 and the card at zero.
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥67.00");
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-shopping");
   expect(app.texts()).toContain("¥30.00");
   expect(app.texts()).toContain("¥3.00");
 });
 
 test("repays a bill installment without counting principal twice", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "100");
-  await app.press("id:post-opening");
+  await postOpening(app, "100");
   await app.waitFor("¥100.00");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "招行信用卡");
-  await app.press("id:account-kind-credit");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "招行信用卡", "credit");
 
   // The purchase already happened; the installment plan only repays it.
-  await app.press("id:tab-record");
-  await app.press("text:招行信用卡");
+  await openRecord(app);
+  await app.press("id:record-scroll >> text:招行信用卡");
   await app.type("id:record-amount", "30");
   await app.type("id:record-description", "空调");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-plans");
+  await planForm(app, "installment");
   await app.waitFor("id:install-save");
   await app.press("id:install-kind-bill");
   await app.type("id:install-name", "账单分期");
@@ -1486,24 +1615,21 @@ test("repays a bill installment without counting principal twice", async () => {
   await app.waitUntil(() => app.texts().some((text) => text.startsWith("已记 3/3 期")));
 
   // 100 cash - 31.80 repaid = 68.20 net worth; shopping is still 30, not 60.
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥68.20");
+  await tab(app, "analytics");
+  await app.waitFor("id:seg-consumption");
   expect(app.texts()).toContain("¥30.00");
   expect(app.texts()).toContain("¥1.80");
 });
 
 test("creates a loan plan and derives its amortization schedule", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "房贷");
-  await app.press("id:account-kind-loan");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "房贷", "loan");
 
-  await app.press("id:tab-plans");
+  await planForm(app, "loan");
   await app.waitFor("id:loan-save");
   await app.type("id:loan-name", "房贷计划");
   await app.clear("id:loan-principal");
@@ -1523,17 +1649,12 @@ test("creates a loan plan and derives its amortization schedule", async () => {
 });
 
 test("creates a saving plan whose progress comes from the account balance", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "应急金");
-  await app.press("id:account-kind-saving");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "应急金", "saving");
 
-  await app.press("id:tab-plans");
+  await planForm(app, "saving");
   await app.waitFor("id:saving-save");
   await app.type("id:saving-name", "应急金计划");
   await app.type("id:saving-amount", "100");
@@ -1550,16 +1671,13 @@ test("creates a saving plan whose progress comes from the account balance", asyn
 });
 
 test("tracks a goal from linked balances and switches actual and nominal views", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.clear("id:opening-date");
-  await app.type("id:opening-date", "2026-12-10");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-plans");
-  await app.waitFor("id:goals-card");
+  await planForm(app, "goal");
+  await app.waitFor("id:goal-save");
   await app.type("id:goal-name", "教育金");
   await app.press("id:goal-type-education");
   await app.type("id:goal-target", "2000");
@@ -1584,23 +1702,20 @@ test("tracks a goal from linked balances and switches actual and nominal views",
   // Completing the goal is a signed status change, not a new transaction.
   await app.press("text:标记完成");
   await app.waitFor("text:已完成");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥1,000.00");
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   expect(app.texts().some((text) => text.includes("教育金"))).toBe(false);
 });
 
 test("embeds a FIRE plan in a retirement goal and projects coverage", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.clear("id:opening-date");
-  await app.type("id:opening-date", "2026-12-10");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-plans");
-  await app.waitFor("id:goals-card");
+  await planForm(app, "goal");
+  await app.waitFor("id:goal-save");
   await app.type("id:goal-name", "退休计划");
   await app.press("id:goal-type-retirement");
   await app.type("id:goal-target", "2000");
@@ -1610,6 +1725,7 @@ test("embeds a FIRE plan in a retirement goal and projects coverage", async () =
   await app.waitFor("text:目标已保存；进度只读取关联余额，不会产生事务");
 
   // FIRE uses the goal's linked cash and the book's base currency.
+  await app.press("id:plans-fire");
   await app.waitFor("id:fire-card");
   const year = new Date().getUTCFullYear();
   await app.type("id:fire-birth-year", String(year - 30));
@@ -1637,16 +1753,13 @@ test("embeds a FIRE plan in a retirement goal and projects coverage", async () =
 });
 
 test("runs Risk Lab with reproducible seeds and local-only results", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.clear("id:opening-date");
-  await app.type("id:opening-date", "2026-12-10");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-plans");
-  await app.waitFor("id:goals-card");
+  await planForm(app, "goal");
+  await app.waitFor("id:goal-save");
   await app.type("id:goal-name", "退休计划");
   await app.press("id:goal-type-retirement");
   await app.type("id:goal-target", "2000");
@@ -1655,6 +1768,7 @@ test("runs Risk Lab with reproducible seeds and local-only results", async () =>
   await app.press("id:goal-save");
   await app.waitFor("text:目标已保存；进度只读取关联余额，不会产生事务");
 
+  await app.press("id:plans-fire");
   const year = new Date().getUTCFullYear();
   await app.type("id:fire-birth-year", String(year - 30));
   await app.type("id:fire-spending", "12000");
@@ -1690,19 +1804,18 @@ test("runs Risk Lab with reproducible seeds and local-only results", async () =>
 });
 
 test("derives budget actuals and flags spending over the threshold", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "100");
   await app.type("id:record-description", "预算测试");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-plans");
+  await planForm(app, "budget");
   await app.waitFor("id:budget-save");
   await app.type("id:budget-name", "本月预算");
   await app.type("id:budget-amount", "200");
@@ -1711,30 +1824,24 @@ test("derives budget actuals and flags spending over the threshold", async () =>
   await app.waitFor("预算已保存");
   await app.waitUntil(() => app.texts().some((text) => text.includes("¥100.00 / ¥200.00 · 50% · 正常")));
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "150");
   await app.type("id:record-description", "预算超支");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-plans");
+  await tab(app, "plans");
   await app.waitUntil(() => app.texts().some((text) => text.includes("¥250.00 / ¥200.00 · 125% · 超支")));
 });
 
 test("shows a credit card statement derived from its postings", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "100");
-  await app.press("id:post-opening");
+  await postOpening(app, "100");
   await app.waitFor("¥100.00");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "招行信用卡");
-  await app.press("id:account-kind-credit");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "招行信用卡", "credit");
 
-  await app.press("label:账户 招行信用卡");
+  await openAccount(app, "招行信用卡", "bills");
   await app.waitFor("id:cc-card");
   // Keep the statement date strictly before today, so today's spending is
   // unbilled and today's repayment counts as paid.
@@ -1748,49 +1855,44 @@ test("shows a credit card statement derived from its postings", async () => {
   await app.press("id:cc-save");
   await app.waitFor("账单设置已保存");
 
-  await app.press("id:tab-record");
-  await app.press("text:招行信用卡");
+  await openRecord(app);
+  await app.press("id:record-scroll >> text:招行信用卡");
   await app.type("id:record-amount", "20");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  // The account detail stays open across tabs, so the home tab returns to it.
-  await app.press("id:tab-home");
+  // The account detail stays open behind the record panel.
+  await closeRecord(app);
   await app.waitFor("id:cc-unbilled");
   expect(app.texts()).toContain("¥20.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.press("id:record-kind-transfer");
   await app.press("label:从 现金");
   await app.press("label:到 招行信用卡");
   await app.type("id:record-amount", "5");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
+  await closeRecord(app);
   await app.waitFor("id:cc-paid");
   expect(app.texts()).toContain("¥5.00");
 });
 
 test("records a buy and values the holding with a manual price", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "券商账户");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "券商账户", "investment");
 
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "券商账户");
 
+  await app.press("id:record-instrument");
   await app.type("id:instrument-ticker", "AAPL");
   await app.type("id:instrument-mic", "XNAS");
   await app.type("id:instrument-name", "Apple");
   await app.press("id:instrument-create");
   await app.waitFor("证券已添加。");
 
+  await app.press("id:record-trade");
   await app.type("id:trade-quantity", "10");
   await app.type("id:trade-price", "100");
   await app.type("id:trade-fee", "5");
@@ -1801,6 +1903,7 @@ test("records a buy and values the holding with a manual price", async () => {
   expect(app.texts()).toContain("10 股 · 平均成本 ¥100.00 · 成本合计 ¥1,000.00");
   expect(app.texts()).toContain("缺少价格，未计入净资产。");
 
+  await app.press("id:record-price");
   await app.type("id:price-amount", "120");
   await app.clear("id:price-date");
   await app.type("id:price-date", "2026-12-02");
@@ -1809,30 +1912,28 @@ test("records a buy and values the holding with a manual price", async () => {
   await app.waitUntil(() => app.texts().includes("¥1,200.00"));
   expect(app.texts()).not.toContain("缺少价格，未计入净资产。");
 
-  await app.press("id:back-to-home");
+  await tab(app, "home");
   await app.waitFor("¥195.00");
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
+  await app.waitFor("id:analytics-holdings-value");
   expect(app.texts()).toContain("¥1,200.00");
 });
 
 test("records dividends, withholding tax, fees and reinvestment without losing the holding", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "券商账户");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "券商账户", "investment");
 
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "券商账户");
 
+  await app.press("id:record-instrument");
   await app.type("id:instrument-ticker", "AAPL");
   await app.type("id:instrument-mic", "XNAS");
   await app.press("id:instrument-create");
   await app.waitFor("证券已添加。");
+  await app.press("id:record-trade");
   await app.type("id:trade-quantity", "10");
   await app.type("id:trade-price", "100");
   await app.clear("id:trade-date");
@@ -1841,7 +1942,8 @@ test("records dividends, withholding tax, fees and reinvestment without losing t
   await app.waitFor("买入已记录。");
   await app.waitUntil(() => app.texts().includes("-¥1,000.00"));
 
-  await app.scroll("id:account-detail", 900);
+  await app.press("id:record-income");
+  await reveal(app, "id:income-gross");
   await app.type("id:income-gross", "50");
   await app.type("id:income-tax", "5");
   await app.press("id:income-save");
@@ -1863,30 +1965,26 @@ test("records dividends, withholding tax, fees and reinvestment without losing t
   await app.waitUntil(() => app.texts().includes("11 股 · 平均成本 ¥100.00 · 成本合计 ¥1,100.00"));
   await app.waitUntil(() => app.texts().includes("-¥965.00"));
 
-  await app.press("id:back-to-home");
-  await app.waitUntil(() => app.texts().includes("股息收入"));
+  await tab(app, "analytics");
+  await app.waitFor("id:category-total-cat-dividend-income");
+  await reveal(app, "id:category-totals");
   expect(app.texts()).toContain("投资税");
   expect(app.texts()).toContain("投资费用");
-  expect(app.texts()).toContain("¥50.00");
+  // 股息收入 sums the cash dividend (50) and the reinvested one (100).
+  expect(app.texts()).toContain("¥150.00");
   expect(app.texts()).toContain("¥5.00");
   expect(app.texts()).toContain("¥10.00");
 });
 
 test("shows time-weighted performance for an investment account", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "2000");
-  await app.press("id:post-opening");
+  await postOpening(app, "2000");
   await app.waitFor("¥2,000.00");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "券商账户");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "券商账户", "investment");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.press("id:record-kind-transfer");
   await app.press("label:从 现金");
   await app.press("label:到 券商账户");
@@ -1896,14 +1994,14 @@ test("shows time-weighted performance for an investment account", async () => {
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-home");
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await tab(app, "home");
+  await openInvestment(app, "券商账户");
+  await app.press("id:record-instrument");
   await app.type("id:instrument-ticker", "AAPL");
   await app.type("id:instrument-mic", "XNAS");
   await app.press("id:instrument-create");
   await app.waitFor("证券已添加。");
+  await app.press("id:record-trade");
   await app.type("id:trade-quantity", "10");
   await app.type("id:trade-price", "100");
   await app.clear("id:trade-date");
@@ -1911,6 +2009,7 @@ test("shows time-weighted performance for an investment account", async () => {
   await app.press("id:trade-save");
   await app.waitFor("买入已记录。");
 
+  await app.press("id:record-price");
   await app.type("id:price-amount", "100");
   await app.clear("id:price-date");
   await app.type("id:price-date", "2026-12-01");
@@ -1927,7 +2026,8 @@ test("shows time-weighted performance for an investment account", async () => {
   await app.press("id:price-save");
   await app.waitFor("手工价格已保存。");
 
-  await app.scroll("id:account-detail", 3000);
+  await app.press("id:seg-overview");
+  await reveal(app, "id:performance-twr");
   await app.waitFor("id:performance-twr");
   await app.waitUntil(() => app.texts().includes("20.00%"));
   expect(app.texts()).toContain("¥1,200.00");
@@ -1935,19 +2035,13 @@ test("shows time-weighted performance for an investment account", async () => {
 });
 
 test("switches cost basis with confirmation and records a stock split", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "券商账户");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "券商账户", "investment");
 
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "券商账户");
+  await app.press("id:record-instrument");
   await app.type("id:instrument-ticker", "AAPL");
   await app.type("id:instrument-mic", "XNAS");
   await app.press("id:instrument-create");
@@ -1957,6 +2051,7 @@ test("switches cost basis with confirmation and records a stock split", async ()
     ["10", "100", "2026-12-01"],
     ["10", "200", "2026-12-02"],
   ]) {
+    await app.press("id:record-trade");
     await app.type("id:trade-quantity", quantity);
     await app.type("id:trade-price", price);
     await app.clear("id:trade-date");
@@ -1971,19 +2066,25 @@ test("switches cost basis with confirmation and records a stock split", async ()
   await app.type("id:trade-date", "2026-12-03");
   await app.press("id:trade-save");
   await app.waitFor("卖出已记录。");
-  expect(app.texts().some((text) => text.includes("当前方法：WAC 移动平均"))).toBe(true);
 
-  await app.scroll("id:account-detail", -2000);
+  // The cost-basis method is a setting of the account, not a record.
+  await closeSheet(app);
+  await app.press("id:seg-settings");
+  expect(app.texts().some((text) => text.includes("当前方法：WAC 移动平均"))).toBe(true);
+  await reveal(app, "id:cost-basis-fifo");
   await app.press("id:cost-basis-fifo");
   await app.waitFor("id:cost-basis-warning");
   await app.press("id:cost-basis-confirm");
   await app.waitFor("成本基础已切换，历史已实现盈亏已重算。");
   expect(app.texts().some((text) => text.includes("当前方法：FIFO 先进先出"))).toBe(true);
+  await app.press("id:seg-holdings");
   expect(app.texts()).toContain("15 股 · 平均成本 ¥166.67 · 成本合计 ¥2,500.00");
   expect(app.texts().some((text) => text.includes("剩余 5 股"))).toBe(true);
   expect(app.texts().some((text) => text.includes("剩余 10 股"))).toBe(true);
 
-  await app.scroll("id:account-detail", 700);
+  await app.press("id:account-record");
+  await app.press("id:record-action");
+  await reveal(app, "id:action-kind-split");
   await app.press("id:action-kind-split");
   await app.clear("id:action-date");
   await app.type("id:action-date", "2026-12-04");
@@ -1995,24 +2096,19 @@ test("switches cost basis with confirmation and records a stock split", async ()
 });
 
 test("opens a short position and covers it back to zero", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "券商账户");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "券商账户", "investment");
 
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "券商账户");
+  await app.press("id:record-instrument");
   await app.type("id:instrument-ticker", "AAPL");
   await app.type("id:instrument-mic", "XNAS");
   await app.press("id:instrument-create");
   await app.waitFor("证券已添加。");
 
+  await app.press("id:record-trade");
   await app.press("id:trade-side-sell");
   await app.type("id:trade-quantity", "10");
   await app.type("id:trade-price", "100");
@@ -2035,19 +2131,13 @@ test("opens a short position and covers it back to zero", async () => {
 });
 
 test("creates an option with a multiplier and expires it", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "券商账户");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "券商账户", "investment");
 
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "券商账户");
+  await app.press("id:record-instrument");
   await app.type("id:instrument-ticker", "AAPL");
   await app.type("id:instrument-mic", "XNAS");
   await app.press("id:instrument-create");
@@ -2061,6 +2151,7 @@ test("creates an option with a multiplier and expires it", async () => {
   await app.press("id:instrument-create");
   await app.waitFor("证券已添加。");
 
+  await app.press("id:record-trade");
   await app.type("id:trade-quantity", "1");
   await app.type("id:trade-price", "5");
   await app.clear("id:trade-date");
@@ -2075,7 +2166,8 @@ test("creates an option with a multiplier and expires it", async () => {
       ),
   ).toBe(true);
 
-  await app.scroll("id:account-detail", 3000);
+  await app.press("id:record-option");
+  await reveal(app, "id:option-action-expire");
   await app.press("id:option-action-expire");
   await app.clear("id:option-action-date");
   await app.type("id:option-action-date", "2026-12-02");
@@ -2102,10 +2194,9 @@ const ALIPAY_PAGE = {
 };
 
 test("keeps a read payment page pending until the user confirms it", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
@@ -2115,23 +2206,23 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   expect(app.texts()).toContain("¥12.34");
 
   // Reading a page must not write it: the ledger still has only the opening.
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   expect(app.texts().join("\n")).not.toContain("好味道餐厅");
   expect(app.texts().join("\n")).toContain("期初余额");
 
-  await app.press("id:tab-import");
+  await goSetting(app, "capture");
   await app.press("id:capture-confirm-0");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
   await app.waitFor("待确认记录（0）");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.waitFor("好味道餐厅");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥987.66");
 });
 
 test("applies an iOS App Intent cloud answer only to the OCR screenshot", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   const page = {
     package: "ios.shortcut",
@@ -2163,12 +2254,12 @@ test("applies an iOS App Intent cloud answer only to the OCR screenshot", async 
 
   await app.press("id:capture-confirm-0");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.waitFor("好味道餐厅");
 });
 
 test("repeats of one captured page are ignored after confirmation", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitFor("待确认记录（1）");
@@ -2184,7 +2275,7 @@ test("repeats of one captured page are ignored after confirmation", async () => 
 });
 
 test("cloud fallback is off by default and only handles a low-confidence page", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
   await app.openWithUrl(
@@ -2227,24 +2318,18 @@ test("cloud fallback is off by default and only handles a low-confidence page", 
   // A cloud result is still only a candidate: it writes after confirmation.
   await app.press("id:capture-confirm-0");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.waitFor("便利店消费");
 });
 
 test("creates a bond, pays a coupon and matures it", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
 
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "券商账户");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
+  await createAccount(app, "券商账户", "investment");
 
-  await app.press("label:账户 券商账户");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "券商账户");
+  await app.press("id:record-instrument");
   await app.press("id:instrument-type-bond");
   await app.type("id:instrument-ticker", "BOND-5");
   await app.type("id:instrument-mic", "SSE");
@@ -2254,6 +2339,7 @@ test("creates a bond, pays a coupon and matures it", async () => {
   await app.press("id:instrument-create");
   await app.waitFor("证券已添加。");
 
+  await app.press("id:record-trade");
   await app.type("id:trade-quantity", "10");
   await app.type("id:trade-price", "95");
   await app.clear("id:trade-date");
@@ -2262,7 +2348,8 @@ test("creates a bond, pays a coupon and matures it", async () => {
   await app.waitFor("买入已记录。");
   await app.waitFor("10 股 · 平均成本 ¥95.00 · 成本合计 ¥950.00");
 
-  await app.scroll("id:account-detail", 4000);
+  await app.press("id:record-bond");
+  await reveal(app, "id:bond-action-coupon");
   await app.press("id:bond-action-coupon");
   await app.clear("id:bond-action-date");
   await app.type("id:bond-action-date", "2026-12-02");
@@ -2331,15 +2418,10 @@ function alpacaStubs(input: {
 }
 
 async function openWithInvestmentAccount(network: Record<string, AlpacaStub>) {
-  const app = await open("./App.tsx", { storage: {}, network, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, network, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.scroll("id:home-scroll", 600);
-  await app.type("id:account-name", "美股券商");
-  await app.press("id:account-kind-investment");
-  await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await app.scroll("id:home-scroll", -2000);
-  await app.press("id:tab-import");
+  await createAccount(app, "美股券商", "investment");
+  await goSetting(app, "broker");
   await app.waitFor("id:broker-card");
   return app;
 }
@@ -2357,14 +2439,14 @@ test("syncs Alpaca trades, dividends and cash without overwriting manual edits",
 
   // The imported trade is a normal holding: cash, shares and cost all derive
   // from the signed ledger, and the user can still set a manual price.
-  await app.press("id:tab-home");
-  if (!app.shows("id:account-detail")) await app.press("label:账户 美股券商");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  // The account's rows include the fee; the record sheet keeps the holdings in
+  // view behind it while a manual price is set.
+  await openAccount(app, "美股券商", "activity");
+  expect(app.texts()).toContain("-$1.25");
+  await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("10 股 · 平均成本 $100.00 · 成本合计 $1,000.00");
   expect(app.texts()).toContain("$4,000.75");
-  expect(app.texts()).toContain("费用");
-  expect(app.texts()).toContain("$1.25");
+  await app.press("id:record-price");
   await app.type("id:price-amount", "120");
   await app.clear("id:price-date");
   await app.type("id:price-date", "2026-01-06");
@@ -2374,13 +2456,11 @@ test("syncs Alpaca trades, dividends and cash without overwriting manual edits",
 
   // A second sync finds every activity already imported; it neither duplicates
   // the trade nor rewrites the manual price.
-  await app.press("id:tab-import");
+  await goSetting(app, "broker");
   await app.waitFor("id:broker-sync");
   await app.press("id:broker-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("重复 4 笔")));
-  await app.press("id:tab-home");
-  if (!app.shows("id:account-detail")) await app.press("label:账户 美股券商");
-  await app.waitFor("id:account-detail");
+  await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("10 股 · 平均成本 $100.00 · 成本合计 $1,000.00");
   expect(app.texts()).toContain("$1,200.00");
 });
@@ -2406,7 +2486,7 @@ test("shows Alpaca auth and rate-limit errors without writing to the ledger", as
   await app.waitUntil(() => app.texts().some((text) => text.includes("券商限流")));
   expect(app.texts().some((text) => text.includes("30 秒后再试"))).toBe(true);
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥0.00");
 });
 
@@ -2428,10 +2508,7 @@ test("compares Alpaca positions with the ledger without changing the holding", a
   ).toBe(true);
 
   // Positions are informational: the ledger keeps the imported 10 shares.
-  await app.press("id:tab-home");
-  if (!app.shows("id:account-detail")) await app.press("label:账户 美股券商");
-  await app.waitFor("id:account-detail");
-  await app.scroll("id:account-detail", 400);
+  await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("10 股 · 平均成本 $100.00 · 成本合计 $1,000.00");
 });
 
@@ -2456,22 +2533,16 @@ function notificationStubs(calls: ShownNotification[]) {
   };
 }
 
-type AppHandle = Awaited<ReturnType<typeof open>>;
-
 async function openWidgets(app: AppHandle) {
-  await app.press("id:tab-home");
-  for (let attempt = 0; attempt < 12 && !app.shows("id:widgets-open"); attempt += 1) {
-    await app.scroll("id:home-scroll", 1200);
-  }
+  await goSetting(app, "widgets");
   await app.press("id:widgets-open");
   await app.waitFor("id:widget-gallery");
 }
 
 test("renders the ten widgets from an encrypted snapshot and hides amounts", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1234.56");
-  await app.press("id:post-opening");
+  await postOpening(app, "1234.56");
   await app.waitFor("¥1,234.56");
 
   await openWidgets(app);
@@ -2513,24 +2584,23 @@ test("renders the ten widgets from an encrypted snapshot and hides amounts", asy
 
 test("defers a budget reminder in quiet hours, shows it once and mutes it", async () => {
   const calls: ShownNotification[] = [];
-  const app = await open("./App.tsx", {
-    storage: {},
+  const app = await open("./App.tsx", { width: 1280, height: 900,
+    storage: { ...ONBOARDED },
     clock: { time: new Date(2026, 11, 13, 23, 30) },
     modules: notificationStubs(calls),
     locale: "zh-CN",
   });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "85");
   await app.type("id:record-description", "预算提醒测试");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-plans");
+  await planForm(app, "budget");
   await app.waitFor("id:budget-save");
   await app.type("id:budget-name", "本月预算");
   await app.type("id:budget-amount", "100");
@@ -2567,8 +2637,8 @@ test("defers a budget reminder in quiet hours, shows it once and mutes it", asyn
 });
 
 test("routes a wealth:// add link into the record form without writing", async () => {
-  const app = await open("./App.tsx", {
-    storage: {},
+  const app = await open("./App.tsx", { width: 1280, height: 900,
+    storage: { ...ONBOARDED },
     urlScheme: "wealth://add?kind=transfer&amount=42.5&description=%E4%BB%8E%E9%93%BE%E6%8E%A5",
     locale: "zh-CN",
   });
@@ -2580,17 +2650,17 @@ test("routes a wealth:// add link into the record form without writing", async (
 });
 
 test("routes the screenshot shortcut to the import screen", async () => {
-  const app = await open("./App.tsx", {
-    storage: {},
+  const app = await open("./App.tsx", { width: 1280, height: 900,
+    storage: { ...ONBOARDED },
     urlScheme: "wealth://screenshot",
     locale: "zh-CN",
   });
-  await app.waitFor("text:导入与自动记账");
+  await app.waitFor("id:capture-inbox");
 });
 
 test("routes the search shortcut to the ledger list", async () => {
-  const app = await open("./App.tsx", {
-    storage: {},
+  const app = await open("./App.tsx", { width: 1280, height: 900,
+    storage: { ...ONBOARDED },
     urlScheme: "wealth://search",
     locale: "zh-CN",
   });
@@ -2598,63 +2668,46 @@ test("routes the search shortcut to the ledger list", async () => {
 });
 
 test("switches the interface language and remembers the choice", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "en-US" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "en-US" });
   await app.waitFor("text:Net worth");
-  await app.press("id:tab-record");
-  await app.waitFor("text:Record an entry");
-  await app.press("id:tab-home");
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
+  await openRecord(app);
+  await app.waitFor("text:Record");
+  await goSetting(app, "language");
   await app.press("id:language-zh");
+  await tab(app, "home");
   await app.waitFor("text:净资产");
 
   const saved = app.storage();
-  const second = await open("./App.tsx", { storage: saved, locale: "en-US" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "en-US" });
   await second.waitFor("text:净资产");
 });
 
 async function openSecurity(app: AppHandle) {
-  await app.press("id:tab-home");
-  for (
-    let attempt = 0;
-    attempt < 20 && !app.shows("id:security-pin") && !app.shows("id:security-lock-state");
-    attempt += 1
-  ) {
-    await app.scroll("id:home-scroll", 1200);
-  }
+  await goSetting(app, "security");
 }
 
 async function openBackup(app: AppHandle) {
-  await app.press("id:tab-home");
-  for (let attempt = 0; attempt < 30 && !app.shows("id:backup-pass"); attempt += 1) {
-    await app.scroll("id:home-scroll", 1200);
-  }
+  await goSetting(app, "backup");
 }
 
 async function openHealth(app: AppHandle) {
-  await app.press("id:tab-home");
-  for (let attempt = 0; attempt < 60 && !app.shows("id:health-run"); attempt += 1) {
-    await app.scroll("id:home-scroll", 1600);
-  }
+  await goSetting(app, "health");
 }
 
-// The join button sits below the invitation preview. Scroll until it is fully
-// on screen: a clipped button takes no press, and the settings page keeps
-// growing as cards are added.
+// The join button sits below the invitation preview. Scroll the settings
+// content until it is fully on screen: a clipped button takes no press.
 async function openSyncJoin(app: AppHandle) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const box = app.layout("id:sync-join");
     if (box && !box.clipped) return;
-    await app.scroll("id:home-scroll", 500);
+    await app.scroll("id:sync-join", 500);
   }
 }
 
 test("exports and restores an encrypted .wealth backup", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "987654.32");
-  await app.press("id:post-opening");
+  await postOpening(app, "987654.32");
   await app.waitFor("¥987,654.32");
 
   await openBackup(app);
@@ -2671,12 +2724,12 @@ test("exports and restores an encrypted .wealth backup", async () => {
   expect(packageText).not.toContain("root_secret");
 
   // Change the ledger, then restore the backup and see the old balance.
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "100");
   await app.type("id:record-description", "导入前的消费");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥987,554.32");
 
   await openBackup(app);
@@ -2698,17 +2751,15 @@ test("exports and restores an encrypted .wealth backup", async () => {
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("已从加密备份恢复")),
   );
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥987,654.32");
   expect(app.texts()).not.toContain("导入前的消费");
 });
 
 test("transfers ownership with a new epoch and demotes the old owner", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
-  await app.scroll("id:home-scroll", 900);
+  await goSetting(app, "members");
   await app.waitFor("id:permissions-card");
   await app.type("id:member-name", "接手者");
   await app.press("id:member-role-editor");
@@ -2726,9 +2777,9 @@ test("transfers ownership with a new epoch and demotes the old owner", async () 
 });
 
 test("deletes a local copy and an owned book with its signed tombstone", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.scroll("id:home-scroll", 900);
+  await goSetting(app, "books");
   await app.type("id:book-name", "第二本");
   await app.press("id:book-create");
   await app.waitFor("账本已创建");
@@ -2749,15 +2800,14 @@ test("deletes a local copy and an owned book with its signed tombstone", async (
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("签署 tombstone")),
   );
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("新的账本");
 });
 
 test("locks with a six-digit PIN, masks amounts and unlocks", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1234.56");
-  await app.press("id:post-opening");
+  await postOpening(app, "1234.56");
   await app.waitFor("¥1,234.56");
 
   await openSecurity(app);
@@ -2766,9 +2816,12 @@ test("locks with a six-digit PIN, masks amounts and unlocks", async () => {
   await app.waitFor("id:security-lock-state");
 
   // A lock starts with amounts masked; revealing is a deliberate tap.
+  await tab(app, "home");
   expect(app.texts()).toContain("••••");
   expect(app.texts()).not.toContain("¥1,234.56");
+  await openSecurity(app);
   await app.press("id:security-reveal");
+  await tab(app, "home");
   await app.waitFor("¥1,234.56");
 
   // The default one-minute timeout masks on background but does not lock yet.
@@ -2778,6 +2831,7 @@ test("locks with a six-digit PIN, masks amounts and unlocks", async () => {
   expect(app.shows("id:lock-screen")).toBe(false);
   expect(app.texts()).toContain("••••");
 
+  await openSecurity(app);
   await app.press("id:security-auto-immediate");
   await app.setLifecycle("background");
   await app.setLifecycle("active");
@@ -2790,6 +2844,7 @@ test("locks with a six-digit PIN, masks amounts and unlocks", async () => {
   await app.type("id:unlock-pin", "123456");
   await app.press("id:unlock-submit");
   await app.waitUntil(() => !app.shows("id:lock-screen"));
+  await tab(app, "home");
   await app.waitFor("净资产");
   expect(app.texts()).toContain("••••");
 
@@ -2800,7 +2855,7 @@ test("locks with a six-digit PIN, masks amounts and unlocks", async () => {
 });
 
 test("delays unlock after repeated wrong PINs", async () => {
-  const app = await open("./App.tsx", { storage: {}, clock: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, clock: {}, locale: "zh-CN" });
   await app.waitFor("净资产");
   await openSecurity(app);
   await app.type("id:security-pin", "135790");
@@ -2838,10 +2893,9 @@ test("delays unlock after repeated wrong PINs", async () => {
 });
 
 test("encrypts local files, survives a reload and verifies before disabling", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "4321.09");
-  await app.press("id:post-opening");
+  await postOpening(app, "4321.09");
   await app.waitFor("¥4,321.09");
 
   await openSecurity(app);
@@ -2865,7 +2919,7 @@ test("encrypts local files, survives a reload and verifies before disabling", as
   // holds no ledger data.
   expect(String(app.storage()["wealth.security.settings"] ?? "")).toContain('"localEncryption":true');
 
-  const second = await open("./App.tsx", { storage: app.storage(), locale: "zh-CN" });
+  const second = await open("./App.tsx", { width: 1280, height: 900,  storage: app.storage(), locale: "zh-CN" });
   await second.waitFor("id:lock-screen");
   await second.type("id:unlock-pin", "246810");
   await second.press("id:unlock-submit");
@@ -2873,7 +2927,9 @@ test("encrypts local files, survives a reload and verifies before disabling", as
   await second.waitFor("净资产");
   await openSecurity(second);
   await second.press("id:security-reveal");
+  await tab(second, "home");
   await second.waitFor("¥4,321.09");
+  await openSecurity(second);
 
   // Disabling needs the PIN; afterwards the local file is plaintext again and
   // still carries E2EE Book ciphertext.
@@ -2895,10 +2951,9 @@ test("encrypts local files, survives a reload and verifies before disabling", as
 });
 
 test("runs a data health check without changing the ledger", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
   await openHealth(app);
@@ -2907,29 +2962,28 @@ test("runs a data health check without changing the ledger", async () => {
   await app.waitUntil(() => app.texts().includes("未发现问题"));
   expect(app.texts()).toContain("引用、分录平衡、汇率、价格和权限都通过检查。");
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥1,000.00");
 });
 
 test("filters the ledger by text, type and date without changing it", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "20");
   await app.type("id:record-description", "咖啡");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "30");
   await app.type("id:record-description", "午餐");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.waitFor("咖啡");
   await app.waitUntil(() => app.texts().includes("午餐"));
 
@@ -2952,40 +3006,38 @@ test("filters the ledger by text, type and date without changing it", async () =
   await app.waitUntil(() => app.texts().includes("咖啡") && app.texts().includes("午餐"));
 
   // Search and filtering never wrote a command.
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥950.00");
 });
 
 test("bulk-edits and bulk-reverses selected rows while keeping the originals", async () => {
-  const app = await open("./App.tsx", { storage: {}, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await app.type("id:opening-amount", "1000");
-  await app.press("id:post-opening");
+  await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "10");
   await app.type("id:record-description", "早餐");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-record");
+  await openRecord(app);
   await app.type("id:record-amount", "20");
   await app.type("id:record-description", "晚餐");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥970.00");
 
-  await app.press("id:tab-activity");
+  await tab(app, "activity");
   await app.waitFor("早餐");
   await app.press("id:batch-toggle");
-  await app.waitFor("批量操作");
-  await app.scroll("id:activity-scroll", 1200);
+  await app.waitFor("id:batch-select-all");
   await app.press("text:早餐");
   await app.press("text:晚餐");
   await app.waitUntil(() => app.texts().includes("已选 2 笔"));
-  await app.scroll("id:activity-scroll", -3000);
 
+  await app.press("id:batch-edit");
   await app.press("id:batch-category-cat-shopping");
   await app.type("id:batch-desc", "批量备注");
   await app.press("id:batch-apply");
@@ -2997,6 +3049,23 @@ test("bulk-edits and bulk-reverses selected rows while keeping the originals", a
   await app.press("id:batch-reverse-confirm");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已冲正 2 笔")));
 
-  await app.press("id:tab-home");
+  await tab(app, "home");
   await app.waitFor("¥1,000.00");
+});
+
+test("walks a fresh install through the first-run guide", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: {}, locale: "zh-CN" });
+  await app.waitFor("id:onboarding");
+  await app.press("id:onboarding-start-import");
+  await app.press("id:onboarding-next");
+  await app.waitFor("id:language-zh");
+  await app.press("id:onboarding-next");
+  await app.press("id:theme-glass");
+  await app.press("id:scheme-dark");
+  await app.press("id:onboarding-finish");
+  // Importing was the chosen start, so the guide ends on the import screen.
+  await app.waitFor("id:setting-import");
+  expect(app.shows("id:onboarding")).toBe(false);
+  expect(app.storage()["wealth.appearance.theme"]).toBe("glass");
+  expect(app.storage()["wealth.onboarding"]).toBe("done");
 });

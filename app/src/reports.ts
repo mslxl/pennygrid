@@ -18,7 +18,11 @@ import type {
 } from "wealth-native";
 
 export type AnalyticsPage = "consumption" | "investment" | "networth";
-export type ConsumptionPeriod = "all" | "month" | "quarter" | "year";
+/** A report period, written as an id: `all`; `this-<week|month|quarter|year>`
+ * (the calendar one containing today); `last-<n>-<day|week|month>` (the n
+ * units ending today); `custom:<start>:<end>` (inclusive ISO days). */
+export type ConsumptionPeriod = string;
+export type PeriodUnit = "day" | "week" | "month" | "quarter" | "year";
 
 export const ANALYTICS_PAGES: { id: AnalyticsPage; label: string }[] = [
   { id: "consumption", label: "reports.page.consumption" },
@@ -26,12 +30,66 @@ export const ANALYTICS_PAGES: { id: AnalyticsPage; label: string }[] = [
   { id: "networth", label: "reports.page.networth" },
 ];
 
-export const CONSUMPTION_PERIODS: { id: ConsumptionPeriod; label: string }[] = [
-  { id: "all", label: "reports.period.all" },
-  { id: "month", label: "reports.period.month" },
-  { id: "quarter", label: "reports.period.quarter" },
-  { id: "year", label: "reports.period.year" },
-];
+/** The periods the analysis offers until the user edits the list. */
+export const DEFAULT_PERIODS: ConsumptionPeriod[] = ["this-week", "this-month", "this-year", "all"];
+
+/** Units each period form accepts: a calendar `this-…` or a rolling `last-n-…`. */
+export const THIS_UNITS: PeriodUnit[] = ["week", "month", "quarter", "year"];
+export const LAST_UNITS: PeriodUnit[] = ["day", "week", "month"];
+
+type ParsedPeriod =
+  | { kind: "all" }
+  | { kind: "this"; unit: PeriodUnit }
+  | { kind: "last"; count: number; unit: PeriodUnit }
+  | { kind: "custom"; start: string; end: string };
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function parsePeriod(period: ConsumptionPeriod): ParsedPeriod | null {
+  if (period === "all") return { kind: "all" };
+  const parts = period.split(/[-:]/);
+  if (period.startsWith("this-") && THIS_UNITS.includes(parts[1] as PeriodUnit)) {
+    return { kind: "this", unit: parts[1] as PeriodUnit };
+  }
+  const last = /^last-(\d+)-(day|week|month)$/.exec(period);
+  if (last && Number(last[1]) >= 1 && Number(last[1]) <= 999) {
+    return { kind: "last", count: Number(last[1]), unit: last[2] as PeriodUnit };
+  }
+  const custom = /^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(period);
+  if (custom && custom[1] <= custom[2]) return { kind: "custom", start: custom[1], end: custom[2] };
+  return null;
+}
+
+/** A valid preset id (custom ranges are picked, not saved). */
+export function isPresetPeriod(period: string): boolean {
+  const parsed = parsePeriod(period);
+  return parsed !== null && parsed.kind !== "custom";
+}
+
+export function customPeriod(start: string, end: string): ConsumptionPeriod | null {
+  if (!ISO_DAY.test(start) || !ISO_DAY.test(end)) return null;
+  return start <= end ? `custom:${start}:${end}` : `custom:${end}:${start}`;
+}
+
+/** Keeps the saved list's valid, distinct presets; falls back to the defaults. */
+export function parsePeriods(raw: string | null): ConsumptionPeriod[] {
+  try {
+    const list = JSON.parse(raw ?? "null");
+    if (!Array.isArray(list)) return [...DEFAULT_PERIODS];
+    const kept = [...new Set(list.filter((item): item is string => typeof item === "string" && isPresetPeriod(item)))];
+    return kept.length > 0 ? kept : [...DEFAULT_PERIODS];
+  } catch {
+    return [...DEFAULT_PERIODS];
+  }
+}
+
+export function periodLabel(period: ConsumptionPeriod): string {
+  const parsed = parsePeriod(period);
+  if (parsed === null || parsed.kind === "all") return t("reports.period.all");
+  if (parsed.kind === "this") return t(`reports.period.this.${parsed.unit}`);
+  if (parsed.kind === "last") return t(`reports.period.last.${parsed.unit}`, { count: parsed.count });
+  return `${parsed.start} – ${parsed.end}`;
+}
 
 export interface PanelDefinition {
   id: string;
@@ -213,40 +271,45 @@ export interface PeriodBounds {
   label: string;
 }
 
-/** Calendar bounds of a report period. `end` is exclusive. */
+function addDays(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function addMonths(day: string, months: number): string {
+  const date = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Calendar bounds of a report period. `end` is exclusive; weeks start on Monday. */
 export function periodBounds(period: ConsumptionPeriod, today: string): PeriodBounds {
+  const parsed = parsePeriod(period);
+  const label = periodLabel(period);
+  const tomorrow = addDays(today, 1);
+  if (parsed === null || parsed.kind === "all") return { start: "", end: "9999-12-31", label };
+  if (parsed.kind === "custom") return { start: parsed.start, end: addDays(parsed.end, 1), label };
+  if (parsed.kind === "last") {
+    const start =
+      parsed.unit === "day"
+        ? addDays(tomorrow, -parsed.count)
+        : parsed.unit === "week"
+          ? addDays(tomorrow, -7 * parsed.count)
+          : addDays(addMonths(today, -parsed.count), Number(today.slice(8, 10)));
+    return { start, end: tomorrow, label };
+  }
+  if (parsed.unit === "week") {
+    const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const start = addDays(today, -weekday);
+    return { start, end: addDays(start, 7), label };
+  }
   const year = Number(today.slice(0, 4));
+  if (parsed.unit === "year") return { start: `${year}-01-01`, end: `${year + 1}-01-01`, label };
   const month = Number(today.slice(5, 7));
-  const iso = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}-01`;
-  if (period === "month") {
-    const nextYear = month === 12 ? year + 1 : year;
-    const nextMonth = month === 12 ? 1 : month + 1;
-    return {
-      start: iso(year, month),
-      end: iso(nextYear, nextMonth),
-      label: t("reports.period.month"),
-    };
-  }
-  if (period === "quarter") {
-    const startMonth = month - 2;
-    const startYear = startMonth < 1 ? year - 1 : year;
-    const normalized = startMonth < 1 ? startMonth + 12 : startMonth;
-    const nextYear = month === 12 ? year + 1 : year;
-    const nextMonth = month === 12 ? 1 : month + 1;
-    return {
-      start: iso(startYear, normalized),
-      end: iso(nextYear, nextMonth),
-      label: t("reports.period.quarter"),
-    };
-  }
-  if (period === "year") {
-    return {
-      start: iso(year, 1),
-      end: iso(year + 1, 1),
-      label: t("reports.period.year"),
-    };
-  }
-  return { start: "", end: "9999-12-31", label: t("reports.period.all") };
+  const first = parsed.unit === "quarter" ? month - ((month - 1) % 3) : month;
+  const start = `${year}-${String(first).padStart(2, "0")}-01`;
+  return { start, end: addMonths(start, parsed.unit === "quarter" ? 3 : 1), label };
 }
 
 export interface SpendRow {

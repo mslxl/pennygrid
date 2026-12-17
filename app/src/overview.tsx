@@ -46,15 +46,12 @@ import { BackupCard } from "./backup";
 import { HealthCard } from "./health";
 import { LanguageCard } from "./language";
 import { SecurityCard } from "./security-view";
+import { accountColor, accountIcon, Icon } from "./icons";
+import { openedAccount } from "./links";
 import { Button, Card, Pill } from "./ui";
 import { WidgetsCard } from "./widgets-view";
 
-const openedAccountId = signal<string | null>(null);
 
-/** Opens one account's detail from a widget, notification or deep link. */
-export function openAccountDetail(accountId: string): void {
-  openedAccountId.set(accountId);
-}
 const recoveryCodeInput = signal("");
 const recoveryMessage = signal<string | null>(null);
 const memberName = signal("");
@@ -165,40 +162,7 @@ function BalanceLine(props: { balance: Balance }) {
   );
 }
 
-function AccountRow(props: { account: Account }) {
-  return (
-    <View
-      role="button"
-      testID={`account-${props.account.id}`}
-      accessibilityLabel={t("overview.account.accessibilityLabel", { name: props.account.name })}
-      onPress={() => openedAccountId.set(props.account.id)}
-      class="flex-row items-center gap-4 rounded-(--radius) border border-border bg-card px-4 py-3.5 active:opacity-70"
-    >
-      <View class="h-10 w-10 items-center justify-center rounded-full bg-muted">
-        <Text class="text-sm font-semibold text-foreground">{props.account.name.slice(0, 1)}</Text>
-      </View>
-      <View class="flex-1 gap-1">
-        <Text class="text-base font-medium text-foreground">{props.account.name}</Text>
-        <View class="flex-row items-center gap-2">
-          <Pill kind={props.account.kind} label={kindLabel(props.account.kind)} />
-          <If when={props.account.hidden}>
-            <Text class="text-xs text-muted-foreground">{t("overview.account.hidden")}</Text>
-          </If>
-          <If when={props.account.archived}>
-            <Text class="text-xs text-muted-foreground">{t("overview.account.archived")}</Text>
-          </If>
-        </View>
-      </View>
-      <View class="items-end gap-1">
-        <Each of={props.account.balances} key={(balance) => balance.currency}>
-          {(balance) => <BalanceLine balance={balance()} />}
-        </Each>
-      </View>
-    </View>
-  );
-}
-
-function OpeningForm() {
+export function OpeningForm() {
   const accountId = signal("");
   const currency = signal("");
   const amount = signal("");
@@ -217,7 +181,6 @@ function OpeningForm() {
     <Card class="gap-3">
       <View class="gap-1">
         <Text class="text-base font-semibold text-foreground">{t("overview.opening.title")}</Text>
-        <Text class="text-xs text-muted-foreground">{t("overview.opening.detail")}</Text>
       </View>
       <View class="gap-1.5">
         <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.account")}</Text>
@@ -325,7 +288,7 @@ function OpeningForm() {
                 amount_minor: minor,
                 currency: chosenCurrency(),
                 occurred_on: date(),
-                description: "期初余额",
+                description: t("overview.defaults.opening"),
               },
             }),
           );
@@ -339,7 +302,7 @@ function OpeningForm() {
   );
 }
 
-function AccountForm() {
+export function AccountForm() {
   const name = signal("");
   const kind = signal("bank");
   const formError = signal<string | null>(null);
@@ -349,7 +312,6 @@ function AccountForm() {
     <Card class="gap-3">
       <View class="gap-1">
         <Text class="text-base font-semibold text-foreground">{t("overview.accountForm.title")}</Text>
-        <Text class="text-xs text-muted-foreground">{t("overview.accountForm.detail")}</Text>
       </View>
       <View class="gap-1.5">
         <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.name")}</Text>
@@ -373,12 +335,13 @@ function AccountForm() {
                 role="button"
                 testID={`account-kind-${item().value}`}
                 onPress={() => kind.set(item().value)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
+                class="flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 active:opacity-70"
                 classList={{
                   "border-primary bg-muted": kind() === item().value,
                   "border-input": kind() !== item().value,
                 }}
               >
+                <Icon size="sm" name={accountIcon(item().value)} color={accountColor(item().value)} />
                 <Text class="text-sm text-foreground">{kindLabel(item().value)}</Text>
               </View>
             )}
@@ -513,15 +476,12 @@ function FxRateRow(props: { currency: Currency }) {
   );
 }
 
-function FxRates() {
+export function FxRates() {
   const foreign = () => shown().currencies.filter((item) => item.code !== shown().baseCurrency);
   return (
     <Card class="gap-3">
       <View class="gap-1">
         <Text class="text-base font-semibold text-foreground">{t("overview.fx.title")}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.fx.detail")}
-        </Text>
       </View>
       <If when={foreign().length === 0}>
         <Text class="text-sm text-muted-foreground">{t("overview.fx.onlyBaseCurrency")}</Text>
@@ -582,7 +542,7 @@ function BillLines(props: { accountId: string }) {
   );
 }
 
-function CreditCardCard(props: { account: Account }) {
+export function CreditCardCard(props: { account: Account }) {
   const account = () =>
     shown().accounts.find((item) => item.id === props.account.id) ?? props.account;
   const bill = () => shown().creditCards.find((item) => item.accountId === props.account.id);
@@ -630,9 +590,6 @@ function CreditCardCard(props: { account: Account }) {
     <Card testID="cc-card" class="gap-3">
       <View class="gap-1">
         <Text class="text-base font-semibold text-foreground">{t("overview.creditCard.title")}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.creditCard.detail")}
-        </Text>
       </View>
       <If when={bill() !== null}>
         <BillLines accountId={props.account.id} />
@@ -680,7 +637,21 @@ function CreditCardCard(props: { account: Account }) {
   );
 }
 
-function InvestmentCard(props: { account: Account }) {
+/** One part of an investment account: its holdings, its cost-basis method, a
+ * new security, or one of the six records (trade, corporate action, option,
+ * bond, income, price). Each part is shown on its own where it belongs. */
+export type InvestmentSection =
+  | "holdings"
+  | "costBasis"
+  | "instrument"
+  | "trade"
+  | "action"
+  | "option"
+  | "bond"
+  | "income"
+  | "price";
+
+export function InvestmentCard(props: { account: Account; section: InvestmentSection }) {
   const ticker = signal("");
   const mic = signal("");
   const instrumentName = signal("");
@@ -752,14 +723,21 @@ function InvestmentCard(props: { account: Account }) {
       shown().instruments.find((instrument) => instrument.id === first?.instrumentId) ?? null
     );
   };
-  const selectedIncomeInstrument = () =>
-    shown().instruments.find((instrument) => instrument.id === incomeInstrument()) ?? null;
-  const selectedActionInstrument = () =>
-    shown().instruments.find((instrument) => instrument.id === actionInstrument()) ?? null;
-  const selectedOptionActionInstrument = () =>
-    shown().instruments.find((instrument) => instrument.id === optionActionInstrument()) ?? null;
-  const selectedBondActionInstrument = () =>
-    shown().instruments.find((instrument) => instrument.id === bondActionInstrument()) ?? null;
+  // Each record form opens on its own, so without a pick it defaults to the
+  // account's first holding of a type the form takes.
+  const pickOrHolding = (picked: string, type?: string) =>
+    shown().instruments.find((instrument) => instrument.id === picked) ??
+    shown().instruments.find((instrument) =>
+      holdings().some(
+        (holding) =>
+          holding.instrumentId === instrument.id && (type === undefined || instrument.instrumentType === type),
+      ),
+    ) ??
+    null;
+  const selectedIncomeInstrument = () => pickOrHolding(incomeInstrument());
+  const selectedActionInstrument = () => pickOrHolding(actionInstrument());
+  const selectedOptionActionInstrument = () => pickOrHolding(optionActionInstrument(), "option");
+  const selectedBondActionInstrument = () => pickOrHolding(bondActionInstrument(), "bond");
   const lotsOf = (instrumentId: string) =>
     shown().lots.filter(
       (lot) => lot.accountId === props.account.id && lot.instrumentId === instrumentId,
@@ -1270,815 +1248,541 @@ function InvestmentCard(props: { account: Account }) {
   };
 
   return (
-    <Card class="gap-4">
-      <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">{t("overview.investment.title")}</Text>
-        <Text testID="investment-holdings" class="text-xs text-muted-foreground">
-          {t("overview.investment.detail", {
-            value: money(holdingsValue(), shown().baseScale, shown().baseCurrency),
-          })}
-        </Text>
-      </View>
-
-      <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.costBasis.title")}</Text>
-        <Text testID="cost-basis-current" class="text-xs text-muted-foreground">
-          {t("overview.investment.costBasis.currentSummary", {
-            method: costBasisLabel(props.account.costBasis),
-          })}
-        </Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={COST_BASIS_METHODS} key={(item) => item.value}>
-            {(item) => (
-              <View
-                role="button"
-                testID={`cost-basis-${item().value}`}
-                onPress={() => chooseCostBasis(item().value)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": props.account.costBasis === item().value,
-                  "border-input": props.account.costBasis !== item().value,
-                }}
-              >
-                <Text class="text-sm text-foreground">{t(item().label)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <If when={costBasisPending() !== null}>
-          <Text testID="cost-basis-warning" class="text-xs text-down">
-            {t("overview.investment.costBasis.confirm", {
-              method: costBasisLabel(costBasisPending() ?? ""),
+    <View class="gap-4">
+      <If when={props.section === "holdings"}>
+        <View class="gap-1">
+          <Text class="text-base font-semibold text-foreground">{t("overview.investment.title")}</Text>
+          <Text testID="investment-holdings" class="text-xs text-muted-foreground">
+            {t("overview.investment.detail", {
+              value: money(holdingsValue(), shown().baseScale, shown().baseCurrency),
             })}
           </Text>
-          <View class="flex-row gap-2">
-            <Button label={t("overview.investment.costBasis.confirmAction")} testID="cost-basis-confirm" onPress={confirmCostBasis} />
-            <Button
-              label={t("overview.common.cancel")}
-              testID="cost-basis-cancel"
-              onPress={() => costBasisPending.set(null)}
-            />
-          </View>
-        </If>
-        <If when={costBasisMessage() !== null}>
-          <Text testID="cost-basis-message" class="text-xs text-muted-foreground">
-            {costBasisMessage() ?? ""}
-          </Text>
-        </If>
-      </View>
+        </View>
 
-      <If when={holdings().length === 0}>
-        <Text class="text-xs text-muted-foreground">{t("overview.investment.empty")}</Text>
-      </If>
+        <If when={holdings().length === 0}>
+          <Text class="text-xs text-muted-foreground">{t("overview.investment.empty")}</Text>
+        </If>
 
-      <Each of={holdings()} key={(holding) => `${holding.accountId}-${holding.instrumentId}`}>
-        {(holding) => (
-          <View class="gap-1.5 rounded-(--radius) border border-border px-3 py-2.5">
-            <View class="flex-row items-center justify-between gap-3">
-              <Text class="text-sm font-medium text-foreground">
-                {`${holding().ticker} · ${holding().name}`}
-              </Text>
-              <Text
-                testID={`holding-value-${holding().instrumentId}`}
-                class="text-sm font-semibold text-foreground"
-              >
-                {holding().missingPrice
-                  ? t("overview.investment.missingPrice")
-                  : money(holding().marketValueMinor, holding().scale, holding().currency)}
-              </Text>
-            </View>
-            <Text
-              testID={`holding-quantity-${holding().instrumentId}`}
-              class="text-xs text-muted-foreground"
-            >
-              {holding().short
-                ? t(
-                    holding().multiplier > 1
-                      ? "overview.investment.holding.shortMultiplier"
-                      : "overview.investment.holding.short",
-                    {
-                      quantity: quantityText(Math.abs(holding().quantityScaled)),
-                      price: money(holding().wacMinor, holding().scale, holding().currency),
-                      proceeds: money(
-                        Math.abs(holding().costMinor),
-                        holding().scale,
-                        holding().currency,
-                      ),
-                      multiplier: holding().multiplier,
-                    },
-                  )
-                : t(
-                    holding().multiplier > 1
-                      ? "overview.investment.holding.longMultiplier"
-                      : "overview.investment.holding.long",
-                    {
-                      quantity: quantityText(holding().quantityScaled),
-                      price: money(holding().wacMinor, holding().scale, holding().currency),
-                      total: money(holding().costMinor, holding().scale, holding().currency),
-                      multiplier: holding().multiplier,
-                    },
-                  )}
-            </Text>
-            <Each
-              of={lotsOf(holding().instrumentId)}
-              key={(lot) => `${lot.instrumentId}-${lot.transactionId}-${lot.acquiredOn}`}
-            >
-              {(lot) => (
+        <Each of={holdings()} key={(holding) => `${holding.accountId}-${holding.instrumentId}`}>
+          {(holding) => (
+            <View class="gap-1.5 rounded-(--radius) border border-border px-3 py-2.5">
+              <View class="flex-row items-center justify-between gap-3">
+                <Text class="text-sm font-medium text-foreground">
+                  {`${holding().ticker} · ${holding().name}`}
+                </Text>
                 <Text
-                  testID={`lot-${lot().instrumentId}-${lot().transactionId}`}
-                  class="text-xs text-muted-foreground"
+                  testID={`holding-value-${holding().instrumentId}`}
+                  class="text-sm font-semibold text-foreground"
                 >
+                  {holding().missingPrice
+                    ? t("overview.investment.missingPrice")
+                    : money(holding().marketValueMinor, holding().scale, holding().currency)}
+                </Text>
+              </View>
+              <Text
+                testID={`holding-quantity-${holding().instrumentId}`}
+                class="text-xs text-muted-foreground"
+              >
+                {holding().short
+                  ? t(
+                      holding().multiplier > 1
+                        ? "overview.investment.holding.shortMultiplier"
+                        : "overview.investment.holding.short",
+                      {
+                        quantity: quantityText(Math.abs(holding().quantityScaled)),
+                        price: money(holding().wacMinor, holding().scale, holding().currency),
+                        proceeds: money(
+                          Math.abs(holding().costMinor),
+                          holding().scale,
+                          holding().currency,
+                        ),
+                        multiplier: holding().multiplier,
+                      },
+                    )
+                  : t(
+                      holding().multiplier > 1
+                        ? "overview.investment.holding.longMultiplier"
+                        : "overview.investment.holding.long",
+                      {
+                        quantity: quantityText(holding().quantityScaled),
+                        price: money(holding().wacMinor, holding().scale, holding().currency),
+                        total: money(holding().costMinor, holding().scale, holding().currency),
+                        multiplier: holding().multiplier,
+                      },
+                    )}
+              </Text>
+              <Each
+                of={lotsOf(holding().instrumentId)}
+                key={(lot) => `${lot.instrumentId}-${lot.transactionId}-${lot.acquiredOn}`}
+              >
+                {(lot) => (
+                  <Text
+                    testID={`lot-${lot().instrumentId}-${lot().transactionId}`}
+                    class="text-xs text-muted-foreground"
+                  >
+                    {t(
+                      lot().remainingScaled < 0
+                        ? "overview.investment.lot.short"
+                        : "overview.investment.lot.long",
+                      {
+                        date: lot().acquiredOn,
+                        quantity: quantityText(Math.abs(lot().remainingScaled)),
+                        amount: money(
+                          Math.abs(lot().remainingCostMinor),
+                          holding().scale,
+                          holding().currency,
+                        ),
+                        source: lot().transactionId,
+                      },
+                    )}
+                  </Text>
+                )}
+              </Each>
+              <If when={!holding().missingPrice}>
+                <Text class="text-xs text-muted-foreground">
                   {t(
-                    lot().remainingScaled < 0
-                      ? "overview.investment.lot.short"
-                      : "overview.investment.lot.long",
+                    holding().priceSource === "manual"
+                      ? "overview.investment.holding.manualPrice"
+                      : "overview.investment.holding.marketPrice",
                     {
-                      date: lot().acquiredOn,
-                      quantity: quantityText(Math.abs(lot().remainingScaled)),
+                      date: holding().priceOn,
                       amount: money(
-                        Math.abs(lot().remainingCostMinor),
+                        holding().unrealizedMinor,
                         holding().scale,
                         holding().currency,
                       ),
-                      source: lot().transactionId,
                     },
                   )}
                 </Text>
+              </If>
+              <If when={holding().missingPrice}>
+                <Text
+                  testID={`holding-missing-price-${holding().instrumentId}`}
+                  class="text-xs text-down"
+                >
+                  {t("overview.investment.holding.missingPriceNote")}
+                </Text>
+              </If>
+              <If when={holding().missingFx}>
+                <Text
+                  testID={`holding-missing-fx-${holding().instrumentId}`}
+                  class="text-xs text-down"
+                >
+                  {t("overview.investment.holding.missingFxNote")}
+                </Text>
+              </If>
+            </View>
+          )}
+        </Each>
+      </If>
+      <If when={props.section === "costBasis"}>
+        <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.costBasis.title")}</Text>
+          <Text testID="cost-basis-current" class="text-xs text-muted-foreground">
+            {t("overview.investment.costBasis.currentSummary", {
+              method: costBasisLabel(props.account.costBasis),
+            })}
+          </Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={COST_BASIS_METHODS} key={(item) => item.value}>
+              {(item) => (
+                <View
+                  role="button"
+                  testID={`cost-basis-${item().value}`}
+                  onPress={() => chooseCostBasis(item().value)}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": props.account.costBasis === item().value,
+                    "border-input": props.account.costBasis !== item().value,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{t(item().label)}</Text>
+                </View>
               )}
             </Each>
-            <If when={!holding().missingPrice}>
-              <Text class="text-xs text-muted-foreground">
-                {t(
-                  holding().priceSource === "manual"
-                    ? "overview.investment.holding.manualPrice"
-                    : "overview.investment.holding.marketPrice",
-                  {
-                    date: holding().priceOn,
-                    amount: money(
-                      holding().unrealizedMinor,
-                      holding().scale,
-                      holding().currency,
-                    ),
-                  },
-                )}
-              </Text>
-            </If>
-            <If when={holding().missingPrice}>
-              <Text
-                testID={`holding-missing-price-${holding().instrumentId}`}
-                class="text-xs text-down"
-              >
-                {t("overview.investment.holding.missingPriceNote")}
-              </Text>
-            </If>
-            <If when={holding().missingFx}>
-              <Text
-                testID={`holding-missing-fx-${holding().instrumentId}`}
-                class="text-xs text-down"
-              >
-                {t("overview.investment.holding.missingFxNote")}
-              </Text>
-            </If>
           </View>
-        )}
-      </Each>
-
-      <View class="h-px w-full bg-border" />
-
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.instrument.title")}</Text>
-        <View class="flex-col gap-2 sm:flex-row">
-          <Input
-            testID="instrument-ticker"
-            value={ticker()}
-            placeholder={t("overview.investment.instrument.tickerPlaceholder")}
-            onChange={(event) => {
-              ticker.set(event.value);
-              instrumentMessage.set(null);
-            }}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <Input
-            testID="instrument-mic"
-            value={mic()}
-            placeholder={t("overview.investment.instrument.micPlaceholder")}
-            onChange={(event) => mic.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <Input
-            testID="instrument-name"
-            value={instrumentName()}
-            placeholder={t("overview.investment.instrument.namePlaceholder")}
-            onChange={(event) => instrumentName.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
+          <If when={costBasisPending() !== null}>
+            <Text testID="cost-basis-warning" class="text-xs text-down">
+              {t("overview.investment.costBasis.confirm", {
+                method: costBasisLabel(costBasisPending() ?? ""),
+              })}
+            </Text>
+            <View class="flex-row gap-2">
+              <Button label={t("overview.investment.costBasis.confirmAction")} testID="cost-basis-confirm" onPress={confirmCostBasis} />
+              <Button
+                label={t("overview.common.cancel")}
+                testID="cost-basis-cancel"
+                onPress={() => costBasisPending.set(null)}
+              />
+            </View>
+          </If>
+          <If when={costBasisMessage() !== null}>
+            <Text testID="cost-basis-message" class="text-xs text-muted-foreground">
+              {costBasisMessage() ?? ""}
+            </Text>
+          </If>
         </View>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={INSTRUMENT_TYPES} key={(item) => item.value}>
-            {(item) => (
-              <View
-                role="button"
-                testID={`instrument-type-${item().value}`}
-                onPress={() => {
-                  instrumentType.set(item().value);
-                  instrumentMultiplier.set(item().value === "option" ? "100" : "1");
-                  instrumentMessage.set(null);
-                }}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": instrumentType() === item().value,
-                  "border-input": instrumentType() !== item().value,
-                }}
-              >
-                <Text class="text-sm text-foreground">{instrumentTypeLabel(item().value)}</Text>
+      </If>
+      <If when={props.section === "instrument"}>
+
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.instrument.title")}</Text>
+          <View class="flex-col gap-2 sm:flex-row">
+            <Input
+              testID="instrument-ticker"
+              value={ticker()}
+              placeholder={t("overview.investment.instrument.tickerPlaceholder")}
+              onChange={(event) => {
+                ticker.set(event.value);
+                instrumentMessage.set(null);
+              }}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+            <Input
+              testID="instrument-mic"
+              value={mic()}
+              placeholder={t("overview.investment.instrument.micPlaceholder")}
+              onChange={(event) => mic.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+            <Input
+              testID="instrument-name"
+              value={instrumentName()}
+              placeholder={t("overview.investment.instrument.namePlaceholder")}
+              onChange={(event) => instrumentName.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+          </View>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={INSTRUMENT_TYPES} key={(item) => item.value}>
+              {(item) => (
+                <View
+                  role="button"
+                  testID={`instrument-type-${item().value}`}
+                  onPress={() => {
+                    instrumentType.set(item().value);
+                    instrumentMultiplier.set(item().value === "option" ? "100" : "1");
+                    instrumentMessage.set(null);
+                  }}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": instrumentType() === item().value,
+                    "border-input": instrumentType() !== item().value,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{instrumentTypeLabel(item().value)}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <If when={instrumentType() === "option"}>
+            <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
+              <Text class="text-xs text-muted-foreground">{t("overview.investment.instrument.underlying")}</Text>
+              <View class="flex-row flex-wrap gap-2">
+                <Each
+                  of={shown().instruments.filter((instrument) => instrument.instrumentType !== "option")}
+                  key={(instrument) => instrument.id}
+                >
+                  {(instrument) => (
+                    <View
+                      role="button"
+                      testID={`instrument-underlying-${instrument().id}`}
+                      onPress={() => instrumentUnderlying.set(instrument().id)}
+                      class="rounded-full border px-3 py-1.5 active:opacity-70"
+                      classList={{
+                        "border-primary bg-muted": instrumentUnderlying() === instrument().id,
+                        "border-input": instrumentUnderlying() !== instrument().id,
+                      }}
+                    >
+                      <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                    </View>
+                  )}
+                </Each>
               </View>
-            )}
-          </Each>
-        </View>
-        <If when={instrumentType() === "option"}>
-          <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.investment.instrument.optionDetail")}
-            </Text>
-            <Text class="text-xs text-muted-foreground">{t("overview.investment.instrument.underlying")}</Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Each
-                of={shown().instruments.filter((instrument) => instrument.instrumentType !== "option")}
-                key={(instrument) => instrument.id}
-              >
-                {(instrument) => (
-                  <View
-                    role="button"
-                    testID={`instrument-underlying-${instrument().id}`}
-                    onPress={() => instrumentUnderlying.set(instrument().id)}
-                    class="rounded-full border px-3 py-1.5 active:opacity-70"
-                    classList={{
-                      "border-primary bg-muted": instrumentUnderlying() === instrument().id,
-                      "border-input": instrumentUnderlying() !== instrument().id,
-                    }}
-                  >
-                    <Text class="text-sm text-foreground">{instrument().ticker}</Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-            <View class="flex-row flex-wrap gap-2">
-              <Each
-                of={[
-                  { value: "call", label: "overview.instrumentOption.call" },
-                  { value: "put", label: "overview.instrumentOption.put" },
-                ]}
-                key={(item) => item.value}
-              >
-                {(item) => (
-                  <View
-                    role="button"
-                    testID={`instrument-option-kind-${item().value}`}
-                    onPress={() => instrumentOptionKind.set(item().value)}
-                    class="rounded-full border px-3 py-1.5 active:opacity-70"
-                    classList={{
-                      "border-primary bg-muted": instrumentOptionKind() === item().value,
-                      "border-input": instrumentOptionKind() !== item().value,
-                    }}
-                  >
-                    <Text class="text-sm text-foreground">{t(item().label)}</Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-            <View class="flex-col gap-2 sm:flex-row">
-              <Input
-                testID="instrument-strike"
-                value={instrumentStrike()}
-                placeholder={t("overview.investment.instrument.strike")}
-                keyboardType="decimal-pad"
-                onChange={(event) => instrumentStrike.set(event.value)}
-                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-              <Input
-                testID="instrument-multiplier"
-                value={instrumentMultiplier()}
-                placeholder={t("overview.investment.instrument.multiplier")}
-                keyboardType="number-pad"
-                onChange={(event) => instrumentMultiplier.set(event.value)}
-                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-              <Input
-                testID="instrument-expiry"
-                value={instrumentExpiry()}
-                placeholder={t("overview.investment.instrument.expiry")}
-                onChange={(event) => instrumentExpiry.set(event.value)}
-                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-            </View>
-          </View>
-        </If>
-        <If when={instrumentType() === "bond"}>
-          <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.investment.instrument.bondDetail")}
-            </Text>
-            <View class="flex-col gap-2 sm:flex-row">
-              <Input
-                testID="instrument-face-value"
-                value={instrumentFaceValue()}
-                placeholder={t("overview.investment.instrument.faceValue")}
-                keyboardType="decimal-pad"
-                onChange={(event) => instrumentFaceValue.set(event.value)}
-                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-              <Input
-                testID="instrument-coupon-rate"
-                value={instrumentCouponRate()}
-                placeholder={t("overview.investment.instrument.couponRate")}
-                keyboardType="decimal-pad"
-                onChange={(event) => instrumentCouponRate.set(event.value)}
-                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-              <Input
-                testID="instrument-coupon-frequency"
-                value={instrumentCouponFrequency()}
-                placeholder={t("overview.investment.instrument.couponFrequency")}
-                keyboardType="number-pad"
-                onChange={(event) => instrumentCouponFrequency.set(event.value)}
-                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-              <Input
-                testID="instrument-maturity"
-                value={instrumentMaturity()}
-                placeholder={t("overview.investment.instrument.expiry")}
-                onChange={(event) => instrumentMaturity.set(event.value)}
-                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-            </View>
-            <Text class="text-xs text-muted-foreground">{t("overview.investment.instrument.conversionTarget")}</Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Each
-                of={shown().instruments.filter((instrument) => instrument.instrumentType !== "bond")}
-                key={(instrument) => instrument.id}
-              >
-                {(instrument) => (
-                  <View
-                    role="button"
-                    testID={`instrument-conversion-${instrument().id}`}
-                    onPress={() =>
-                      instrumentConversion.set(
-                        instrumentConversion() === instrument().id ? "" : instrument().id,
-                      )
-                    }
-                    class="rounded-full border px-3 py-1.5 active:opacity-70"
-                    classList={{
-                      "border-primary bg-muted": instrumentConversion() === instrument().id,
-                      "border-input": instrumentConversion() !== instrument().id,
-                    }}
-                  >
-                    <Text class="text-sm text-foreground">{instrument().ticker}</Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-            <If when={instrumentConversion() !== ""}>
-              <View class="flex-row gap-2">
+              <View class="flex-row flex-wrap gap-2">
+                <Each
+                  of={[
+                    { value: "call", label: "overview.instrumentOption.call" },
+                    { value: "put", label: "overview.instrumentOption.put" },
+                  ]}
+                  key={(item) => item.value}
+                >
+                  {(item) => (
+                    <View
+                      role="button"
+                      testID={`instrument-option-kind-${item().value}`}
+                      onPress={() => instrumentOptionKind.set(item().value)}
+                      class="rounded-full border px-3 py-1.5 active:opacity-70"
+                      classList={{
+                        "border-primary bg-muted": instrumentOptionKind() === item().value,
+                        "border-input": instrumentOptionKind() !== item().value,
+                      }}
+                    >
+                      <Text class="text-sm text-foreground">{t(item().label)}</Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+              <View class="flex-col gap-2 sm:flex-row">
                 <Input
-                  testID="instrument-conversion-num"
-                  value={instrumentConversionNum()}
-                  placeholder={t("overview.investment.instrument.conversionNum")}
-                  keyboardType="number-pad"
-                  onChange={(event) => instrumentConversionNum.set(event.value)}
+                  testID="instrument-strike"
+                  value={instrumentStrike()}
+                  placeholder={t("overview.investment.instrument.strike")}
+                  keyboardType="decimal-pad"
+                  onChange={(event) => instrumentStrike.set(event.value)}
                   class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
                 />
                 <Input
-                  testID="instrument-conversion-den"
-                  value={instrumentConversionDen()}
-                  placeholder={t("overview.investment.instrument.conversionDen")}
+                  testID="instrument-multiplier"
+                  value={instrumentMultiplier()}
+                  placeholder={t("overview.investment.instrument.multiplier")}
                   keyboardType="number-pad"
-                  onChange={(event) => instrumentConversionDen.set(event.value)}
+                  onChange={(event) => instrumentMultiplier.set(event.value)}
+                  class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                />
+                <Input
+                  testID="instrument-expiry"
+                  value={instrumentExpiry()}
+                  placeholder={t("overview.investment.instrument.expiry")}
+                  onChange={(event) => instrumentExpiry.set(event.value)}
                   class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
                 />
               </View>
-            </If>
-          </View>
-        </If>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.investment.instrument.currencyNote", {
-            currency: props.account.primaryCurrency,
-          })}
-        </Text>
-        <Button label={t("overview.investment.instrument.submit")} testID="instrument-create" onPress={createInstrument} />
-        <If when={instrumentMessage() !== null}>
-          <Text testID="instrument-message" class="text-xs text-muted-foreground">
-            {instrumentMessage() ?? ""}
+            </View>
+          </If>
+          <If when={instrumentType() === "bond"}>
+            <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
+              <View class="flex-col gap-2 sm:flex-row">
+                <Input
+                  testID="instrument-face-value"
+                  value={instrumentFaceValue()}
+                  placeholder={t("overview.investment.instrument.faceValue")}
+                  keyboardType="decimal-pad"
+                  onChange={(event) => instrumentFaceValue.set(event.value)}
+                  class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                />
+                <Input
+                  testID="instrument-coupon-rate"
+                  value={instrumentCouponRate()}
+                  placeholder={t("overview.investment.instrument.couponRate")}
+                  keyboardType="decimal-pad"
+                  onChange={(event) => instrumentCouponRate.set(event.value)}
+                  class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                />
+                <Input
+                  testID="instrument-coupon-frequency"
+                  value={instrumentCouponFrequency()}
+                  placeholder={t("overview.investment.instrument.couponFrequency")}
+                  keyboardType="number-pad"
+                  onChange={(event) => instrumentCouponFrequency.set(event.value)}
+                  class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                />
+                <Input
+                  testID="instrument-maturity"
+                  value={instrumentMaturity()}
+                  placeholder={t("overview.investment.instrument.expiry")}
+                  onChange={(event) => instrumentMaturity.set(event.value)}
+                  class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                />
+              </View>
+              <Text class="text-xs text-muted-foreground">{t("overview.investment.instrument.conversionTarget")}</Text>
+              <View class="flex-row flex-wrap gap-2">
+                <Each
+                  of={shown().instruments.filter((instrument) => instrument.instrumentType !== "bond")}
+                  key={(instrument) => instrument.id}
+                >
+                  {(instrument) => (
+                    <View
+                      role="button"
+                      testID={`instrument-conversion-${instrument().id}`}
+                      onPress={() =>
+                        instrumentConversion.set(
+                          instrumentConversion() === instrument().id ? "" : instrument().id,
+                        )
+                      }
+                      class="rounded-full border px-3 py-1.5 active:opacity-70"
+                      classList={{
+                        "border-primary bg-muted": instrumentConversion() === instrument().id,
+                        "border-input": instrumentConversion() !== instrument().id,
+                      }}
+                    >
+                      <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+              <If when={instrumentConversion() !== ""}>
+                <View class="flex-row gap-2">
+                  <Input
+                    testID="instrument-conversion-num"
+                    value={instrumentConversionNum()}
+                    placeholder={t("overview.investment.instrument.conversionNum")}
+                    keyboardType="number-pad"
+                    onChange={(event) => instrumentConversionNum.set(event.value)}
+                    class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  />
+                  <Input
+                    testID="instrument-conversion-den"
+                    value={instrumentConversionDen()}
+                    placeholder={t("overview.investment.instrument.conversionDen")}
+                    keyboardType="number-pad"
+                    onChange={(event) => instrumentConversionDen.set(event.value)}
+                    class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  />
+                </View>
+              </If>
+            </View>
+          </If>
+          <Text class="text-xs text-muted-foreground">
+            {t("overview.investment.instrument.currencyNote", {
+              currency: props.account.primaryCurrency,
+            })}
           </Text>
-        </If>
-      </View>
+          <Button label={t("overview.investment.instrument.submit")} testID="instrument-create" onPress={createInstrument} />
+          <If when={instrumentMessage() !== null}>
+            <Text testID="instrument-message" class="text-xs text-muted-foreground">
+              {instrumentMessage() ?? ""}
+            </Text>
+          </If>
+        </View>
+      </If>
+      <If when={props.section === "trade"}>
 
-      <View class="h-px w-full bg-border" />
-
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.trade.title")}</Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={shown().instruments} key={(instrument) => instrument.id}>
-            {(instrument) => (
-              <View
-                role="button"
-                testID={`trade-instrument-${instrument().id}`}
-                onPress={() => {
-                  tradeInstrument.set(instrument().id);
-                  tradeMessage.set(null);
-                }}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": tradeInstrument() === instrument().id,
-                  "border-input": tradeInstrument() !== instrument().id,
-                }}
-              >
-                <Text class="text-sm text-foreground">{instrument().ticker}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <View class="flex-row gap-2">
-          <View
-            role="button"
-            testID="trade-side-buy"
-            onPress={() => tradeSide.set("buy")}
-            class="rounded-full border px-3 py-1.5 active:opacity-70"
-            classList={{
-              "border-primary bg-muted": tradeSide() === "buy",
-              "border-input": tradeSide() !== "buy",
-            }}
-          >
-            <Text class="text-sm text-foreground">{t("overview.investment.trade.buy")}</Text>
-          </View>
-          <View
-            role="button"
-            testID="trade-side-sell"
-            onPress={() => tradeSide.set("sell")}
-            class="rounded-full border px-3 py-1.5 active:opacity-70"
-            classList={{
-              "border-primary bg-muted": tradeSide() === "sell",
-              "border-input": tradeSide() !== "sell",
-            }}
-          >
-            <Text class="text-sm text-foreground">{t("overview.investment.trade.sell")}</Text>
-          </View>
-        </View>
-        <View class="flex-col gap-2 sm:flex-row">
-          <Input
-            testID="trade-quantity"
-            value={tradeQuantity()}
-            placeholder={t("overview.investment.trade.quantity")}
-            keyboardType="decimal-pad"
-            onChange={(event) => tradeQuantity.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <Input
-            testID="trade-price"
-            value={tradePrice()}
-            placeholder={
-              selectedTrade() === null
-                ? t("overview.investment.trade.price")
-                : t("overview.investment.trade.priceWithCurrency", {
-                    currency: selectedTrade()?.currency ?? "",
-                  })
-            }
-            keyboardType="decimal-pad"
-            onChange={(event) => tradePrice.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <Input
-            testID="trade-fee"
-            value={tradeFee()}
-            placeholder={t("overview.investment.trade.fee")}
-            keyboardType="decimal-pad"
-            onChange={(event) => tradeFee.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <Input
-            testID="trade-date"
-            value={tradeDate()}
-            onChange={(event) => tradeDate.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-        </View>
-        <Button label={t("overview.investment.trade.submit")} testID="trade-save" onPress={saveTrade} />
-        <If when={tradeMessage() !== null}>
-          <Text testID="trade-message" class="text-xs text-muted-foreground">
-            {tradeMessage() ?? ""}
-          </Text>
-        </If>
-      </View>
-
-      <View class="h-px w-full bg-border" />
-
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.action.title")}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.investment.action.detail")}
-        </Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={CORPORATE_ACTION_KINDS} key={(item) => item.value}>
-            {(item) => (
-              <View
-                role="button"
-                testID={`action-kind-${item().value}`}
-                onPress={() => {
-                  actionKind.set(item().value);
-                  actionMessage.set(null);
-                }}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": actionKind() === item().value,
-                  "border-input": actionKind() !== item().value,
-                }}
-              >
-                <Text class="text-sm text-foreground">{t(item().label)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={shown().instruments} key={(instrument) => instrument.id}>
-            {(instrument) => (
-              <View
-                role="button"
-                testID={`action-instrument-${instrument().id}`}
-                onPress={() => {
-                  actionInstrument.set(instrument().id);
-                  if (actionTarget() === instrument().id) actionTarget.set("");
-                  actionMessage.set(null);
-                }}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": actionInstrument() === instrument().id,
-                  "border-input": actionInstrument() !== instrument().id,
-                }}
-              >
-                <Text class="text-sm text-foreground">{instrument().ticker}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <If when={actionKind() === "conversion"}>
-          <Text class="text-xs text-muted-foreground">{t("overview.investment.action.conversionTarget")}</Text>
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.trade.title")}</Text>
           <View class="flex-row flex-wrap gap-2">
             <Each of={shown().instruments} key={(instrument) => instrument.id}>
               {(instrument) => (
                 <View
                   role="button"
-                  testID={`action-target-${instrument().id}`}
+                  testID={`trade-instrument-${instrument().id}`}
                   onPress={() => {
-                    actionTarget.set(instrument().id);
+                    tradeInstrument.set(instrument().id);
+                    tradeMessage.set(null);
+                  }}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": tradeInstrument() === instrument().id,
+                    "border-input": tradeInstrument() !== instrument().id,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <View class="flex-row gap-2">
+            <View
+              role="button"
+              testID="trade-side-buy"
+              onPress={() => tradeSide.set("buy")}
+              class="rounded-full border px-3 py-1.5 active:opacity-70"
+              classList={{
+                "border-primary bg-muted": tradeSide() === "buy",
+                "border-input": tradeSide() !== "buy",
+              }}
+            >
+              <Text class="text-sm text-foreground">{t("overview.investment.trade.buy")}</Text>
+            </View>
+            <View
+              role="button"
+              testID="trade-side-sell"
+              onPress={() => tradeSide.set("sell")}
+              class="rounded-full border px-3 py-1.5 active:opacity-70"
+              classList={{
+                "border-primary bg-muted": tradeSide() === "sell",
+                "border-input": tradeSide() !== "sell",
+              }}
+            >
+              <Text class="text-sm text-foreground">{t("overview.investment.trade.sell")}</Text>
+            </View>
+          </View>
+          <View class="flex-col gap-2 sm:flex-row">
+            <Input
+              testID="trade-quantity"
+              value={tradeQuantity()}
+              placeholder={t("overview.investment.trade.quantity")}
+              keyboardType="decimal-pad"
+              onChange={(event) => tradeQuantity.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+            <Input
+              testID="trade-price"
+              value={tradePrice()}
+              placeholder={
+                selectedTrade() === null
+                  ? t("overview.investment.trade.price")
+                  : t("overview.investment.trade.priceWithCurrency", {
+                      currency: selectedTrade()?.currency ?? "",
+                    })
+              }
+              keyboardType="decimal-pad"
+              onChange={(event) => tradePrice.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+            <Input
+              testID="trade-fee"
+              value={tradeFee()}
+              placeholder={t("overview.investment.trade.fee")}
+              keyboardType="decimal-pad"
+              onChange={(event) => tradeFee.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+            <Input
+              testID="trade-date"
+              value={tradeDate()}
+              onChange={(event) => tradeDate.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+          </View>
+          <Button label={t("overview.investment.trade.submit")} testID="trade-save" onPress={saveTrade} />
+          <If when={tradeMessage() !== null}>
+            <Text testID="trade-message" class="text-xs text-muted-foreground">
+              {tradeMessage() ?? ""}
+            </Text>
+          </If>
+        </View>
+      </If>
+      <If when={props.section === "action"}>
+
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.action.title")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={CORPORATE_ACTION_KINDS} key={(item) => item.value}>
+              {(item) => (
+                <View
+                  role="button"
+                  testID={`action-kind-${item().value}`}
+                  onPress={() => {
+                    actionKind.set(item().value);
                     actionMessage.set(null);
                   }}
                   class="rounded-full border px-3 py-1.5 active:opacity-70"
                   classList={{
-                    "border-primary bg-muted": actionTarget() === instrument().id,
-                    "border-input": actionTarget() !== instrument().id,
+                    "border-primary bg-muted": actionKind() === item().value,
+                    "border-input": actionKind() !== item().value,
                   }}
                 >
-                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                  <Text class="text-sm text-foreground">{t(item().label)}</Text>
                 </View>
               )}
             </Each>
           </View>
-        </If>
-        <View class="flex-col gap-2 sm:flex-row">
-          <If when={actionKind() === "split" || actionKind() === "conversion"}>
-            <Input
-              testID="action-ratio-num"
-              value={actionRatioNum()}
-              placeholder={t("overview.investment.action.ratioNum")}
-              keyboardType="number-pad"
-              onChange={(event) => actionRatioNum.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="action-ratio-den"
-              value={actionRatioDen()}
-              placeholder={t("overview.investment.action.ratioDen")}
-              keyboardType="number-pad"
-              onChange={(event) => actionRatioDen.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-          </If>
-          <If when={actionKind() === "bonus" || actionKind() === "rights"}>
-            <Input
-              testID="action-quantity"
-              value={actionQuantity()}
-              placeholder={t("overview.investment.action.quantity")}
-              keyboardType="decimal-pad"
-              onChange={(event) => actionQuantity.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-          </If>
-          <If when={actionKind() === "rights"}>
-            <Input
-              testID="action-price"
-              value={actionPrice()}
-              placeholder={t("overview.investment.action.rightsPrice")}
-              keyboardType="decimal-pad"
-              onChange={(event) => actionPrice.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-          </If>
-          <Input
-            testID="action-date"
-            value={actionDate()}
-            onChange={(event) => actionDate.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-        </View>
-        <Button label={t("overview.investment.action.submit")} testID="action-save" onPress={saveCorporateAction} />
-        <If when={actionMessage() !== null}>
-          <Text testID="action-message" class="text-xs text-muted-foreground">
-            {actionMessage() ?? ""}
-          </Text>
-        </If>
-      </View>
-
-      <View class="h-px w-full bg-border" />
-
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.option.title")}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.investment.option.detail")}
-        </Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each
-            of={[
-              { value: "expire", label: "overview.investment.option.expire" },
-              { value: "exercise", label: "overview.investment.option.exercise" },
-              { value: "assign", label: "overview.investment.option.assign" },
-            ]}
-            key={(item) => item.value}
-          >
-            {(item) => (
-              <View
-                role="button"
-                testID={`option-action-${item().value}`}
-                onPress={() => optionActionKind.set(item().value)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": optionActionKind() === item().value,
-                  "border-input": optionActionKind() !== item().value,
-                }}
-              >
-                <Text class="text-sm text-foreground">{t(item().label)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <View class="flex-row flex-wrap gap-2">
-          <Each
-            of={shown().instruments.filter((instrument) => instrument.instrumentType === "option")}
-            key={(instrument) => instrument.id}
-          >
-            {(instrument) => (
-              <View
-                role="button"
-                testID={`option-action-instrument-${instrument().id}`}
-                onPress={() => optionActionInstrument.set(instrument().id)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": optionActionInstrument() === instrument().id,
-                  "border-input": optionActionInstrument() !== instrument().id,
-                }}
-              >
-                <Text class="text-sm text-foreground">{instrument().ticker}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <Input
-          testID="option-action-date"
-          value={optionActionDate()}
-          onChange={(event) => optionActionDate.set(event.value)}
-          class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-        />
-        <Button label={t("overview.investment.option.submit")} testID="option-action-save" onPress={saveOptionAction} />
-        <If when={optionActionMessage() !== null}>
-          <Text testID="option-action-message" class="text-xs text-muted-foreground">
-            {optionActionMessage() ?? ""}
-          </Text>
-        </If>
-      </View>
-
-      <View class="h-px w-full bg-border" />
-
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.bond.title")}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.investment.bond.detail")}
-        </Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each
-            of={[
-              { value: "coupon", label: "overview.investment.bond.coupon" },
-              { value: "maturity", label: "overview.investment.bond.maturity" },
-              { value: "conversion", label: "overview.investment.bond.conversion" },
-            ]}
-            key={(item) => item.value}
-          >
-            {(item) => (
-              <View
-                role="button"
-                testID={`bond-action-${item().value}`}
-                onPress={() => bondActionKind.set(item().value)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": bondActionKind() === item().value,
-                  "border-input": bondActionKind() !== item().value,
-                }}
-              >
-                <Text class="text-sm text-foreground">{t(item().label)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <View class="flex-row flex-wrap gap-2">
-          <Each
-            of={shown().instruments.filter((instrument) => instrument.instrumentType === "bond")}
-            key={(instrument) => instrument.id}
-          >
-            {(instrument) => (
-              <View
-                role="button"
-                testID={`bond-action-instrument-${instrument().id}`}
-                onPress={() => bondActionInstrument.set(instrument().id)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": bondActionInstrument() === instrument().id,
-                  "border-input": bondActionInstrument() !== instrument().id,
-                }}
-              >
-                <Text class="text-sm text-foreground">{instrument().ticker}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <Input
-          testID="bond-action-date"
-          value={bondActionDate()}
-          onChange={(event) => bondActionDate.set(event.value)}
-          class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-        />
-        <Button label={t("overview.investment.bond.submit")} testID="bond-action-save" onPress={saveBondAction} />
-        <If when={bondActionMessage() !== null}>
-          <Text testID="bond-action-message" class="text-xs text-muted-foreground">
-            {bondActionMessage() ?? ""}
-          </Text>
-        </If>
-      </View>
-
-      <View class="h-px w-full bg-border" />
-
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.income.title")}</Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each
-            of={[
-              { value: "dividend", label: "overview.investment.income.dividend" },
-              { value: "reinvest", label: "overview.investment.income.reinvest" },
-              { value: "interest", label: "overview.investment.income.interest" },
-              { value: "fee", label: "overview.investment.income.fee" },
-            ]}
-            key={(item) => item.value}
-          >
-            {(item) => (
-              <View
-                role="button"
-                testID={`income-kind-${item().value}`}
-                onPress={() => {
-                  incomeKind.set(item().value);
-                  incomeMessage.set(null);
-                }}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": incomeKind() === item().value,
-                  "border-input": incomeKind() !== item().value,
-                }}
-              >
-                <Text class="text-sm text-foreground">{t(item().label)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-        <If when={incomeKind() === "dividend" || incomeKind() === "reinvest"}>
           <View class="flex-row flex-wrap gap-2">
             <Each of={shown().instruments} key={(instrument) => instrument.id}>
               {(instrument) => (
                 <View
                   role="button"
-                  testID={`income-instrument-${instrument().id}`}
+                  testID={`action-instrument-${instrument().id}`}
                   onPress={() => {
-                    incomeInstrument.set(instrument().id);
-                    incomeMessage.set(null);
+                    actionInstrument.set(instrument().id);
+                    if (actionTarget() === instrument().id) actionTarget.set("");
+                    actionMessage.set(null);
                   }}
                   class="rounded-full border px-3 py-1.5 active:opacity-70"
                   classList={{
-                    "border-primary bg-muted": incomeInstrument() === instrument().id,
-                    "border-input": incomeInstrument() !== instrument().id,
+                    "border-primary bg-muted": selectedActionInstrument()?.id === instrument().id,
+                    "border-input": selectedActionInstrument()?.id !== instrument().id,
                   }}
                 >
                   <Text class="text-sm text-foreground">{instrument().ticker}</Text>
@@ -2086,116 +1790,372 @@ function InvestmentCard(props: { account: Account }) {
               )}
             </Each>
           </View>
-        </If>
-        <View class="flex-col gap-2 sm:flex-row">
-          <Input
-            testID="income-gross"
-            value={incomeGross()}
-            placeholder={incomeKind() === "fee" ? t("overview.investment.income.feeAmount") : t("overview.investment.income.gross")}
-            keyboardType="decimal-pad"
-            onChange={(event) => incomeGross.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <If when={incomeKind() !== "fee"}>
+          <If when={actionKind() === "conversion"}>
+            <Text class="text-xs text-muted-foreground">{t("overview.investment.action.conversionTarget")}</Text>
+            <View class="flex-row flex-wrap gap-2">
+              <Each of={shown().instruments} key={(instrument) => instrument.id}>
+                {(instrument) => (
+                  <View
+                    role="button"
+                    testID={`action-target-${instrument().id}`}
+                    onPress={() => {
+                      actionTarget.set(instrument().id);
+                      actionMessage.set(null);
+                    }}
+                    class="rounded-full border px-3 py-1.5 active:opacity-70"
+                    classList={{
+                      "border-primary bg-muted": actionTarget() === instrument().id,
+                      "border-input": actionTarget() !== instrument().id,
+                    }}
+                  >
+                    <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
+          <View class="flex-col gap-2 sm:flex-row">
+            <If when={actionKind() === "split" || actionKind() === "conversion"}>
+              <Input
+                testID="action-ratio-num"
+                value={actionRatioNum()}
+                placeholder={t("overview.investment.action.ratioNum")}
+                keyboardType="number-pad"
+                onChange={(event) => actionRatioNum.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+              <Input
+                testID="action-ratio-den"
+                value={actionRatioDen()}
+                placeholder={t("overview.investment.action.ratioDen")}
+                keyboardType="number-pad"
+                onChange={(event) => actionRatioDen.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </If>
+            <If when={actionKind() === "bonus" || actionKind() === "rights"}>
+              <Input
+                testID="action-quantity"
+                value={actionQuantity()}
+                placeholder={t("overview.investment.action.quantity")}
+                keyboardType="decimal-pad"
+                onChange={(event) => actionQuantity.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </If>
+            <If when={actionKind() === "rights"}>
+              <Input
+                testID="action-price"
+                value={actionPrice()}
+                placeholder={t("overview.investment.action.rightsPrice")}
+                keyboardType="decimal-pad"
+                onChange={(event) => actionPrice.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </If>
             <Input
-              testID="income-tax"
-              value={incomeTax()}
-              placeholder={t("overview.investment.income.tax")}
-              keyboardType="decimal-pad"
-              onChange={(event) => incomeTax.set(event.value)}
+              testID="action-date"
+              value={actionDate()}
+              onChange={(event) => actionDate.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
+          </View>
+          <Button label={t("overview.investment.action.submit")} testID="action-save" onPress={saveCorporateAction} />
+          <If when={actionMessage() !== null}>
+            <Text testID="action-message" class="text-xs text-muted-foreground">
+              {actionMessage() ?? ""}
+            </Text>
           </If>
-          <If when={incomeKind() === "reinvest"}>
+        </View>
+      </If>
+      <If when={props.section === "option"}>
+
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.option.title")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each
+              of={[
+                { value: "expire", label: "overview.investment.option.expire" },
+                { value: "exercise", label: "overview.investment.option.exercise" },
+                { value: "assign", label: "overview.investment.option.assign" },
+              ]}
+              key={(item) => item.value}
+            >
+              {(item) => (
+                <View
+                  role="button"
+                  testID={`option-action-${item().value}`}
+                  onPress={() => optionActionKind.set(item().value)}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": optionActionKind() === item().value,
+                    "border-input": optionActionKind() !== item().value,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{t(item().label)}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <View class="flex-row flex-wrap gap-2">
+            <Each
+              of={shown().instruments.filter((instrument) => instrument.instrumentType === "option")}
+              key={(instrument) => instrument.id}
+            >
+              {(instrument) => (
+                <View
+                  role="button"
+                  testID={`option-action-instrument-${instrument().id}`}
+                  onPress={() => optionActionInstrument.set(instrument().id)}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": selectedOptionActionInstrument()?.id === instrument().id,
+                    "border-input": selectedOptionActionInstrument()?.id !== instrument().id,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <Input
+            testID="option-action-date"
+            value={optionActionDate()}
+            onChange={(event) => optionActionDate.set(event.value)}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+          />
+          <Button label={t("overview.investment.option.submit")} testID="option-action-save" onPress={saveOptionAction} />
+          <If when={optionActionMessage() !== null}>
+            <Text testID="option-action-message" class="text-xs text-muted-foreground">
+              {optionActionMessage() ?? ""}
+            </Text>
+          </If>
+        </View>
+      </If>
+      <If when={props.section === "bond"}>
+
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.bond.title")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each
+              of={[
+                { value: "coupon", label: "overview.investment.bond.coupon" },
+                { value: "maturity", label: "overview.investment.bond.maturity" },
+                { value: "conversion", label: "overview.investment.bond.conversion" },
+              ]}
+              key={(item) => item.value}
+            >
+              {(item) => (
+                <View
+                  role="button"
+                  testID={`bond-action-${item().value}`}
+                  onPress={() => bondActionKind.set(item().value)}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": bondActionKind() === item().value,
+                    "border-input": bondActionKind() !== item().value,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{t(item().label)}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <View class="flex-row flex-wrap gap-2">
+            <Each
+              of={shown().instruments.filter((instrument) => instrument.instrumentType === "bond")}
+              key={(instrument) => instrument.id}
+            >
+              {(instrument) => (
+                <View
+                  role="button"
+                  testID={`bond-action-instrument-${instrument().id}`}
+                  onPress={() => bondActionInstrument.set(instrument().id)}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": selectedBondActionInstrument()?.id === instrument().id,
+                    "border-input": selectedBondActionInstrument()?.id !== instrument().id,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <Input
+            testID="bond-action-date"
+            value={bondActionDate()}
+            onChange={(event) => bondActionDate.set(event.value)}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+          />
+          <Button label={t("overview.investment.bond.submit")} testID="bond-action-save" onPress={saveBondAction} />
+          <If when={bondActionMessage() !== null}>
+            <Text testID="bond-action-message" class="text-xs text-muted-foreground">
+              {bondActionMessage() ?? ""}
+            </Text>
+          </If>
+        </View>
+      </If>
+      <If when={props.section === "income"}>
+
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.income.title")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each
+              of={[
+                { value: "dividend", label: "overview.investment.income.dividend" },
+                { value: "reinvest", label: "overview.investment.income.reinvest" },
+                { value: "interest", label: "overview.investment.income.interest" },
+                { value: "fee", label: "overview.investment.income.fee" },
+              ]}
+              key={(item) => item.value}
+            >
+              {(item) => (
+                <View
+                  role="button"
+                  testID={`income-kind-${item().value}`}
+                  onPress={() => {
+                    incomeKind.set(item().value);
+                    incomeMessage.set(null);
+                  }}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": incomeKind() === item().value,
+                    "border-input": incomeKind() !== item().value,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{t(item().label)}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <If when={incomeKind() === "dividend" || incomeKind() === "reinvest"}>
+            <View class="flex-row flex-wrap gap-2">
+              <Each of={shown().instruments} key={(instrument) => instrument.id}>
+                {(instrument) => (
+                  <View
+                    role="button"
+                    testID={`income-instrument-${instrument().id}`}
+                    onPress={() => {
+                      incomeInstrument.set(instrument().id);
+                      incomeMessage.set(null);
+                    }}
+                    class="rounded-full border px-3 py-1.5 active:opacity-70"
+                    classList={{
+                      "border-primary bg-muted": selectedIncomeInstrument()?.id === instrument().id,
+                      "border-input": selectedIncomeInstrument()?.id !== instrument().id,
+                    }}
+                  >
+                    <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
+          <View class="flex-col gap-2 sm:flex-row">
             <Input
-              testID="income-price"
-              value={incomePrice()}
-              placeholder={t("overview.investment.income.reinvestPrice")}
+              testID="income-gross"
+              value={incomeGross()}
+              placeholder={incomeKind() === "fee" ? t("overview.investment.income.feeAmount") : t("overview.investment.income.gross")}
               keyboardType="decimal-pad"
-              onChange={(event) => incomePrice.set(event.value)}
+              onChange={(event) => incomeGross.set(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
+            <If when={incomeKind() !== "fee"}>
+              <Input
+                testID="income-tax"
+                value={incomeTax()}
+                placeholder={t("overview.investment.income.tax")}
+                keyboardType="decimal-pad"
+                onChange={(event) => incomeTax.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </If>
+            <If when={incomeKind() === "reinvest"}>
+              <Input
+                testID="income-price"
+                value={incomePrice()}
+                placeholder={t("overview.investment.income.reinvestPrice")}
+                keyboardType="decimal-pad"
+                onChange={(event) => incomePrice.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </If>
+            <Input
+              testID="income-date"
+              value={incomeDate()}
+              onChange={(event) => incomeDate.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+          </View>
+          <Button label={t("overview.investment.income.submit")} testID="income-save" onPress={saveIncome} />
+          <If when={incomeMessage() !== null}>
+            <Text testID="income-message" class="text-xs text-muted-foreground">
+              {incomeMessage() ?? ""}
+            </Text>
           </If>
-          <Input
-            testID="income-date"
-            value={incomeDate()}
-            onChange={(event) => incomeDate.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
         </View>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.investment.income.detail")}
-        </Text>
-        <Button label={t("overview.investment.income.submit")} testID="income-save" onPress={saveIncome} />
-        <If when={incomeMessage() !== null}>
-          <Text testID="income-message" class="text-xs text-muted-foreground">
-            {incomeMessage() ?? ""}
-          </Text>
-        </If>
-      </View>
+      </If>
+      <If when={props.section === "price"}>
 
-      <View class="h-px w-full bg-border" />
-
-      <View class="gap-2">
-        <Text class="text-sm font-semibold text-foreground">{t("overview.investment.price.title")}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.investment.price.detail")}
-        </Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={shown().instruments} key={(instrument) => instrument.id}>
-            {(instrument) => (
-              <View
-                role="button"
-                testID={`price-instrument-${instrument().id}`}
-                onPress={() => {
-                  priceInstrument.set(instrument().id);
-                  priceMessage.set(null);
-                }}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": selectedPrice()?.id === instrument().id,
-                  "border-input": selectedPrice()?.id !== instrument().id,
-                }}
-              >
-                <Text class="text-sm text-foreground">{instrument().ticker}</Text>
-              </View>
-            )}
-          </Each>
+        <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.price.title")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={shown().instruments} key={(instrument) => instrument.id}>
+              {(instrument) => (
+                <View
+                  role="button"
+                  testID={`price-instrument-${instrument().id}`}
+                  onPress={() => {
+                    priceInstrument.set(instrument().id);
+                    priceMessage.set(null);
+                  }}
+                  class="rounded-full border px-3 py-1.5 active:opacity-70"
+                  classList={{
+                    "border-primary bg-muted": selectedPrice()?.id === instrument().id,
+                    "border-input": selectedPrice()?.id !== instrument().id,
+                  }}
+                >
+                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+          <View class="flex-col gap-2 sm:flex-row">
+            <Input
+              testID="price-amount"
+              value={priceAmount()}
+              placeholder={
+                selectedPrice() === null
+                  ? t("overview.investment.price.price")
+                  : t("overview.investment.price.priceWithCurrency", {
+                      currency: selectedPrice()?.currency ?? "",
+                    })
+              }
+              keyboardType="decimal-pad"
+              onChange={(event) => priceAmount.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+            <Input
+              testID="price-date"
+              value={priceDate()}
+              onChange={(event) => priceDate.set(event.value)}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+          </View>
+          <Button label={t("overview.investment.price.submit")} testID="price-save" onPress={savePrice} />
+          <If when={priceMessage() !== null}>
+            <Text testID="price-message" class="text-xs text-muted-foreground">
+              {priceMessage() ?? ""}
+            </Text>
+          </If>
         </View>
-        <View class="flex-col gap-2 sm:flex-row">
-          <Input
-            testID="price-amount"
-            value={priceAmount()}
-            placeholder={
-              selectedPrice() === null
-                ? t("overview.investment.price.price")
-                : t("overview.investment.price.priceWithCurrency", {
-                    currency: selectedPrice()?.currency ?? "",
-                  })
-            }
-            keyboardType="decimal-pad"
-            onChange={(event) => priceAmount.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <Input
-            testID="price-date"
-            value={priceDate()}
-            onChange={(event) => priceDate.set(event.value)}
-            class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-          />
-        </View>
-        <Button label={t("overview.investment.price.submit")} testID="price-save" onPress={savePrice} />
-        <If when={priceMessage() !== null}>
-          <Text testID="price-message" class="text-xs text-muted-foreground">
-            {priceMessage() ?? ""}
-          </Text>
-        </If>
-      </View>
-    </Card>
+      </If>
+    </View>
   );
 }
 
-function PerformanceCard(props: { account: Account }) {
+export function PerformanceCard(props: { account: Account }) {
   const perf = () =>
     shown().performance.find((row) => row.accountId === props.account.id) ?? null;
   const benchmarkMessage = signal<string | null>(null);
@@ -2362,7 +2322,9 @@ function PerformanceCard(props: { account: Account }) {
   );
 }
 
-function AccountDetail(props: { account: Account }) {
+/** An account's settings: its group, hiding and archiving, and a valuation for
+ * manually valued kinds. */
+export function AccountSettings(props: { account: Account }) {
   // The detail stays open while commands change the account, so read it from
   // the latest snapshot instead of the object captured when it opened.
   const account = () =>
@@ -2444,7 +2406,7 @@ function AccountDetail(props: { account: Account }) {
           amount_minor: minor,
           currency: account().primaryCurrency,
           occurred_on: valuationDate(),
-          description: "手工估值",
+          description: t("overview.defaults.valuation"),
         },
       }),
     );
@@ -2457,59 +2419,7 @@ function AccountDetail(props: { account: Account }) {
   };
 
   return (
-    <Scroll testID="account-detail" class="flex-1">
-      <View class="gap-5 p-5 pt-6">
-        <View class="gap-3">
-          <View
-            role="button"
-            testID="back-to-home"
-            onPress={() => openedAccountId.set(null)}
-            class="self-start rounded-(--radius) border border-border bg-card px-3 py-1.5 active:opacity-70"
-          >
-            <Text class="text-sm text-foreground">{t("overview.accountDetail.back")}</Text>
-          </View>
-          <View class="gap-1">
-            <Text class="text-2xl font-semibold text-foreground">{account().name}</Text>
-            <View class="flex-row items-center gap-2">
-              <Pill kind={account().kind} label={kindLabel(account().kind)} />
-              <Text class="text-sm text-muted-foreground">{liability() ? t("overview.accountDetail.liability") : t("overview.accountDetail.asset")}</Text>
-            </View>
-          </View>
-        </View>
-
-        <Card class="gap-3">
-          <Text testID="account-direction" class="text-base font-semibold text-foreground">
-            {liability() ? t("overview.accountDetail.liabilityAccount") : t("overview.accountDetail.assetAccount")}
-          </Text>
-          <Each of={account().balances} key={(balance) => balance.currency}>
-            {(balance) => (
-              <View class="flex-row items-center justify-between">
-                <Text class="text-sm text-muted-foreground">{balance().currency}</Text>
-                <Text
-                  testID={`account-balance-${balance().currency}`}
-                  class="text-xl font-semibold text-foreground"
-                >
-                  {money(balance().amountMinor, balance().scale, balance().currency)}
-                </Text>
-              </View>
-            )}
-          </Each>
-          <Text class="text-xs text-muted-foreground">
-            {liability()
-              ? t("overview.accountDetail.liabilityDetail")
-              : t("overview.accountDetail.assetDetail")}
-          </Text>
-        </Card>
-
-        <If when={account().kind === "credit"}>
-          <CreditCardCard account={account()} />
-        </If>
-
-        <If when={account().kind === "investment"}>
-          <InvestmentCard account={account()} />
-          <PerformanceCard account={account()} />
-        </If>
-
+    <View testID="account-detail" class="gap-5">
         <Card class="gap-3">
           <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.groupTitle")}</Text>
           <View class="flex-row flex-wrap gap-2">
@@ -2571,9 +2481,6 @@ function AccountDetail(props: { account: Account }) {
               onPress={() => updateAccount({ archived: !account().archived })}
             />
           </View>
-          <Text testID="account-management-hint" class="text-xs text-muted-foreground">
-            {t("overview.accountDetail.visibilityHint")}
-          </Text>
         </Card>
 
         <If when={VALUED_KINDS.includes(account().kind) && !account().archived}>
@@ -2623,49 +2530,11 @@ function AccountDetail(props: { account: Account }) {
             {notice() ?? ""}
           </Text>
         </If>
-
-        <View class="gap-3">
-          <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.transactionsTitle")}</Text>
-          <View class="rounded-(--radius) border border-border bg-card">
-            <If when={related().length === 0}>
-              <View class="px-4 py-6">
-                <Text class="text-sm text-muted-foreground">{t("overview.accountDetail.emptyTransactions")}</Text>
-              </View>
-            </If>
-            <Each of={related()} key={(transaction) => transaction.id}>
-              {(transaction) => (
-                <View
-                  testID={`account-tx-${transaction().id}`}
-                  class="flex-row items-center gap-3 border-border px-4 py-3"
-                >
-                  <View class="flex-1 gap-1">
-                    <Text class="text-sm font-medium text-foreground">
-                      {transaction().description}
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {`${transaction().occurredOn} · ${transaction().accountName}${
-                        transaction().toAccountName ? ` → ${transaction().toAccountName}` : ""
-                      }`}
-                    </Text>
-                  </View>
-                  <Text class="text-sm font-semibold text-foreground">
-                    {money(
-                      transaction().amountMinor,
-                      transaction().scale,
-                      transaction().currency,
-                    )}
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </View>
-      </View>
-    </Scroll>
+    </View>
   );
 }
 
-function IdentityCard() {
+export function IdentityCard() {
   const identity = () => shown().identity;
   const needsBackup = () => identity().recoveryPhrase !== "";
   const deviceLabel = (device: { id: string; status: string }) =>
@@ -2872,7 +2741,7 @@ function MemberRow(props: { member: AclMember }) {
   );
 }
 
-function PermissionsCard() {
+export function PermissionsCard() {
   const acl = () => shown().acl;
   const owner = () => acl().role === "owner";
   const editors = () =>
@@ -2903,9 +2772,6 @@ function PermissionsCard() {
           <View class="h-px w-full bg-border" />
           <View class="gap-2">
             <Text class="text-sm font-medium text-foreground">{t("overview.permissions.transferTitle")}</Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.permissions.transferDetail")}
-            </Text>
             <View class="flex-row gap-2">
               <Button
                 testID="transfer-old-editor"
@@ -3009,16 +2875,13 @@ function PermissionsCard() {
   );
 }
 
-function BookCard() {
+export function BookCard() {
   const books = () => shown().books;
   return (
     <View testID="book-card">
       <Card class="gap-3">
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("overview.book.title")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("overview.book.detail")}
-          </Text>
         </View>
         <Each of={books()} key={(book) => book.id}>
           {(book) => (
@@ -3075,7 +2938,7 @@ function BookCard() {
   );
 }
 
-function CrossBookCard() {
+export function CrossBookCard() {
   const sourceAccounts = () => shown().accounts.filter((account) => !account.archived);
   const source = () => sourceAccounts().find((account) => account.id === crossFrom());
   const otherBooks = () => shown().books.filter((book) => !book.active);
@@ -3091,9 +2954,6 @@ function CrossBookCard() {
       <Card class="gap-3">
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("overview.crossBook.title")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("overview.crossBook.detail")}
-          </Text>
         </View>
 
         <Text class="text-xs font-medium text-muted-foreground">{t("overview.crossBook.fromAccount")}</Text>
@@ -3187,7 +3047,7 @@ function CrossBookCard() {
               toCurrency: account.primaryCurrency,
               toAmountMinor: amount,
               occurredOn: today(),
-              description: crossDescription().trim() || "跨账本转账",
+              description: crossDescription().trim() || t("overview.defaults.crossBook"),
             });
             crossMessage.set(message ?? t("overview.crossBook.recorded"));
             if (message === null) crossAmount.set("");
@@ -3250,15 +3110,12 @@ function auditActionLabel(action: string): string {
   return key ? t(key) : action;
 }
 
-function AuditCard() {
+export function AuditCard() {
   return (
     <View testID="audit-card">
       <Card class="gap-3">
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("overview.audit.title")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("overview.audit.detail")}
-          </Text>
         </View>
         <If when={shown().audit.length === 0}>
           <Text class="text-xs text-muted-foreground">{t("overview.audit.empty")}</Text>
@@ -3301,7 +3158,7 @@ function inviteKindLabel(kind: string): string {
   }
 }
 
-function SyncCard() {
+export function SyncCard() {
   const status = () => syncStatus();
   const preview = () => invitePreview();
   const role = () => shown().acl.role;
@@ -3355,9 +3212,6 @@ function SyncCard() {
         <If when={owner()}>
           <View class="h-px w-full bg-border" />
           <Text class="text-sm font-medium text-foreground">{t("overview.sync.inviteMemberTitle")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("overview.sync.inviteMemberDetail")}
-          </Text>
           <View class="flex-row gap-2">
             <Button
               testID="sync-invite-role-editor"
@@ -3394,9 +3248,6 @@ function SyncCard() {
         <If when={member()}>
           <View class="h-px w-full bg-border" />
           <Text class="text-sm font-medium text-foreground">{t("overview.sync.addMyDeviceTitle")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("overview.sync.addMyDeviceDetail")}
-          </Text>
           <Button
             testID="sync-start-member-device"
             label={status()?.inviteKind === "member-device" ? t("overview.sync.regenerateDeviceInvite") : t("overview.sync.generateDeviceInvite")}
@@ -3501,7 +3352,7 @@ function relayBytesText(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-function RelayCard() {
+export function RelayCard() {
   const relay = () => shown().relay;
   const provider = () => relayProviderDraft() ?? relay().provider;
   const url = () => relayUrlDraft() ?? relay().url;
@@ -3570,9 +3421,6 @@ function RelayCard() {
           onChange={(event) => relayUrlDraft.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.relay.providerDetail")}
-        </Text>
 
         <View class="flex-row gap-2">
           <Button
@@ -3634,228 +3482,40 @@ function RelayCard() {
             ? t("overview.relay.visibilityShared")
             : t("overview.relay.visibilityPersonal")}
         </Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("overview.relay.disableNote")}
-        </Text>
       </Card>
     </View>
   );
 }
 
-function Home() {
-  const categoryTotals = () =>
-    shown().categories.filter(
-      (category) => category.kind !== "adjustment" && category.totalMinor !== 0,
-    );
-  const groupSections = () => {
-    const groups = shown().groups;
-    const sections = groups
-      .map((group) => ({
-        id: group.id,
-        name: group.name,
-        accounts: shown().accounts.filter((account) => account.groupId === group.id),
-      }))
-      .filter((section) => section.accounts.length > 0);
-    const known = groups.map((group) => group.id);
-    const ungrouped = shown().accounts.filter(
-      (account) => !account.groupId || !known.includes(account.groupId),
-    );
-    if (ungrouped.length > 0) {
-      sections.push({ id: "", name: groups.length > 0 ? t("overview.home.ungrouped") : "", accounts: ungrouped });
-    }
-    return sections;
-  };
-
+/** An account's balance per currency, and whether it is an asset or a debt. */
+export function AccountBalances(props: { account: Account }) {
+  const account = () => props.account;
+  const liability = () =>
+    LIABILITY_KINDS.includes(account().kind) ||
+    account().balances.some((balance) => balance.amountMinor < 0);
   return (
-    <Scroll testID="home-scroll" class="flex-1">
-      <View class="gap-5 p-5 pt-6">
-        <View class="gap-2">
-          <Label>{t("overview.home.netWorth")}</Label>
-          <Text class="text-4xl font-semibold tracking-tight text-foreground">
-            {money(
-              shown().totals.netWorthMinor,
-              shown().totals.scale,
-              shown().totals.currency,
-            )}
+    <Card class="gap-3">
+          <Text testID="account-direction" class="text-base font-semibold text-foreground">
+            {liability() ? t("overview.accountDetail.liabilityAccount") : t("overview.accountDetail.assetAccount")}
           </Text>
-          <Text class="text-sm text-muted-foreground">{shown().bookName}</Text>
-        </View>
-
-        <Card class="gap-4">
-          <View class="flex-row gap-4">
-            <Stat
-              label={t("overview.home.totalAssets")}
-              value={money(
-                shown().totals.assetsMinor,
-                shown().totals.scale,
-                shown().totals.currency,
-              )}
-            />
-            <Stat
-              label={t("overview.home.totalLiabilities")}
-              value={money(
-                shown().totals.liabilitiesMinor,
-                shown().totals.scale,
-                shown().totals.currency,
-              )}
-            />
-            <Stat label={t("overview.common.account")} value={String(shown().accounts.length)} />
-          </View>
-          <If when={shown().totals.missingFx}>
-            <View class="h-px w-full bg-border" />
-            <Text class="text-xs text-down">{t("overview.home.missingFxNote")}</Text>
-          </If>
-          <If when={shown().totals.missingPrices}>
-            <Text testID="missing-prices-note" class="text-xs text-down">
-              {t("overview.home.missingPricesNote")}
-            </Text>
-          </If>
-          <If when={shown().accounts.some((account) => account.hidden)}>
-            <Text testID="hidden-note" class="text-xs text-muted-foreground">
-              {t("overview.home.hiddenNote")}
-            </Text>
-          </If>
-        </Card>
-
-        <BookCard />
-
-        <OpeningForm />
-
-        <FxRates />
-
-        <View class="gap-3">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-base font-semibold text-foreground">{t("overview.home.accountsTitle")}</Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.home.accountCount", { count: shown().accounts.length })}
-            </Text>
-          </View>
-          <Each of={groupSections()} key={(section) => section.id || "ungrouped"}>
-            {(section) => (
-              <View class="gap-2">
-                <If when={section().name !== ""}>
-                  <Text
-                    testID={`group-heading-${section().id || "ungrouped"}`}
-                    class="text-xs font-medium text-muted-foreground"
-                  >
-                    {section().name}
-                  </Text>
-                </If>
-                <Each of={section().accounts} key={(account) => account.id}>
-                  {(account) => <AccountRow account={account()} />}
-                </Each>
+          <Each of={account().balances} key={(balance) => balance.currency}>
+            {(balance) => (
+              <View class="flex-row items-center justify-between">
+                <Text class="text-sm text-muted-foreground">{balance().currency}</Text>
+                <Text
+                  testID={`account-balance-${balance().currency}`}
+                  class="text-xl font-semibold text-foreground"
+                >
+                  {money(balance().amountMinor, balance().scale, balance().currency)}
+                </Text>
               </View>
             )}
           </Each>
-        </View>
-
-        <AccountForm />
-
-        <SecurityCard />
-
-        <LanguageCard />
-
-        <BackupCard />
-
-        <IdentityCard />
-
-        <PermissionsCard />
-
-        <SyncCard />
-        <RelayCard />
-        <HealthCard />
-
-        <CrossBookCard />
-
-        <AuditCard />
-
-        <WidgetsCard />
-
-        <View class="gap-3">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-base font-semibold text-foreground">{t("overview.home.categoryTotals")}</Text>
-            <Text class="text-xs text-muted-foreground">{t("overview.home.allTransactions")}</Text>
-          </View>
-          <View class="rounded-(--radius) border border-border bg-card">
-            <If when={categoryTotals().length === 0}>
-              <View class="px-4 py-6">
-                <Text class="text-sm text-muted-foreground">{t("overview.home.emptyCategoryTotals")}</Text>
-              </View>
-            </If>
-            <Each of={categoryTotals()} key={(category) => category.id}>
-              {(category) => (
-                <View
-                  testID={`category-total-${category().id}`}
-                  class="flex-row items-center gap-3 border-border px-4 py-3"
-                >
-                  <View class="flex-1 gap-1">
-                    <Text class="text-sm font-medium text-foreground">{category().name}</Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {category().kind === "income"
-                        ? category().missingFx
-                          ? t("overview.home.categoryIncomeMissingFx")
-                          : t("overview.home.categoryIncome")
-                        : category().missingFx
-                          ? t("overview.home.categoryExpenseMissingFx")
-                          : t("overview.home.categoryExpense")}
-                    </Text>
-                  </View>
-                  <Text class="text-sm font-semibold text-foreground">
-                    {category().missingFx
-                      ? t("overview.common.missingFx")
-                      : money(category().totalMinor, category().scale, category().currency)}
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </View>
-
-        <View class="gap-3">
-          <Text class="text-base font-semibold text-foreground">{t("overview.home.recentTransactions")}</Text>
-          <View class="rounded-(--radius) border border-border bg-card">
-            <If when={shown().transactions.length === 0}>
-              <View class="px-4 py-6">
-                <Text class="text-sm text-muted-foreground">{t("overview.home.emptyTransactions")}</Text>
-              </View>
-            </If>
-            <Each of={shown().transactions.slice(0, 5)} key={(transaction) => transaction.id}>
-              {(transaction) => (
-                <View class="flex-row items-center gap-3 border-border px-4 py-3">
-                  <View class="flex-1 gap-1">
-                    <Text class="text-sm font-medium text-foreground">
-                      {transaction().description}
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {`${transaction().accountName}${
-                        transaction().toAccountName ? ` → ${transaction().toAccountName}` : ""
-                      } · ${transaction().occurredOn}`}
-                    </Text>
-                  </View>
-                  <Text class="text-sm font-semibold text-foreground">
-                    {money(
-                      transaction().amountMinor,
-                      transaction().scale,
-                      transaction().currency,
-                    )}
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </View>
-      </View>
-    </Scroll>
-  );
-}
-
-export function Overview() {
-  const opened = () => shown().accounts.find((account) => account.id === openedAccountId());
-  return (
-    <View class="flex-1">
-      <If when={opened()} else={<Home />}>
-        {(account) => <AccountDetail account={account()} />}
-      </If>
-    </View>
+          <Text class="text-xs text-muted-foreground">
+            {liability()
+              ? t("overview.accountDetail.liabilityDetail")
+              : t("overview.accountDetail.assetDetail")}
+          </Text>
+        </Card>
   );
 }

@@ -118,12 +118,6 @@ security:
     title:
       en: App lock and local encryption
       zh: 应用锁与本地加密
-    detail:
-      en: End-to-end encryption is always on; local at-rest encryption only protects files on this device and does not replace E2EE.
-      zh: 端到端加密始终开启；本地静态加密只保护这台设备上的文件，不替代 E2EE。
-    footer:
-      en: The PIN is only verified on this device; the recovery code does not contain the local encryption key.
-      zh: PIN 只在本机校验；恢复码不包含本地加密密钥。
   error:
     tooManySeconds:
       en: Too many attempts. Try again in %{seconds} seconds.

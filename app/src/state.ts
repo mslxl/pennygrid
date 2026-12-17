@@ -128,8 +128,9 @@ export function bulkReverseTransactions(transactionIds: string[]): string | null
       type: "bulk_reverse_transactions",
       transaction_ids: transactionIds,
       occurred_on: today(),
-      // Stored in the ledger, so it stays independent of the UI language.
-      description: "批量冲正",
+      // Written once in the language the user has at the time, like any
+      // description they type.
+      description: t("state.defaults.bulkReverse"),
     })
   ) {
     return null;
