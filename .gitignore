@@ -4,7 +4,7 @@
 # Package/build output written when nsh is run from the repository root
 /.nsh/
 
-# Generated Android bridge artifacts (rebuild with `just capture-aar`)
+# Generated Android bridge artifacts (rebuild with `task build-capture-aar`)
 /app/android/capture.aar
 /app/android/capture-test.jar
 
@@ -12,6 +12,7 @@
 .env
 .env.*
 !.env.example
+.direnv/
 *.p12
 *.jks
 *.keystore

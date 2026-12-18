@@ -74,15 +74,15 @@ against the Rust signatures.
 From the repository root:
 
 ```sh
-just desktop      # a native window on this machine
-just web          # in a browser, with hot updates
-just ios          # boots an iPhone simulator, then runs on it
-just android      # starts the Android emulator if needed, then runs on it
-just test         # headless tests on the real documents
-just check        # cargo check + TypeScript
+task dev-desktop  # a native window on this machine
+task dev-web      # in a browser, with hot updates
+task dev-ios      # boots an iPhone simulator, then runs on it
+task dev-android  # starts the Android emulator if needed, then runs on it
+task test         # headless tests on the real documents
+task check        # cargo check + TypeScript
 ```
 
-`just` calls `nix develop`/`nix run` itself, so no shell setup is needed. The
+The tasks run in the flake dev shell, which direnv loads from `.envrc`. The
 same commands inside the dev shell:
 
 ```sh
@@ -99,7 +99,7 @@ nsh package app --target web  # a static site in app/.nsh/out/Wealth
 The dev shell provides `nsh`, Rust with the `wasm32-unknown-unknown`,
 `aarch64-apple-ios*` and `*-linux-android` targets, the matching `wasm-bindgen`
 CLI, clang/llvm-ar for wasm builds, the Android SDK with an emulator and system
-image, JDK 21, and `just`. iOS builds use Xcode's toolchain and the simulator
+image, JDK 21, and `task`. iOS builds use Xcode's toolchain and the simulator
 runtime Apple ships; the flake checks for Xcode and `nix run .#ios-simulator`
 boots it. Android's emulator is `nix run .#android-emulator`, which creates the
 `wealth` AVD on first use.

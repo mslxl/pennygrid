@@ -72,8 +72,8 @@ local candidate; in the inbox the user can use "Copy Cloud Recognition Request" 
 ## Build
 
 ```sh
-just ios-intents     # build the simulator/device .appex, Metadata.appintents, and the macOS test harness
-just ios-package     # nsh package app --target ios-simulator (places the .appex into PlugIns)
+task build-ios-intents     # build the simulator/device .appex, Metadata.appintents, and the macOS test harness
+task build-ios             # nsh package app --target ios-simulator (places the .appex into PlugIns)
 ```
 
 Requires Xcode's iOS SDK (iOS 18+). The nix dev shell points `DEVELOPER_DIR` at an apple-sdk that only has the macOS
@@ -98,7 +98,7 @@ The extension has no Xcode project; `build.sh` compiles directly with `swiftc` a
 - OCR/link harness: `build/capture-selftest` draws a payment page on macOS, runs Vision OCR with the same
   `CaptureCore.swift`, and prints the `wealth://` link; the `ocr <png>` mode is also used to
   read simulator screenshots.
-- Simulator end to end: `just ios-capture-e2e`. The script builds the extension and app, packages the simulator app, installs it on
+- Simulator end to end: `task test-ios-capture`. The script builds the extension and app, packages the simulator app, installs it on
   a booted iPhone simulator, runs the harness to generate a link, delivers it with `simctl openurl`, then takes a screenshot and uses
   Vision OCR to assert that `待确认记录（1）`, `好味道餐厅`, and `iOS 截图` appear.
   - A headless simulator has no touch API, and the first time iOS opens a custom scheme from another process it shows the

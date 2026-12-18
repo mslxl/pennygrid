@@ -7,9 +7,8 @@
 #      then confirms and asserts the entry appears in the ledger.
 #
 # The fixture stands in for Alipay/WeChat; no real payment app or account is
-# involved. Run it from the repo root under `nix develop`, e.g.
-#   just android-emulator-ready
-#   nix develop -c bash app/android/capture/e2e.sh
+# involved. From the repo root, run:
+#   task test-android-capture
 #
 # The script reinstalls Wealth, so emulator app data is cleared first.
 set -euo pipefail

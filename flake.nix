@@ -103,7 +103,7 @@
               tools.wasmBindgen
               pkgs.pkg-config
               pkgs.openssl
-              pkgs.just
+              pkgs.go-task
               pkgs.jdk21
               tools.android.sdk.androidsdk
             ];
@@ -135,7 +135,7 @@
               mkdir -p "$ANDROID_AVD_HOME"
 
               echo "wealth dev shell — nsh $(nsh --version | cut -d' ' -f2), rustc $(rustc --version | cut -d' ' -f3 | tr -d '(')"
-              echo "  just desktop | just web | just ios | just android"
+              echo "  task dev-desktop | task dev-web | task dev-ios | task dev-android"
               if ! xcode-select -p >/dev/null 2>&1; then
                 echo "  note: Xcode is not installed; the iOS simulator target needs it" >&2
               fi

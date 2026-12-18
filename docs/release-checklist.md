@@ -28,9 +28,9 @@ Section 6.
 
 | Platform | Command | Artifact | SHA-256 |
 | --- | --- | --- | --- |
-| Web | `just web-build` | `app/.nsh/out/Wealth/` (19.0 MB) | `index.html`: `8bfa0ce9e3ba834a038a586dc6d68e56f6dec941835807f7a5537c1989fa447e` |
+| Web | `task build-web` | `app/.nsh/out/Wealth/` (19.0 MB) | `index.html`: `8bfa0ce9e3ba834a038a586dc6d68e56f6dec941835807f7a5537c1989fa447e` |
 | macOS | `nix develop -c bash -lc 'cd app && nsh package --target macos'` | `app/.nsh/out/Wealth.app` | `Contents/MacOS/Wealth`: `6f7de63ed6159e5967bbb376aebc04b1166f03d6cd58deb38297eb31508bb39d` |
-| Android | `just android-package` | `app/.nsh/out/Wealth.apk` (67 MB, arm64-v8a + armeabi-v7a) | `93db40d93e437588cdffcd0a24b7afceca91b1a0c286eb5a6e12a1858bb59c8a` |
+| Android | `task build-android` | `app/.nsh/out/Wealth.apk` (67 MB, arm64-v8a + armeabi-v7a) | `93db40d93e437588cdffcd0a24b7afceca91b1a0c286eb5a6e12a1858bb59c8a` |
 | iOS (simulator) | `cd app && nsh package --target ios-simulator -o .nsh/out/ios` (`DEVELOPER_DIR` points to Xcode) | `app/.nsh/out/ios/Wealth.app` | `Wealth`: `17f6b4413730b5cb7b47ac4c7ed061d60624cbdae3802b5a168e2d66a6e2d7dd` |
 
 - The version number comes from `app/nsh.json`: `1.0.0`, build `1`.

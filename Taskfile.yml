@@ -1,0 +1,119 @@
+# Run and build the wealth app from the repo root. The flake dev shell is
+# loaded through direnv (`.envrc`).
+
+version: "3"
+
+shell: bash
+set: [pipefail]
+
+vars:
+  app: app
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  dev-desktop:
+    desc: A native window on this machine (AppKit on macOS, GTK on Linux, Win32 on Windows)
+    cmds:
+      - nsh run {{.app}} {{.CLI_ARGS}}
+
+  dev-web:
+    desc: "The app in a browser, with hot updates: opens the address nsh prints. Pass `--port 8791` when a native run already holds the default 8790"
+    cmds:
+      - nsh run {{.app}} --target web {{.CLI_ARGS}}
+
+  dev-ios:
+    desc: Boot an iPhone simulator and run the app on it
+    cmds:
+      - task: ios-simulator
+      - nsh run {{.app}} --target ios
+
+  dev-android:
+    desc: Start an Android emulator if none runs, then run the app on it
+    cmds:
+      - task: build-capture-aar
+      - task: android-emulator-ready
+      - nsh run {{.app}} --target android
+
+  build-web:
+    desc: A static site in app/.nsh/out/Wealth
+    cmds:
+      - nsh package {{.app}} --target web
+
+  build-ios:
+    desc: Build the iOS simulator app with its App Intents extension
+    cmds:
+      - task: build-ios-intents
+      - cd {{.app}} && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer nsh package --target ios-simulator
+
+  build-android:
+    desc: Build the Android APK (includes the capture AAR) into app/.nsh/out/Wealth.apk
+    cmds:
+      - task: build-capture-aar
+      - cd {{.app}} && nsh package --target android
+
+  build-capture-aar:
+    desc: Build the accessibility-service bridge AAR merged into the Android package
+    cmds:
+      - bash app/android/capture/build.sh
+
+  build-ios-intents:
+    desc: Build the App Intents extension (Vision OCR + BYOK) merged into the iOS app
+    cmds:
+      - DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/build.sh
+
+  test:
+    desc: Headless tests on the real Loro document
+    cmds:
+      - cd {{.app}} && nsh test
+
+  test-android-capture:
+    desc: Read-screen end-to-end test on a running emulator or device
+    cmds:
+      - task: android-emulator-ready
+      - bash app/android/capture/e2e.sh
+
+  test-ios-capture:
+    desc: iOS screenshot OCR end-to-end on a simulator
+    cmds:
+      - DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/e2e.sh
+
+  check:
+    desc: cargo check + TypeScript
+    cmds:
+      - cd {{.app}} && nsh check
+
+  clean:
+    desc: Remove build output (keeps sources and lock files)
+    cmds:
+      - rm -rf app/target app/.nsh app/ext/wealth-native/target
+
+  ios-simulator:
+    internal: true
+    cmds:
+      - nix run .#ios-simulator
+
+  android-emulator-ready:
+    internal: true
+    cmds:
+      - |
+        set -euo pipefail
+        if adb devices | awk 'NR > 1 && $2 == "device" { found = 1 } END { exit !found }'; then
+            exit 0
+        fi
+        echo "Starting the Android emulator in the background…"
+        log="${TMPDIR:-/tmp}/wealth-android-emulator.log"
+        nohup nix run .#android-emulator > "$log" 2>&1 &
+        adb wait-for-device
+        for _ in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+                echo "Android emulator is up"
+                exit 0
+            fi
+            sleep 2
+        done
+        echo "The Android emulator did not finish booting; see $log" >&2
+        exit 1

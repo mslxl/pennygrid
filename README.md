@@ -10,14 +10,14 @@ The app lives in [`app/`](app/README.md); the toolchain, iOS simulator launcher
 and Android SDK/emulator come from `flake.nix`.
 
 ```sh
-just desktop    # a native window on this machine
-just web        # in a browser, with hot updates
-just ios        # boots an iPhone simulator, then runs on it
-just android    # starts the Android emulator if needed, then runs on it
-just test       # headless tests on the real documents
+task dev-desktop    # a native window on this machine
+task dev-web        # in a browser, with hot updates
+task dev-ios        # boots an iPhone simulator, then runs on it
+task dev-android    # starts the Android emulator if needed, then runs on it
+task test           # headless tests on the real documents
 ```
 
-`just` uses `nix develop`/`nix run` itself. Or enter the shell first:
+The tasks run in the flake dev shell, which direnv loads from `.envrc`. Or enter the shell first:
 
 ```sh
 nix develop
