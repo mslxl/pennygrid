@@ -47,7 +47,8 @@ import { BackupCard } from "./backup";
 import { HealthCard } from "./health";
 import { LanguageCard } from "./language";
 import { SecurityCard } from "./security-view";
-import { accountColor, accountIcon, Icon } from "./icons";
+import { accountColor, accountIcon, Icon, IconBadge } from "./icons";
+import { AccountBadge, BankBadge, CurrencyPicker, FaviconBadge, findBank, searchBanks, websiteHost } from "./pickers";
 import { openedAccount } from "./links";
 import { Button, Card, Pill } from "./ui";
 import { WidgetsCard } from "./widgets-view";
@@ -192,12 +193,13 @@ export function OpeningForm() {
                 role="button"
                 testID={`opening-account-${item().id}`}
                 onPress={() => accountId.set(item().id)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
+                class="flex-row items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-3 active:opacity-70"
                 classList={{
                   "border-primary bg-muted": chosen() === item().id,
                   "border-input": chosen() !== item().id,
                 }}
               >
+                <AccountBadge size="sm" account={item()} />
                 <Text class="text-sm text-foreground">{item().name}</Text>
               </View>
             )}
@@ -206,24 +208,7 @@ export function OpeningForm() {
       </View>
       <View class="gap-1.5">
         <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.currency")}</Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={shown().currencies} key={(item) => item.code}>
-            {(item) => (
-              <View
-                role="button"
-                testID={`opening-currency-${item().code}`}
-                onPress={() => currency.set(item().code)}
-                class="rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": chosenCurrency() === item().code,
-                  "border-input": chosenCurrency() !== item().code,
-                }}
-              >
-                <Text class="text-sm text-foreground">{item().code}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
+        <CurrencyPicker testID="opening-currency" value={chosenCurrency()} onPick={(code) => currency.set(code)} />
       </View>
       <View class="flex-col gap-3 sm:flex-row">
         <View class="flex-1 gap-1.5">
@@ -306,6 +291,22 @@ export function OpeningForm() {
 export function AccountForm() {
   const name = signal("");
   const kind = signal("bank");
+  const currency = signal("");
+  const institution = signal("");
+  const bankQuery = signal("");
+  const website = signal("");
+  const nameEdited = signal(false);
+  const hasInstitution = () => kind() === "bank" || kind() === "credit";
+  const host = () => websiteHost(website());
+  const pickInstitution = (next: string) => {
+    institution.set(next);
+    bankQuery.set("");
+    if (!nameEdited() || !name().trim()) {
+      name.set(next);
+      nameEdited.set(false);
+    }
+    created.set(null);
+  };
   const formError = signal<string | null>(null);
   const created = signal<string | null>(null);
 
@@ -322,6 +323,7 @@ export function AccountForm() {
           placeholder={t("overview.accountForm.namePlaceholder")}
           onChange={(event) => {
             name.set(event.value);
+            nameEdited.set(true);
             created.set(null);
           }}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
@@ -349,6 +351,83 @@ export function AccountForm() {
           </Each>
         </View>
       </View>
+      <If when={hasInstitution()}>
+        <View class="gap-2">
+          <Text class="text-xs font-medium text-muted-foreground">
+            {t(kind() === "credit" ? "overview.accountForm.issuer" : "overview.accountForm.bank")}
+          </Text>
+          <If when={institution()}>
+            <View testID="account-bank-chosen" class="flex-row items-center gap-2.5 rounded-(--radius) border border-primary px-3 py-2">
+              <AccountBadge account={{ kind: kind(), institution: institution(), website: host() ?? "" }} />
+              <Text class="flex-1 text-sm font-medium text-foreground">{institution()}</Text>
+              <View role="button" testID="account-bank-clear" onPress={() => institution.set("")} class="active:opacity-70">
+                <Text class="text-sm text-muted-foreground">{t("overview.accountForm.change")}</Text>
+              </View>
+            </View>
+          </If>
+          <If when={!institution()}>
+            <View class="gap-2">
+              <Input
+                testID="account-bank-search"
+                value={bankQuery()}
+                placeholder={t("overview.accountForm.bankSearch")}
+                onChange={(event) => bankQuery.set(event.value)}
+                class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+              <View class="flex-row flex-wrap gap-2">
+                <Each of={searchBanks(bankQuery(), bankQuery().trim() ? 24 : 12)} key={(bank) => bank.name}>
+                  {(bank) => (
+                    <View
+                      role="button"
+                      testID={`account-bank-${bank().name}`}
+                      onPress={() => pickInstitution(bank().name)}
+                      class="flex-row items-center gap-1.5 rounded-full border border-input py-1 pl-1 pr-3 active:opacity-70"
+                    >
+                      <BankBadge size="sm" icon={bank().icon} />
+                      <Text class="text-sm text-foreground">{bank().name}</Text>
+                    </View>
+                  )}
+                </Each>
+                <If when={bankQuery().trim() && !findBank(bankQuery())}>
+                  <View
+                    role="button"
+                    testID="account-bank-custom"
+                    onPress={() => pickInstitution(bankQuery().trim())}
+                    class="flex-row items-center gap-1.5 rounded-full border border-dashed border-input px-3 py-1.5 active:opacity-70"
+                  >
+                    <Icon size="sm" name="record" />
+                    <Text class="text-sm text-foreground">{t("overview.accountForm.bankCustom", { name: bankQuery().trim() })}</Text>
+                  </View>
+                </If>
+              </View>
+            </View>
+          </If>
+          <View class="flex-row items-center gap-2">
+            <Input
+              testID="account-website"
+              value={website()}
+              placeholder={t("overview.accountForm.websitePlaceholder")}
+              keyboardType="url"
+              autoCapitalize="none"
+              onChange={(event) => {
+                website.set(event.value);
+                created.set(null);
+              }}
+              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+            <If when={host()}>
+              <FaviconBadge testID="account-favicon" host={host() ?? ""} fallback={() => <IconBadge name="bank" color={accountColor(kind())} />} />
+            </If>
+          </View>
+          <If when={website().trim() !== "" && !host()}>
+            <Text class="text-xs text-down">{t("overview.accountForm.error.website")}</Text>
+          </If>
+        </View>
+      </If>
+      <View class="gap-1.5">
+        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.currency")}</Text>
+        <CurrencyPicker testID="account-currency" value={currency() || shown().baseCurrency} onPick={(code) => currency.set(code)} />
+      </View>
       <If when={formError() !== null}>
         <Text class="text-xs text-down">{formError() ?? ""}</Text>
       </If>
@@ -367,6 +446,10 @@ export function AccountForm() {
             formError.set(t("overview.accountForm.error.nameRequired"));
             return;
           }
+          if (hasInstitution() && website().trim() !== "" && !host()) {
+            formError.set(t("overview.accountForm.error.website"));
+            return;
+          }
           const ok = apply(
             JSON.stringify({
               command_id: nextCommandId(),
@@ -378,12 +461,17 @@ export function AccountForm() {
                 type: "create_account",
                 name: trimmed,
                 kind: kind(),
-                currency: shown().baseCurrency,
+                currency: currency() || shown().baseCurrency,
+                institution: hasInstitution() ? institution() : "",
+                website: hasInstitution() ? host() ?? "" : "",
               },
             }),
           );
           if (ok) {
             name.set("");
+            nameEdited.set(false);
+            institution.set("");
+            website.set("");
             formError.set(null);
             created.set(trimmed);
           } else {

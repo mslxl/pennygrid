@@ -22,6 +22,14 @@
       "hosts": [
         "paper-api.alpaca.markets",
         "api.alpaca.markets"
+      ],
+      "http": [
+        {
+          "host": "*",
+          "methods": ["GET"],
+          "schemes": ["https"],
+          "paths": ["/favicon.ico"]
+        }
       ]
     },
     "clipboard": true,

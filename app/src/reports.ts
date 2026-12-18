@@ -9,6 +9,7 @@
 // category they were linked to.
 
 import { t } from "nsh/i18n";
+import { categoryById, categoryLabel, topCategoryId } from "./pickers";
 import type {
   Account,
   Budget,
@@ -94,7 +95,7 @@ export function periodLabel(period: ConsumptionPeriod): string {
 export interface PanelDefinition {
   id: string;
   title: string;
-  note: string;
+  note?: string;
 }
 
 export const PANELS: Record<AnalyticsPage, PanelDefinition[]> = {
@@ -102,101 +103,98 @@ export const PANELS: Record<AnalyticsPage, PanelDefinition[]> = {
     {
       id: "summary",
       title: "reports.panel.consumption.summary.title",
-      note: "reports.panel.consumption.summary.note",
+      note: "analytics.panels.consumption.summary.note",
     },
     {
       id: "category",
       title: "reports.panel.consumption.category.title",
-      note: "reports.panel.consumption.category.note",
     },
     {
       id: "trend",
       title: "reports.panel.consumption.trend.title",
-      note: "reports.panel.consumption.trend.note",
+      note: "analytics.panels.consumption.trend.note",
     },
     {
       id: "compare",
       title: "reports.panel.consumption.compare.title",
-      note: "reports.panel.consumption.compare.note",
+      note: "analytics.panels.consumption.compare.note",
     },
     {
       id: "flow",
       title: "reports.panel.consumption.flow.title",
-      note: "reports.panel.consumption.flow.note",
+      note: "analytics.panels.consumption.flow.note",
     },
     {
       id: "calendar",
       title: "reports.panel.consumption.calendar.title",
-      note: "reports.panel.consumption.calendar.note",
+      note: "analytics.panels.consumption.calendar.note",
     },
     {
       id: "accounts",
       title: "reports.panel.consumption.accounts.title",
-      note: "reports.panel.consumption.accounts.note",
     },
     {
       id: "top",
       title: "reports.panel.consumption.top.title",
-      note: "reports.panel.consumption.top.note",
     },
     {
       id: "budgets",
       title: "reports.panel.consumption.budgets.title",
-      note: "reports.panel.consumption.budgets.note",
+      note: "analytics.panels.consumption.budgets.note",
     },
   ],
   investment: [
     {
       id: "overview",
       title: "reports.panel.investment.overview.title",
-      note: "reports.panel.investment.overview.note",
+      note: "analytics.panels.investment.overview.note",
     },
     {
       id: "performance",
       title: "reports.panel.investment.performance.title",
-      note: "reports.panel.investment.performance.note",
+      note: "analytics.panels.investment.performance.note",
     },
     {
       id: "income",
       title: "reports.panel.investment.income.title",
-      note: "reports.panel.investment.income.note",
+      note: "analytics.panels.investment.income.note",
     },
     {
       id: "holdings",
       title: "reports.panel.investment.holdings.title",
-      note: "reports.panel.investment.holdings.note",
+      note: "analytics.panels.investment.holdings.note",
     },
     {
       id: "exposure",
       title: "reports.panel.investment.exposure.title",
-      note: "reports.panel.investment.exposure.note",
+      note: "analytics.panels.investment.exposure.note",
     },
   ],
   networth: [
     {
       id: "trend",
       title: "reports.panel.networth.trend.title",
-      note: "reports.panel.networth.trend.note",
+      note: "analytics.panels.networth.trend.note",
     },
     {
       id: "attribution",
       title: "reports.panel.networth.attribution.title",
-      note: "reports.panel.networth.attribution.note",
+      note: "analytics.panels.networth.attribution.note",
     },
     {
       id: "summary",
       title: "reports.panel.networth.summary.title",
-      note: "reports.panel.networth.summary.note",
+      note: "analytics.panels.networth.summary.note",
     },
     {
       id: "accounts",
       title: "reports.panel.networth.accounts.title",
-      note: "reports.panel.networth.accounts.note",
+      note: "analytics.panels.networth.accounts.note",
     },
     {
       id: "mix",
       title: "reports.panel.networth.mix.title",
-      note: "reports.panel.networth.mix.note",
+      note: "analytics.panels.networth.mix.note",
     },
   ],
 };
@@ -486,14 +484,16 @@ export function consumptionBetween(
     }
     expenseMinor += row.baseMinor;
     if (row.signedMinor < 0) recoveryMinor += -row.signedMinor;
-    const category = categoryMap.get(transaction.categoryId) ?? {
-      id: transaction.categoryId,
-      name: transaction.categoryName || t("reports.consumption.uncategorized"),
+    // Subcategories count toward their top-level category.
+    const topId = topCategoryId(transaction.categoryId);
+    const category = categoryMap.get(topId) ?? {
+      id: topId,
+      name: categoryLabel(categoryById(topId)) || transaction.categoryName || t("reports.consumption.uncategorized"),
       minor: 0,
       missingFx: false,
     };
     category.minor += row.baseMinor;
-    categoryMap.set(transaction.categoryId, category);
+    categoryMap.set(topId, category);
     const month = transaction.occurredOn.slice(0, 7);
     monthMap.set(month, (monthMap.get(month) ?? 0) + row.baseMinor);
     const account = accountMap.get(transaction.accountId) ?? {
@@ -525,14 +525,16 @@ export function consumptionBetween(
       continue;
     }
     incomeMinor += converted.minor;
-    const category = incomeCategoryMap.get(transaction.categoryId) ?? {
-      id: transaction.categoryId,
-      name: transaction.categoryName || t("reports.consumption.uncategorized"),
+    // Subcategories count toward their top-level category.
+    const topId = topCategoryId(transaction.categoryId);
+    const category = incomeCategoryMap.get(topId) ?? {
+      id: topId,
+      name: categoryLabel(categoryById(topId)) || transaction.categoryName || t("reports.consumption.uncategorized"),
       minor: 0,
       missingFx: false,
     };
     category.minor += converted.minor;
-    incomeCategoryMap.set(transaction.categoryId, category);
+    incomeCategoryMap.set(topId, category);
     const month = transaction.occurredOn.slice(0, 7);
     incomeMonthMap.set(month, (incomeMonthMap.get(month) ?? 0) + converted.minor);
   }

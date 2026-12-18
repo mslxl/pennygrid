@@ -24,6 +24,7 @@ import {
   validDate,
 } from "./state";
 import { Button, Card, Chip, SectionLabel } from "./ui";
+import { CategoryPicker } from "./pickers";
 
 const PENDING_KEY = "wealth.capture.pending";
 const HANDLED_KEY = "wealth.capture.handled";
@@ -633,18 +634,12 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
             <Text class="text-xs font-medium text-muted-foreground">
               {t("capture.card.category")}
             </Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Each of={categories()} key={(category) => category.id}>
-                {(category) => (
-                  <Chip
-                    label={category().name}
-                    selected={draft().categoryId === category().id}
-                    testID={`capture-category-${props.index}-${category().id}`}
-                    onPress={() => updateDraft(props.item().id, { categoryId: category().id })}
-                  />
-                )}
-              </Each>
-            </View>
+            <CategoryPicker
+              testID={`capture-category-${props.index}`}
+              categories={categories()}
+              selected={draft().categoryId}
+              onPick={(id) => updateDraft(props.item().id, { categoryId: id })}
+            />
           </View>
 
           <View class="flex-col gap-3 sm:flex-row">

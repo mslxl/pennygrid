@@ -2,6 +2,7 @@
 // no index to keep in sync, and every filter combines with the others.
 
 import type { Transaction } from "wealth-native";
+import { shown } from "./state";
 
 export interface TransactionFilter {
   /** Case-insensitive text over description, account, category, date and amount. */
@@ -47,7 +48,14 @@ export function matchesFilter(transaction: Transaction, filter: TransactionFilte
   ) {
     return false;
   }
-  if (filter.categoryId && transaction.categoryId !== filter.categoryId) return false;
+  // A top-level category also matches its subcategories.
+  if (
+    filter.categoryId &&
+    transaction.categoryId !== filter.categoryId &&
+    shown().categories.find((category) => category.id === transaction.categoryId)?.parentId !== filter.categoryId
+  ) {
+    return false;
+  }
   if (filter.from && transaction.occurredOn < filter.from) return false;
   if (filter.to && transaction.occurredOn > filter.to) return false;
   const amount = amountOf(transaction);

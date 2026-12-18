@@ -44,137 +44,80 @@ reports:
         title:
           en: Consumption overview
           zh: 消费概览
-        note:
-          en: Spending, income and balance under the income/expense convention
-          zh: 收支口径的支出、收入与结余
       category:
         title:
           en: Category ranking
           zh: 分类排行
-        note:
-          en: "Qianji style: net spending by category"
-          zh: 钱迹式：按分类看净支出
       trend:
         title:
           en: Cash flow
           zh: 收支趋势
-        note:
-          en: Income, spending and net over the last 12 months
-          zh: 近 12 个月的收入、支出与结余
       accounts:
         title:
           en: Account spending
           zh: 账户支出
-        note:
-          en: "Wealthfolio Spending style: which account the money came from"
-          zh: Wealthfolio Spending 式：钱从哪个账户花出
       top:
         title:
           en: Large expenses
           zh: 大额支出
-        note:
-          en: "Wealthfolio Spending style: largest single expenses"
-          zh: Wealthfolio Spending 式：最大单笔支出
       budgets:
         title:
           en: Budget performance
           zh: 预算执行
-        note:
-          en: "Budget convention: transactions excluded from budgets don't count as actual spending"
-          zh: 预算口径：不计预算的流水不进入实际支出
       compare:
         title:
           en: Period comparison
           zh: 同期对比
-        note:
-          en: Spending in this period against the one before, bucket by bucket; All compares this year with last year
-          zh: 本期与上一期的支出逐段对比；选「全部」时为今年对比去年
       flow:
         title:
           en: Money flow
           zh: 资金流向
-        note:
-          en: "Where income went: spending categories and what was left"
-          zh: 收入流向哪里：各支出分类与结余
       calendar:
         title:
           en: Spending calendar
           zh: 消费日历
-        note:
-          en: Daily spending by weekday over recent weeks
-          zh: 近几周按星期排列的每日支出
     investment:
       overview:
         title:
           en: Investment overview
           zh: 投资总览
-        note:
-          en: Holdings market value, investment account cash and shortfall
-          zh: 持仓市值、投资账户现金与缺口
       performance:
         title:
           en: Performance
           zh: 绩效
-        note:
-          en: TWR, IRR, drawdown and benchmark
-          zh: TWR、IRR、回撤与基准
       income:
         title:
           en: Income
           zh: 收入
-        note:
-          en: Dividends, interest and other investment income
-          zh: 股息、利息与其他投资收入
       holdings:
         title:
           en: Holdings
           zh: 持仓
-        note:
-          en: Quantity, market value and unrealized P&L
-          zh: 数量、市值与未实现盈亏
       exposure:
         title:
           en: Exposure
           zh: 敞口
-        note:
-          en: Exposure by type, currency, account and concentration
-          zh: 按类型、币种、账户与集中度看暴露
     networth:
       trend:
         title:
           en: Net worth trend
           zh: 净资产趋势
-        note:
-          en: Daily assets, liabilities and net worth
-          zh: 逐日资产、负债与净资产
       attribution:
         title:
           en: Change attribution
           zh: 变动归因
-        note:
-          en: Investment P&L, FX, net inflows and income/expense
-          zh: 投资损益、FX、净流入与收支
       summary:
         title:
           en: Net worth overview
           zh: 净资产概览
-        note:
-          en: Assets, liabilities and net worth
-          zh: 资产、负债与净资产
       accounts:
         title:
           en: Account balances
           zh: 账户余额
-        note:
-          en: Each account converted to the base currency
-          zh: 按账户折算到本位币
       mix:
         title:
           en: Asset mix
           zh: 资产构成
-        note:
-          en: Assets and liabilities split by account type
-          zh: 按账户类型拆分资产与负债
   instrument:
     stock:
       en: Stock

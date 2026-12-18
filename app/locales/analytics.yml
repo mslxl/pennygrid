@@ -55,9 +55,6 @@ analytics:
         title:
           en: "Category ranking"
           zh: "分类排行"
-        note:
-          en: "Qianji-style: net spending by category"
-          zh: "钱迹式：按分类看净支出"
       trend:
         title:
           en: "Cash flow"
@@ -69,16 +66,10 @@ analytics:
         title:
           en: "Account spending"
           zh: "账户支出"
-        note:
-          en: "Wealthfolio Spending-style: which account the money came from"
-          zh: "Wealthfolio Spending 式：钱从哪个账户花出"
       top:
         title:
           en: "Largest expenses"
           zh: "大额支出"
-        note:
-          en: "Wealthfolio Spending-style: largest individual expenses"
-          zh: "Wealthfolio Spending 式：最大单笔支出"
       budgets:
         title:
           en: "Budget usage"

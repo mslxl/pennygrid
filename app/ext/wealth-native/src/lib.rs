@@ -2330,6 +2330,10 @@ pub struct Account {
     pub balances: Vec<Balance>,
     /// The group this account belongs to, or empty.
     pub group_id: String,
+    /// The bank or card issuer it is held at, or empty.
+    pub institution: String,
+    /// The institution's website host, whose icon the account shows, or empty.
+    pub website: String,
     /// Whether the account is archived.
     pub archived: bool,
     /// Whether the account is hidden from the home summary.
@@ -2386,6 +2390,10 @@ pub struct Category {
     pub name: String,
     /// `expense`, `income`, or `adjustment`.
     pub kind: String,
+    /// The top-level category a subcategory belongs to; empty for a top-level one.
+    pub parent_id: String,
+    /// Whether it is no longer offered for new entries.
+    pub archived: bool,
     /// Positive in the category's direction: spent for expense, earned for
     /// income. In `currency` minor units.
     pub total_minor: i64,
@@ -2483,6 +2491,21 @@ pub struct Transaction {
     pub plan_id: String,
     /// The plan occurrence it materialized, or empty.
     pub occurrence_id: String,
+    /// What a discount took off an expense's price; `amount_minor` is what was paid.
+    pub discount_minor: i64,
+    /// Whether the expense is to be reimbursed later.
+    pub reimbursable: bool,
+    /// Files kept with it, such as receipts.
+    pub attachments: Vec<Attachment>,
+}
+
+/// A file kept with a transaction, in the app's data directory.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Attachment {
+    /// The file's name as the user picked it.
+    pub name: String,
+    /// Its path under the data directory, `attachments/…`.
+    pub file: String,
 }
 
 /// The balance-sheet totals in the book's base currency.

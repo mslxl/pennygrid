@@ -76,7 +76,28 @@ overview:
     submit:
       en: "Add account"
       zh: "添加账户"
+    bank:
+      en: "Bank"
+      zh: "银行"
+    issuer:
+      en: "Card issuer"
+      zh: "发卡机构"
+    bankSearch:
+      en: "Search banks"
+      zh: "搜索银行"
+    bankCustom:
+      en: "Use “%{name}”"
+      zh: "使用「%{name}」"
+    change:
+      en: "Change"
+      zh: "更换"
+    websitePlaceholder:
+      en: "Website for its icon, e.g. cmbchina.com"
+      zh: "网站（用于图标），如 cmbchina.com"
     error:
+      website:
+        en: "Enter a website such as cmbchina.com"
+        zh: "请输入网站，如 cmbchina.com"
       nameRequired:
         en: "An account needs a name"
         zh: "账户需要一个名字"

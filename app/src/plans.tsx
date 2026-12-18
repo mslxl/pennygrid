@@ -40,6 +40,7 @@ import {
   tickIndices,
   TooltipCard,
 } from "./charts";
+import { CategoryPicker, CurrencyPicker } from "./pickers";
 
 type PlanKind = "expense" | "income" | "transfer";
 
@@ -1264,18 +1265,12 @@ export function InstallmentForm() {
       </View>
       <If when={installKind() === "merchant"}>
         <Text class="text-xs text-muted-foreground">{t("plans.installment.label.purchaseCategory")}</Text>
-        <View class="flex-row flex-wrap gap-1.5">
-          <Each of={categories()} key={(category) => category.id}>
-            {(category) => (
-              <Chip
-                label={category().name}
-                selected={(installCategoryId() || categories()[0]?.id) === category().id}
-                testID={`install-category-${category().id}`}
-                onPress={() => installCategoryId.set(category().id)}
-              />
-            )}
-          </Each>
-        </View>
+        <CategoryPicker
+          testID="install-category"
+          categories={categories()}
+          selected={installCategoryId() || categories()[0]?.id || ""}
+          onPick={(id) => installCategoryId.set(id)}
+        />
         <Input
           testID="install-purchase"
           value={installPurchaseOn()}
@@ -1390,18 +1385,12 @@ export function LoanForm() {
         </Each>
       </View>
       <Text class="text-xs text-muted-foreground">{t("plans.loan.label.interestCategory")}</Text>
-      <View class="flex-row flex-wrap gap-1.5">
-        <Each of={categories()} key={(category) => category.id}>
-          {(category) => (
-            <Chip
-              label={category().name}
-              selected={(loanCategoryId() || categories()[0]?.id) === category().id}
-              testID={`loan-category-${category().id}`}
-              onPress={() => loanCategoryId.set(category().id)}
-            />
-          )}
-        </Each>
-      </View>
+      <CategoryPicker
+        testID="loan-category"
+        categories={categories()}
+        selected={loanCategoryId() || categories()[0]?.id || ""}
+        onPick={(id) => loanCategoryId.set(id)}
+      />
       <View class="flex-row flex-wrap gap-2">
         <Input
           testID="loan-principal"
@@ -1676,18 +1665,12 @@ export function BudgetForm() {
         />
       </View>
       <If when={budgetScope() === "category"}>
-        <View class="flex-row flex-wrap gap-1.5">
-          <Each of={categories()} key={(category) => category.id}>
-            {(category) => (
-              <Chip
-                label={category().name}
-                selected={budgetTargetId() === category().id}
-                testID={`budget-category-${category().id}`}
-                onPress={() => budgetTargetId.set(category().id)}
-              />
-            )}
-          </Each>
-        </View>
+        <CategoryPicker
+          testID="budget-category"
+          categories={categories()}
+          selected={budgetTargetId()}
+          onPick={(id) => budgetTargetId.set(id)}
+        />
       </If>
       <If when={budgetScope() === "group"}>
         <View class="flex-row flex-wrap gap-1.5">
@@ -1883,18 +1866,12 @@ export function PlanForm() {
         </View>
       </If>
       <If when={kind() !== "transfer"}>
-        <View class="flex-row flex-wrap gap-1.5">
-          <Each of={categories()} key={(category) => category.id}>
-            {(category) => (
-              <Chip
-                label={category().name}
-                selected={(categoryId() || categories()[0]?.id) === category().id}
-                testID={`plan-category-${category().id}`}
-                onPress={() => categoryId.set(category().id)}
-              />
-            )}
-          </Each>
-        </View>
+        <CategoryPicker
+          testID="plan-category"
+          categories={categories()}
+          selected={categoryId() || categories()[0]?.id || ""}
+          onPick={(id) => categoryId.set(id)}
+        />
       </If>
       <Input
         testID="plan-amount"
@@ -3455,18 +3432,7 @@ export function GoalForm() {
         </Each>
       </View>
       <Text class="text-xs text-muted-foreground">{t("plans.goal.label.currency")}</Text>
-      <View class="flex-row flex-wrap gap-1.5">
-        <Each of={shown().currencies} key={(currency) => currency.code}>
-          {(currency) => (
-            <Chip
-              label={currency().code}
-              selected={goalCurrencyCode() === currency().code}
-              testID={`goal-currency-${currency().code}`}
-              onPress={() => goalCurrency.set(currency().code)}
-            />
-          )}
-        </Each>
-      </View>
+      <CurrencyPicker testID="goal-currency" value={goalCurrencyCode()} onPick={(code) => goalCurrency.set(code)} />
       <View class="flex-row flex-wrap gap-2">
         <Input
           testID="goal-target"

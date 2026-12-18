@@ -8,6 +8,7 @@ import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Transaction } from "wealth-native";
 import {
+  applyPayload,
   apply,
   bulkReverseTransactions,
   canWrite,
@@ -21,7 +22,8 @@ import {
   validDate,
 } from "./state";
 import { filterTransactions, type TransactionFilter } from "./search";
-import { categoryColor, categoryIcon, IconBadge } from "./icons";
+import { AttachmentTile, CategoryBadge, categoryLabel, categoryPath, CategoryPicker, topCategoryId } from "./pickers";
+import { Icon } from "./icons";
 import { recordOpen, tab } from "./links";
 import { startRecovery } from "./record";
 import { Action, Button, Card, Chip, pad, WithSheet } from "./ui";
@@ -86,9 +88,7 @@ function Row(props: {
   const route = () =>
     props.transaction.primitive === "transfer"
       ? `${props.transaction.accountName} → ${props.transaction.toAccountName}`
-      : `${props.transaction.accountName}${props.transaction.categoryName ? ` · ${props.transaction.categoryName}` : ""}`;
-  const icon = () =>
-    categoryIcon(props.transaction.categoryId, props.transaction.categoryName, props.transaction.primitive);
+      : `${props.transaction.accountName}${props.transaction.categoryName ? ` · ${categoryPath(props.transaction.categoryId, props.transaction.categoryName)}` : ""}`;
 
   return (
     <View
@@ -105,9 +105,23 @@ function Row(props: {
           classList={{ "border-primary bg-primary": props.selected, "border-input": !props.selected }}
         />
       </If>
-      <IconBadge name={icon()} color={categoryColor(icon())} />
+      <CategoryBadge
+        id={props.transaction.categoryId}
+        name={props.transaction.categoryName}
+        primitive={props.transaction.primitive}
+      />
       <View class="flex-1 gap-0.5">
-        <Text class="text-sm text-foreground">{props.transaction.description}</Text>
+        <View class="flex-row items-center gap-1.5">
+          <Text class="text-sm text-foreground">{props.transaction.description}</Text>
+          <If when={props.transaction.reimbursable && props.transaction.reimbursementStatus !== "full"}>
+            <Text testID={`tx-pending-${props.transaction.id}`} class="rounded-full bg-muted px-1.5 text-xs text-primary">
+              {t("activity.detail.reimbursableYes")}
+            </Text>
+          </If>
+          <If when={props.transaction.attachments.length > 0}>
+            <Icon size="sm" name="attach" color={token("muted-foreground")} />
+          </If>
+        </View>
         <Text class="text-xs text-muted-foreground">
           {props.transaction.reversedBy
             ? t("activity.row.metaReversed", {
@@ -321,6 +335,8 @@ export function Detail(props: { transaction: Transaction }) {
     }
   };
 
+  // The row as it is now: toggles below change it while the detail is open.
+  const live = () => shown().transactions.find((item) => item.id === transaction.id) ?? transaction;
   // Only an expense with money still open can be refunded or reimbursed.
   const canRecover = () =>
     canWrite() &&
@@ -330,10 +346,7 @@ export function Detail(props: { transaction: Transaction }) {
   return (
     <View testID="tx-detail" class="gap-5">
         <View class="flex-row items-center gap-3">
-          <IconBadge
-            name={categoryIcon(transaction.categoryId, transaction.categoryName, transaction.primitive)}
-            color={categoryColor(categoryIcon(transaction.categoryId, transaction.categoryName, transaction.primitive))}
-          />
+          <CategoryBadge id={transaction.categoryId} name={transaction.categoryName} primitive={transaction.primitive} />
           <View class="flex-1 gap-0.5">
             <Text class="text-base font-semibold text-foreground">{transaction.description || labelOf(transaction)}</Text>
             <Text class="text-sm text-muted-foreground">
@@ -369,8 +382,40 @@ export function Detail(props: { transaction: Transaction }) {
           </View>
         </If>
 
+        <If when={transaction.attachments.length > 0}>
+          <View testID="tx-attachments" class="flex-row flex-wrap gap-2">
+            <Each of={transaction.attachments} key={(item) => item.file}>
+              {(item) => <AttachmentTile attachment={item()} size={72} />}
+            </Each>
+          </View>
+        </If>
+
         <If when={transaction.primitive === "expense"}>
           <Card class="gap-3">
+            <If when={transaction.discountMinor > 0}>
+              <View class="flex-row items-center justify-between">
+                <Text class="text-sm text-muted-foreground">{t("activity.detail.discount")}</Text>
+                <Text testID="tx-discount" class="text-sm text-up">
+                  {money(transaction.discountMinor, transaction.scale, transaction.currency)}
+                </Text>
+              </View>
+            </If>
+            <View
+              role="button"
+              testID="tx-reimbursable"
+              disabled={!canWrite() || transaction.reversedBy !== ""}
+              onPress={() => {
+                if (!applyPayload({ type: "update_transaction", transaction_id: transaction.id, reimbursable: !live().reimbursable })) {
+                  formError.set(t("activity.error.saveFailed"));
+                }
+              }}
+              class="flex-row items-center justify-between active:opacity-70"
+            >
+              <Text class="text-sm text-muted-foreground">{t("activity.detail.reimbursable")}</Text>
+              <Text class="text-sm font-medium" classList={{ "text-primary": live().reimbursable, "text-muted-foreground": !live().reimbursable }}>
+                {t(live().reimbursable ? "activity.detail.reimbursableYes" : "activity.detail.reimbursableNo")}
+              </Text>
+            </View>
             <View class="flex-row items-center justify-between">
               <Text class="text-sm text-muted-foreground">{t("activity.detail.reimbursementStatus")}</Text>
               <Text testID="reimbursement-status" class="text-sm font-medium text-foreground">
@@ -463,24 +508,12 @@ export function Detail(props: { transaction: Transaction }) {
 
             <View class="gap-1.5">
               <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.category")}</Text>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={categories()} key={(item) => item.id}>
-                  {(item) => (
-                    <View
-                      role="button"
-                      testID={`edit-category-${item().id}`}
-                      onPress={() => categoryId.set(item().id)}
-                      class="rounded-full border px-3 py-1.5 active:opacity-70"
-                      classList={{
-                        "border-primary bg-muted": category()?.id === item().id,
-                        "border-input": category()?.id !== item().id,
-                      }}
-                    >
-                      <Text class="text-sm text-foreground">{item().name}</Text>
-                    </View>
-                  )}
-                </Each>
-              </View>
+              <CategoryPicker
+                testID="edit-category"
+                categories={categories()}
+                selected={category()?.id ?? ""}
+                onPick={(id) => categoryId.set(id)}
+              />
             </View>
 
             <View class="gap-1.5">
@@ -660,9 +693,15 @@ function HistoryList() {
     { id: "adjustment", labelKey: "activity.primitive.adjustment" },
   ];
   const accounts = shown().accounts.filter((account) => !account.archived);
-  const categories = shown()
-    .categories
-    .filter((category) => kindFilter() === "all" || category.kind === kindFilter());
+  // Top-level categories, and the subcategories of the one filtered by.
+  const categories = () => {
+    const openTop = topCategoryId(categoryFilter());
+    return shown().categories.filter(
+      (category) =>
+        (kindFilter() === "all" || category.kind === kindFilter()) &&
+        (!category.parentId || category.parentId === openTop),
+    );
+  };
 
   const filterFields = () => (
     <View class="gap-4">
@@ -752,10 +791,10 @@ function HistoryList() {
               resetPage();
             }}
           />
-          <Each of={categories} key={(category) => category.id}>
+          <Each of={categories()} key={(category) => category.id}>
             {(category) => (
               <Chip
-                label={category().name}
+                label={category().parentId ? `· ${categoryLabel(category())}` : categoryLabel(category())}
                 testID={`filter-category-${category().id}`}
                 selected={categoryFilter() === category().id}
                 onPress={() => {
@@ -810,18 +849,12 @@ function HistoryList() {
       <If when={selectedKind() === "expense" || selectedKind() === "income"}>
         <View class="gap-2">
           <Text class="text-xs font-medium text-muted-foreground">{t("activity.batch.category")}</Text>
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={batchCategories()} key={(category) => category.id}>
-              {(category) => (
-                <Chip
-                  label={category().name}
-                  testID={`batch-category-${category().id}`}
-                  selected={batchCategory() === category().id}
-                  onPress={() => batchCategory.set(batchCategory() === category().id ? "" : category().id)}
-                />
-              )}
-            </Each>
-          </View>
+          <CategoryPicker
+            testID="batch-category"
+            categories={batchCategories()}
+            selected={batchCategory()}
+            onPick={(id) => batchCategory.set(batchCategory() === id ? "" : id)}
+          />
         </View>
       </If>
       <View class="flex-row gap-3">

@@ -6,6 +6,7 @@ import { Window, type WindowProps } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { loadAnalyticsLayout } from "./src/analytics";
 import { i18nReady, startI18n } from "./src/i18n";
+import { startKeypad } from "./src/pickers";
 import { routeTarget, startLinks } from "./src/links";
 import {
   evaluateReminders,
@@ -61,6 +62,7 @@ function App() {
   void startSecurity();
   void startOnboarding();
   void startI18n();
+  void startKeypad();
   if (idleTimer === null) idleTimer = setInterval(checkIdle, 30_000);
   effect(() => {
     if (!securityReady() || locked()) return;

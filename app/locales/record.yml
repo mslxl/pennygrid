@@ -31,6 +31,24 @@ record:
       en: Reimbursement
       zh: 报销
   field:
+    discount:
+      en: "Discount"
+      zh: "优惠"
+    paid:
+      en: "Paid %{amount}"
+      zh: "实付 %{amount}"
+    reimbursable:
+      en: "To reimburse"
+      zh: "待报销"
+    attachments:
+      en: "Attach"
+      zh: "附件"
+    attachmentsCount:
+      en: "Attach · %{count}"
+      zh: "附件 · %{count}"
+    removeAttachment:
+      en: "Remove %{name}"
+      zh: "移除 %{name}"
     account:
       en: Account
       zh: 账户
@@ -132,6 +150,15 @@ record:
       en: This role is read-only and cannot write to the ledger.
       zh: 当前角色是只读，不能写入账本。
   error:
+    attachmentTooLarge:
+      en: "%{name} is too large to attach"
+      zh: "「%{name}」太大，无法添加"
+    noAttachments:
+      en: "Attachments need the app's data folder"
+      zh: "此设备无法保存附件"
+    discountTooLarge:
+      en: "The discount must be less than the price"
+      zh: "优惠需小于价格"
     readOnly:
       en: This role is read-only and cannot write to the ledger
       zh: 当前角色是只读，不能写入账本

@@ -52,6 +52,7 @@ import {
   SavingForm,
 } from "./plans";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
+import { AccountBadge, CategoryBadge, categoryLabel } from "./pickers";
 import { openedAccount } from "./links";
 import { kindLabel, money, netWorthReport, shown, switchBook, today } from "./state";
 import { Action, Columns, EmptyState, Hero, layout, More, pad, SectionTitle, Segmented, WithSheet } from "./ui";
@@ -116,7 +117,7 @@ function AccountList(props: { onOpen: (id: string) => void }) {
                     onPress={() => props.onOpen(account().id)}
                     class="flex-row items-center gap-3 border-b border-border py-3 active:opacity-70"
                   >
-                    <IconBadge name={accountIcon(account().kind)} color={accountColor(account().kind)} />
+                    <AccountBadge account={account()} />
                     <View class="flex-1">
                       <Text class="text-sm text-foreground">{account().name}</Text>
                       <View class="flex-row items-center gap-1.5">
@@ -323,7 +324,21 @@ export function HomePage(props: { navigate: Navigate }) {
 
 /** Every category's all-time total, income and expense alike (adjustments left out). */
 function CategoryTotals() {
-  const rows = () => shown().categories.filter((category) => category.kind !== "adjustment" && category.totalMinor !== 0);
+  // A top-level category's row includes its subcategories.
+  const rows = () => {
+    const all = shown().categories.filter((category) => category.kind !== "adjustment");
+    return all
+      .filter((category) => !category.parentId)
+      .map((category) => {
+        const family = all.filter((item) => item.id === category.id || item.parentId === category.id);
+        return {
+          ...category,
+          totalMinor: family.reduce((sum, item) => sum + item.totalMinor, 0),
+          missingFx: family.some((item) => item.missingFx),
+        };
+      })
+      .filter((category) => category.totalMinor !== 0);
+  };
   return (
     <View testID="category-totals" class="gap-3 rounded-(--radius) border border-border bg-card p-4">
       <SectionTitle right={t("pages.categories.allTime")}>{t("pages.categories.title")}</SectionTitle>
@@ -331,8 +346,8 @@ function CategoryTotals() {
         <Each of={rows()} key={(category) => category.id}>
           {(category) => (
             <View testID={`category-total-${category().id}`} class="flex-row items-center gap-3 border-b border-border py-2">
-              <IconBadge name={categoryIcon(category().id, category().name)} color={categoryColor(categoryIcon(category().id, category().name))} />
-              <Text class="flex-1 text-sm text-foreground">{category().name}</Text>
+              <CategoryBadge id={category().id} name={category().name} />
+              <Text class="flex-1 text-sm text-foreground">{categoryLabel(category())}</Text>
               <Text class="text-sm font-medium" style={{ color: category().kind === "income" ? token("up") : token("foreground") }}>
                 {category().missingFx ? t("pages.home.missingFx") : money(category().totalMinor, category().scale, category().currency)}
               </Text>
@@ -671,7 +686,7 @@ function AccountPage(props: { account: Account }) {
             <Text class="text-sm text-primary">{t("pages.account.back")}</Text>
           </View>
           <View class="flex-row items-end justify-between gap-3">
-            <IconBadge name={accountIcon(props.account.kind)} color={accountColor(props.account.kind)} />
+            <AccountBadge account={props.account} />
             <View class="flex-1">
             <Hero
               small

@@ -886,7 +886,7 @@ export function decimalText(minor: number, scale: number): string {
 export function parseMinor(text: string, scale: number): number | null {
   const cleaned = text.trim().replace(/[,，\s¥$]/g, "");
   if (!cleaned) return null;
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(cleaned);
+  const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(cleaned);
   if (!match) return null;
   const fraction = match[3] ?? "";
   if (fraction.length > scale) return null;

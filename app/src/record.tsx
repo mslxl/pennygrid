@@ -3,27 +3,44 @@
 // an expense or income into two balanced postings, a transfer into an
 // account-only pair, and a refund or reimbursement into an account credit plus
 // a debit of the original expense's category (never income).
+//
+// The amount comes first. With the app's keypad on, the details (account,
+// date, note, discount, reimbursement, attachments) sit right above it.
 
-import { Scroll, signal, Text, token, View } from "nsh";
+import { Keyboard, Picker, Scroll, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Transaction } from "wealth-native";
+import { mkdir, writeFile } from "fs/promises";
+import process from "process";
+import type { Attachment, Transaction } from "wealth-native";
 import {
   apply,
   canWrite,
   decimalText,
   money,
   nextCommandId,
-  parseMinor,
   shown,
   today,
   validDate,
 } from "./state";
-import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
+import { Icon } from "./icons";
+import {
+  AccountPicker,
+  AttachmentTile,
+  CategoryPicker,
+  CurrencyPicker,
+  evaluateAmount,
+  hasOperator,
+  Keypad,
+  keypadOn,
+  setKeypad,
+  typeKey,
+} from "./pickers";
 import { recordOpen } from "./links";
 import { Button, Card, layout } from "./ui";
 
 type EntryKind = "expense" | "income" | "transfer" | "refund" | "reimbursement";
+type AmountKey = "amount" | "toAmount" | "discount";
 
 const kind = signal<EntryKind>("expense");
 const accountId = signal("");
@@ -34,10 +51,18 @@ const toAmount = signal("");
 const categoryId = signal("");
 const recoversId = signal("");
 const amount = signal("");
+const discount = signal("");
+const discountOn = signal(false);
+const reimbursable = signal(false);
+const attachments = signal<Attachment[]>([]);
 const date = signal(today());
 const description = signal("");
 const formError = signal<string | null>(null);
 const saved = signal(false);
+
+/** Which amount the keypad types into; null: none (the keypad is hidden). */
+const activeField = signal<AmountKey | null>("amount");
+const AMOUNTS: Record<AmountKey, { (): string; set(value: string): void }> = { amount, toAmount, discount };
 
 function pickKind(next: EntryKind) {
   kind.set(next);
@@ -45,6 +70,10 @@ function pickKind(next: EntryKind) {
   recoversId.set("");
   toCurrency.set("");
   toAmount.set("");
+  discount.set("");
+  discountOn.set(false);
+  reimbursable.set(false);
+  activeField.set("amount");
   saved.set(false);
 }
 
@@ -80,47 +109,110 @@ export function prefillRecord(patch: {
   saved.set(false);
 }
 
-function KindButton(props: { value: EntryKind; label: string }) {
+/** Copies the files the user picks (any type: photos, PDFs, XML…) into the
+ * data directory's `attachments/`, keeping their extensions. */
+async function addAttachments(): Promise<void> {
+  try {
+    const picked = await Picker.pickFiles({ multiple: true });
+    if (picked.length === 0) return;
+    const dir = process.dataDir;
+    if (dir === null) {
+      formError.set(t("record.error.noAttachments"));
+      return;
+    }
+    await mkdir(`${dir}/attachments`, { recursive: true });
+    const added: Attachment[] = [];
+    for (const [index, item] of picked.entries()) {
+      if (!item.file) {
+        formError.set(t("record.error.attachmentTooLarge", { name: item.name }));
+        continue;
+      }
+      const extension = /\.([A-Za-z0-9]{1,10})$/.exec(item.name)?.[1]?.toLowerCase();
+      const file = `attachments/${Date.now().toString(36)}-${index}${extension ? `.${extension}` : ""}`;
+      await writeFile(`${dir}/${file}`, new Uint8Array(await item.file.arrayBuffer()));
+      added.push({ name: (item.name || file).slice(0, 120), file });
+    }
+    attachments.set([...attachments(), ...added]);
+  } catch (reason) {
+    formError.set(String(reason));
+  }
+}
+
+function KindButton(props: { value: EntryKind; label: string; icon: string }) {
   return (
     <View
       role="button"
       testID={`record-kind-${props.value}`}
       onPress={() => pickKind(props.value)}
-      class="flex-1 items-center rounded-full border px-2 py-2 active:opacity-70"
+      class="flex-1 flex-row items-center justify-center gap-1.5 rounded-full border px-2 py-2 active:opacity-70"
       classList={{
         "border-primary bg-muted": kind() === props.value,
         "border-input": kind() !== props.value,
       }}
     >
+      <Icon size="sm" name={props.icon} color={kind() === props.value ? token("primary") : token("muted-foreground")} />
       <Text class="text-sm font-medium text-foreground">{props.label}</Text>
     </View>
   );
 }
 
-const kindOf = (accountId: string) => shown().accounts.find((account) => account.id === accountId)?.kind ?? "other";
-
-function AccountChip(props: {
-  account: { id: string; name: string };
-  selected: boolean;
-  testID: string;
-  label?: string;
-  onPress: () => void;
-}) {
+/** A small toggle or action in the details strip. */
+function DetailChip(props: { icon: string; label: string; testID: string; active?: boolean; onPress: () => void }) {
   return (
     <View
       role="button"
       testID={props.testID}
-      accessibilityLabel={props.label}
       onPress={props.onPress}
-      class="flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 active:opacity-70"
-      classList={{
-        "border-primary bg-muted": props.selected,
-        "border-input": !props.selected,
-      }}
+      class="flex-row items-center gap-1.5 rounded-full border px-2.5 py-1.5 active:opacity-70"
+      classList={{ "border-primary bg-muted": props.active === true, "border-input": !props.active }}
     >
-      <Icon size="sm" name={accountIcon(kindOf(props.account.id))} color={accountColor(kindOf(props.account.id))} />
-      <Text class="text-sm text-foreground">{props.account.name}</Text>
+      <Icon size="sm" name={props.icon} color={props.active ? token("primary") : token("muted-foreground")} />
+      <Text class="text-sm text-foreground">{props.label}</Text>
     </View>
+  );
+}
+
+/** An amount: typed on the app's keypad when it is on, else in a text field
+ * (which also takes a sum such as `12+3`). */
+function AmountField(props: { testID: string; field: AmountKey; label: string; small?: boolean }) {
+  const value = () => AMOUNTS[props.field]();
+  const size = props.small ? "text-lg" : "text-3xl";
+  return (
+    <If
+      when={keypadOn()}
+      else={
+        <Input
+          testID={props.testID}
+          value={value()}
+          placeholder="0.00"
+          accessibilityLabel={props.label}
+          keyboardType="decimal-pad"
+          onChange={(event) => AMOUNTS[props.field].set(event.value)}
+          class={`min-w-0 flex-1 bg-transparent py-1 font-semibold text-foreground ${size}`}
+        />
+      }
+    >
+      <View
+        role="button"
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        onPress={() => {
+          Keyboard.dismiss();
+          activeField.set(props.field);
+        }}
+        class="min-w-0 flex-1 flex-row items-center py-1"
+      >
+        <Text
+          class={`font-semibold ${size}`}
+          classList={{ "text-foreground": value() !== "", "text-muted-foreground": value() === "" }}
+        >
+          {value() || "0.00"}
+        </Text>
+        <If when={activeField() === props.field}>
+          <View class="ml-0.5 w-0.5 rounded-full bg-primary" style={{ height: props.small ? 18 : 28 }} />
+        </If>
+      </View>
+    </If>
   );
 }
 
@@ -135,16 +227,19 @@ export function Record() {
     );
   };
   const categories = () => shown().categories.filter((category) => category.kind === kind());
-  const category = () => categories().find((item) => item.id === categoryId()) ?? categories()[0];
+  const category = () =>
+    categories().find((item) => item.id === categoryId()) ?? categories().find((item) => !item.archived);
   const isTransfer = () => kind() === "transfer";
   const isRecovery = () => kind() === "refund" || kind() === "reimbursement";
-  const entryCurrency = () =>
-    currency() || account()?.primaryCurrency || shown().baseCurrency;
+  const isExpense = () => kind() === "expense";
+  const showKeypad = () => keypadOn() && activeField() !== null;
+  const entryCurrency = () => currency() || account()?.primaryCurrency || shown().baseCurrency;
   const entryScale = () =>
     shown().currencies.find((item) => item.code === entryCurrency())?.scale ?? shown().baseScale;
   const transferCurrency = () => toCurrency() || entryCurrency();
   const transferScale = () =>
     shown().currencies.find((item) => item.code === transferCurrency())?.scale ?? shown().baseScale;
+  const scaleOf = (field: AmountKey) => (field === "toAmount" ? transferScale() : entryScale());
   const hasBaseRate = (code: string) =>
     code === shown().baseCurrency ||
     shown().fxRates.some(
@@ -162,15 +257,34 @@ export function Record() {
     if (isRecovery()) return recovers() !== undefined;
     return category() !== undefined;
   };
+  const priceMinor = () => evaluateAmount(amount(), entryScale());
+  const discountMinor = () => (isExpense() && discountOn() ? evaluateAmount(discount(), entryScale()) ?? 0 : 0);
 
   const finish = () => {
     amount.set("");
     toAmount.set("");
+    discount.set("");
+    discountOn.set(false);
+    reimbursable.set(false);
+    attachments.set([]);
     description.set("");
     recoversId.set("");
     formError.set(null);
     saved.set(true);
+    activeField.set("amount");
   };
+
+  const send = (payload: object) =>
+    apply(
+      JSON.stringify({
+        command_id: nextCommandId(),
+        book_id: shown().bookId,
+        device_id: shown().deviceId,
+        acl_rev: shown().acl.rev,
+        issued_at: new Date().toISOString(),
+        payload,
+      }),
+    );
 
   const save = () => {
     saved.set(false);
@@ -183,13 +297,18 @@ export function Record() {
       formError.set(t("record.error.noAccount"));
       return;
     }
-    const minor = parseMinor(amount(), entryScale());
-    if (minor === null) {
+    const price = priceMinor();
+    if (price === null) {
       formError.set(t("record.error.amountFormat"));
       return;
     }
-    if (minor <= 0) {
+    const minor = price - discountMinor();
+    if (price <= 0) {
       formError.set(t("record.error.amountPositive"));
+      return;
+    }
+    if (minor <= 0) {
+      formError.set(t("record.error.discountTooLarge"));
       return;
     }
     if (!validDate(date())) {
@@ -209,7 +328,7 @@ export function Record() {
       const targetCurrency = transferCurrency();
       let targetMinor = minor;
       if (targetCurrency !== entryCurrency()) {
-        const parsed = parseMinor(toAmount(), transferScale());
+        const parsed = evaluateAmount(toAmount(), transferScale());
         if (parsed === null || parsed <= 0) {
           formError.set(t("record.error.transferTargetAmount"));
           return;
@@ -220,31 +339,19 @@ export function Record() {
         }
         targetMinor = parsed;
       }
-      const ok = apply(
-        JSON.stringify({
-          command_id: nextCommandId(),
-          book_id: shown().bookId,
-          device_id: shown().deviceId,
-          acl_rev: shown().acl.rev,
-          issued_at: new Date().toISOString(),
-          payload: {
-            type: "post_transfer",
-            from_account_id: from.id,
-            to_account_id: to.id,
-            amount_minor: minor,
-            currency: entryCurrency(),
-            to_currency: targetCurrency,
-            to_amount_minor: targetMinor,
-            occurred_on: date(),
-            description: description(),
-          },
-        }),
-      );
-      if (ok) {
-        finish();
-      } else {
-        formError.set(t("record.error.saveTransferFailed"));
-      }
+      const ok = send({
+        type: "post_transfer",
+        from_account_id: from.id,
+        to_account_id: to.id,
+        amount_minor: minor,
+        currency: entryCurrency(),
+        to_currency: targetCurrency,
+        to_amount_minor: targetMinor,
+        occurred_on: date(),
+        description: description(),
+      });
+      if (ok) finish();
+      else formError.set(t("record.error.saveTransferFailed"));
       return;
     }
     if (isRecovery()) {
@@ -254,31 +361,21 @@ export function Record() {
           formError.set(t("record.error.recoveryCurrency"));
           return;
         }
-        const remaining =
-          original.amountMinor - original.refundedMinor - original.reimbursedMinor;
+        const remaining = original.amountMinor - original.refundedMinor - original.reimbursedMinor;
         if (minor > remaining) {
           formError.set(t("record.error.recoveryOverRemaining"));
           return;
         }
       }
-      const ok = apply(
-        JSON.stringify({
-          command_id: nextCommandId(),
-          book_id: shown().bookId,
-          device_id: shown().deviceId,
-          acl_rev: shown().acl.rev,
-          issued_at: new Date().toISOString(),
-          payload: {
-            type: kind() === "refund" ? "post_refund" : "post_reimbursement",
-            account_id: from.id,
-            expense_id: original?.id ?? "",
-            amount_minor: minor,
-            currency: entryCurrency(),
-            occurred_on: date(),
-            description: description(),
-          },
-        }),
-      );
+      const ok = send({
+        type: kind() === "refund" ? "post_refund" : "post_reimbursement",
+        account_id: from.id,
+        expense_id: original?.id ?? "",
+        amount_minor: minor,
+        currency: entryCurrency(),
+        occurred_on: date(),
+        description: description(),
+      });
       if (ok) {
         finish();
         kind.set("expense");
@@ -293,319 +390,333 @@ export function Record() {
       formError.set(t("record.error.categoryMissing"));
       return;
     }
-    const ok = apply(
-      JSON.stringify({
-        command_id: nextCommandId(),
-        book_id: shown().bookId,
-        device_id: shown().deviceId,
-        acl_rev: shown().acl.rev,
-        issued_at: new Date().toISOString(),
-        payload: {
-          type: kind() === "expense" ? "post_expense" : "post_income",
-          account_id: from.id,
-          category_id: targetCategory.id,
-          amount_minor: minor,
-          currency: entryCurrency(),
-          occurred_on: date(),
-          description: description(),
-        },
-      }),
-    );
-    if (ok) {
-      finish();
-    } else {
-      formError.set(t("record.error.saveEntryFailed"));
-    }
+    const ok = send({
+      type: isExpense() ? "post_expense" : "post_income",
+      account_id: from.id,
+      category_id: targetCategory.id,
+      amount_minor: minor,
+      currency: entryCurrency(),
+      occurred_on: date(),
+      description: description(),
+      ...(isExpense() ? { discount_minor: discountMinor(), reimbursable: reimbursable() } : {}),
+      attachments: attachments(),
+    });
+    if (ok) finish();
+    else formError.set(t("record.error.saveEntryFailed"));
   };
 
   const saveLabel = () => {
     if (isTransfer()) return t("record.button.saveTransfer");
     if (kind() === "expense") return t("record.button.saveExpense");
     if (kind() === "income") return t("record.button.saveIncome");
-    return t(
-      kind() === "refund" ? "record.button.saveRefund" : "record.button.saveReimbursement",
-    );
+    return t(kind() === "refund" ? "record.button.saveRefund" : "record.button.saveReimbursement");
   };
 
+  /** The keypad's main key: works out a sum, else saves. */
+  const keypadDone = () => {
+    const field = activeField() ?? "amount";
+    const text = AMOUNTS[field]();
+    if (hasOperator(text)) {
+      const minor = evaluateAmount(text, scaleOf(field));
+      AMOUNTS[field].set(minor === null ? text : decimalText(minor, scaleOf(field)));
+      return;
+    }
+    save();
+  };
+
+  const sum = (field: AmountKey) => {
+    const text = AMOUNTS[field]();
+    if (!hasOperator(text)) return null;
+    const minor = evaluateAmount(text, scaleOf(field));
+    return minor === null ? null : `= ${decimalText(minor, scaleOf(field))}`;
+  };
+
+  const amountCard = () => (
+    <Card class="gap-2">
+      <View class="flex-row items-center gap-3">
+        <If
+          when={isTransfer()}
+          else={<CurrencyPicker testID="record-currency" value={entryCurrency()} onPick={(code) => currency.set(code)} />}
+        >
+          <CurrencyPicker testID="transfer-currency" value={entryCurrency()} onPick={(code) => currency.set(code)} />
+        </If>
+        <AmountField
+          testID="record-amount"
+          field="amount"
+          label={
+            isTransfer()
+              ? t("record.field.transferAmount", { currency: entryCurrency() })
+              : t("record.field.amount", { currency: entryCurrency() })
+          }
+        />
+        <View
+          role="button"
+          testID="record-keypad-toggle"
+          accessibilityLabel={t("categories.keypad.toggle")}
+          onPress={() => {
+            setKeypad(!keypadOn());
+            activeField.set(keypadOn() ? "amount" : null);
+            if (keypadOn()) Keyboard.dismiss();
+          }}
+          class="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+          classList={{ "bg-muted": keypadOn() }}
+        >
+          <Icon name="keyboard" color={keypadOn() ? token("primary") : token("muted-foreground")} />
+        </View>
+      </View>
+      <If when={sum("amount")}>
+        <Text testID="record-sum" class="text-sm text-muted-foreground">{sum("amount") ?? ""}</Text>
+      </If>
+      <If when={isExpense() && discountOn()}>
+        <View class="flex-row items-center gap-2 border-t border-border pt-2">
+          <Icon size="sm" name="discount" color={token("up")} />
+          <Text class="text-sm text-muted-foreground">{t("record.field.discount")}</Text>
+          <AmountField testID="record-discount" field="discount" small label={t("record.field.discount")} />
+          <Text testID="record-paid" class="text-sm text-muted-foreground">
+            {t("record.field.paid", {
+              amount: money(Math.max(0, (priceMinor() ?? 0) - discountMinor()), entryScale(), entryCurrency()),
+            })}
+          </Text>
+        </View>
+      </If>
+      <If when={isTransfer()}>
+        <View class="flex-row items-center gap-3 border-t border-border pt-2">
+          <Text class="text-xs font-medium text-muted-foreground">{t("record.field.incomingCurrency")}</Text>
+          <CurrencyPicker testID="transfer-to-currency" value={transferCurrency()} onPick={(code) => toCurrency.set(code)} />
+          <If when={transferCurrency() !== entryCurrency()} else={<View class="flex-1" />}>
+            <AmountField
+              testID="record-to-amount"
+              field="toAmount"
+              small
+              label={t("record.field.receivedAmount", { currency: transferCurrency() })}
+            />
+          </If>
+        </View>
+      </If>
+    </Card>
+  );
+
+  /** Account, date, extras and note: above the keypad when it is on. */
+  const details = () => (
+    <View class="gap-2">
+      <View class="flex-row flex-wrap items-center gap-2">
+        <If
+          when={isTransfer()}
+          else={
+            <AccountPicker
+              testID="record-account"
+              label={t(isRecovery() ? "record.field.receivingAccount" : "record.field.account")}
+              accounts={accounts()}
+              value={account()}
+              onPick={(id) => accountId.set(id)}
+            />
+          }
+        >
+          <AccountPicker
+            testID="transfer-from"
+            label={t("record.field.from")}
+            optionLabel={(item) => t("record.field.fromAccount", { name: item.name })}
+            accounts={accounts()}
+            value={account()}
+            onPick={(id) => accountId.set(id)}
+          />
+          <Text class="text-sm text-muted-foreground">→</Text>
+          <AccountPicker
+            testID="transfer-to"
+            label={t("record.field.to")}
+            optionLabel={(item) => t("record.field.toAccount", { name: item.name })}
+            accounts={accounts().filter((item) => item.id !== account()?.id)}
+            value={targetAccount()}
+            onPick={(id) => toAccountId.set(id)}
+          />
+        </If>
+        <View class="flex-row items-center gap-1 rounded-full border border-input pl-2.5 pr-1">
+          <Icon size="sm" name="calendar" color={token("muted-foreground")} />
+          <Input
+            testID="record-date"
+            value={date()}
+            placeholder="2026-12-07"
+            accessibilityLabel={t("record.field.date")}
+            onFocus={() => activeField.set(null)}
+            onChange={(event) => date.set(event.value)}
+            class="w-28 bg-transparent py-1.5 text-sm text-foreground"
+          />
+        </View>
+        <If when={isExpense()}>
+          <DetailChip
+            icon="discount"
+            testID="record-discount-toggle"
+            label={t("record.field.discount")}
+            active={discountOn()}
+            onPress={() => {
+              discountOn.set(!discountOn());
+              if (!discountOn()) discount.set("");
+              activeField.set(discountOn() && keypadOn() ? "discount" : keypadOn() ? "amount" : null);
+            }}
+          />
+          <DetailChip
+            icon="reimburse"
+            testID="record-reimbursable"
+            label={t("record.field.reimbursable")}
+            active={reimbursable()}
+            onPress={() => reimbursable.set(!reimbursable())}
+          />
+        </If>
+        <If when={!isTransfer() && !isRecovery()}>
+          <DetailChip
+            icon="attach"
+            testID="record-attach"
+            label={
+              attachments().length > 0
+                ? t("record.field.attachmentsCount", { count: attachments().length })
+                : t("record.field.attachments")
+            }
+            active={attachments().length > 0}
+            onPress={() => void addAttachments()}
+          />
+        </If>
+      </View>
+      <If when={attachments().length > 0}>
+        <View class="flex-row flex-wrap gap-2">
+          <Each of={attachments()} key={(item) => item.file}>
+            {(item) => (
+              // Pressing one before saving takes it off the entry.
+              <AttachmentTile
+                attachment={item()}
+                size={44}
+                onPress={() => attachments.set(attachments().filter((other) => other.file !== item().file))}
+              />
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={isTransfer() && (targetAccount()?.kind === "credit" || targetAccount()?.kind === "loan")}>
+        <Text class="text-xs text-muted-foreground">{t("record.hint.repayment")}</Text>
+      </If>
+      <View class="flex-row items-center gap-2 rounded-(--radius) border border-input bg-background px-3">
+        <Icon size="sm" name="note" color={token("muted-foreground")} />
+        <Input
+          testID="record-description"
+          value={description()}
+          placeholder={
+            isTransfer()
+              ? t("record.placeholder.noteTransfer")
+              : isRecovery()
+                ? t("record.placeholder.noteRecovery")
+                : t("record.placeholder.noteCategory")
+          }
+          onFocus={() => activeField.set(null)}
+          onChange={(event) => description.set(event.value)}
+          class="min-w-0 flex-1 bg-transparent py-2 text-sm text-foreground"
+        />
+      </View>
+    </View>
+  );
+
+  const status = () => (
+    <View class="gap-1">
+      <If when={formError() !== null}>
+        <Text class="text-xs text-down">{formError() ?? ""}</Text>
+      </If>
+      <If when={saved()}>
+        <Text testID="record-saved" class="text-xs text-up">
+          {t("record.status.saved")}
+        </Text>
+      </If>
+      <If when={!canWrite()}>
+        <Text testID="record-read-only" class="text-xs text-down">
+          {t("record.status.readOnly")}
+        </Text>
+      </If>
+    </View>
+  );
+
+  const saveButton = () => (
+    <Button label={saveLabel()} testID="save-record" disabled={!canSave() || !canWrite()} onPress={save} />
+  );
+
+  // The kind and the amount: pinned above the categories when the keypad
+  // is on, so the amount being typed stays in sight.
+  const header = () => (
+    <View class="gap-4">
+      <If when={isRecovery() ? recovers() : undefined}>
+        {(original) => (
+          <View testID="recovery-target" class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card p-3">
+            <View class="flex-1 gap-0.5">
+              <Text class="text-sm font-medium text-foreground">
+                {t(kind() === "refund" ? "record.recovery.refundOf" : "record.recovery.reimbursementOf", {
+                  description: original().description,
+                })}
+              </Text>
+              <Text class="text-xs text-muted-foreground">
+                {t("record.recovery.remaining", {
+                  amount: money(
+                    original().amountMinor - original().refundedMinor - original().reimbursedMinor,
+                    original().scale,
+                    original().currency,
+                  ),
+                  date: original().occurredOn,
+                })}
+              </Text>
+            </View>
+            <Button label={t("record.recovery.cancel")} variant="quiet" testID="recovery-cancel" onPress={() => pickKind("expense")} />
+          </View>
+        )}
+      </If>
+      <View class="flex-row gap-2" classList={{ hidden: isRecovery() }}>
+        <KindButton value="expense" icon="expense" label={t("record.kind.expense")} />
+        <KindButton value="income" icon="income" label={t("record.kind.income")} />
+        <KindButton value="transfer" icon="fx" label={t("record.kind.transfer")} />
+      </View>
+      {amountCard()}
+    </View>
+  );
 
   return (
-    <Scroll testID="record-scroll" class="flex-1">
-      <View class="gap-5 p-4" classList={{ "pb-28": layout() === "compact" }}>
-
-        <If when={isRecovery() ? recovers() : undefined}>
-          {(original) => (
-            <View testID="recovery-target" class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card p-3">
-              <View class="flex-1 gap-0.5">
-                <Text class="text-sm font-medium text-foreground">
-                  {t(kind() === "refund" ? "record.recovery.refundOf" : "record.recovery.reimbursementOf", {
-                    description: original().description,
-                  })}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {t("record.recovery.remaining", {
-                    amount: money(
-                      original().amountMinor - original().refundedMinor - original().reimbursedMinor,
-                      original().scale,
-                      original().currency,
-                    ),
-                    date: original().occurredOn,
-                  })}
-                </Text>
-              </View>
-              <Button label={t("record.recovery.cancel")} variant="quiet" testID="recovery-cancel" onPress={() => pickKind("expense")} />
-            </View>
-          )}
-        </If>
-        <View class="flex-row flex-wrap gap-2" style={{ display: isRecovery() ? "none" : "flex" }}>
-          <KindButton value="expense" label={t("record.kind.expense")} />
-          <KindButton value="income" label={t("record.kind.income")} />
-          <KindButton value="transfer" label={t("record.kind.transfer")} />
-        </View>
-
-        <Card class="gap-4">
-          <If
-            when={isTransfer()}
-            else={
-              <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">
-                  {t(isRecovery() ? "record.field.receivingAccount" : "record.field.account")}
-                </Text>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={accounts()} key={(item) => item.id}>
-                    {(item) => (
-                      <AccountChip
-                        account={item()}
-                        selected={account()?.id === item().id}
-                        testID={`record-account-${item().id}`}
-                        onPress={() => accountId.set(item().id)}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </View>
-            }
-          >
-            <View class="gap-3">
-              <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">{t("record.field.from")}</Text>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={accounts()} key={(item) => item.id}>
-                    {(item) => (
-                      <AccountChip
-                        account={item()}
-                        selected={account()?.id === item().id}
-                        testID={`transfer-from-${item().id}`}
-                        label={t("record.field.fromAccount", { name: item().name })}
-                        onPress={() => accountId.set(item().id)}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </View>
-              <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">{t("record.field.to")}</Text>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={accounts()} key={(item) => item.id}>
-                    {(item) => (
-                      <AccountChip
-                        account={item()}
-                        selected={targetAccount()?.id === item().id}
-                        testID={`transfer-to-${item().id}`}
-                        label={t("record.field.toAccount", { name: item().name })}
-                        onPress={() => toAccountId.set(item().id)}
-                      />
-                    )}
-                  </Each>
-                </View>
-                <If when={targetAccount()?.kind === "credit" || targetAccount()?.kind === "loan"}>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("record.hint.repayment")}
-                  </Text>
-                </If>
-              </View>
-              <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">
-                  {t("record.field.outgoingCurrency")}
-                </Text>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={shown().currencies} key={(item) => item.code}>
-                    {(item) => (
-                      <View
-                        role="button"
-                        testID={`transfer-currency-${item().code}`}
-                        onPress={() => currency.set(item().code)}
-                        class="rounded-full border px-3 py-1.5 active:opacity-70"
-                        classList={{
-                          "border-primary bg-muted": entryCurrency() === item().code,
-                          "border-input": entryCurrency() !== item().code,
-                        }}
-                      >
-                        <Text class="text-sm text-foreground">{item().code}</Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </View>
-              <View class="gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">
-                  {t("record.field.incomingCurrency")}
-                </Text>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={shown().currencies} key={(item) => item.code}>
-                    {(item) => (
-                      <View
-                        role="button"
-                        testID={`transfer-to-currency-${item().code}`}
-                        onPress={() => toCurrency.set(item().code)}
-                        class="rounded-full border px-3 py-1.5 active:opacity-70"
-                        classList={{
-                          "border-primary bg-muted": transferCurrency() === item().code,
-                          "border-input": transferCurrency() !== item().code,
-                        }}
-                      >
-                        <Text class="text-sm text-foreground">{item().code}</Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-                <If when={transferCurrency() !== entryCurrency()}>
-                </If>
-              </View>
-            </View>
-          </If>
-
-          <If when={!isTransfer()}>
-            <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.currency")}</Text>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={shown().currencies} key={(item) => item.code}>
-                  {(item) => (
-                    <View
-                      role="button"
-                      testID={`record-currency-${item().code}`}
-                      onPress={() => currency.set(item().code)}
-                      class="rounded-full border px-3 py-1.5 active:opacity-70"
-                      classList={{
-                        "border-primary bg-muted": entryCurrency() === item().code,
-                        "border-input": entryCurrency() !== item().code,
-                      }}
-                    >
-                      <Text class="text-sm text-foreground">{item().code}</Text>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </View>
-          </If>
-
+    <View class="flex-1">
+      <If when={keypadOn()}>
+        <View class="px-4 pt-4">{header()}</View>
+      </If>
+      <Scroll testID="record-scroll" class="flex-1">
+        <View class="gap-4 p-4" classList={{ "pb-28": layout() === "compact" && !keypadOn() }}>
+          <If when={!keypadOn()}>{header()}</If>
           <If when={!isTransfer() && !isRecovery()}>
-            <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.category")}</Text>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={categories()} key={(item) => item.id}>
-                  {(item) => (
-                    <View
-                      role="button"
-                      testID={`record-category-${item().id}`}
-                      accessibilityLabel={item().name}
-                      onPress={() => categoryId.set(item().id)}
-                      class="w-16 items-center gap-1 rounded-(--radius) py-2 active:opacity-70"
-                      classList={{ "bg-muted": category()?.id === item().id }}
-                    >
-                      <IconBadge
-                        name={categoryIcon(item().id, item().name)}
-                        color={category()?.id === item().id ? token("primary") : categoryColor(categoryIcon(item().id, item().name))}
-                      />
-                      <Text class="text-xs text-foreground">{item().name}</Text>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </View>
-          </If>
-
-
-          <View class="flex-col gap-3 sm:flex-row">
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">
-                {isTransfer()
-                  ? t("record.field.transferAmount", { currency: entryCurrency() })
-                  : t("record.field.amount", { currency: entryCurrency() })}
-              </Text>
-              <Input
-                testID="record-amount"
-                value={amount()}
-                placeholder="0.00"
-                keyboardType="decimal-pad"
-                onChange={(event) => amount.set(event.value)}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-              />
-            </View>
-            <If when={isTransfer() && transferCurrency() !== entryCurrency()}>
-              <View class="flex-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">
-                  {t("record.field.receivedAmount", { currency: transferCurrency() })}
-                </Text>
-                <Input
-                  testID="record-to-amount"
-                  value={toAmount()}
-                  placeholder="0.00"
-                  keyboardType="decimal-pad"
-                  onChange={(event) => toAmount.set(event.value)}
-                  class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-                />
-              </View>
-            </If>
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("record.field.date")}</Text>
-              <Input
-                testID="record-date"
-                value={date()}
-                placeholder="2026-12-07"
-                onChange={(event) => date.set(event.value)}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-              />
-            </View>
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">{t("record.field.note")}</Text>
-            <Input
-              testID="record-description"
-              value={description()}
-              placeholder={
-                isTransfer()
-                  ? t("record.placeholder.noteTransfer")
-                  : isRecovery()
-                    ? t("record.placeholder.noteRecovery")
-                    : t("record.placeholder.noteCategory")
-              }
-              onChange={(event) => description.set(event.value)}
-              class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+            <CategoryPicker
+              editable
+              testID="record-category"
+              categories={categories()}
+              selected={category()?.id ?? ""}
+              onPick={(id) => categoryId.set(id)}
             />
-          </View>
-
-          <If when={formError() !== null}>
-            <Text class="text-xs text-down">{formError() ?? ""}</Text>
           </If>
-          <If when={saved()}>
-            <Text testID="record-saved" class="text-xs text-up">
-              {t("record.status.saved")}
-            </Text>
+          <If when={!keypadOn()}>
+            <Card class="gap-4">
+              {details()}
+              {status()}
+              {saveButton()}
+            </Card>
           </If>
-          <If when={!canWrite()}>
-            <Text testID="record-read-only" class="text-xs text-down">
-              {t("record.status.readOnly")}
-            </Text>
+        </View>
+      </Scroll>
+      <If when={keypadOn()}>
+        <View testID="record-dock" class="gap-2 border-t border-border p-3" classList={{ "pb-24": layout() === "compact" }}>
+          {details()}
+          {status()}
+          <If when={showKeypad()} else={saveButton()}>
+            <Keypad
+              pending={hasOperator(AMOUNTS[activeField() ?? "amount"]())}
+              doneLabel={saveLabel()}
+              onKey={(key) => {
+                const field = activeField() ?? "amount";
+                AMOUNTS[field].set(typeKey(AMOUNTS[field](), key, scaleOf(field)));
+                saved.set(false);
+              }}
+              onDone={keypadDone}
+              onHide={() => activeField.set(null)}
+            />
           </If>
-          <Button
-            label={saveLabel()}
-            testID="save-record"
-            disabled={!canSave() || !canWrite()}
-            onPress={save}
-          />
-        </Card>
-      </View>
-    </Scroll>
+        </View>
+      </If>
+    </View>
   );
 }

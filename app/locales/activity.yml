@@ -52,6 +52,18 @@ activity:
       en: "Reversed · %{label} · %{route} · %{date}"
       zh: "已冲正 · %{label} · %{route} · %{date}"
   detail:
+    discount:
+      en: "Discount"
+      zh: "优惠"
+    reimbursable:
+      en: "To reimburse"
+      zh: "待报销"
+    reimbursableYes:
+      en: "To reimburse"
+      zh: "待报销"
+    reimbursableNo:
+      en: "No"
+      zh: "否"
     back:
       en: ← Back to activity
       zh: ← 返回流水

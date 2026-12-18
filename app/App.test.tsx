@@ -7,7 +7,8 @@ import { expect, open, test } from "nsh/test";
 import type { StubRequest, StubResponse } from "nsh/test";
 
 /** Storage of an app whose first-run guide is already finished. */
-const ONBOARDED = { "wealth.onboarding": "done" };
+// Amounts are typed into text fields; the keypad has its own tests.
+const ONBOARDED = { "wealth.onboarding": "done", "wealth.entry.keypad": "off" };
 
 type AppHandle = Awaited<ReturnType<typeof open>>;
 
@@ -287,7 +288,9 @@ test("repays a credit card without counting the transfer as spending", async () 
   // the category total stay where they were.
   await openRecord(app);
   await app.press("id:record-kind-transfer");
+  await app.press("id:transfer-from");
   await app.press("label:从 现金");
+  await app.press("id:transfer-to");
   await app.press("label:到 招行信用卡");
   await app.type("id:record-amount", "150");
   await app.press("id:save-record");
@@ -408,6 +411,7 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
   await app.press("id:save-fx-USD");
   await app.waitFor("text:= 7.00000000 CNY");
   await assetsMenu(app, "opening");
+  await app.press("id:opening-currency");
   await app.press("id:opening-currency-USD");
   await app.type("id:opening-amount", "10");
   await app.press("id:post-opening");
@@ -419,6 +423,7 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
   // Spend USD 4 from the same cash account: the CNY and USD buckets coexist.
   await openRecord(app);
   await app.press("id:record-scroll >> text:现金");
+  await app.press("id:record-currency");
   await app.press("id:record-currency-USD");
   await app.type("id:record-amount", "4");
   await app.type("id:record-description", "美元午餐");
@@ -441,9 +446,13 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
   // silent net-worth change and not spending in a normal category.
   await openRecord(app);
   await app.press("id:record-kind-transfer");
+  await app.press("id:transfer-from");
   await app.press("label:从 现金");
+  await app.press("id:transfer-to");
   await app.press("label:到 美元账户");
+  await app.press("id:transfer-currency");
   await app.press("id:transfer-currency-CNY");
+  await app.press("id:transfer-to-currency");
   await app.press("id:transfer-to-currency-USD");
   await app.type("id:record-amount", "72");
   await app.type("id:record-to-amount", "10");
@@ -1322,6 +1331,7 @@ test("warns about consumption rows without an FX rate", async () => {
 
   await openRecord(app);
   await app.type("id:record-amount", "10");
+  await app.press("id:record-currency");
   await app.press("id:record-currency-USD");
   await app.type("id:record-description", "美元午餐");
   await app.press("id:save-record");
@@ -1888,7 +1898,9 @@ test("shows a credit card statement derived from its postings", async () => {
 
   await openRecord(app);
   await app.press("id:record-kind-transfer");
+  await app.press("id:transfer-from");
   await app.press("label:从 现金");
+  await app.press("id:transfer-to");
   await app.press("label:到 招行信用卡");
   await app.type("id:record-amount", "5");
   await app.press("id:save-record");
@@ -2008,7 +2020,9 @@ test("shows time-weighted performance for an investment account", async () => {
 
   await openRecord(app);
   await app.press("id:record-kind-transfer");
+  await app.press("id:transfer-from");
   await app.press("label:从 现金");
+  await app.press("id:transfer-to");
   await app.press("label:到 券商账户");
   await app.type("id:record-amount", "1000");
   await app.clear("id:record-date");
@@ -3090,4 +3104,169 @@ test("walks a fresh install through the first-run guide", async () => {
   expect(app.shows("id:onboarding")).toBe(false);
   expect(app.storage()["wealth.appearance.theme"]).toBe("glass");
   expect(app.storage()["wealth.onboarding"]).toBe("done");
+});
+
+// ---------------------------------------------------------------- entry form
+
+test("types the amount on the keypad on phones, into a subcategory", async () => {
+  const app = await open("./App.tsx", {
+    width: 390,
+    height: 844,
+    platform: "ios",
+    storage: { "wealth.onboarding": "done" },
+    locale: "zh-CN",
+  });
+  await app.waitFor("净资产");
+  await tab(app, "record");
+  // The keypad is on by default on a phone and types into the amount.
+  await app.waitFor("id:keypad");
+  for (const key of ["1", "2", "dot", "5", "0", "7"]) await app.press(`id:keypad-${key}`);
+  expect(app.texts()).toContain("12.50");
+  await app.press("id:keypad-back");
+  expect(app.texts()).toContain("12.5");
+  // A top-level category opens its subcategories.
+  await app.press("id:record-category-cat-food");
+  await app.press("id:record-category-cat-food-snacks");
+  await app.type("id:record-description", "薯片");
+  expect(app.shows("id:keypad")).toBe(false);
+  await app.press("id:record-amount");
+  await app.waitFor("id:keypad");
+  await app.press("id:keypad-done");
+  await app.waitFor("id:record-saved");
+  await app.press("id:record-close");
+  await tab(app, "activity");
+  await app.waitFor("薯片");
+  expect(app.texts().some((text) => text.includes("餐饮 · 零食"))).toBe(true);
+  // Turning it off brings back the text field.
+  await tab(app, "record");
+  await app.press("id:record-keypad-toggle");
+  expect(app.shows("id:keypad")).toBe(false);
+  await app.type("id:record-amount", "3");
+});
+
+test("leaves the keypad off on computers", async () => {
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 900,
+    platform: "macos",
+    storage: { "wealth.onboarding": "done" },
+    locale: "zh-CN",
+  });
+  await app.waitFor("净资产");
+  await openRecord(app);
+  await app.type("id:record-amount", "8");
+  expect(app.shows("id:keypad")).toBe(false);
+  // The currency opens as a list beside its button.
+  await app.press("id:record-currency");
+  await app.waitFor("id:record-currency-USD");
+  expect(app.texts()).toContain("美元");
+  await app.press("id:record-currency-USD");
+  expect(app.shows("id:record-currency-CNY")).toBe(false);
+});
+
+test("picks a bank for a credit card and checks its website", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-new-account");
+  await app.press("id:account-kind-credit");
+  await app.type("id:account-bank-search", "招行");
+  await app.press("id:account-bank-招商银行");
+  await app.waitFor("id:account-bank-chosen");
+  expect(app.value("id:account-name")).toBe("招商银行");
+  await app.type("id:account-website", "https://user:pw@cmbchina.com");
+  await app.press("id:create-account");
+  expect(app.shows("id:account-created")).toBe(false);
+  await app.clear("id:account-website");
+  await app.type("id:account-website", "https://www.cmbchina.com/personal?x=1");
+  await app.press("id:create-account");
+  await app.waitFor("id:account-created");
+});
+
+test("works out sums on the keypad and records a discounted expense to reimburse", async () => {
+  const app = await open("./App.tsx", {
+    width: 390,
+    height: 844,
+    platform: "ios",
+    storage: { "wealth.onboarding": "done" },
+    locale: "zh-CN",
+  });
+  await app.waitFor("净资产");
+  await tab(app, "record");
+  await app.waitFor("id:keypad");
+  // The details sit above the keypad.
+  expect(app.layout("id:record-description")!.y).toBeLessThan(app.layout("id:keypad")!.y);
+  expect(app.layout("id:record-account")!.y).toBeLessThan(app.layout("id:keypad")!.y);
+  for (const key of ["1", "2", "plus", "3", "times", "2"]) await app.press(`id:keypad-${key}`);
+  expect(app.texts()).toContain("12+3×2");
+  expect(app.texts()).toContain("= 18.00");
+  await app.press("id:keypad-done");
+  expect(app.texts()).toContain("18.00");
+  // A discount takes its amount off what is paid.
+  await app.press("id:record-discount-toggle");
+  await app.press("id:keypad-3");
+  expect(app.texts()).toContain("实付 ¥15.00");
+  await app.press("id:record-reimbursable");
+  await app.press("id:keypad-done");
+  await app.waitFor("id:record-saved");
+  await app.press("id:record-close");
+  await tab(app, "activity");
+  await app.waitFor("-¥15.00");
+  expect(app.texts()).toContain("待报销");
+});
+
+test("takes a sum in the amount field on computers", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await openRecord(app);
+  await app.type("id:record-amount", "10+5*2");
+  expect(app.texts()).toContain("= 20.00");
+  await app.press("id:record-discount-toggle");
+  await app.type("id:record-discount", "2");
+  expect(app.texts()).toContain("实付 ¥18.00");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  await tab(app, "activity");
+  await app.waitFor("-¥18.00");
+});
+
+test("opens subcategories under their category's row and edits categories in place", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await openRecord(app);
+  await app.press("id:record-category-cat-food");
+  const children = app.layout("id:record-category-children")!;
+  expect(children.y).toBeGreaterThan(app.layout("id:record-category-cat-food")!.y);
+  expect(children.y).toBeLessThan(app.layout("id:record-category-cat-entertainment")!.y);
+  // Add a subcategory, rename it, remove it; add a category.
+  await app.press("id:record-category-edit");
+  await app.type("id:category-new-name", "早餐");
+  await app.press("id:category-add-child");
+  await app.waitFor("早餐");
+  await app.clear("id:category-rename");
+  await app.type("id:category-rename", "早饭");
+  await app.press("id:category-rename-save");
+  await app.waitFor("早饭");
+  expect(app.texts()).not.toContain("早餐");
+  await app.press("id:category-remove");
+  await app.waitUntil(() => !app.texts().includes("早饭"));
+  await app.type("id:category-new-name", "旅游");
+  await app.press("id:category-add-top");
+  await app.waitFor("旅游");
+  await app.press("id:record-category-edit");
+  expect(app.shows("id:category-editor")).toBe(false);
+});
+
+test("asks the picker for files of any type to attach", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  app.onPick(() => null);
+  await openRecord(app);
+  await app.press("id:record-attach");
+  await app.waitUntil(() => app.picks().length === 1);
+  // Any file (PDF, XML, photos…): several at once, no filter, no size cap.
+  const [pick] = app.picks();
+  expect(pick.kind).toBe("files");
+  expect(pick.multiple).toBe(true);
+  expect(pick.filters).toEqual([]);
 });

@@ -35,7 +35,7 @@ use crate::relay_proto::{
     RelayPackage, RelayPayload,
 };
 use crate::{
-    Account, AccountGroup, AccountPerformance, AclMember, AclMemberDevice, AclSummary, AuditEntry,
+    Account, Attachment, AccountGroup, AccountPerformance, AclMember, AclMemberDevice, AclSummary, AuditEntry,
     Balance, BookAccount, BookAccounts, BookSummary, Budget, BudgetTarget, Category, CommandRecord,
     CreditCardBill, CrossBookOrphan, Currency, DeleteBookReceipt, Device, FireIncomeStream,
     FireMilestone, FirePlan, FireScenario, FxRate, Goal, HealthIssue, HealthReport, Holding,
@@ -90,29 +90,55 @@ const LEAVE_LABEL: &str = "wealth-leave-v1:";
 const SNAPSHOT_SCHEMA: i64 = 2;
 
 /// The categories a new book starts with. An older book gets the missing ones
-/// on load: `id`, `name`, `kind`, `sort_order`.
-const DEFAULT_CATEGORIES: &[(&str, &str, &str, i64)] = &[
-    ("cat-food", "餐饮", "expense", 0),
-    ("cat-transport", "交通", "expense", 1),
-    ("cat-shopping", "购物", "expense", 2),
-    ("cat-housing", "居住", "expense", 3),
-    ("cat-entertainment", "娱乐", "expense", 4),
-    ("cat-health", "医疗", "expense", 5),
-    ("cat-other-expense", "其他支出", "expense", 6),
-    ("cat-salary", "工资", "income", 0),
-    ("cat-bonus", "奖金", "income", 1),
-    ("cat-interest", "利息", "income", 2),
-    ("cat-other-income", "其他收入", "income", 3),
-    ("cat-fx-loss", "汇兑损失", "expense", 7),
-    ("cat-fx-gain", "汇兑收益", "income", 4),
-    ("cat-investment-fee", "投资费用", "expense", 8),
-    ("cat-investment-loss", "投资亏损", "expense", 9),
-    ("cat-investment-tax", "投资税", "expense", 10),
-    ("cat-investment-gain", "投资收益", "income", 5),
-    ("cat-dividend-income", "股息收入", "income", 6),
-    ("cat-opening", "期初余额", "adjustment", 0),
-    ("cat-suspense", "待解释", "adjustment", 1),
-    ("cat-valuation", "估值变动", "adjustment", 2),
+/// on load: `id`, `name`, `kind`, `sort_order`, and the `parent_id` of a
+/// subcategory (empty for a top-level one). A subcategory's kind is its parent's.
+const DEFAULT_CATEGORIES: &[(&str, &str, &str, i64, &str)] = &[
+    ("cat-food", "餐饮", "expense", 0, ""),
+    ("cat-transport", "交通", "expense", 1, ""),
+    ("cat-shopping", "购物", "expense", 2, ""),
+    ("cat-housing", "居住", "expense", 3, ""),
+    ("cat-entertainment", "娱乐", "expense", 4, ""),
+    ("cat-health", "医疗", "expense", 5, ""),
+    ("cat-other-expense", "其他支出", "expense", 6, ""),
+    ("cat-salary", "工资", "income", 0, ""),
+    ("cat-bonus", "奖金", "income", 1, ""),
+    ("cat-interest", "利息", "income", 2, ""),
+    ("cat-other-income", "其他收入", "income", 3, ""),
+    ("cat-fx-loss", "汇兑损失", "expense", 7, ""),
+    ("cat-fx-gain", "汇兑收益", "income", 4, ""),
+    ("cat-investment-fee", "投资费用", "expense", 8, ""),
+    ("cat-investment-loss", "投资亏损", "expense", 9, ""),
+    ("cat-investment-tax", "投资税", "expense", 10, ""),
+    ("cat-investment-gain", "投资收益", "income", 5, ""),
+    ("cat-dividend-income", "股息收入", "income", 6, ""),
+    ("cat-opening", "期初余额", "adjustment", 0, ""),
+    ("cat-suspense", "待解释", "adjustment", 1, ""),
+    ("cat-valuation", "估值变动", "adjustment", 2, ""),
+    ("cat-social", "人情", "expense", 11, ""),
+    ("cat-family", "家庭", "expense", 12, ""),
+    ("cat-food-meals", "三餐", "expense", 0, "cat-food"),
+    ("cat-food-snacks", "零食", "expense", 1, "cat-food"),
+    ("cat-food-drinks", "烟酒", "expense", 2, "cat-food"),
+    ("cat-transport-transit", "公共交通", "expense", 0, "cat-transport"),
+    ("cat-transport-fuel", "加油", "expense", 1, "cat-transport"),
+    ("cat-transport-travel", "旅行", "expense", 2, "cat-transport"),
+    ("cat-shopping-daily", "日用品", "expense", 0, "cat-shopping"),
+    ("cat-shopping-clothes", "衣服", "expense", 1, "cat-shopping"),
+    ("cat-shopping-digital", "数码", "expense", 2, "cat-shopping"),
+    ("cat-shopping-beauty", "美妆", "expense", 3, "cat-shopping"),
+    ("cat-housing-rent", "房租房贷", "expense", 0, "cat-housing"),
+    ("cat-housing-utilities", "水电煤", "expense", 1, "cat-housing"),
+    ("cat-housing-phone", "话费网费", "expense", 2, "cat-housing"),
+    ("cat-entertainment-leisure", "休闲", "expense", 0, "cat-entertainment"),
+    ("cat-entertainment-sports", "运动", "expense", 1, "cat-entertainment"),
+    ("cat-entertainment-learning", "学习", "expense", 2, "cat-entertainment"),
+    ("cat-social-gifts", "请客送礼", "expense", 0, "cat-social"),
+    ("cat-social-red-packet", "发红包", "expense", 1, "cat-social"),
+    ("cat-family-kids", "孩子", "expense", 0, "cat-family"),
+    ("cat-family-pets", "宠物", "expense", 1, "cat-family"),
+    ("cat-other-income-allowance", "生活费", "income", 0, "cat-other-income"),
+    ("cat-other-income-red-packet", "收红包", "income", 1, "cat-other-income"),
+    ("cat-other-income-side", "外快", "income", 2, "cat-other-income"),
 ];
 
 /// A freshly created local identity: the user root (encoded by the recovery
@@ -686,7 +712,7 @@ impl Store {
         let categories = book
             .ensure_mergeable_map("categories")
             .map_err(|error| error.to_string())?;
-        let missing: Vec<(&str, &str, &str, i64)> = DEFAULT_CATEGORIES
+        let missing: Vec<(&str, &str, &str, i64, &str)> = DEFAULT_CATEGORIES
             .iter()
             .filter(|entry| categories.get(entry.0).is_none())
             .map(|entry| *entry)
@@ -3920,6 +3946,8 @@ impl Store {
                 kind,
                 currency,
                 group_id,
+                institution,
+                website,
             } => {
                 let name = name.trim();
                 if name.is_empty() {
@@ -3932,6 +3960,14 @@ impl Store {
                 let group_id = group_id.trim();
                 if !group_id.is_empty() {
                     require_group(&book, group_id)?;
+                }
+                let institution = institution.trim();
+                if institution.chars().count() > 80 {
+                    return Err("the institution's name is too long".into());
+                }
+                let website = website.trim();
+                if !website.is_empty() && !valid_website_host(website) {
+                    return Err(format!("{website} is not a website host"));
                 }
                 let accounts = book
                     .ensure_mergeable_map("accounts")
@@ -3954,6 +3990,12 @@ impl Store {
                     .map_err(|error| error.to_string())?;
                 account
                     .insert("group_id", group_id)
+                    .map_err(|error| error.to_string())?;
+                account
+                    .insert("institution", institution)
+                    .map_err(|error| error.to_string())?;
+                account
+                    .insert("website", website)
                     .map_err(|error| error.to_string())?;
                 account
                     .insert("sort_order", json!(0))
@@ -3988,6 +4030,7 @@ impl Store {
                 currency,
                 occurred_on,
                 description,
+                extras,
             } => post_entry(
                 &book,
                 &command.command_id,
@@ -3999,6 +4042,7 @@ impl Store {
                 currency,
                 occurred_on,
                 description,
+                extras,
             )?,
             CommandPayload::PostIncome {
                 account_id,
@@ -4007,6 +4051,7 @@ impl Store {
                 currency,
                 occurred_on,
                 description,
+                extras,
             } => post_entry(
                 &book,
                 &command.command_id,
@@ -4018,6 +4063,7 @@ impl Store {
                 currency,
                 occurred_on,
                 description,
+                extras,
             )?,
             CommandPayload::PostTransfer {
                 from_account_id,
@@ -4093,18 +4139,41 @@ impl Store {
             )?,
             CommandPayload::UpdateTransaction {
                 transaction_id,
+                reimbursable,
                 amount_minor,
                 category_id,
                 occurred_on,
                 description,
-            } => update_transaction(
-                &book,
-                transaction_id,
-                *amount_minor,
-                category_id.as_deref(),
-                occurred_on.as_deref(),
-                description.as_deref(),
-            )?,
+            } => {
+                if let Some(reimbursable) = reimbursable {
+                    set_reimbursable(&book, transaction_id, *reimbursable)?;
+                }
+                if amount_minor.is_some()
+                    || category_id.is_some()
+                    || occurred_on.is_some()
+                    || description.is_some()
+                    || reimbursable.is_none()
+                {
+                    update_transaction(
+                        &book,
+                        transaction_id,
+                        *amount_minor,
+                        category_id.as_deref(),
+                        occurred_on.as_deref(),
+                        description.as_deref(),
+                    )?
+                }
+            }
+            CommandPayload::CreateCategory {
+                name,
+                kind,
+                parent_id,
+            } => create_category(&book, &command.command_id, name, kind, parent_id)?,
+            CommandPayload::UpdateCategory {
+                category_id,
+                name,
+                archived,
+            } => update_category(&book, category_id, name.as_deref(), *archived)?,
             CommandPayload::BulkUpdateTransactions {
                 transaction_ids,
                 category_id,
@@ -10132,6 +10201,13 @@ enum CommandPayload {
         currency: String,
         #[serde(default)]
         group_id: String,
+        /// The bank or card issuer, by its name in the app's list (or the
+        /// user's own); empty for none.
+        #[serde(default)]
+        institution: String,
+        /// The institution's website host, for its icon; empty for none.
+        #[serde(default)]
+        website: String,
     },
     PostOpening {
         account_id: String,
@@ -10149,6 +10225,8 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     PostIncome {
         account_id: String,
@@ -10158,6 +10236,24 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        #[serde(flatten)]
+        extras: EntryExtras,
+    },
+    /// Adds a category, top-level or under a top-level one of the same kind.
+    CreateCategory {
+        name: String,
+        kind: String,
+        #[serde(default)]
+        parent_id: String,
+    },
+    /// Renames a category, or archives it (and so its subcategories) so it is
+    /// no longer offered; its transactions keep it.
+    UpdateCategory {
+        category_id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        archived: Option<bool>,
     },
     PostTransfer {
         from_account_id: String,
@@ -10200,6 +10296,8 @@ enum CommandPayload {
     },
     UpdateTransaction {
         transaction_id: String,
+        #[serde(default)]
+        reimbursable: Option<bool>,
         #[serde(default)]
         amount_minor: Option<i64>,
         #[serde(default)]
@@ -10758,6 +10856,8 @@ impl CommandPayload {
             Self::PostReimbursement { .. } => "post_reimbursement",
             Self::ReverseTransaction { .. } => "reverse_transaction",
             Self::UpdateTransaction { .. } => "update_transaction",
+            Self::CreateCategory { .. } => "create_category",
+            Self::UpdateCategory { .. } => "update_category",
             Self::BulkUpdateTransactions { .. } => "bulk_update_transactions",
             Self::BulkReverseTransactions { .. } => "bulk_reverse_transactions",
             Self::SetFxRate { .. } => "set_fx_rate",
@@ -11073,11 +11173,32 @@ fn insert_clearing_account(accounts: &LoroMap) -> Result<(), String> {
     Ok(())
 }
 
+/// A lowercase host name such as `bank.example.com`: letters, digits and
+/// hyphens in dot-separated labels, at least two of them. No scheme, port,
+/// path, credentials or IP address, so only the host ever leaves the device.
+fn valid_website_host(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    host.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
+        && labels
+            .last()
+            .is_some_and(|tld| tld.chars().any(|c| c.is_ascii_lowercase()))
+}
+
 fn insert_categories(
     categories: &LoroMap,
-    entries: &[(&str, &str, &str, i64)],
+    entries: &[(&str, &str, &str, i64, &str)],
 ) -> Result<(), String> {
-    for &(id, name, kind, order) in entries {
+    for &(id, name, kind, order, parent) in entries {
         let category = categories
             .ensure_mergeable_map(id)
             .map_err(|error| error.to_string())?;
@@ -11093,6 +11214,11 @@ fn insert_categories(
         category
             .insert("archived", json!(false))
             .map_err(|error| error.to_string())?;
+        if !parent.is_empty() {
+            category
+                .insert("parent_id", parent)
+                .map_err(|error| error.to_string())?;
+        }
     }
     Ok(())
 }
@@ -11341,6 +11467,213 @@ fn post_valuation(
     Ok(())
 }
 
+/// What an expense or income may carry besides its legs.
+#[derive(Debug, Default, Deserialize)]
+struct EntryExtras {
+    /// What a discount took off the price; `amount_minor` is what was paid.
+    #[serde(default)]
+    discount_minor: i64,
+    /// An expense to be reimbursed later.
+    #[serde(default)]
+    reimbursable: bool,
+    /// Files of any type in the app's data directory (`attachments/…`):
+    /// receipts, invoices as PDF or XML…
+    #[serde(default)]
+    attachments: Vec<AttachmentInput>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct AttachmentInput {
+    name: String,
+    file: String,
+}
+
+impl EntryExtras {
+    fn validate(&self, primitive: &str) -> Result<(), String> {
+        if self.discount_minor < 0 {
+            return Err("a discount cannot be negative".into());
+        }
+        if primitive != "expense" && (self.discount_minor != 0 || self.reimbursable) {
+            return Err("only an expense has a discount or is reimbursable".into());
+        }
+        for attachment in &self.attachments {
+            if !valid_attachment_file(&attachment.file) || attachment.name.chars().count() > 120 {
+                return Err(format!("{} is not an attachment file", attachment.file));
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&self, transaction: &LoroMap) -> Result<(), String> {
+        if self.discount_minor > 0 {
+            transaction
+                .insert("discount_minor", json!(self.discount_minor))
+                .map_err(|error| error.to_string())?;
+        }
+        if self.reimbursable {
+            transaction
+                .insert("reimbursable", json!(true))
+                .map_err(|error| error.to_string())?;
+        }
+        if !self.attachments.is_empty() {
+            let text = serde_json::to_string(&self.attachments).map_err(|error| error.to_string())?;
+            transaction
+                .insert("attachments", text)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+/// `attachments/<name>`: one plain file name, so it never leaves that folder.
+fn valid_attachment_file(file: &str) -> bool {
+    file.strip_prefix("attachments/").is_some_and(|name| {
+        !name.is_empty()
+            && name.len() <= 120
+            && !name.starts_with('.')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    })
+}
+
+fn read_attachments(map: Option<&LoroMapValue>) -> Vec<Attachment> {
+    string_of(map, "attachments")
+        .and_then(|text| serde_json::from_str::<Vec<AttachmentInput>>(&text).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| Attachment {
+            name: item.name,
+            file: item.file,
+        })
+        .collect()
+}
+
+fn set_reimbursable(book: &LoroMap, transaction_id: &str, reimbursable: bool) -> Result<(), String> {
+    let transaction = book
+        .get("transactions")
+        .and_then(ValueExt::map)
+        .and_then(|transactions| transactions.get(transaction_id).and_then(ValueExt::map))
+        .ok_or_else(|| format!("no transaction {transaction_id}"))?;
+    if map_string(&transaction, "primitive").as_deref() != Some("expense") {
+        return Err("only an expense can be reimbursable".into());
+    }
+    transaction
+        .insert("reimbursable", json!(reimbursable))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Categories the app itself posts to or falls back on: they stay.
+const PROTECTED_CATEGORIES: &[&str] = &[
+    "cat-other-expense",
+    "cat-other-income",
+    "cat-fx-loss",
+    "cat-fx-gain",
+    "cat-investment-fee",
+    "cat-investment-loss",
+    "cat-investment-tax",
+    "cat-investment-gain",
+    "cat-dividend-income",
+    "cat-opening",
+    "cat-suspense",
+    "cat-valuation",
+];
+
+fn category_name_checked(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a category needs a name".into());
+    }
+    if name.chars().count() > 40 {
+        return Err("the category's name is too long".into());
+    }
+    Ok(name)
+}
+
+fn create_category(
+    book: &LoroMap,
+    command_id: &str,
+    name: &str,
+    kind: &str,
+    parent_id: &str,
+) -> Result<(), String> {
+    let name = category_name_checked(name)?;
+    if kind != "expense" && kind != "income" {
+        return Err(format!("a category is for expense or income, not {kind}"));
+    }
+    let parent_id = parent_id.trim();
+    if !parent_id.is_empty() {
+        let parent = category_map(book, parent_id)?;
+        if map_string(&parent, "kind").as_deref() != Some(kind) {
+            return Err("a subcategory has its parent's kind".into());
+        }
+        if !map_string(&parent, "parent_id").unwrap_or_default().is_empty() {
+            return Err("a subcategory cannot have subcategories".into());
+        }
+    }
+    let categories = book
+        .ensure_mergeable_map("categories")
+        .map_err(|error| error.to_string())?;
+    let id = format!("cat-{command_id}");
+    if categories.get(&id).is_some() {
+        return Err("the category already exists".into());
+    }
+    // After the categories already there.
+    let order = categories
+        .get_value()
+        .into_map()
+        .ok()
+        .map(|map| {
+            map.values()
+                .filter_map(LoroValue::as_map)
+                .filter(|item| string_of(Some(item), "parent_id").unwrap_or_default() == parent_id)
+                .map(|item| int_of(Some(item), "sort_order"))
+                .max()
+                .map_or(0, |max| max + 1)
+        })
+        .unwrap_or(0);
+    let category = categories
+        .ensure_mergeable_map(&id)
+        .map_err(|error| error.to_string())?;
+    for (key, value) in [("name", name), ("kind", kind), ("parent_id", parent_id)] {
+        category.insert(key, value).map_err(|error| error.to_string())?;
+    }
+    category
+        .insert("sort_order", json!(order))
+        .map_err(|error| error.to_string())?;
+    category
+        .insert("archived", json!(false))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn update_category(
+    book: &LoroMap,
+    category_id: &str,
+    name: Option<&str>,
+    archived: Option<bool>,
+) -> Result<(), String> {
+    let category = category_map(book, category_id)?;
+    let kind = map_string(&category, "kind").unwrap_or_default();
+    if kind != "expense" && kind != "income" {
+        return Err("this category cannot be edited".into());
+    }
+    if let Some(name) = name {
+        let name = category_name_checked(name)?;
+        category.insert("name", name).map_err(|error| error.to_string())?;
+    }
+    if let Some(archived) = archived {
+        if archived && PROTECTED_CATEGORIES.contains(&category_id) {
+            return Err("this category cannot be removed".into());
+        }
+        category
+            .insert("archived", json!(archived))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// Posts an expense or income: the account leg and the category leg have
 /// opposite signs, so the transaction balances and every later total derives
 /// from these two postings.
@@ -11355,6 +11688,7 @@ fn post_entry(
     currency: &str,
     occurred_on: &str,
     description: &str,
+    extras: &EntryExtras,
 ) -> Result<(), String> {
     if amount_minor <= 0 {
         return Err("the amount must be greater than zero".into());
@@ -11365,6 +11699,7 @@ fn post_entry(
     if kind != primitive {
         return Err(format!("the category is for {kind}, not {primitive}"));
     }
+    extras.validate(primitive)?;
     require_date(occurred_on)?;
     let description = description.trim();
     let description = if description.is_empty() {
@@ -11401,6 +11736,7 @@ fn post_entry(
     transaction
         .insert("created_at", issued_at.trim())
         .map_err(|error| error.to_string())?;
+    extras.write(&transaction)?;
 
     let postings = book
         .ensure_mergeable_map("postings")
@@ -11888,6 +12224,7 @@ fn settle_loan(
             &currency,
             occurred_on,
             &format!("提前还款费用 · {label}"),
+            &EntryExtras::default(),
         )?;
         stamp_plan_transaction(book, &format!("tx-{fee_id}"), plan_id, "")?;
     }
@@ -12700,6 +13037,7 @@ fn create_installment(
             fields.currency,
             purchase_on,
             description,
+            &EntryExtras::default(),
         )?;
         stamp_plan_transaction(book, &format!("tx-{command_id}"), plan_id, "")?;
     }
@@ -13027,6 +13365,7 @@ fn post_occurrence(
                 &currency,
                 day,
                 &description,
+                &EntryExtras::default(),
             )?;
         }
     }
@@ -13095,6 +13434,7 @@ fn post_installment_occurrence(
             &currency,
             day,
             &format!("分期手续费 · {description}"),
+            &EntryExtras::default(),
         )?;
         let tx_id = format!("tx-{fee_id}");
         stamp_plan_transaction(book, &tx_id, plan_id, occurrence_id)?;
@@ -13163,6 +13503,7 @@ fn post_loan_occurrence(
             &currency,
             day,
             &format!("贷款利息 · {description}"),
+            &EntryExtras::default(),
         )?;
         let tx_id = format!("tx-{interest_id}");
         stamp_plan_transaction(book, &tx_id, plan_id, occurrence_id)?;
@@ -14348,6 +14689,19 @@ fn budget_actual(
                 .collect()
         })
         .unwrap_or_default();
+    let category_parents: BTreeMap<String, String> = categories
+        .map(|map| {
+            map.iter()
+                .filter_map(|(id, value)| {
+                    value
+                        .as_map()
+                        .and_then(|item| string_of(Some(item), "parent_id"))
+                        .filter(|parent| !parent.is_empty())
+                        .map(|parent| (id.clone(), parent))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let account_groups: BTreeMap<String, String> = accounts
         .map(|map| {
             map.iter()
@@ -14429,7 +14783,11 @@ fn budget_actual(
             }
             let matched = match scope {
                 "total" => true,
-                "category" => category_id == target_id,
+                // A top-level category's budget covers its subcategories.
+                "category" => {
+                    category_id == target_id
+                        || category_parents.get(category_id).map(String::as_str) == Some(target_id)
+                }
                 "group" => group.map(String::as_str) == Some(target_id),
                 _ => false,
             };
@@ -14864,6 +15222,7 @@ fn apply_import_batch(
                 &row.currency,
                 &row.occurred_on,
                 &row.description,
+                &EntryExtras::default(),
             ),
             "transfer" | "payment" => post_transfer(
                 book,
@@ -14979,6 +15338,7 @@ fn apply_import_batch(
                 &row.currency,
                 &row.occurred_on,
                 &row.description,
+                &EntryExtras::default(),
             ),
             "broker_cash_in" | "broker_cash_out" => post_opening(
                 book,
@@ -15877,6 +16237,8 @@ fn read_accounts(
                 primary_scale,
                 balances: account_balances,
                 group_id: string_of(map, "group_id").unwrap_or_default(),
+                institution: string_of(map, "institution").unwrap_or_default(),
+                website: string_of(map, "website").unwrap_or_default(),
                 archived: bool_of(map, "archived"),
                 hidden: bool_of(map, "hidden"),
                 statement_day: int_of(map, "statement_day"),
@@ -15909,15 +16271,21 @@ fn read_categories(book: &LoroMapValue, base_currency: &str, base_scale: i64) ->
             let kind = string_of(map, "kind").unwrap_or_default();
             let (raw, missing_fx) = totals.get(id).copied().unwrap_or((0, false));
             let total_minor = if kind == "income" { -raw } else { raw };
+            let parent_id = string_of(map, "parent_id").unwrap_or_default();
+            // Subcategories after every top-level one, so a kind's first
+            // category stays a top-level one.
             let rank = match kind.as_str() {
                 "expense" => 0,
                 "income" => 1,
                 _ => 2,
-            };
+            } * 2
+                + u8::from(!parent_id.is_empty());
             let category = Category {
                 id: id.clone(),
                 name: string_of(map, "name").unwrap_or_else(|| id.clone()),
                 kind,
+                parent_id,
+                archived: bool_of(map, "archived"),
                 total_minor,
                 currency: base_currency.into(),
                 scale: base_scale,
@@ -16179,6 +16547,9 @@ fn read_transactions(
                 import_batch: string_of(map, "import_batch").unwrap_or_default(),
                 plan_id: string_of(map, "plan_id").unwrap_or_default(),
                 occurrence_id: string_of(map, "occurrence_id").unwrap_or_default(),
+                discount_minor: int_of(map, "discount_minor"),
+                reimbursable: bool_of(map, "reimbursable"),
+                attachments: read_attachments(map),
             }
         })
         .collect();

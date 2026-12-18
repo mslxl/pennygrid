@@ -20,6 +20,15 @@ const GIFT = "M3 8h18v4H3Z M12 8v13 M19 12v9H5v-9 M12 8C11 3 7 3 7 5.5S10 8 12 8
 export const ICONS: Record<string, string> = {
   // navigation
   record: "M12 5v14 M5 12h14",
+  expense: "M12 5v14 M19 12l-7 7-7-7",
+  income: "M12 19V5 M5 12l7-7 7 7",
+  edit: "M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
+  attach: "M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5",
+  calendar: "M8 2v4 M16 2v4 M3 10h18 M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  discount: "M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z M7 7h.5 M9 15l6-6",
+  reimburse: "M4 2v20l3-2 3 2 3-2 3 2 3-2 3 2V2l-3 2-3-2-3 2-3-2-3 2Z M9 12l2 2 4-4",
+  note: "M4 6h16 M4 12h16 M4 18h10",
+  keyboard: "M2 6a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z M6 9h.5 M10 9h.5 M14 9h.5 M18 9h.5 M6 12.5h.5 M10 12.5h.5 M14 12.5h.5 M18 12.5h.5 M7 16h10",
   home: HOME,
   activity: "M8 6h13 M8 12h13 M8 18h13 M3.5 6h.5 M3.5 12h.5 M3.5 18h.5",
   analytics: "M3 3v18h18 M8 17v-4 M13 17V7 M18 17v-8",

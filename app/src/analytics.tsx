@@ -51,6 +51,7 @@ import {
 } from "./reports";
 import { kindLabel, money, netWorthReport, shown, today } from "./state";
 import { Button, Card, Chip, SectionLabel } from "./ui";
+import { categoryPath } from "./pickers";
 
 const LAYOUT_KEY = "wealth.analytics.panels";
 const PERIODS_KEY = "wealth.analytics.periods";
@@ -91,10 +92,6 @@ const SHARE_TEMPLATES: { id: ShareTemplate; label: string }[] = [
 
 function panelTitleKey(page: AnalyticsPage, id: string): string {
   return `analytics.panels.${page}.${id}.title`;
-}
-
-function panelNoteKey(page: AnalyticsPage, id: string): string {
-  return `analytics.panels.${page}.${id}.note`;
 }
 
 function performanceStatusKey(
@@ -493,9 +490,9 @@ function Panel(props: { page: AnalyticsPage; id: string; children?: JSX.Element 
           <Text class="text-sm font-semibold text-foreground">
             {definition ? t(panelTitleKey(props.page, props.id)) : props.id}
           </Text>
-          <Text class="text-xs text-muted-foreground">
-            {definition ? t(panelNoteKey(props.page, props.id)) : ""}
-          </Text>
+          <If when={definition?.note}>
+            {(note) => <Text class="text-xs text-muted-foreground">{t(note())}</Text>}
+          </If>
         </View>
         <View class="flex-row gap-1">
           <PanelButton
@@ -1415,14 +1412,15 @@ export function ConsumptionPanel(props: { id: string }) {
                     <View class="flex-1 gap-0.5">
                       <Text class="text-sm text-foreground">
                         {row().transaction.description ||
-                          row().transaction.categoryName ||
+                          categoryPath(row().transaction.categoryId, row().transaction.categoryName) ||
                           t("analytics.consumption.topFallback")}
                       </Text>
                       <Text class="text-xs text-muted-foreground">
                         {t("analytics.consumption.topMeta", {
                           date: row().transaction.occurredOn,
                           category:
-                            row().transaction.categoryName || t("reports.consumption.uncategorized"),
+                            categoryPath(row().transaction.categoryId, row().transaction.categoryName) ||
+                            t("reports.consumption.uncategorized"),
                           account: row().transaction.accountName,
                         })}
                       </Text>
