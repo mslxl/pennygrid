@@ -3,8 +3,9 @@
 // one transaction per occurrence. Due occurrences post automatically when the
 // plan says so and the gap is short; everything else waits in the review list.
 
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
+import { Area, Bar, Line, Plot, PlotAxis } from "nsh/base/plot";
 import { t } from "nsh/i18n";
 import { secureGet, secureSet } from "./security";
 import { Wealth } from "wealth-native";
@@ -30,6 +31,15 @@ import {
   validDate,
 } from "./state";
 import { Button, Card, Chip, SectionLabel } from "./ui";
+import {
+  compactMoney,
+  dayLabel,
+  LegendChip,
+  MarkerRule,
+  sample,
+  tickIndices,
+  TooltipCard,
+} from "./charts";
 
 type PlanKind = "expense" | "income" | "transfer";
 
@@ -1972,6 +1982,331 @@ function countsLabel(plan: Plan): string {
   });
 }
 
+interface LoanRow {
+  day: string;
+  balance: number;
+  posted: number;
+  planned: number;
+}
+
+/** Paid periods solid, scheduled ones dashed; the last paid period starts
+ * the dashed line so the two meet. */
+function loanRows(plan: Plan): LoanRow[] {
+  const schedule = plan.loanSchedule;
+  const lastPosted = schedule.map((payment) => payment.status).lastIndexOf("posted");
+  return schedule.map((payment, index) => ({
+    day: payment.scheduledOn,
+    balance: payment.balanceMinor,
+    posted: index <= lastPosted ? payment.balanceMinor : Number.NaN,
+    planned: index >= lastPosted ? payment.balanceMinor : Number.NaN,
+  }));
+}
+
+function LoanChart(props: { plan: Plan }) {
+  const hover = signal<number | null>(null);
+  const rows = () => loanRows(props.plan);
+  const amount = (minor: number) => money(minor, props.plan.scale, props.plan.currency);
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
+  const ticks = () => tickIndices(rows().length);
+  const first = () => rows()[0]?.day ?? "";
+  const last = () => rows()[rows().length - 1]?.day ?? "";
+  return (
+    <If when={rows().length >= 2}>
+      <Plot
+        testID={`loan-chart-${props.plan.id}`}
+        data={rows()}
+        y="balance"
+        class="h-28 mb-6 ml-11 text-muted-foreground"
+        accessibilityLabel={t("charts.loan.label")}
+        crossLineClass="w-px bg-border"
+        onHoverChange={(event) => hover.set(event.index)}
+        tooltipContent={
+          <TooltipCard
+            title={hovered()?.day ?? ""}
+            rows={[
+              {
+                label: Number.isNaN(hovered()?.posted ?? Number.NaN) ? t("charts.loan.planned") : t("charts.loan.posted"),
+                value: amount(hovered()?.balance ?? 0),
+              },
+            ]}
+          />
+        }
+      >
+        <Area
+          y1="posted"
+          y0={0}
+          curve="linear"
+          class="stroke-chart-4"
+          style={{ strokeWidth: 2 }}
+          backgroundClass="bg-linear-to-b from-chart-4/25 to-chart-4/0"
+          hoverDotClass="h-2 w-2 rounded-full bg-chart-4 border border-card"
+        />
+        <Line
+          y="planned"
+          curve="linear"
+          class="stroke-chart-4/60"
+          style={{ strokeWidth: 1.5, strokeDasharray: "4 4" }}
+          hoverDotClass="h-2 w-2 rounded-full bg-chart-4 border border-card"
+        />
+        <PlotAxis
+          placement="left"
+          ticks={3}
+          format={(value) => compactMoney(value, props.plan.scale, props.plan.currency)}
+          labelClass="pr-1.5 text-[10px] text-muted-foreground"
+        />
+        <PlotAxis
+          placement="bottom"
+          tickValues={ticks()}
+          format={(value) => dayLabel(rows()[value]?.day ?? "", first(), last())}
+          labelClass="pt-1 text-[10px] text-muted-foreground"
+        />
+      </Plot>
+    </If>
+  );
+}
+
+interface GoalRowPoint {
+  month: string;
+  projected: number;
+  low: number;
+  high: number;
+  target: number;
+}
+
+const GOAL_BAND = 0.02;
+
+/** Month-by-month growth of the linked value at the goal's expected return
+ * with its planned contribution, to the target date. The real view uses the
+ * inflation-adjusted return and flat contributions; the nominal view grows the
+ * contributions with inflation instead. The band is the return ±2%. */
+function goalProjection(goal: Goal, view: "real" | "nominal"): GoalRowPoint[] {
+  const start = today();
+  if (goal.status !== "active" || !goal.targetOn || goal.targetOn <= start) return [];
+  const months = Math.min(
+    600,
+    (Number(goal.targetOn.slice(0, 4)) - Number(start.slice(0, 4))) * 12 +
+      Number(goal.targetOn.slice(5, 7)) -
+      Number(start.slice(5, 7)),
+  );
+  if (months < 1) return [];
+  const inflation = goal.inflationBps / 10_000;
+  const annual = goal.expectedReturnBps / 10_000;
+  const rate = (offset: number) => {
+    const nominal = annual + offset;
+    const yearly = view === "real" ? (1 + nominal) / (1 + inflation) - 1 : nominal;
+    return Math.pow(1 + yearly, 1 / 12) - 1;
+  };
+  const rates = [rate(0), rate(-GOAL_BAND), rate(GOAL_BAND)];
+  const values = [goal.currentMinor, goal.currentMinor, goal.currentMinor];
+  const target = view === "real" ? goal.targetRealMinor : goal.targetNominalMinor;
+  const monthOf = (offset: number) => {
+    const date = new Date(`${start.slice(0, 7)}-01T00:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth() + offset);
+    return date.toISOString().slice(0, 7);
+  };
+  const rows: GoalRowPoint[] = [
+    { month: monthOf(0), projected: values[0], low: values[1], high: values[2], target },
+  ];
+  for (let month = 1; month <= months; month += 1) {
+    const contribution =
+      view === "real"
+        ? goal.plannedMonthlyMinor
+        : goal.plannedMonthlyMinor * Math.pow(1 + inflation, month / 12);
+    for (let index = 0; index < values.length; index += 1) {
+      values[index] = values[index] * (1 + rates[index]) + contribution;
+    }
+    rows.push({
+      month: monthOf(month),
+      projected: Math.round(values[0]),
+      low: Math.round(values[1]),
+      high: Math.round(values[2]),
+      target,
+    });
+  }
+  return rows;
+}
+
+function GoalProjectionChart(props: { goal: Goal }) {
+  const hover = signal<number | null>(null);
+  const rows = () => sample(goalProjection(props.goal, goalView()), 240);
+  const amount = (minor: number) => money(minor, props.goal.scale, props.goal.currency);
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
+  return (
+    <If when={rows().length >= 2}>
+      <View class="gap-1">
+        <Plot
+          testID={`goal-chart-${props.goal.id}`}
+          data={rows()}
+          class="h-32 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("charts.goal.label")}
+          crossLineClass="w-px bg-border"
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={hovered()?.month ?? ""}
+              rows={[
+                { label: t("charts.goal.projected"), value: amount(hovered()?.projected ?? 0), color: token("chart-2") },
+                { label: t("charts.goal.range"), value: `${amount(hovered()?.low ?? 0)} – ${amount(hovered()?.high ?? 0)}` },
+                { label: t("charts.goal.target"), value: amount(hovered()?.target ?? 0), color: token("foreground") },
+              ]}
+            />
+          }
+        >
+          <Area y1="high" y0="low" curve="linear" class="fill-chart-2/15" hoverDotClass="hidden" />
+          <Line
+            y="projected"
+            curve="linear"
+            class="stroke-chart-2"
+            style={{ strokeWidth: 2 }}
+            hoverDotClass="h-2 w-2 rounded-full bg-chart-2 border border-card"
+          />
+          <Line
+            y="target"
+            curve="linear"
+            class="stroke-foreground/60"
+            style={{ strokeDasharray: "6 4" }}
+            hoverDotClass="hidden"
+          />
+          <PlotAxis
+            placement="left"
+            ticks={3}
+            format={(value) => compactMoney(value, props.goal.scale, props.goal.currency)}
+            labelClass="pr-1.5 text-[10px] text-muted-foreground"
+          />
+          <PlotAxis
+            placement="bottom"
+            tickValues={tickIndices(rows().length)}
+            format={(value) => rows()[value]?.month ?? ""}
+            labelClass="pt-1 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+        <View class="flex-row flex-wrap gap-3">
+          <LegendChip color={token("chart-2")} label={t("charts.goal.projected")} />
+          <LegendChip color={token("foreground")} label={t("charts.goal.target")} dashed />
+        </View>
+      </View>
+    </If>
+  );
+}
+
+function RiskFanChart(props: { report: RiskLabReport }) {
+  const hover = signal<number | null>(null);
+  const rows = () => props.report.bands;
+  const amount = (minor: number) => money(minor, shown().baseScale, shown().baseCurrency);
+  const retirementIndex = () => rows().findIndex((band) => band.age === props.report.retirementAge);
+  const top = () => Math.max(props.report.fiTargetMinor, ...rows().map((band) => band.p90));
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
+  return (
+    <If when={rows().length >= 2}>
+      <View class="gap-1">
+        <Plot
+          testID="risk-fan-chart"
+          data={rows()}
+          class="h-48 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("charts.risk.label")}
+          crossLineClass="w-px bg-border"
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={t("charts.risk.age", { age: hovered()?.age ?? 0 })}
+              rows={[
+                { label: "P90", value: amount(hovered()?.p90 ?? 0) },
+                { label: "P75", value: amount(hovered()?.p75 ?? 0) },
+                { label: t("charts.risk.median"), value: amount(hovered()?.p50 ?? 0), color: token("chart-1") },
+                { label: "P25", value: amount(hovered()?.p25 ?? 0) },
+                { label: "P10", value: amount(hovered()?.p10 ?? 0) },
+              ]}
+            />
+          }
+        >
+          <Area y1="p90" y0="p10" curve="linear" class="fill-chart-1/12" hoverDotClass="hidden" />
+          <Area y1="p75" y0="p25" curve="linear" class="fill-chart-1/25" hoverDotClass="hidden" />
+          <Line
+            y="p50"
+            curve="linear"
+            class="stroke-chart-1"
+            style={{ strokeWidth: 2 }}
+            hoverDotClass="h-2 w-2 rounded-full bg-chart-1 border border-card"
+          />
+          <Line
+            y={() => props.report.fiTargetMinor}
+            curve="linear"
+            class="stroke-foreground/60"
+            style={{ strokeDasharray: "6 4" }}
+            hoverDotClass="hidden"
+          />
+          <If when={retirementIndex() >= 0}>
+            <MarkerRule at={retirementIndex()} top={top()} />
+          </If>
+          <PlotAxis
+            placement="left"
+            ticks={4}
+            format={(value) => compactMoney(value, shown().baseScale, shown().baseCurrency)}
+            labelClass="pr-1.5 text-[10px] text-muted-foreground"
+          />
+          <PlotAxis
+            placement="bottom"
+            tickValues={tickIndices(rows().length, 5)}
+            format={(value) => String(rows()[value]?.age ?? "")}
+            labelClass="pt-1 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+        <View class="flex-row flex-wrap gap-3">
+          <LegendChip color={token("chart-1")} label={t("charts.risk.median")} />
+          <LegendChip color={token("chart-1")} label={t("charts.risk.band50")} dashed />
+          <LegendChip color={token("foreground")} label={t("charts.risk.target")} dashed />
+        </View>
+      </View>
+    </If>
+  );
+}
+
+function RiskStressChart(props: { report: RiskLabReport }) {
+  const rows = () => props.report.stress.map((item) => ({ ...item, outcome: item.success ? "survived" : "depleted" }));
+  return (
+    <If when={rows().length > 0}>
+      <Plot
+        testID="risk-stress-chart"
+        data={rows()}
+        interactive={false}
+        yScale={{ type: "band", paddingInner: 0.3 }}
+        colorScale={{ type: "ordinal", domain: ["survived", "depleted"], range: [token("up"), token("down")] }}
+        class="h-36 ml-36 mr-14 text-muted-foreground"
+        accessibilityLabel={t("charts.risk.stressLabel")}
+      >
+        <Bar
+          value="terminalMinor"
+          color="outcome"
+          cornerRadii={2}
+          label={(item) => compactMoney(item.terminalMinor, shown().baseScale, shown().baseCurrency)}
+          labelClass="pl-1 text-[10px] text-muted-foreground"
+        />
+        <PlotAxis
+          placement="left"
+          format={(value) => rows()[value]?.name ?? ""}
+          labelClass="pr-1.5 text-[10px] text-muted-foreground"
+        />
+      </Plot>
+    </If>
+  );
+}
+
+/** A sensitivity cell's tint: green where most paths survive, amber in
+ * between, red where most fail. */
+function successTint(percent: number): string {
+  const color = percent >= 85 ? token("up") : percent >= 70 ? token("chart-3") : token("down");
+  return `${color.slice(0, 7)}2e`;
+}
+
 export function PlanRow(props: { plan: Plan }) {
   const plan = () => props.plan;
   return (
@@ -2036,6 +2371,7 @@ export function PlanRow(props: { plan: Plan }) {
                   <Text testID={`loan-next-${plan().id}`} class="text-xs text-muted-foreground">
                     {nextLoanPayment(plan())}
                   </Text>
+                  <LoanChart plan={plan()} />
                 </View>
               </If>
             }
@@ -2284,6 +2620,7 @@ export function GoalRow(props: { goal: Goal }) {
           }}
         />
       </View>
+      <GoalProjectionChart goal={goal()} />
       <Text testID={`goal-gap-${goal().id}`} class="text-xs text-muted-foreground">
         {t("plans.goal.monthlyLine", {
           planned: money(
@@ -2869,6 +3206,7 @@ function RiskReportView(props: { report: RiskLabReport }) {
           })}
         </Text>
       </View>
+      <RiskFanChart report={report()} />
       <Text class="text-xs text-muted-foreground">{t("plans.risk.bandsTitle")}</Text>
       <View class="gap-0.5">
         <Each of={riskBands(report())} key={(band) => band.age}>
@@ -2886,6 +3224,7 @@ function RiskReportView(props: { report: RiskLabReport }) {
         </Each>
       </View>
       <Text class="text-xs text-muted-foreground">{t("plans.risk.stressTitle")}</Text>
+      <RiskStressChart report={report()} />
       <View class="gap-0.5">
         <Each of={report().stress} key={(item) => item.id}>
           {(item) => (
@@ -2955,7 +3294,12 @@ function RiskReportView(props: { report: RiskLabReport }) {
                 {(cell) => (
                   <Text
                     testID={`risk-cell-${row().index}-${cell().column}`}
-                    class="flex-1 text-center text-xs"
+                    class="flex-1 rounded-sm py-1 text-center text-xs"
+                    style={{
+                      backgroundColor: successTint(cell().successPercent),
+                      borderWidth: cell().baseline ? 1 : 0,
+                      borderColor: token("foreground"),
+                    }}
                     classList={{
                       "text-foreground": cell().baseline,
                       "text-muted-foreground": !cell().baseline,

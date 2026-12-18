@@ -43,7 +43,8 @@ use crate::{
     ImportAccountOption, ImportBalance, ImportCategory, ImportCategoryOption, ImportIssue,
     ImportMappingField, ImportPreview, ImportReconcile, ImportReport, ImportRow, ImportSourceBook,
     ImportTemplate, Instrument, LeaveReceipt, LoanPayment, LoanRateRevision, Lot,
-    NetWorthAttribution, NetWorthPoint, NetWorthReport, Plan, PlanDue, PlanOccurrence, RelayStatus,
+    NetWorthAttribution, NetWorthPoint, NetWorthReport, PerformancePoint, Plan, PlanDue,
+    PlanOccurrence, RelayStatus,
     Snapshot, Totals, Transaction, Version, crypto, import::ParsedFile,
 };
 
@@ -5726,6 +5727,7 @@ fn health_book(
     }
 
     let positions = replay_cost(book).positions;
+    let traded = trade_prices(book);
     let mut held: BTreeMap<String, i64> = BTreeMap::new();
     for ((_, instrument_id), (quantity, _)) in &positions {
         if *quantity != 0 {
@@ -5780,10 +5782,17 @@ fn health_book(
                 "warning",
                 format!("price-{instrument_id}-missing"),
                 "持仓缺少价格".into(),
-                format!(
-                    "「{name}」有 {} 股/份持仓，但没有手工价格或本地行情，市值按 0 计入。",
-                    quantity as f64 / QUANTITY_SCALE as f64
-                ),
+                if traded.contains_key(&instrument_id) {
+                    format!(
+                        "「{name}」有 {} 股/份持仓，但没有手工价格或本地行情，市值暂按最近成交价计入。",
+                        quantity as f64 / QUANTITY_SCALE as f64
+                    )
+                } else {
+                    format!(
+                        "「{name}」有 {} 股/份持仓，但没有手工价格或本地行情，市值按 0 计入。",
+                        quantity as f64 / QUANTITY_SCALE as f64
+                    )
+                },
                 "在投资页设置手工价格，或刷新行情缓存。".into(),
             );
         }
@@ -13538,6 +13547,7 @@ fn linked_asset_value(
             .iter()
             .filter(|holding| holding.account_id == *account_id)
         {
+            missing_prices |= holding.price_source == "trade";
             if holding.missing_price {
                 missing_prices = true;
             } else if holding.missing_fx {
@@ -18765,6 +18775,7 @@ fn read_instruments(
         return Vec::new();
     };
     let prices = book.get("prices").and_then(LoroValue::as_map);
+    let trades = trade_prices(book);
     let mut out: Vec<Instrument> = instruments
         .iter()
         .map(|(id, value)| {
@@ -18797,8 +18808,16 @@ fn read_instruments(
                         "local".to_string(),
                     )
                 });
+            let traded = trades
+                .get(id)
+                .and_then(|history| history.iter().next_back())
+                .filter(|(_, point)| point.currency == currency)
+                .map(|(day, point)| {
+                    (point.amount_minor, point.currency.clone(), day.clone(), "trade".to_string())
+                });
             let (price_minor, price_currency, price_on, price_source) = manual
                 .or(cached)
+                .or(traded)
                 .unwrap_or((0, String::new(), String::new(), String::new()));
             let ticker = string_of(map, "ticker").unwrap_or_else(|| id.clone());
             Instrument {
@@ -18827,8 +18846,8 @@ fn read_instruments(
                 price_currency,
                 price_scale: scale,
                 price_on,
-                price_source: price_source.clone(),
                 missing_price: price_source.is_empty(),
+                price_source,
             }
         })
         .collect();
@@ -18938,6 +18957,38 @@ const PERFORMANCE_MAX_DAYS: i64 = 3650;
 struct PricePoint {
     amount_minor: i64,
     currency: String,
+    /// A buy or sell price standing in for a missing market price; valuations
+    /// that use one still report incomplete prices.
+    from_trade: bool,
+}
+
+/// The latest buy or sell price of each instrument per trade day, in the
+/// instrument's currency. A fresh position has a real price to be valued at
+/// before any quote exists, instead of counting as worth nothing.
+fn trade_prices(book: &LoroMapValue) -> BTreeMap<String, BTreeMap<String, PricePoint>> {
+    let instruments = book.get("instruments").and_then(LoroValue::as_map);
+    let mut out: BTreeMap<String, BTreeMap<String, PricePoint>> = BTreeMap::new();
+    for event in security_events(book) {
+        if event.price_minor <= 0 || !matches!(event.action.as_str(), "buy" | "sell") {
+            continue;
+        }
+        let Some(currency) = instruments
+            .and_then(|map| map.get(&event.instrument_id))
+            .and_then(LoroValue::as_map)
+            .and_then(|map| string_of(Some(map), "currency"))
+        else {
+            continue;
+        };
+        out.entry(event.instrument_id.clone()).or_default().insert(
+            event.occurred_on.clone(),
+            PricePoint {
+                amount_minor: event.price_minor,
+                currency,
+                from_trade: true,
+            },
+        );
+    }
+    out
 }
 
 /// Manual prices are the shared ledger's history; the local quote cache only
@@ -18962,6 +19013,7 @@ fn read_price_histories(
                     PricePoint {
                         amount_minor: int_of(Some(map), "amount_minor"),
                         currency: currency.clone(),
+                        from_trade: false,
                     },
                 );
             }
@@ -18978,6 +19030,7 @@ fn read_price_histories(
                         PricePoint {
                             amount_minor: int_of(Some(point), "amount_minor"),
                             currency: point_currency,
+                            from_trade: false,
                         },
                     );
                 }
@@ -18996,8 +19049,19 @@ fn read_price_histories(
             PricePoint {
                 amount_minor: quote.price_minor,
                 currency: quote.currency.clone(),
+                from_trade: false,
             },
         );
+    }
+    // Trade prices only cover the days before an instrument's first market
+    // price, so they never override one.
+    for (id, trades) in trade_prices(book) {
+        let first_market = out.get(&id).and_then(|history| history.keys().next().cloned());
+        for (day, point) in trades {
+            if first_market.as_ref().is_none_or(|first| &day < first) {
+                out.entry(id.clone()).or_default().insert(day, point);
+            }
+        }
     }
     out
 }
@@ -19007,6 +19071,12 @@ fn price_at(history: &BTreeMap<String, PricePoint>, day: &str) -> Option<PricePo
         .range(..=day.to_string())
         .next_back()
         .map(|(_, point)| point.clone())
+}
+
+/// A benchmark is compared on market prices only: a trade price would make
+/// its return the user's own entry price.
+fn market_price_at(history: &BTreeMap<String, PricePoint>, day: &str) -> Option<PricePoint> {
+    price_at(history, day).filter(|point| !point.from_trade)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -19327,6 +19397,7 @@ fn account_performance(
                 missing_fx = true;
             }
         }
+        let mut priced = true;
         for (instrument_id, units) in &quantity {
             if *units == 0 {
                 continue;
@@ -19336,8 +19407,10 @@ fn account_performance(
                 .and_then(|history| price_at(history, day))
             else {
                 missing_prices = true;
+                priced = false;
                 continue;
             };
+            missing_prices |= price.from_trade;
             let multiplier = instrument_multiplier
                 .get(instrument_id.as_str())
                 .copied()
@@ -19366,10 +19439,12 @@ fn account_performance(
         base_points.push(DailyPoint {
             value: base_value,
             flow: base_flow,
+            priced,
         });
         local_points.push(DailyPoint {
             value: local_value,
             flow: local_flow,
+            priced,
         });
         end_value_minor = base_value.round() as i64;
     }
@@ -19405,7 +19480,7 @@ fn account_performance(
         benchmark_name = format!("{} · {}", benchmark.ticker, benchmark.name);
         if let Some(history) = quote_histories.get(&benchmark.id) {
             if let (Some(start_price), Some(end_price)) =
-                (price_at(history, &earliest), price_at(history, &last_day))
+                (market_price_at(history, &earliest), market_price_at(history, &last_day))
             {
                 let mut convert = |price: &PricePoint, day: &str| -> Option<f64> {
                     match fx_rate_to(fx_histories, day, &price.currency, base_currency) {
@@ -19431,6 +19506,14 @@ fn account_performance(
             }
         }
     }
+    let series = performance_series(
+        &days,
+        &base_points,
+        &base_returns.index,
+        benchmark.and_then(|benchmark| quote_histories.get(&benchmark.id)),
+        fx_histories,
+        base_currency,
+    );
     let partial = missing_prices
         || missing_fx
         || estimated_fx
@@ -19472,7 +19555,53 @@ fn account_performance(
         missing_prices,
         missing_fx,
         estimated_fx,
+        series,
     })
+}
+
+const PERFORMANCE_SERIES_POINTS: usize = 180;
+
+/// Samples the cumulative return path evenly, keeping the last day. The
+/// benchmark is valued at each sampled day against its first priced day, so a
+/// missing price or rate only drops that point rather than the whole line.
+fn performance_series(
+    days: &[String],
+    points: &[DailyPoint],
+    index: &[f64],
+    benchmark_history: Option<&BTreeMap<String, PricePoint>>,
+    fx_histories: &BTreeMap<String, FxHistory>,
+    base_currency: &str,
+) -> Vec<PerformancePoint> {
+    let count = days.len().min(points.len()).min(index.len());
+    if count == 0 {
+        return Vec::new();
+    }
+    let step = count.div_ceil(PERFORMANCE_SERIES_POINTS).max(1);
+    let mut sampled: Vec<usize> = (0..count).step_by(step).collect();
+    if sampled.last() != Some(&(count - 1)) {
+        sampled.push(count - 1);
+    }
+    let benchmark_value = |day: &str| -> Option<f64> {
+        let price = market_price_at(benchmark_history?, day)?;
+        let (rate, _) = fx_rate_to(fx_histories, day, &price.currency, base_currency)?;
+        Some(price.amount_minor as f64 * rate as f64 / FX_SCALE as f64)
+    };
+    let benchmark_start = benchmark_value(&days[0]).filter(|value| *value > 0.0);
+    sampled
+        .into_iter()
+        .map(|at| {
+            let benchmark = benchmark_start
+                .and_then(|start| benchmark_value(&days[at]).map(|value| value / start - 1.0));
+            PerformancePoint {
+                day: days[at].clone(),
+                priced: points[at].priced,
+                twr: index[at] - 1.0,
+                value_minor: points[at].value.round() as i64,
+                benchmark_return: benchmark.unwrap_or(0.0),
+                has_benchmark: benchmark.is_some(),
+            }
+        })
+        .collect()
 }
 
 fn read_performance(
@@ -19660,6 +19789,7 @@ fn net_worth_value(
             value.missing_prices = true;
             continue;
         };
+        value.missing_prices |= price.from_trade;
         let multiplier = instrument_multiplier
             .get(instrument_id)
             .copied()
@@ -20107,6 +20237,9 @@ fn totals_of(
         }
     }
     for holding in holdings {
+        // A trade-priced holding counts at that price but still lacks a
+        // market price.
+        missing_prices |= holding.price_source == "trade";
         if holding.missing_price {
             missing_prices = true;
             continue;
@@ -24628,10 +24761,13 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(holding.quantity_scaled, QUANTITY_SCALE * 10);
         assert_eq!(holding.cost_minor, 100_000);
         assert_eq!(holding.wac_minor, 10_000);
-        assert_eq!(holding.market_value_minor, 0);
-        assert!(holding.missing_price);
+        // Before any market price the buy's own price values it; the totals
+        // still report the missing market price.
+        assert_eq!(holding.price_source, "trade");
+        assert_eq!(holding.market_value_minor, 100_000);
+        assert!(!holding.missing_price);
         assert!(snapshot.totals.missing_prices);
-        assert_eq!(snapshot.totals.net_worth_minor, -100_500);
+        assert_eq!(snapshot.totals.net_worth_minor, -500);
         assert_eq!(category_total(&snapshot, CAT_INVESTMENT_FEE), 500);
         let account = snapshot
             .accounts
@@ -24766,7 +24902,8 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             .find(|account| account.id == "acc-cmd-inv-account")
             .unwrap();
         assert_eq!(account.balances[0].amount_minor, -176_000);
-        assert_eq!(snapshot.totals.net_worth_minor, -176_000);
+        // Unpriced, the 15 units count at the last trade price (250.00).
+        assert_eq!(snapshot.totals.net_worth_minor, -176_000 + 375_000);
 
         let priced = store
             .dispatch(&command(
@@ -25002,7 +25139,8 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(account.balances[0].amount_minor, -96_000);
         assert_eq!(category_total(&snapshot, CAT_DIVIDEND_INCOME), 5_000);
         assert_eq!(category_total(&snapshot, CAT_INVESTMENT_TAX), 1_000);
-        assert_eq!(snapshot.totals.net_worth_minor, -96_000);
+        // Unpriced, the 10 units count at their buy price (100.00).
+        assert_eq!(snapshot.totals.net_worth_minor, -96_000 + 100_000);
         let transaction = transaction_of(&snapshot, "tx-cmd-dividend-1");
         assert_eq!(transaction.primitive, "income");
         assert_eq!(transaction.category_id, CAT_DIVIDEND_INCOME);

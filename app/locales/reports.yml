@@ -56,11 +56,11 @@ reports:
           zh: 钱迹式：按分类看净支出
       trend:
         title:
-          en: Monthly trend
-          zh: 月度趋势
+          en: Cash flow
+          zh: 收支趋势
         note:
-          en: "Qianji style: net spending by month"
-          zh: 钱迹式：逐月净支出
+          en: Income, spending and net over the last 12 months
+          zh: 近 12 个月的收入、支出与结余
       accounts:
         title:
           en: Account spending
@@ -82,6 +82,27 @@ reports:
         note:
           en: "Budget convention: transactions excluded from budgets don't count as actual spending"
           zh: 预算口径：不计预算的流水不进入实际支出
+      compare:
+        title:
+          en: Period comparison
+          zh: 同期对比
+        note:
+          en: Spending in this period against the one before, bucket by bucket; All compares this year with last year
+          zh: 本期与上一期的支出逐段对比；选「全部」时为今年对比去年
+      flow:
+        title:
+          en: Money flow
+          zh: 资金流向
+        note:
+          en: "Where income went: spending categories and what was left"
+          zh: 收入流向哪里：各支出分类与结余
+      calendar:
+        title:
+          en: Spending calendar
+          zh: 消费日历
+        note:
+          en: Daily spending by weekday over recent weeks
+          zh: 近几周按星期排列的每日支出
     investment:
       overview:
         title:

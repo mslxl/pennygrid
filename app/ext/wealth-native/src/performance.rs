@@ -11,15 +11,21 @@
 pub(crate) struct DailyPoint {
     pub value: f64,
     pub flow: f64,
+    /// Whether every position had a price that day. An unpriced day is a gap:
+    /// its value is unknown, so it forms no return and its flow joins the
+    /// next priced day's.
+    pub priced: bool,
 }
 
 /// Time-weighted return and the risk measures derived from the same series.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Returns {
     pub twr: f64,
     pub max_drawdown: f64,
     pub volatility: f64,
     pub observations: usize,
+    /// The TWR growth factor after each point (1.0 on the first), one per point.
+    pub index: Vec<f64>,
 }
 
 /// Chains daily time-weighted returns and measures drawdown and volatility.
@@ -28,24 +34,42 @@ pub(crate) fn returns(points: &[DailyPoint]) -> Returns {
     let mut peak = 1.0f64;
     let mut max_drawdown = 0.0f64;
     let mut daily: Vec<f64> = Vec::new();
-    for pair in points.windows(2) {
-        let previous = pair[0].value;
-        if previous.abs() < 1e-9 {
+    let mut index: Vec<f64> = Vec::with_capacity(points.len());
+    if !points.is_empty() {
+        index.push(1.0);
+    }
+    let mut anchor = points.first().filter(|point| point.priced).map(|point| point.value);
+    let mut pending_flow = 0.0f64;
+    for point in points.iter().skip(1) {
+        if !point.priced {
+            pending_flow += point.flow;
+            index.push(factor);
             continue;
         }
-        let current = pair[1].value;
-        let flow = pair[1].flow;
-        let daily_return = (current - flow) / previous - 1.0;
+        let flow = point.flow + pending_flow;
+        pending_flow = 0.0;
+        let Some(previous) = anchor.replace(point.value) else {
+            index.push(factor);
+            continue;
+        };
+        if previous.abs() < 1e-9 {
+            index.push(factor);
+            continue;
+        }
+        let daily_return = (point.value - flow) / previous - 1.0;
         if !daily_return.is_finite() {
+            index.push(factor);
             continue;
         }
         let next = factor * (1.0 + daily_return);
         if next <= 0.0 {
             factor = 0.0;
             max_drawdown = 1.0;
+            index.resize(points.len(), 0.0);
             break;
         }
         factor = next;
+        index.push(factor);
         daily.push(daily_return);
         peak = peak.max(factor);
         max_drawdown = max_drawdown.max(1.0 - factor / peak);
@@ -66,6 +90,7 @@ pub(crate) fn returns(points: &[DailyPoint]) -> Returns {
         max_drawdown,
         volatility,
         observations: daily.len(),
+        index,
     }
 }
 
@@ -133,18 +158,22 @@ mod tests {
             DailyPoint {
                 value: 100.0,
                 flow: 0.0,
+                priced: true,
             },
             DailyPoint {
                 value: 110.0,
                 flow: 0.0,
+                priced: true,
             },
             DailyPoint {
                 value: 220.0,
                 flow: 100.0,
+                priced: true,
             },
             DailyPoint {
                 value: 198.0,
                 flow: 0.0,
+                priced: true,
             },
         ];
         let result = returns(&points);

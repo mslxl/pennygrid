@@ -6,6 +6,7 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Account, AccountPerformance, AclMember, Balance, Currency } from "wealth-native";
+import { ReturnChart } from "./charts";
 import { lt } from "./i18n-runtime";
 import { instrumentName as instrumentTypeLabel } from "./reports";
 import {
@@ -1339,11 +1340,20 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                 )}
               </Each>
               <If when={!holding().missingPrice}>
-                <Text class="text-xs text-muted-foreground">
+                <Text
+                  testID={`holding-price-${holding().instrumentId}`}
+                  class="text-xs"
+                  classList={{
+                    "text-muted-foreground": holding().priceSource !== "trade",
+                    "text-down": holding().priceSource === "trade",
+                  }}
+                >
                   {t(
                     holding().priceSource === "manual"
                       ? "overview.investment.holding.manualPrice"
-                      : "overview.investment.holding.marketPrice",
+                      : holding().priceSource === "trade"
+                        ? "overview.investment.holding.tradePrice"
+                        : "overview.investment.holding.marketPrice",
                     {
                       date: holding().priceOn,
                       amount: money(
@@ -2197,6 +2207,7 @@ export function PerformanceCard(props: { account: Account }) {
             observations: perf()?.observations ?? 0,
           })}
         </Text>
+        <If when={perf()}>{(row) => <ReturnChart performance={row()} testID="performance-chart" />}</If>
         <View class="flex-row gap-4">
           <Stat label="TWR" value={metric((row) => row.twr)} testID="performance-twr" />
           <Stat

@@ -3,11 +3,12 @@
 // forms and details on demand in a side sheet (full screen on phones), rare
 // actions behind ⋮. The ledger screen lives in `activity.tsx`.
 
-import { Canvas, effect, Scroll, signal, Text, token, View } from "nsh";
+import { effect, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
-import type { Account, Budget } from "wealth-native";
+import type { Account, Budget, NetWorthReport } from "wealth-native";
 import { TransactionDays } from "./activity";
+import { NetWorthChart } from "./charts";
 import {
   AnnualReport,
   analyticsEffects,
@@ -222,46 +223,29 @@ function shiftDays(day: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function trendPoints(): number[] {
+function trendReport(): NetWorthReport | null {
   void shown().transactions.length;
   const range = RANGES.find((item) => item.id === homeRange()) ?? RANGES[2];
   try {
-    const report = netWorthReport(range.days ? shiftDays(today(), range.days) : "2000-01-01", today());
-    return report.points.map((point) => point.netWorthMinor);
+    return netWorthReport(range.days ? shiftDays(today(), range.days) : "2000-01-01", today());
   } catch {
-    return [];
+    return null;
   }
 }
 
-/** An axis-less area chart of net worth. */
+/** Net worth over the chosen range, with each day's assets and liabilities on hover. */
 function TrendChart() {
+  const report = () => trendReport();
   return (
     <View class="gap-3">
-      <Canvas
-        class="h-40 w-full"
-        draw={(cx, size) => {
-          const values = trendPoints();
-          if (values.length < 2) return;
-          const min = Math.min(...values);
-          const max = Math.max(...values);
-          const spread = max - min || 1;
-          const x = (index: number) => (index / (values.length - 1)) * size.width;
-          const y = (value: number) => size.height - 8 - ((value - min) / spread) * (size.height - 16);
-          cx.beginPath();
-          cx.moveTo(0, size.height);
-          values.forEach((value, index) => cx.lineTo(x(index), y(value)));
-          cx.lineTo(size.width, size.height);
-          cx.closePath();
-          cx.fillStyle = `${token("chart-1").slice(0, 7)}22`;
-          cx.fill();
-          cx.beginPath();
-          values.forEach((value, index) => (index === 0 ? cx.moveTo(x(index), y(value)) : cx.lineTo(x(index), y(value))));
-          cx.strokeStyle = token("chart-1");
-          cx.lineWidth = 2;
-          cx.stroke();
-        }}
+      <NetWorthChart
+        testID="home-networth-chart"
+        class="h-40"
+        points={report()?.points ?? []}
+        scale={report()?.scale ?? 0}
+        currency={report()?.currency ?? ""}
       />
-      <If when={trendPoints().length < 2}>
+      <If when={(report()?.points.length ?? 0) < 2}>
         <Text class="text-xs text-muted-foreground">{t("pages.home.trendEmpty")}</Text>
       </If>
       <View class="flex-row gap-1">

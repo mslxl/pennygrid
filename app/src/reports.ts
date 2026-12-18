@@ -115,6 +115,21 @@ export const PANELS: Record<AnalyticsPage, PanelDefinition[]> = {
       note: "reports.panel.consumption.trend.note",
     },
     {
+      id: "compare",
+      title: "reports.panel.consumption.compare.title",
+      note: "reports.panel.consumption.compare.note",
+    },
+    {
+      id: "flow",
+      title: "reports.panel.consumption.flow.title",
+      note: "reports.panel.consumption.flow.note",
+    },
+    {
+      id: "calendar",
+      title: "reports.panel.consumption.calendar.title",
+      note: "reports.panel.consumption.calendar.note",
+    },
+    {
       id: "accounts",
       title: "reports.panel.consumption.accounts.title",
       note: "reports.panel.consumption.accounts.note",
@@ -194,8 +209,24 @@ export const DEFAULT_LAYOUT: PanelLayout = {
   networth: PANELS.networth.map((panel) => panel.id),
 };
 
-/** Rebuilds a stored layout, dropping unknown ids and duplicate panels. An
- * empty page array is respected: the user may hide every panel. */
+/** The panels each page had before stored layouts recorded which ones the
+ * user has seen. A layout saved without `known` saw exactly these; this can go
+ * once no install still holds such a layout. */
+const PANELS_BEFORE_KNOWN: PanelLayout = {
+  consumption: ["summary", "category", "trend", "accounts", "top", "budgets"],
+  investment: ["overview", "performance", "income", "holdings", "exposure"],
+  networth: ["trend", "attribution", "summary", "accounts", "mix"],
+};
+
+/** The stored form: the visible order plus every panel this version has, so
+ * a panel added later shows up once while one the user removed stays gone. */
+export function serializeLayout(layout: PanelLayout): string {
+  return JSON.stringify({ ...layout, known: DEFAULT_LAYOUT });
+}
+
+/** Rebuilds a stored layout, dropping unknown ids and duplicate panels, and
+ * appends panels the saved layout had never seen. An empty page array is
+ * respected: the user may hide every panel. */
 export function parseLayout(raw: string | null): PanelLayout {
   const layout: PanelLayout = {
     consumption: [...DEFAULT_LAYOUT.consumption],
@@ -227,6 +258,15 @@ export function parseLayout(raw: string | null): PanelLayout {
       seen.add(id);
       return [id];
     });
+    const knownRaw = (parsed as { known?: Record<string, unknown> }).known?.[page.id];
+    const seenBefore = new Set(
+      Array.isArray(knownRaw)
+        ? knownRaw.filter((id): id is string => typeof id === "string")
+        : PANELS_BEFORE_KNOWN[page.id],
+    );
+    for (const panel of PANELS[page.id]) {
+      if (!seenBefore.has(panel.id) && !seen.has(panel.id)) layout[page.id].push(panel.id);
+    }
   }
   return layout;
 }
@@ -352,6 +392,10 @@ export interface ConsumptionReport {
   netMinor: number;
   categories: CategorySpend[];
   months: MonthSpend[];
+  /** Income by category, largest first. */
+  incomeCategories: CategorySpend[];
+  /** Income by calendar month. */
+  incomeMonths: MonthSpend[];
   accounts: AccountSpend[];
   top: SpendRow[];
   /** Spending rows included in the report. */
@@ -463,6 +507,8 @@ export function consumptionBetween(
   }
 
   let incomeMinor = 0;
+  const incomeCategoryMap = new Map<string, CategorySpend>();
+  const incomeMonthMap = new Map<string, number>();
   const byId = new Map(snapshot.transactions.map((transaction) => [transaction.id, transaction]));
   for (const transaction of snapshot.transactions) {
     if (!active(transaction) || excludedFromIncomeExpense(transaction, byId)) continue;
@@ -479,6 +525,16 @@ export function consumptionBetween(
       continue;
     }
     incomeMinor += converted.minor;
+    const category = incomeCategoryMap.get(transaction.categoryId) ?? {
+      id: transaction.categoryId,
+      name: transaction.categoryName || t("reports.consumption.uncategorized"),
+      minor: 0,
+      missingFx: false,
+    };
+    category.minor += converted.minor;
+    incomeCategoryMap.set(transaction.categoryId, category);
+    const month = transaction.occurredOn.slice(0, 7);
+    incomeMonthMap.set(month, (incomeMonthMap.get(month) ?? 0) + converted.minor);
   }
 
   const top = rows
@@ -497,6 +553,12 @@ export function consumptionBetween(
       .filter((category) => category.minor !== 0)
       .sort((left, right) => right.minor - left.minor),
     months: [...monthMap.entries()]
+      .map(([month, minor]) => ({ month, minor }))
+      .sort((left, right) => left.month.localeCompare(right.month)),
+    incomeCategories: [...incomeCategoryMap.values()]
+      .filter((category) => category.minor !== 0)
+      .sort((left, right) => right.minor - left.minor),
+    incomeMonths: [...incomeMonthMap.entries()]
       .map(([month, minor]) => ({ month, minor }))
       .sort((left, right) => left.month.localeCompare(right.month)),
     accounts: [...accountMap.values()]
@@ -555,6 +617,8 @@ export function investmentSummary(snapshot: Snapshot): InvestmentSummary {
   let holdingCount = 0;
   for (const holding of snapshot.holdings) {
     holdingCount += 1;
+    // Valued at its trade price until a market price exists.
+    if (holding.priceSource === "trade") missingPrices = true;
     if (holding.missingPrice) {
       missingPrices = true;
       continue;
@@ -793,6 +857,7 @@ export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
     const account = snapshot.accounts.find((item) => item.id === holding.accountId);
     if (!account || !investmentIds.has(account.id)) continue;
     const typeId = holding.instrumentType || "other";
+    if (holding.priceSource === "trade") missingPrices = true;
     if (holding.missingPrice) {
       missingPrices = true;
       addSlice(typeSlices, typeId, instrumentName(typeId), 0, true);

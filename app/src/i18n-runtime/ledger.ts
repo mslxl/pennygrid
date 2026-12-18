@@ -332,6 +332,7 @@ export const patterns: [string, string][] = [
   ["^(.+?)；可能与已有流水重复（同日期同金额），未自动合并$", "$1; may duplicate an existing transaction (same date and amount), not merged automatically"],
   ["^(.+?) 笔周期记账等待确认$", "$1 recurring entries awaiting confirmation"],
   ["^「(.+?)」有 (.+?) 股/份持仓，但没有手工价格或本地行情，市值按 0 计入。$", "\"$1\" holds $2 shares/units but has no manual price or local quote; market value is counted as 0."],
+  ["^「(.+?)」有 (.+?) 股/份持仓，但没有手工价格或本地行情，市值暂按最近成交价计入。$", "\"$1\" holds $2 shares/units but has no manual price or local quote; market value uses the latest trade price for now."],
   ["^「(.+?)」的手工价格不是正数，或币种不是 (.+?)。$", "The manual price for \"$1\" is not positive or its currency is not $2."],
   ["^「(.+?)」的 (.+?) 在账本 (.+?) 中缺失或已冲正。$", "The $2 for \"$1\" is missing or reversed in book $3."],
   ["^一次最多修改 (.+?) 笔流水$", "You can edit at most $1 transactions at once"],

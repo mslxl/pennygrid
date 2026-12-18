@@ -246,6 +246,9 @@ overview:
       marketPrice:
         en: "Local quote %{date} · Unrealized P&L %{amount}"
         zh: "本机行情 %{date} · 浮动盈亏 %{amount}"
+      tradePrice:
+        en: "Valued at the trade price of %{date} · Unrealized P&L %{amount} · Set a manual price or refresh quotes"
+        zh: "按 %{date} 成交价估值 · 浮动盈亏 %{amount} · 请设置手工价格或刷新行情"
       missingPriceNote:
         en: "Missing price; excluded from net worth."
         zh: "缺少价格，未计入净资产。"

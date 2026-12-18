@@ -2,12 +2,24 @@
 // panel is a view over the current snapshot, so the numbers are the ledger's
 // own; only the panel order and visibility are saved, per device.
 
-import { Clipboard, effect, Scroll, Share, signal, Text, token, View } from "nsh";
+import { Clipboard, effect, locale, Scroll, Share, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { DatePicker, Input } from "nsh/base";
 import { t } from "nsh/i18n";
+import { Arc, Bar, Cell, Grid, Line, Plot, PlotAxis, Sankey, Treemap } from "nsh/base/plot";
 import { secureGet, secureSet } from "./security";
-import type { Holding, NetWorthPoint, NetWorthReport } from "wealth-native";
+import type { Budget, Holding, NetWorthReport } from "wealth-native";
+import {
+  compactMoney,
+  Donut,
+  LegendChip,
+  NetWorthChart,
+  percentText,
+  ReturnChart,
+  SERIES,
+  SERIES_FILLS,
+  TooltipCard,
+} from "./charts";
 import {
   ANALYTICS_PAGES,
   customPeriod,
@@ -22,11 +34,13 @@ import {
   budgetsMissingFx,
   consumptionBetween,
   consumptionReport,
+  dailySpending,
   DEFAULT_LAYOUT,
   investmentExposure,
   investmentIncomeReport,
   investmentSummary,
   parseLayout,
+  serializeLayout,
   periodBounds,
   yearBounds,
   yearEndFor,
@@ -156,7 +170,7 @@ export function layout(): PanelLayout {
 
 function saveLayout(next: PanelLayout) {
   savedLayout.set(next);
-  void secureSet(LAYOUT_KEY, JSON.stringify(next));
+  void secureSet(LAYOUT_KEY, serializeLayout(next));
 }
 
 function movePanel(target: AnalyticsPage, id: string, delta: number) {
@@ -571,40 +585,528 @@ function CategoryRank() {
   );
 }
 
-function MonthlyTrend() {
-  const report = () => consumptionReport(shown(), period(), today());
-  const max = () => Math.max(0, ...report().months.map((month) => Math.abs(month.minor)));
+function monthRange(start: string, count: number): string[] {
+  return [...Array(count).keys()].map((offset) => shiftMonths(start, offset).slice(0, 7));
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+function minDay(left: string, right: string): string {
+  return left < right ? left : right;
+}
+
+/** The selected period's last day, never past today. */
+function periodLastDay(): string {
+  const bounds = periodBounds(period(), today());
+  return minDay(shiftDays(bounds.end > "9999" ? today() : bounds.end, -1), today());
+}
+
+function reportAmount(minor: number): string {
+  return money(minor, shown().baseScale, shown().baseCurrency);
+}
+
+function axisAmount(minor: number): string {
+  return compactMoney(minor, shown().baseScale, shown().baseCurrency);
+}
+
+function ChartEmpty() {
+  return <Text class="text-sm text-muted-foreground">{t("analytics.consumption.empty")}</Text>;
+}
+
+interface CashFlowRow {
+  month: string;
+  income: number;
+  expense: number;
+  net: number;
+}
+
+/** The trailing 12 months ending at the selected period's last month, so a
+ * one-month period still shows the months around it. */
+function cashFlowRows(): CashFlowRow[] {
+  const lastMonthStart = `${periodLastDay().slice(0, 7)}-01`;
+  const start = shiftMonths(lastMonthStart, -11);
+  const report = consumptionBetween(shown(), start, shiftMonths(lastMonthStart, 1));
+  const income = new Map(report.incomeMonths.map((row) => [row.month, row.minor]));
+  const expense = new Map(report.months.map((row) => [row.month, row.minor]));
+  return monthRange(start, 12).map((month) => {
+    const monthIncome = income.get(month) ?? 0;
+    const monthExpense = expense.get(month) ?? 0;
+    return { month, income: monthIncome, expense: -monthExpense, net: monthIncome - monthExpense };
+  });
+}
+
+function CashFlowChart() {
+  const hover = signal<number | null>(null);
+  const rows = () => cashFlowRows();
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
   return (
-    <View class="gap-2">
-      <If
-        when={report().months.length > 0}
-        else={<Text class="text-sm text-muted-foreground">{t("analytics.consumption.empty")}</Text>}
+    <If when={rows().some((row) => row.income !== 0 || row.expense !== 0)} else={<ChartEmpty />}>
+      <View class="gap-2">
+        <Plot
+          testID="analytics-cashflow-chart"
+          data={rows()}
+          xScale={{ type: "band", paddingInner: 0.25, groupPadding: 0.1 }}
+          class="h-48 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("charts.cashflow.label")}
+          crossLineClass="w-full bg-muted/60"
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={hovered()?.month ?? ""}
+              rows={[
+                { label: t("charts.cashflow.income"), value: reportAmount(hovered()?.income ?? 0), color: token("up") },
+                { label: t("charts.cashflow.expense"), value: reportAmount(-(hovered()?.expense ?? 0)), color: token("down") },
+                { label: t("charts.cashflow.net"), value: reportAmount(hovered()?.net ?? 0), color: token("foreground") },
+              ]}
+            />
+          }
+        >
+          <Grid ticks={4} class="stroke-border" />
+          <Bar value="income" class="fill-up" cornerRadii={2} inactiveOpacity={0.45} />
+          <Bar value="expense" class="fill-down" cornerRadii={2} inactiveOpacity={0.45} />
+          <Line
+            y="net"
+            curve="linear"
+            class="stroke-foreground"
+            style={{ strokeWidth: 1.5 }}
+            dot
+            dotClass="h-1.5 w-1.5 rounded-full bg-foreground"
+            hoverDotClass="hidden"
+          />
+          <PlotAxis
+            placement="left"
+            ticks={4}
+            format={(value) => axisAmount(value)}
+            labelClass="pr-1.5 text-[10px] text-muted-foreground"
+          />
+          <PlotAxis
+            placement="bottom"
+            tickValues={[0, 3, 6, 9, 11]}
+            format={(value) => rows()[value]?.month.slice(2) ?? ""}
+            labelClass="pt-1 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+        <View class="flex-row flex-wrap gap-3">
+          <LegendChip color={token("up")} label={t("charts.cashflow.income")} />
+          <LegendChip color={token("down")} label={t("charts.cashflow.expense")} />
+          <LegendChip color={token("foreground")} label={t("charts.cashflow.net")} />
+        </View>
+      </View>
+    </If>
+  );
+}
+
+function CategoryMap() {
+  const hover = signal<number | null>(null);
+  const report = () => consumptionReport(shown(), period(), today());
+  const rows = () => report().categories.filter((category) => category.minor > 0).slice(0, 12);
+  const total = () => rows().reduce((sum, category) => sum + category.minor, 0);
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
+  return (
+    <If when={rows().length > 0}>
+      <Plot
+        testID="analytics-category-map"
+        data={rows()}
+        class="h-44"
+        colorScale={{ type: "ordinal", range: SERIES.map((name) => token(name)) }}
+        accessibilityLabel={t("charts.category.label")}
+        tooltipPlacement="pointer"
+        tooltipOffset={8}
+        onHoverChange={(event) => hover.set(event.index)}
+        tooltipContent={
+          <TooltipCard
+            title={hovered()?.name ?? ""}
+            rows={[
+              { label: t("charts.category.amount"), value: reportAmount(hovered()?.minor ?? 0) },
+              {
+                label: t("charts.category.share"),
+                value: total() > 0 ? percentText((hovered()?.minor ?? 0) / total()) : "—",
+              },
+            ]}
+          />
+        }
       >
-        <Each of={report().months.slice(-6)} key={(month) => month.month}>
-          {(month) => {
-            const width = (): `${number}%` => {
-              if (max() <= 0) return "0%";
-              return `${Math.max(0, Math.min(100, (Math.abs(month().minor) / max()) * 100))}%`;
-            };
-            return (
-              <View testID={`analytics-month-${month().month}`} class="gap-1">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-xs text-muted-foreground">{month().month}</Text>
-                  <Text
-                    class="text-xs font-medium"
-                    classList={{ "text-foreground": month().minor >= 0, "text-up": month().minor < 0 }}
-                  >
-                    {money(month().minor, report().scale, report().currency)}
-                  </Text>
-                </View>
-                <View class="h-1 overflow-hidden rounded-full bg-muted">
-                  <View class="h-1 rounded-full bg-primary" style={{ width: width() }} />
-                </View>
-              </View>
-            );
-          }}
-        </Each>
-      </If>
+        <Treemap
+          id="id"
+          value="minor"
+          color="id"
+          label="name"
+          valueLabel={(_category, value) => axisAmount(value)}
+          paddingInner={2}
+          cornerRadii={4}
+          inactiveOpacity={0.55}
+          labelClass="p-1.5 text-xs font-medium text-black/80 data-dark:text-white"
+          valueLabelClass="text-[10px]"
+          hoverClass="rounded outline-2 outline-foreground"
+        />
+      </Plot>
+    </If>
+  );
+}
+
+interface CompareRow {
+  label: string;
+  current: number | null;
+  previous: number;
+}
+
+/** This period against the one before, aligned by position. A window of
+ * whole months is compared with the same months shifted back, any other with
+ * the equally long window just before it; "all" compares this year with last
+ * year. Buckets are days up to a month, weeks up to four months, else months;
+ * buckets after today have no current bar. */
+function comparison(): { rows: CompareRow[]; current: number; previous: number } {
+  const now = today();
+  const bounds = periodBounds(period(), now);
+  let start = bounds.start;
+  let end = bounds.end;
+  if (!start) {
+    start = `${now.slice(0, 4)}-01-01`;
+    end = shiftMonths(start, 12);
+  }
+  const length = daysBetween(start, end);
+  const monthAligned = start.endsWith("-01") && end.endsWith("-01");
+  const months =
+    (Number(end.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + Number(end.slice(5, 7)) - Number(start.slice(5, 7));
+  const previousStart = monthAligned ? shiftMonths(start, -months) : shiftDays(start, -length);
+  const unit = length <= 31 ? "day" : length <= 120 ? "week" : "month";
+  const bucketOf = (day: string, origin: string) => {
+    if (unit === "day") return daysBetween(origin, day);
+    if (unit === "week") return Math.floor(daysBetween(origin, day) / 7);
+    return (Number(day.slice(0, 4)) - Number(origin.slice(0, 4))) * 12 + Number(day.slice(5, 7)) - Number(origin.slice(5, 7));
+  };
+  const bucketCount = unit === "day" ? length : unit === "week" ? Math.ceil(length / 7) : bucketOf(shiftDays(end, -1), start) + 1;
+  const label = (index: number) => {
+    if (unit === "day") return shiftDays(start, index).slice(8).replace(/^0/, "");
+    if (unit === "week") return t("charts.compare.week", { week: index + 1 });
+    return String(Number(shiftMonths(`${start.slice(0, 7)}-01`, index).slice(5, 7)));
+  };
+  const sums = (from: string, to: string) => {
+    const buckets = new Array<number>(bucketCount).fill(0);
+    for (const row of dailySpending(shown(), from, to)) {
+      const index = bucketOf(row.day, from);
+      if (index >= 0 && index < bucketCount) buckets[index] += row.minor;
+    }
+    return buckets;
+  };
+  const current = sums(start, end);
+  const previous = sums(previousStart, monthAligned ? start : shiftDays(previousStart, length));
+  const todayBucket = bucketOf(now, start);
+  const rows = current.map((minor, index) => ({
+    label: label(index),
+    current: index <= todayBucket ? minor : null,
+    previous: previous[index],
+  }));
+  const elapsed = rows.filter((row) => row.current !== null);
+  return {
+    rows,
+    current: elapsed.reduce((sum, row) => sum + (row.current ?? 0), 0),
+    previous: elapsed.reduce((sum, row) => sum + row.previous, 0),
+  };
+}
+
+function ComparisonChart() {
+  const hover = signal<number | null>(null);
+  const data = () => comparison();
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : data().rows[index] ?? null;
+  };
+  const delta = () => data().current - data().previous;
+  const ticks = () => {
+    const count = data().rows.length;
+    const step = count > 14 ? 5 : count > 6 ? 2 : 1;
+    return [...Array(count).keys()].filter((index) => index % step === 0);
+  };
+  return (
+    <If when={data().current !== 0 || data().previous !== 0} else={<ChartEmpty />}>
+      <View class="gap-2">
+        <View class="flex-row flex-wrap gap-4">
+          <Stat label={t("charts.compare.current")} testID="analytics-compare-current" value={reportAmount(data().current)} />
+          <Stat label={t("charts.compare.previous")} testID="analytics-compare-previous" value={reportAmount(data().previous)} />
+          <Stat
+            label={t("charts.compare.delta")}
+            testID="analytics-compare-delta"
+            value={`${delta() > 0 ? "+" : ""}${reportAmount(delta())}`}
+            accent={token(delta() > 0 ? "down" : "up")}
+          />
+        </View>
+        <Plot
+          testID="analytics-compare-chart"
+          data={data().rows}
+          xScale={{ type: "band", paddingInner: 0.2, groupPadding: 0.05 }}
+          class="h-40 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("charts.compare.label")}
+          crossLineClass="w-full bg-muted/60"
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={hovered()?.label ?? ""}
+              rows={[
+                {
+                  label: t("charts.compare.current"),
+                  value: hovered()?.current === null ? "—" : reportAmount(hovered()?.current ?? 0),
+                  color: token("chart-1"),
+                },
+                { label: t("charts.compare.previous"), value: reportAmount(hovered()?.previous ?? 0), color: token("muted-foreground") },
+              ]}
+            />
+          }
+        >
+          <Grid ticks={3} class="stroke-border" />
+          <Bar value="previous" class="fill-muted-foreground/35" cornerRadii={2} inactiveOpacity={0.5} />
+          <Bar value="current" class="fill-chart-1" cornerRadii={2} inactiveOpacity={0.5} />
+          <PlotAxis
+            placement="left"
+            ticks={3}
+            format={(value) => axisAmount(value)}
+            labelClass="pr-1.5 text-[10px] text-muted-foreground"
+          />
+          <PlotAxis
+            placement="bottom"
+            tickValues={ticks()}
+            format={(value) => data().rows[value]?.label ?? ""}
+            labelClass="pt-1 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+        <View class="flex-row flex-wrap gap-3">
+          <LegendChip color={token("chart-1")} label={t("charts.compare.current")} />
+          <LegendChip color={token("muted-foreground")} label={t("charts.compare.previous")} />
+        </View>
+      </View>
+    </If>
+  );
+}
+
+interface FlowNode {
+  id: string;
+  name: string;
+  fill: string;
+}
+
+/** Income categories into one pool, the pool out to spending categories and
+ * what was left; a shortfall comes in from savings so both sides balance. */
+function moneyFlow(): { nodes: FlowNode[]; links: { source: number; target: number; value: number }[] } {
+  const report = consumptionReport(shown(), period(), today());
+  const fold = (rows: { id: string; name: string; minor: number }[], keep: number) => {
+    const positive = rows.filter((row) => row.minor > 0);
+    if (positive.length <= keep + 1) return positive;
+    const rest = positive.slice(keep).reduce((sum, row) => sum + row.minor, 0);
+    return [...positive.slice(0, keep), { id: "__other", name: t("charts.other"), minor: rest }];
+  };
+  const incomes = fold(report.incomeCategories, 4);
+  const expenses = fold(report.categories, 4);
+  const incomeTotal = incomes.reduce((sum, row) => sum + row.minor, 0);
+  const expenseTotal = expenses.reduce((sum, row) => sum + row.minor, 0);
+  if (incomeTotal + expenseTotal <= 0) return { nodes: [], links: [] };
+  const nodes: FlowNode[] = [];
+  const links: { source: number; target: number; value: number }[] = [];
+  for (const row of incomes) nodes.push({ id: `in:${row.id}`, name: row.name, fill: "fill-up" });
+  if (expenseTotal > incomeTotal) {
+    nodes.push({ id: "shortfall", name: t("charts.flow.shortfall"), fill: "fill-down" });
+  }
+  const pool = nodes.length;
+  nodes.push({ id: "pool", name: t("charts.flow.pool"), fill: "fill-foreground" });
+  incomes.forEach((row, index) => links.push({ source: index, target: pool, value: row.minor }));
+  if (expenseTotal > incomeTotal) links.push({ source: pool - 1, target: pool, value: expenseTotal - incomeTotal });
+  expenses.forEach((row, index) => {
+    nodes.push({ id: `out:${row.id}`, name: row.name, fill: SERIES_FILLS[index % SERIES_FILLS.length] });
+    links.push({ source: pool, target: nodes.length - 1, value: row.minor });
+  });
+  if (incomeTotal > expenseTotal) {
+    nodes.push({ id: "left", name: t("charts.flow.left"), fill: "fill-chart-2" });
+    links.push({ source: pool, target: nodes.length - 1, value: incomeTotal - expenseTotal });
+  }
+  return { nodes, links };
+}
+
+function MoneyFlowChart() {
+  const hover = signal<number | null>(null);
+  const flow = () => moneyFlow();
+  const throughput = (index: number) => {
+    const links = flow().links;
+    const incoming = links.filter((link) => link.target === index).reduce((sum, link) => sum + link.value, 0);
+    const outgoing = links.filter((link) => link.source === index).reduce((sum, link) => sum + link.value, 0);
+    return Math.max(incoming, outgoing);
+  };
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : flow().nodes[index] ?? null;
+  };
+  return (
+    <If when={flow().links.length > 0} else={<ChartEmpty />}>
+      <Plot
+        testID="analytics-flow-chart"
+        data={flow().nodes}
+        class="mx-16 h-72"
+        accessibilityLabel={t("charts.flow.label")}
+        tooltipPlacement="pointer"
+        tooltipOffset={8}
+        onHoverChange={(event) => hover.set(event.index)}
+        tooltipContent={
+          <TooltipCard
+            title={hovered()?.name ?? ""}
+            rows={[{ label: t("charts.category.amount"), value: reportAmount(throughput(hover() ?? -1)) }]}
+          />
+        }
+      >
+        <Sankey
+          links={flow().links}
+          nodeWidth={10}
+          nodePadding={28}
+          nodeCornerRadius={2}
+          nodeClass={(node: FlowNode) => node.fill}
+          linkClass="fill-foreground/10"
+          hoverDim={0.6}
+          nodeLabel="name"
+          valueLabel={(_node, value) => axisAmount(value)}
+          nodeLabelClass="max-w-28 px-1.5 text-[11px] text-muted-foreground"
+          valueLabelClass="text-foreground"
+        />
+      </Plot>
+    </If>
+  );
+}
+
+function weekdayNames(): string[] {
+  const format = new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "UTC" });
+  // 2024-01-01 was a Monday.
+  return [...Array(7).keys()].map((offset) => format.format(new Date(Date.UTC(2024, 0, 1 + offset))));
+}
+
+interface CalendarCell {
+  day: string;
+  week: string;
+  weekday: string;
+  minor: number;
+}
+
+/** Up to 26 weeks of the selected period, ending today or at its end, laid
+ * out Monday to Sunday. */
+function calendarCells(): CalendarCell[] {
+  const bounds = periodBounds(period(), today());
+  const last = periodLastDay();
+  let first = shiftDays(last, -(26 * 7 - 1));
+  if (bounds.start && bounds.start > first) first = bounds.start;
+  const monday = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7;
+  first = shiftDays(first, -monday);
+  const spending = new Map(dailySpending(shown(), first, shiftDays(last, 1)).map((row) => [row.day, row.minor]));
+  const cells: CalendarCell[] = [];
+  for (let day = first, offset = 0; day <= last; day = shiftDays(day, 1), offset += 1) {
+    cells.push({
+      day,
+      week: String(Math.floor(offset / 7)),
+      weekday: String(offset % 7),
+      minor: Math.max(0, spending.get(day) ?? 0),
+    });
+  }
+  return cells;
+}
+
+function SpendingCalendar() {
+  const hover = signal<number | null>(null);
+  const cells = () => calendarCells();
+  const names = () => weekdayNames();
+  // The 90th percentile of spending days tops the ramp, so a few large
+  // payments (rent) don't wash out every other day.
+  const max = () => {
+    const spent = cells().map((cell) => cell.minor).filter((minor) => minor > 0).sort((a, b) => a - b);
+    return Math.max(1, spent[Math.floor((spent.length - 1) * 0.9)] ?? 1);
+  };
+  const weeks = () => [...new Set(cells().map((cell) => cell.week))];
+  const busiest = () => {
+    const totals = new Array<number>(7).fill(0);
+    for (const cell of cells()) totals[Number(cell.weekday)] += cell.minor;
+    const top = totals.indexOf(Math.max(...totals));
+    return totals[top] > 0 ? names()[top] : "";
+  };
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : cells()[index] ?? null;
+  };
+  return (
+    <If when={cells().some((cell) => cell.minor > 0)} else={<ChartEmpty />}>
+      <View class="gap-2">
+        <Plot
+          testID="analytics-calendar-chart"
+          data={cells()}
+          xScale={{ type: "band", domain: weeks(), paddingInner: 0.18 }}
+          yScale={{ type: "band", domain: ["0", "1", "2", "3", "4", "5", "6"], paddingInner: 0.18 }}
+          colorScale={{ type: "sequential", domain: [0, max()], range: [token("muted"), token("chart-1")] }}
+          class="ml-9 h-36 text-muted-foreground"
+          accessibilityLabel={t("charts.calendar.label")}
+          tooltipPlacement="pointer"
+          tooltipOffset={8}
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={hovered()?.day ?? ""}
+              rows={[{ label: t("charts.calendar.spent"), value: reportAmount(hovered()?.minor ?? 0) }]}
+            />
+          }
+        >
+          <Cell
+            x="week"
+            y="weekday"
+            value="minor"
+            cornerRadii={2}
+            hoverCellClass="rounded-sm outline-1 outline-foreground"
+          />
+          <PlotAxis
+            placement="left"
+            tickValues={[0, 2, 4, 6]}
+            format={(value) => names()[value] ?? ""}
+            labelClass="pr-1.5 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+        <If when={busiest() !== ""}>
+          <Text testID="analytics-calendar-busiest" class="text-xs text-muted-foreground">
+            {t("charts.calendar.busiest", { weekday: busiest() })}
+          </Text>
+        </If>
+      </View>
+    </If>
+  );
+}
+
+function budgetFill(state: string): string {
+  if (state === "over") return "fill-down";
+  if (state === "warning") return "fill-chart-3";
+  return "fill-up";
+}
+
+function BudgetRing(props: { budget: Budget; target: Budget["targets"][number] }) {
+  const used = () => props.target.usedPercent;
+  return (
+    <View class="w-20 items-center gap-1">
+      <View class="h-14 w-14">
+        <Plot
+          data={[0]}
+          interactive={false}
+          class="h-14 w-14"
+          accessibilityLabel={`${props.target.name} ${used()}%`}
+        >
+          <Arc innerRadius="76%" class="fill-muted" />
+          <Arc
+            innerRadius="76%"
+            endAngle={2 * Math.PI * Math.max(0, Math.min(1, used() / 100))}
+            cornerRadius={4}
+            class={budgetFill(props.target.state)}
+          />
+        </Plot>
+        <View class="pointer-events-none absolute inset-0 items-center justify-center">
+          <Text class="text-xs font-semibold text-foreground">{`${used()}%`}</Text>
+        </View>
+      </View>
+      <Text class="line-clamp-1 text-center text-[11px] text-muted-foreground">{props.target.name}</Text>
     </View>
   );
 }
@@ -631,6 +1133,11 @@ function BudgetUsage() {
                     budget().currency,
                   )}`}
                 </Text>
+              </View>
+              <View class="flex-row flex-wrap gap-2 py-1">
+                <Each of={budget().targets} key={(target) => `${target.scope}:${target.targetId}`}>
+                  {(target) => <BudgetRing budget={budget()} target={target()} />}
+                </Each>
               </View>
               <Each of={budget().targets} key={(target) => `${target.scope}:${target.targetId}`}>
                 {(target) => (
@@ -838,13 +1345,32 @@ export function ConsumptionPanel(props: { id: string }) {
     case "category":
       return (
         <Panel page="consumption" id={props.id}>
+          <CategoryMap />
           <CategoryRank />
         </Panel>
       );
     case "trend":
       return (
         <Panel page="consumption" id={props.id}>
-          <MonthlyTrend />
+          <CashFlowChart />
+        </Panel>
+      );
+    case "compare":
+      return (
+        <Panel page="consumption" id={props.id}>
+          <ComparisonChart />
+        </Panel>
+      );
+    case "flow":
+      return (
+        <Panel page="consumption" id={props.id}>
+          <MoneyFlowChart />
+        </Panel>
+      );
+    case "calendar":
+      return (
+        <Panel page="consumption" id={props.id}>
+          <SpendingCalendar />
         </Panel>
       );
     case "accounts":
@@ -962,6 +1488,196 @@ function InvestmentSummaryPanel() {
   );
 }
 
+interface MonthChange {
+  month: string;
+  change: number;
+  sign: "up" | "down";
+}
+
+/** Month-over-month change of net worth at each month's last valued day; the
+ * first month is measured from the window's first day. */
+function monthlyChanges(report: NetWorthReport | null): MonthChange[] {
+  if (!report || report.points.length === 0) return [];
+  const closes: { month: string; value: number }[] = [];
+  for (const point of report.points) {
+    const month = point.day.slice(0, 7);
+    const last = closes[closes.length - 1];
+    if (last && last.month === month) last.value = point.netWorthMinor;
+    else closes.push({ month, value: point.netWorthMinor });
+  }
+  let previous = report.points[0].netWorthMinor;
+  const changes = closes.map((close) => {
+    const change = close.value - previous;
+    previous = close.value;
+    return { month: close.month, change, sign: change >= 0 ? ("up" as const) : ("down" as const) };
+  });
+  return changes.slice(-12);
+}
+
+function MomentumChart(props: { report: NetWorthReport | null }) {
+  const hover = signal<number | null>(null);
+  const rows = () => monthlyChanges(props.report);
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
+  const amount = (minor: number) =>
+    money(minor, props.report?.scale ?? shown().baseScale, props.report?.currency ?? shown().baseCurrency);
+  return (
+    <If when={rows().length >= 2}>
+      <View class="gap-1">
+        <Text class="text-xs font-medium text-muted-foreground">{t("charts.momentum.title")}</Text>
+        <Plot
+          testID="analytics-nw-momentum"
+          data={rows()}
+          xScale={{ type: "band", paddingInner: 0.3 }}
+          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+          class="h-28 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("charts.momentum.title")}
+          crossLineClass="w-full bg-muted/60"
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={hovered()?.month ?? ""}
+              rows={[{ label: t("charts.momentum.change"), value: amount(hovered()?.change ?? 0) }]}
+            />
+          }
+        >
+          <Bar value="change" color="sign" cornerRadii={2} inactiveOpacity={0.45} />
+          <PlotAxis
+            placement="left"
+            ticks={3}
+            format={(value) => compactMoney(value, props.report?.scale ?? 0, props.report?.currency ?? "")}
+            labelClass="pr-1.5 text-[10px] text-muted-foreground"
+          />
+          <PlotAxis
+            placement="bottom"
+            ticks={4}
+            format={(value) => rows()[value]?.month.slice(2) ?? ""}
+            labelClass="pt-1 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+      </View>
+    </If>
+  );
+}
+
+function MonthlyIncomeChart(props: { months: { month: string; minor: number }[] }) {
+  const hover = signal<number | null>(null);
+  const rows = () => props.months.slice(-24);
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
+  return (
+    <If when={rows().length > 0}>
+      <Plot
+        testID="analytics-income-chart"
+        data={rows()}
+        xScale={{ type: "band", paddingInner: 0.3, maxBandWidth: 28 }}
+        class="h-32 mb-6 ml-11 text-muted-foreground"
+        accessibilityLabel={t("charts.income.label")}
+        crossLineClass="w-full bg-muted/60"
+        onHoverChange={(event) => hover.set(event.index)}
+        tooltipContent={
+          <TooltipCard
+            title={hovered()?.month ?? ""}
+            rows={[{ label: t("charts.income.amount"), value: reportAmount(hovered()?.minor ?? 0) }]}
+          />
+        }
+      >
+        <Grid ticks={3} class="stroke-border" />
+        <Bar value="minor" class="fill-chart-2" cornerRadii={{ topLeft: 2, topRight: 2 }} inactiveOpacity={0.45} />
+        <PlotAxis
+          placement="left"
+          ticks={3}
+          format={(value) => axisAmount(value)}
+          labelClass="pr-1.5 text-[10px] text-muted-foreground"
+        />
+        <PlotAxis
+          placement="bottom"
+          ticks={Math.min(6, rows().length)}
+          format={(value) => rows()[value]?.month.slice(2) ?? ""}
+          labelClass="pt-1 text-[10px] text-muted-foreground"
+        />
+      </Plot>
+    </If>
+  );
+}
+
+interface HoldingTile {
+  id: string;
+  name: string;
+  minor: number;
+  /** Unrealized return on remaining cost; NaN without a cost. */
+  ret: number;
+}
+
+/** Holdings sized by base-currency value and colored by unrealized return,
+ * red to green around zero. Short positions have no area. */
+function HoldingsMap() {
+  const hover = signal<number | null>(null);
+  const rows = (): HoldingTile[] =>
+    shown()
+      .holdings.filter((holding) => !holding.short && holding.marketValueBaseMinor > 0)
+      .map((holding) => {
+        const cost = holding.marketValueMinor - holding.unrealizedMinor;
+        return {
+          id: `${holding.accountId}:${holding.instrumentId}`,
+          name: holding.ticker || holding.name,
+          minor: holding.marketValueBaseMinor,
+          ret: cost > 0 ? holding.unrealizedMinor / cost : Number.NaN,
+        };
+      });
+  const hovered = () => {
+    const index = hover();
+    return index === null ? null : rows()[index] ?? null;
+  };
+  return (
+    <If when={rows().length > 0}>
+      <Plot
+        testID="analytics-holdings-map"
+        data={rows()}
+        class="h-44"
+        colorScale={{
+          type: "diverging",
+          domain: [-0.25, 0.25],
+          pivot: 0,
+          range: [token("down"), token("muted"), token("up")],
+          unknown: token("muted"),
+        }}
+        accessibilityLabel={t("charts.holdings.label")}
+        tooltipPlacement="pointer"
+        tooltipOffset={8}
+        onHoverChange={(event) => hover.set(event.index)}
+        tooltipContent={
+          <TooltipCard
+            title={hovered()?.name ?? ""}
+            rows={[
+              { label: t("charts.holdings.value"), value: reportAmount(hovered()?.minor ?? 0) },
+              { label: t("charts.holdings.return"), value: percentText(hovered()?.ret ?? Number.NaN) },
+            ]}
+          />
+        }
+      >
+        <Treemap
+          id="id"
+          value="minor"
+          colorValue={(tile: HoldingTile) => tile.ret}
+          label="name"
+          valueLabel={(tile: HoldingTile) => percentText(tile.ret)}
+          paddingInner={2}
+          cornerRadii={4}
+          inactiveOpacity={0.55}
+          labelClass="p-1.5 text-xs font-medium text-black/80 data-dark:text-white"
+          valueLabelClass="text-[10px]"
+          hoverClass="rounded outline-2 outline-foreground"
+        />
+      </Plot>
+    </If>
+  );
+}
+
 function IncomePanel() {
   const bounds = () => periodBounds(investmentPeriod(), today());
   const report = () => investmentIncomeReport(shown(), bounds().start, bounds().end);
@@ -998,17 +1714,7 @@ function IncomePanel() {
           )}
         </Each>
       </If>
-      <If when={report().months.length > 0}>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={report().months} key={(month) => month.month}>
-            {(month) => (
-              <Text class="text-xs text-muted-foreground">
-                {`${month().month} ${money(month().minor, report().scale, report().currency)}`}
-              </Text>
-            )}
-          </Each>
-        </View>
-      </If>
+      <MonthlyIncomeChart months={report().months} />
       <If when={report().missingFx}>
         <Text testID="analytics-income-missing-fx" class="text-xs text-down">
           {t("analytics.investment.incomeMissingFx")}
@@ -1019,32 +1725,20 @@ function IncomePanel() {
 }
 
 function ExposureRows(props: { title: string; prefix: string; slices: ExposureSlice[]; grossMinor: number }) {
-  const width = (minor: number): `${number}%` => {
-    if (props.grossMinor <= 0) return "0%";
-    return `${Math.max(0, Math.min(100, (minor / props.grossMinor) * 100))}%`;
-  };
   return (
     <View class="gap-2">
       <Text class="text-xs font-medium text-muted-foreground">{props.title}</Text>
-      <Each of={props.slices} key={(slice) => slice.id}>
-        {(slice) => (
-          <View testID={`${props.prefix}-${slice().id}`} class="gap-1">
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-sm text-foreground">
-                {slice().missing
-                  ? t("analytics.exposure.sliceIncomplete", { name: slice().name })
-                  : slice().name}
-              </Text>
-              <Text class="text-sm font-medium text-foreground">
-                {money(slice().minor, shown().baseScale, shown().baseCurrency)}
-              </Text>
-            </View>
-            <View class="h-1.5 overflow-hidden rounded-full bg-muted">
-              <View class="h-1.5 rounded-full bg-primary" style={{ width: width(slice().minor) }} />
-            </View>
-          </View>
-        )}
-      </Each>
+      <Donut
+        testID={props.prefix}
+        label={props.title}
+        scale={shown().baseScale}
+        currency={shown().baseCurrency}
+        slices={props.slices.map((slice) => ({
+          id: slice.id,
+          name: slice.missing ? t("analytics.exposure.sliceIncomplete", { name: slice.name }) : slice.name,
+          minor: slice.minor,
+        }))}
+      />
     </View>
   );
 }
@@ -1123,6 +1817,7 @@ function PerformancePanel() {
           {(row) => (
             <View testID={`analytics-performance-${row().accountId}`} class="gap-1 border-b border-border py-2 last:border-b-0">
               <Text class="text-sm font-medium text-foreground">{row().accountName}</Text>
+              <ReturnChart performance={row()} testID={`analytics-performance-chart-${row().accountId}`} />
               <Text class="text-xs text-muted-foreground">
                 {t("analytics.performance.metrics", {
                   twr: percent(row().twr),
@@ -1178,6 +1873,11 @@ function HoldingRow(props: { holding: Holding }) {
           unrealized: money(holding().unrealizedMinor, holding().scale, holding().currency),
         })}
       </Text>
+      <If when={holding().priceSource === "trade" && !holding().missingFx}>
+        <Text testID={`analytics-holding-trade-price-${holding().instrumentId}`} class="text-xs text-down">
+          {t("analytics.holding.tradePrice", { date: holding().priceOn })}
+        </Text>
+      </If>
       <If when={holding().missingPrice || holding().missingFx}>
         <Text class="text-xs text-down">
           {t(holdingStatusKey(holding().missingPrice, holding().missingFx))}
@@ -1191,6 +1891,7 @@ function HoldingsPanel() {
   const holdings = () => shown().holdings;
   return (
     <View class="gap-2">
+      <HoldingsMap />
       <If
         when={holdings().length > 0}
         else={<Text class="text-sm text-muted-foreground">{t("analytics.holding.empty")}</Text>}
@@ -1313,6 +2014,13 @@ function AssetMixPanel() {
   const slices = () => assetMix(shown());
   return (
     <View class="gap-2">
+      <Donut
+        label={t("analytics.panels.networth.mix.title")}
+        legend={false}
+        scale={shown().baseScale}
+        currency={shown().baseCurrency}
+        slices={slices().map((slice) => ({ id: slice.kind, name: kindLabel(slice.kind), minor: slice.assetsMinor }))}
+      />
       <If
         when={slices().length > 0}
         else={<Text class="text-sm text-muted-foreground">{t("analytics.networth.mixEmpty")}</Text>}
@@ -1341,10 +2049,6 @@ function AssetMixPanel() {
   );
 }
 
-function recentPoints(report: NetWorthReport | null): NetWorthPoint[] {
-  return report ? report.points.slice(-12) : [];
-}
-
 function TrendPanel() {
   const report = () => nwReport();
   const last = () => {
@@ -1354,12 +2058,6 @@ function TrendPanel() {
   const first = () => {
     const points = report()?.points ?? [];
     return points.length > 0 ? points[0] : null;
-  };
-  const span = () => {
-    const points = recentPoints(report());
-    if (points.length === 0) return { min: 0, max: 0 };
-    const values = points.map((point) => point.netWorthMinor);
-    return { min: Math.min(...values), max: Math.max(...values) };
   };
   return (
     <View class="gap-3">
@@ -1417,28 +2115,13 @@ function TrendPanel() {
             value={report()?.endOn || "—"}
           />
         </View>
-        <Each of={recentPoints(report())} key={(point) => point.day}>
-          {(point) => {
-            const width = (): `${number}%` => {
-              const { min, max } = span();
-              if (max <= min) return "100%";
-              return `${Math.max(0, Math.min(100, ((point().netWorthMinor - min) / (max - min)) * 100))}%`;
-            };
-            return (
-              <View testID={`analytics-nw-point-${point().day}`} class="gap-1">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-xs text-muted-foreground">{point().day}</Text>
-                  <Text class="text-xs font-medium text-foreground">
-                    {money(point().netWorthMinor, report()?.scale ?? 0, report()?.currency ?? "")}
-                  </Text>
-                </View>
-                <View class="h-1 overflow-hidden rounded-full bg-muted">
-                  <View class="h-1 rounded-full bg-primary" style={{ width: width() }} />
-                </View>
-              </View>
-            );
-          }}
-        </Each>
+        <NetWorthChart
+          testID="analytics-nw-chart"
+          points={report()?.points ?? []}
+          scale={report()?.scale ?? 0}
+          currency={report()?.currency ?? ""}
+        />
+        <MomentumChart report={report()} />
       </If>
       <If when={report()?.estimatedFx ?? false}>
         <Text testID="analytics-nw-estimated-fx" class="text-xs text-down">

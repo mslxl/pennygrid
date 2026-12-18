@@ -1224,7 +1224,8 @@ pub struct Instrument {
     pub price_scale: i64,
     /// The day of the latest price, or empty.
     pub price_on: String,
-    /// `manual` (in the book), `local` (device quote cache) or empty.
+    /// `manual` (in the book), `local` (device quote cache), `trade` (the
+    /// latest buy or sell price, until a market price exists) or empty.
     pub price_source: String,
     /// Whether no usable price is known for this instrument.
     pub missing_price: bool,
@@ -1269,7 +1270,7 @@ pub struct Holding {
     pub price_scale: i64,
     /// The day of the price, or empty.
     pub price_on: String,
-    /// `manual`, `local` or empty.
+    /// `manual`, `local`, `trade` or empty.
     pub price_source: String,
     /// Quantity times price, in the instrument currency.
     pub market_value_minor: i64,
@@ -1373,6 +1374,27 @@ pub struct AccountPerformance {
     /// Whether a rate before the first recorded history point was estimated
     /// from the latest rate.
     pub estimated_fx: bool,
+    /// The cumulative return path, sampled to at most 180 days with the first
+    /// and last day always kept.
+    pub series: Vec<PerformancePoint>,
+}
+
+/// One sampled day of an account's cumulative return.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PerformancePoint {
+    /// Local calendar day, `YYYY-MM-DD`.
+    pub day: String,
+    /// Whether every position had a price (market or trade) this day; an
+    /// unpriced day is a gap in the return path.
+    pub priced: bool,
+    /// Time-weighted return from the window start to this day.
+    pub twr: f64,
+    /// Base-currency account value that day.
+    pub value_minor: i64,
+    /// Benchmark price return from the window start to this day.
+    pub benchmark_return: f64,
+    /// Whether the benchmark had a price and FX rate on this day.
+    pub has_benchmark: bool,
 }
 
 /// One day's closing balance-sheet totals in the book's base currency.

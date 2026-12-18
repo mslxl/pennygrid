@@ -1279,7 +1279,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await app.press("id:panel-remove-consumption-top");
   await app.waitUntil(() => {
     const stored = app.storage()["wealth.analytics.panels"];
-    return typeof stored === "string" && !stored.includes("\"top\"");
+    return typeof stored === "string" && !JSON.parse(stored).consumption.includes("top");
   });
   const saved = app.storage();
   const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
@@ -1901,7 +1901,8 @@ test("records a buy and values the holding with a manual price", async () => {
   await app.press("id:trade-save");
   await app.waitFor("买入已记录。");
   expect(app.texts()).toContain("10 股 · 平均成本 ¥100.00 · 成本合计 ¥1,000.00");
-  expect(app.texts()).toContain("缺少价格，未计入净资产。");
+  // Until a market price exists the buy's own price values it.
+  expect(app.texts()).toContain("按 2026-12-01 成交价估值 · 浮动盈亏 ¥0.00 · 请设置手工价格或刷新行情");
 
   await app.press("id:record-price");
   await app.type("id:price-amount", "120");
@@ -1910,7 +1911,7 @@ test("records a buy and values the holding with a manual price", async () => {
   await app.press("id:price-save");
   await app.waitFor("手工价格已保存。");
   await app.waitUntil(() => app.texts().includes("¥1,200.00"));
-  expect(app.texts()).not.toContain("缺少价格，未计入净资产。");
+  expect(app.texts().some((text) => text.includes("成交价估值"))).toBe(false);
 
   await tab(app, "home");
   await app.waitFor("¥195.00");

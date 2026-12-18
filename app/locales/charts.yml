@@ -1,0 +1,182 @@
+_version: 2
+
+charts:
+  other:
+    en: "Other"
+    zh: "其他"
+  total:
+    en: "Total"
+    zh: "合计"
+
+  netWorth:
+    label:
+      en: "Net worth over time"
+      zh: "净资产走势"
+    netWorth:
+      en: "Net worth"
+      zh: "净资产"
+    assets:
+      en: "Assets"
+      zh: "资产"
+    liabilities:
+      en: "Liabilities"
+      zh: "负债"
+
+  momentum:
+    title:
+      en: "Monthly change"
+      zh: "逐月变化"
+    change:
+      en: "Change"
+      zh: "变化"
+
+  performance:
+    label:
+      en: "Cumulative return of %{account}"
+      zh: "%{account} 的累计收益"
+    twr:
+      en: "Time-weighted return"
+      zh: "时间加权收益"
+    benchmark:
+      en: "Benchmark"
+      zh: "基准"
+    value:
+      en: "Account value"
+      zh: "账户市值"
+
+  cashflow:
+    label:
+      en: "Monthly income, spending and net"
+      zh: "逐月收入、支出与结余"
+    income:
+      en: "Income"
+      zh: "收入"
+    expense:
+      en: "Spending"
+      zh: "支出"
+    net:
+      en: "Net"
+      zh: "结余"
+
+  category:
+    label:
+      en: "Spending by category"
+      zh: "分类支出"
+    amount:
+      en: "Amount"
+      zh: "金额"
+    share:
+      en: "Share"
+      zh: "占比"
+
+  compare:
+    label:
+      en: "This period against the previous one"
+      zh: "本期与上期对比"
+    current:
+      en: "This period"
+      zh: "本期"
+    previous:
+      en: "Previous period"
+      zh: "上期同期"
+    delta:
+      en: "Difference"
+      zh: "差额"
+    week:
+      en: "W%{week}"
+      zh: "第%{week}周"
+
+  flow:
+    label:
+      en: "Money flow from income to spending"
+      zh: "从收入到支出的资金流向"
+    pool:
+      en: "Available"
+      zh: "可支配"
+    left:
+      en: "Left over"
+      zh: "结余"
+    shortfall:
+      en: "From savings"
+      zh: "动用积蓄"
+
+  calendar:
+    label:
+      en: "Daily spending calendar"
+      zh: "每日支出日历"
+    spent:
+      en: "Spent"
+      zh: "支出"
+    busiest:
+      en: "Most spending falls on %{weekday}."
+      zh: "支出最多的是%{weekday}。"
+
+  income:
+    label:
+      en: "Investment income by month"
+      zh: "逐月投资收入"
+    amount:
+      en: "Income"
+      zh: "收入"
+
+  holdings:
+    label:
+      en: "Holdings by value, colored by unrealized return"
+      zh: "按市值排列的持仓，颜色表示未实现收益"
+    value:
+      en: "Value"
+      zh: "市值"
+    return:
+      en: "Unrealized return"
+      zh: "未实现收益率"
+
+  loan:
+    label:
+      en: "Remaining principal over the schedule"
+      zh: "按计划剩余本金"
+    balance:
+      en: "Remaining principal"
+      zh: "剩余本金"
+    posted:
+      en: "Paid"
+      zh: "已还"
+    planned:
+      en: "Scheduled"
+      zh: "计划"
+
+  goal:
+    label:
+      en: "Projected savings toward the target"
+      zh: "朝目标的储蓄预测"
+    projected:
+      en: "Projected"
+      zh: "预测"
+    target:
+      en: "Target"
+      zh: "目标"
+    range:
+      en: "Return ±2%"
+      zh: "收益率 ±2%"
+
+  risk:
+    label:
+      en: "Monte Carlo portfolio range by age"
+      zh: "按年龄的蒙特卡洛资产区间"
+    median:
+      en: "Median"
+      zh: "中位数"
+    band50:
+      en: "P25–P75"
+      zh: "P25–P75"
+    band80:
+      en: "P10–P90"
+      zh: "P10–P90"
+    target:
+      en: "FI target"
+      zh: "FI 目标"
+    age:
+      en: "Age %{age}"
+      zh: "%{age} 岁"
+    stressLabel:
+      en: "Terminal portfolio by stress scenario"
+      zh: "各压力情景的期末资产"
