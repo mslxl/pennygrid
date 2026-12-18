@@ -1,0 +1,125 @@
+{
+ "description": "Qianji 4.7.0b4 bundled bank/asset-related icons. NOTE: the APK contains NO per-bank icon set and NO bank list; bank icons and bank list come from remote API asset/banklist (Bank.icon URL) and SQLite table banks. Files here are bundled generic asset/UI icons and one bank app icon (MYbank auto-record support).",
+ "entities": [],
+ "entity_icon_mapping": {},
+ "remote_icon_rule": {
+  "entity_field": "Bank.icon (from asset/banklist)",
+  "url_template": "server-provided; no template in APK",
+  "loader": "oi/b.java:95 Glide load(bank.icon)"
+ },
+ "bundled_files": [
+  {
+   "drawable_resource": "ic_asset_none",
+   "resource_id": "0x7f0801c7",
+   "source_xml_path": "res/yg.xml",
+   "source_xml_sha256": "f8d35aa08242aea6fc9f609908c2caf80ce17c79b65742621ceda361d2941033",
+   "svg": "ic_asset_none.svg",
+   "png": "ic_asset_none.png",
+   "svg_sha256": "885a04ac90e83db01ccfa883841f3614897155289f56f904b1e675cdcf738bc5",
+   "png_sha256": "11fa1ce86d45272a074b5835893929d45ae9db7d9dbd5b743880a17dcb2a0b58",
+   "svg_bytes": 1217,
+   "png_bytes": 14979,
+   "dimensions_dp": [
+    64.0,
+    64.0
+   ],
+   "viewport": [
+    64.0,
+    64.0
+   ],
+   "root_tag": "vector",
+   "resolved_tint": null,
+   "tint_source": null,
+   "png_identify": "256 256 srgba 4.0 0.785291"
+  },
+  {
+   "drawable_resource": "ic_asset_debt",
+   "resource_id": "0x7f0801c5",
+   "source_xml_path": "res/a8.xml",
+   "source_xml_sha256": "d1d330606d4a2669c8e51abdcafdb0dbe16d04735e64cb3b8b48b5026cb85385",
+   "svg": "ic_asset_debt.svg",
+   "png": "ic_asset_debt.png",
+   "svg_sha256": "32214da47e7c2abd6771db7f921fc0f1ce5e9bf1e8bb87009a9ea380a88b7c4c",
+   "png_sha256": "78712eb03ab2a53dd38339f1abd5284d8bbbf7b3977e76c3a411cd0882b89bea",
+   "svg_bytes": 972,
+   "png_bytes": 28836,
+   "dimensions_dp": [
+    128.0,
+    128.0
+   ],
+   "viewport": [
+    128.0,
+    128.0
+   ],
+   "root_tag": "vector",
+   "resolved_tint": null,
+   "tint_source": null,
+   "png_identify": "256 256 srgba 4.0 0.436402"
+  },
+  {
+   "drawable_resource": "ic_asset_loan",
+   "resource_id": "0x7f0801c6",
+   "source_xml_path": "res/fB1.xml",
+   "source_xml_sha256": "ce92b2da1e0c7985671a6150b162db9bfcc0852c952a2d0705b10ca57af49548",
+   "svg": "ic_asset_loan.svg",
+   "png": "ic_asset_loan.png",
+   "svg_sha256": "324541ead6dbc7f323211b403f4da8016f929a24068622f965451feca39eb6c1",
+   "png_sha256": "f160025c83f0085becdf5d508cafab1f17bddb7092ba5d99aca6ccae27148301",
+   "svg_bytes": 1229,
+   "png_bytes": 30747,
+   "dimensions_dp": [
+    128.0,
+    128.0
+   ],
+   "viewport": [
+    128.0,
+    128.0
+   ],
+   "root_tag": "vector",
+   "resolved_tint": null,
+   "tint_source": null,
+   "png_identify": "256 256 srgba 4.0 0.430196"
+  },
+  {
+   "drawable_resource": "ic_auto_app_mybank",
+   "resource_id": "0x7f0801cd",
+   "source_xml_path": "res/Fo.xml",
+   "source_xml_sha256": "42fa2236cf35013d15abe13da482b4de35fc7caf55f76a5acf3f980a5e0a5111",
+   "svg": "ic_auto_app_mybank.svg",
+   "png": "ic_auto_app_mybank.png",
+   "svg_sha256": "fa6d3e695046dccb51cfc9af55640202783a17b8b0fee9bc5cba02139d37ca59",
+   "png_sha256": "26e961c2b4122aaa6e864cbc96f983afb8866c2b940d73212388dd3f25434453",
+   "svg_bytes": 1095,
+   "png_bytes": 13231,
+   "dimensions_dp": [
+    64.04,
+    54.88
+   ],
+   "viewport": [
+    64.03900146484375,
+    54.882999420166016
+   ],
+   "root_tag": "vector",
+   "resolved_tint": null,
+   "tint_source": null,
+   "png_identify": "256 220 srgba 4.0 0.75922"
+  }
+ ],
+ "roles": {
+  "ic_asset_none": "generic asset/account fallback icon (circle + wallet), used by asset UI when no icon: assetgroup/manage/a.java:54, zb/d.java:48, kc/s.java:54, dataimport/home/b.java:237",
+  "ic_asset_debt": "asset debt icon (rounded square + down arrow), bundled asset type UI icon",
+  "ic_asset_loan": "asset loan icon (rounded square + up arrow), bundled asset type UI icon",
+  "ic_auto_app_mybank": "MYbank (网商银行) app icon for auto-record supported apps (R.array.auto_record_support_app_list includes 网商银行; drawable ic_auto_app_mybank, 0x7f0801cd); not a bank-list/deposit icon"
+ },
+ "remote_only_bank_assets": {
+  "broker_names_asset": {
+   "path": "assets/brokers",
+   "count": 133,
+   "usage": "CardSubmitActivity.x0() line 414; card_bond / 证券账户 picker"
+  },
+  "bank_name_alias_table": {
+   "source": "bd/g.java:50,134",
+   "used_for": "auto-record BillInfo -> AssetAccount matching; not icons"
+  }
+ }
+}

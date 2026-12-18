@@ -1,0 +1,4454 @@
+{
+ "meta": {
+  "title": "Qianji 4.7.0b4 (1288) category data",
+  "apk": {
+   "file": "qianji_470b4_1288_beta.apk",
+   "local_path": "/Users/mslxl/Downloads/qianji_470b4_1288_beta.apk",
+   "sha256": "2f957038d38dadcdcc6601d2b983ff092405a9be4ea61d49c4fe44324dd08542",
+   "bytes": 36004977,
+   "package": "com.mutangtech.qianji",
+   "versionName": "4.7.0b4",
+   "versionCode": 1288,
+   "minSdk": 26,
+   "targetSdk": 35,
+   "compileSdk": 35,
+   "channel": {
+    "APP_MARKET_NAME": "beta",
+    "source": "AndroidManifest.xml <meta-data android:name=\"APP_MARKET_NAME\" android:value=\"beta\">"
+   },
+   "applicationClass": "com.mutangtech.qianji.app.CoreApp",
+   "locales": [
+    "zh-CN",
+    "en",
+    "es",
+    "in",
+    "ja",
+    "ms",
+    "zh-HK",
+    "zh-TW",
+    "fr",
+    "hi",
+    "ko",
+    "zh"
+   ],
+   "signature": {
+    "v1": true,
+    "v2": true,
+    "v3": false,
+    "signer_subject": "CN=MuTangTech",
+    "certificate_sha256": "484a70216633b6e9b9fc27f4acbc7bb6f44b475032da5e69fe08ad2c6dba2317"
+   },
+   "rea_evidence": {
+    "inspect_artifact_bundle": "/tmp/qianji-4.7.0/inspect-artifact.json",
+    "inspect_artifact_evidence_id": "ev_eb9cacc9c391148e06883bd6bcc4e538cce12b674417494bda31b54183e55edc",
+    "inspect_artifact_summary_evidence_id": "ev_dfbd98a020dd2c59e59de830437c38d4db584fbd4a786d008f38bcb6829b9f6e",
+    "inventory_artifact_evidence_id": "ev_47c35bcc91ce39ffa0fbddd622177151a2485ec5814dcb38ad68820c3e5a0c03",
+    "selected_extract_bundle": "/tmp/qianji-4.7.0/rea-extract.json",
+    "selected_extract_evidence_id": "ev_01124cf6b66f687bd5ce5daaa0bb4cb8b97ae0a97e9624835a65bba0b4cb86ef",
+    "apk_signature_bundle": "/tmp/qianji-4.7.0/apk-signature.json",
+    "apk_signature_evidence_id": "ev_39860ed96b3f0a23096b6e7834ea8f88c87be8603f8841a27ca36b5725ad0678"
+   },
+   "extracted_core_files": "/tmp/qianji-4.7.0/rea-extracted/ (AndroidManifest.xml, resources.arsc, classes*.dex; hashes verified against REA inventory)",
+   "decompiled_sources": "/tmp/qianji-4.7.0/jadx_out/sources/ (JADX API bundled in local jadx-headless-mcp-0.7.1-all.jar; 5 dex -> 15265 java files, errors=51)"
+  },
+  "analysis_time": "2026-12-17T21:53:10",
+  "scope": "static analysis of APK resources/assets/dex (sections 1-8) plus read-only live API fetch via replicated request signing (section 9; see live_api)"
+ },
+ "counts": {
+  "bundled_level1_categories": 0,
+  "bundled_level2_categories": 0,
+  "bundled_expense_categories": 0,
+  "bundled_income_categories": 0,
+  "bundled_full_category_tree": 0,
+  "bundled_budget_demo_categories": 6,
+  "bundled_bill_display_demo_categories": 2,
+  "bundled_font_scale_sample_names": 1,
+  "bundled_distinct_sample_category_names": 8,
+  "bundled_remote_icon_identifiers": 7,
+  "bundled_special_bill_type_icons": 7,
+  "bundled_category_colors_spend": 26,
+  "bundled_category_colors_income": 13,
+  "bundled_category_ui_drawables_exported": 5,
+  "live_api_level1_categories": 28,
+  "live_api_level2_categories": 0,
+  "live_api_expense_categories": 22,
+  "live_api_income_categories": 6,
+  "live_api_category_icons_downloaded": 27,
+  "live_api_category_icon_catalog_groups": 28,
+  "live_api_category_icon_catalog_icons": 585,
+  "live_api_category_icon_catalog_unique_urls": 566
+ },
+ "authoritative_source": {
+  "inside_apk": false,
+  "conclusion": "APK 不包含内置的一级/二级分类树。分类由服务端接口 category/listv2 下发（Category 对象含 sublist 嵌套结构），客户端写入本地 SQLite 表 category；提交/排序/删除同样走服务端 API；分类图标列表由服务端接口 category/iconlist 下发并缓存到内部文件 cate_icons。APK 内只有演示/示例分类字符串、特殊账单类型的默认图标 URL、分类颜色资源、以及分类 UI 图标。 补充：随后通过复刻 libfabricsuffer.so 的请求签名调用同一接口（category/listv2，uid 为空），取得匿名默认分类共 28 条（22 支出 + 6 收入），均为 level=1，无二级分类；完整数据见 live_api。",
+  "completeness_check": [
+   "REA inspect-artifact inventory: 4731 occurrences / 4033 nodes, integrity_contradictions=0; complete-within-view.",
+   "APK entries listed: only 36 assets files (MLKit models, libwbsafeedit*, assets/brokers, dexopt profiles, tencent config, h5_qr_back.png, apache math3 data) — no category JSON/DB/SQLite.",
+   "resources.arsc: 3162 default strings; type counts: array=34, drawable=829, string=3162; no array/string containing a category tree; resource keys matching cate/category are UI labels, colors, drawables (listed in this report).",
+   "DEX string tables (5 dex, 181,296 strings): no Chinese default category names except demo strings (三餐/饮料/烟酒/游戏/打车/购物/晚餐/餐饮); all category construction in decompiled sources is Gson/API-driven or demo-only.",
+   "dbhelper.x.onCreate only runs DaoMaster.createAllTables + feedmatter_faq DDL; no category INSERT; category table is populated from API (CateInitPresenterImpl, ui/category/manage/a.java, ImportFilePresenter) or single submit responses.",
+   "assets/ contains no category data; res/raw has only share_ocr (res/to.mp4)."
+  ],
+  "remote_api": {
+   "base_hosts": {
+    "default": "https://api.qianjiapp.com/",
+    "fallback": "https://qianji.xxoojoke.com/",
+    "overseas": "https://qianjiga.litangkj.com/",
+    "source": "lb/d.java:15-19; ol/c.java:46,58; URL = getCurrentHost() + module + \"/\" + action"
+   },
+   "category_list": {
+    "method": "POST/GET built by ol.c(...).path(\"category\", \"listv2\")",
+    "url": "https://api.qianjiapp.com/category/listv2",
+    "params": {
+     "uid": "ta.c.PARAM_USER_ID = \"uid\" (fb.b.getLoginUserID(), \"\" when not logged in)",
+     "bookid": "long (bookId; -1 for default/local book)",
+     "t": "int category type filter (-1 = all; 0 = expense; 1 = income)"
+    },
+    "response_parser": "com.mutangtech.qianji.network.api.category.c (Gson TypeToken<ArrayList<Category>>); base parser com.mutangtech.arc.http.parser.b reads JSON key \"list\" (parser/b.java:22-23)",
+    "code": "network/api/category/a.java:34; CateInitPresenterImpl.java:159; ui/category/manage/a.java:226-236"
+   },
+   "category_icon_list": {
+    "url": "https://api.qianjiapp.com/category/iconlist",
+    "params": {
+     "uid": "getLoginUserID()"
+    },
+    "response_model": "com.mutangtech.qianji.ui.category.submit.i { group: String (@SerializedName group), icon: String (@SerializedName icon), name: String (@SerializedName name), childList: List<i> (field f10965a, getter getSubList(), no @SerializedName; exact JSON key not confirmed) }",
+    "cache": "file <internalStorePath>/cate_icons (Gson JSON of data array); TTL 24h key \"last_update_cateicon\"",
+    "code": "network/api/category/a.java:29-30; SubmitCatePresenterImpl.java:106-180; ui/category/submit/i.java"
+   },
+   "ui_when_not_logged_in": "CategoryManageActivity.Z() returns R.string.error_category_manage_not_login (0x7f12046b): \"未登陆情况下，只能使用默认的分类\" — implying server provides default categories; the page refuses management when not logged in."
+  },
+  "runtime_storage": {
+   "database": "qianjiapp (GreenDAO; se/a.java)",
+   "table": "category",
+   "ddl": "CREATE TABLE IF NOT EXISTS \"category\" (\"_id\" INTEGER PRIMARY KEY NOT NULL ,\"NAME\" TEXT,\"TYPE\" INTEGER NOT NULL ,\"SORT\" INTEGER NOT NULL ,\"ICON\" TEXT,\"EDITABLE\" INTEGER NOT NULL ,\"bookid\" INTEGER NOT NULL ,\"USER_ID\" TEXT,\"PARENT_ID\" INTEGER NOT NULL ,\"LEVEL\" INTEGER NOT NULL );",
+   "ddl_source": "com.mutangtech.qianji.data.model.CategoryDao.createTable (CategoryDao.java:45-48)",
+   "write_path": "CateInitPresenterImpl.a.onExecuteRequest -> dbhelper.t.saveList(userId, bookId, -1, list) (CateInitPresenterImpl.java:32-41); saveList deletes matching rows then insertOrReplaceInTx(parent + sublist) (dbhelper/t.java:77-112)",
+   "read_path": "dbhelper.t.getByType(userId, bookId, type, onlyLevel1, assemble) (dbhelper/t.java:38-59), ORDER BY LEVEL, SORT, ID (line 56); userId empty -> \"u10001\" (lines 40,63,83); bookId=-1 filters bookid=-1 AND userid; bookId>0 filters bookid only (all members)"
+  }
+ },
+ "schema": {
+  "model_class": "com.mutangtech.qianji.data.model.Category",
+  "json_fields": [
+   {
+    "json": "id",
+    "java": "long id",
+    "db": "_id INTEGER PRIMARY KEY NOT NULL",
+    "notes": "server id; special pseudo-category getId() = specialType + 100"
+   },
+   {
+    "json": "name",
+    "java": "String name",
+    "db": "NAME TEXT",
+    "notes": "display name; iconText derives from first character (BreakIterator) if icon empty"
+   },
+   {
+    "json": "type",
+    "java": "int type",
+    "db": "TYPE INTEGER NOT NULL",
+    "notes": "0 = expense (isSpend), 1 = income (isIncome); supportByBillType accepts 0,1,5"
+   },
+   {
+    "json": "sort",
+    "java": "int sort",
+    "db": "SORT INTEGER NOT NULL",
+    "notes": "default 50; ordering by (LEVEL, SORT, ID)"
+   },
+   {
+    "json": "icon",
+    "java": "String icon",
+    "db": "ICON TEXT",
+    "notes": "URL or custom icon path containing cateupload/ or cateupload_tint/; empty -> text fallback; specialType -> Bill.getBillDefaultIcon(type)"
+   },
+   {
+    "json": "editable",
+    "java": "int editable",
+    "db": "EDITABLE INTEGER NOT NULL",
+    "notes": "0 = built-in/default (editable=false, cannot delete), 1 = user editable; default 1"
+   },
+   {
+    "json": "bookid",
+    "java": "long bookId",
+    "db": "bookid INTEGER NOT NULL",
+    "notes": "default -1; -1 is local/default book"
+   },
+   {
+    "json": "userid",
+    "java": "String userId",
+    "db": "USER_ID TEXT",
+    "notes": "default null; empty normalized to \"u10001\" in dbhelper.t"
+   },
+   {
+    "json": "parentid",
+    "java": "long parentId",
+    "db": "PARENT_ID INTEGER NOT NULL",
+    "notes": "-1 = no parent; level 1 parent requires parentid=-1; level 2 child has parentid=parent._id"
+   },
+   {
+    "json": "level",
+    "java": "int level",
+    "db": "LEVEL INTEGER NOT NULL",
+    "notes": "1 = 一级分类 (parent), 2 = 二级分类 (child); constants LEVEL_1=1, LEVEL_2=2, NON_PARENT_ID=-1"
+   },
+   {
+    "json": "sublist",
+    "java": "List<Category> subList",
+    "db": "(not stored; flattened into same table as level=2 rows with parentid)",
+    "notes": "Gson @SerializedName(\"sublist\"); populated from server response; saveList flattens parent + sublist"
+   }
+  ],
+  "transient_fields": [
+   {
+    "java": "int specialType",
+    "notes": "no @SerializedName, not in DB; pseudo category used in statistics; getType()=specialType, getId()=specialType+100, isSpend()=>specialType==10, isIncome()=>specialType==11; created by CategoryStat.specialTypeCategoryStat (CategoryStat.java:36-40)"
+   },
+   {
+    "java": "String iconText",
+    "notes": "no annotation/DB; cached first character of name via BreakIterator (Category.java:165-173)"
+   }
+  ],
+  "constants": {
+   "CUSTOM_CATEGORY_ICON_PATH": "cateupload/",
+   "CUSTOM_CATEGORY_ICON_TINT_PATH": "cateupload_tint/",
+   "LEVEL_1": 1,
+   "LEVEL_2": 2,
+   "NON_PARENT_ID": -1,
+   "EDITABLE_NOT": 0,
+   "EDITABLE_YES": 1
+  },
+  "predicates": {
+   "isParentCategory": "level == 1 && parentId == -1",
+   "isSubCategory": "level == 2 && parentId != -1",
+   "isEditable": "editable == 1",
+   "isSpend": "specialType==10 if specialType>0 else type==0",
+   "isIncome": "specialType==11 if specialType>0 else type==1",
+   "getIcon": "specialType>0 ? Bill.getBillDefaultIcon(getType()) : icon"
+  },
+  "source_lines": {
+   "Category.java fields": "Category.java:34-77",
+   "Category.java predicates": "Category.java:215-239",
+   "Category.java getIcon/getIconText": "Category.java:161-173",
+   "CategoryDao.java properties/DDL": "CategoryDao.java:17-48",
+   "saveList sorting/query": "dbhelper/t.java:38-112",
+   "Category.SortComparator": "Category.java:82-88 (sort then id)"
+  }
+ },
+ "bundled_sample_data": {
+  "budget_demo_categories": [
+   {
+    "source": "BudgetSet.generateDemo",
+    "name_resource": {
+     "resource_id": "0x7f1202fc",
+     "name": "budget_demo_cate1",
+     "values": {
+      "default": "三餐",
+      "ja": "食事",
+      "en": "Meals",
+      "in": "Makan",
+      "es": "Comidas",
+      "ms": "Makanan",
+      "zh-HK": "三餐",
+      "zh-CN": "三餐",
+      "zh-TW": "三餐"
+     }
+    },
+    "icon_identifier": "cateic_yinshi",
+    "icon_url": "http://res3.qianjiapp.com/cateic_yinshi.png",
+    "type": 0,
+    "level": 1,
+    "parentid": -1,
+    "editable": 1,
+    "sort": 50,
+    "id_scheme": "1 + System.currentTimeMillis() (demo-only, ephemeral; not persisted)"
+   },
+   {
+    "source": "BudgetSet.generateDemo",
+    "name_resource": {
+     "resource_id": "0x7f1202fd",
+     "name": "budget_demo_cate2",
+     "values": {
+      "default": "饮料",
+      "ja": "飲み物",
+      "en": "Drinks",
+      "in": "Minuman",
+      "es": "Bebidas",
+      "ms": "Minuman",
+      "zh-HK": "飲料",
+      "zh-CN": "饮料",
+      "zh-TW": "飲料"
+     }
+    },
+    "icon_identifier": "cateic_yinliao",
+    "icon_url": "http://res3.qianjiapp.com/cateic_yinliao.png",
+    "type": 0,
+    "level": 1,
+    "parentid": -1,
+    "editable": 1,
+    "sort": 50,
+    "id_scheme": "2 + System.currentTimeMillis() (demo-only, ephemeral; not persisted)"
+   },
+   {
+    "source": "BudgetSet.generateDemo",
+    "name_resource": {
+     "resource_id": "0x7f1202fe",
+     "name": "budget_demo_cate3",
+     "values": {
+      "default": "烟酒",
+      "ja": "酒・タバコ",
+      "en": "Cigarettes&Alcohol",
+      "in": "Rokok & Alkohol",
+      "es": "Tabaco y alcohol",
+      "ms": "Rokok & Alkohol",
+      "zh-HK": "煙酒",
+      "zh-CN": "烟酒",
+      "zh-TW": "煙酒"
+     }
+    },
+    "icon_identifier": "cate_yanjiu",
+    "icon_url": "http://res3.qianjiapp.com/cate_yanjiu.png",
+    "type": 0,
+    "level": 1,
+    "parentid": -1,
+    "editable": 1,
+    "sort": 50,
+    "id_scheme": "3 + System.currentTimeMillis() (demo-only, ephemeral; not persisted)"
+   },
+   {
+    "source": "BudgetSet.generateDemo",
+    "name_resource": {
+     "resource_id": "0x7f1202ff",
+     "name": "budget_demo_cate4",
+     "values": {
+      "default": "游戏",
+      "ja": "ゲーム",
+      "en": "Games",
+      "in": "Game",
+      "es": "Juegos",
+      "ms": "Permainan",
+      "zh-HK": "遊戲",
+      "zh-CN": "游戏",
+      "zh-TW": "遊戲"
+     }
+    },
+    "icon_identifier": "ic_cate2_youxi",
+    "icon_url": "http://res3.qianjiapp.com/ic_cate2_youxi.png",
+    "type": 0,
+    "level": 1,
+    "parentid": -1,
+    "editable": 1,
+    "sort": 50,
+    "id_scheme": "4 + System.currentTimeMillis() (demo-only, ephemeral; not persisted)"
+   },
+   {
+    "source": "BudgetSet.generateDemo",
+    "name_resource": {
+     "resource_id": "0x7f120300",
+     "name": "budget_demo_cate5",
+     "values": {
+      "default": "打车",
+      "ja": "タクシー",
+      "en": "Taxi",
+      "in": "Taksi",
+      "es": "Taxi",
+      "ms": "Teksi",
+      "zh-HK": "打車",
+      "zh-CN": "打车",
+      "zh-TW": "打車"
+     }
+    },
+    "icon_identifier": "ic_cate2_dache",
+    "icon_url": "http://res3.qianjiapp.com/ic_cate2_dache.png",
+    "type": 0,
+    "level": 1,
+    "parentid": -1,
+    "editable": 1,
+    "sort": 50,
+    "id_scheme": "5 + System.currentTimeMillis() (demo-only, ephemeral; not persisted)"
+   },
+   {
+    "source": "BudgetSet.generateDemo",
+    "name_resource": {
+     "resource_id": "0x7f120301",
+     "name": "budget_demo_cate6",
+     "values": {
+      "default": "购物",
+      "ja": "買い物",
+      "en": "Shopping",
+      "in": "Belanja",
+      "es": "Compras",
+      "ms": "Membeli-belah",
+      "zh-HK": "購物",
+      "zh-CN": "购物",
+      "zh-TW": "購物"
+     }
+    },
+    "icon_identifier": "cateic_gouwu2",
+    "icon_url": "http://res3.qianjiapp.com/cateic_gouwu2.png",
+    "type": 0,
+    "level": 1,
+    "parentid": -1,
+    "editable": 1,
+    "sort": 50,
+    "id_scheme": "6 + System.currentTimeMillis() (demo-only, ephemeral; not persisted)"
+   }
+  ],
+  "bill_display_demo": {
+   "source": "ji/d.java:134",
+   "icon_url": "http://res3.qianjiapp.com/ic_cate2_wancan.png",
+   "icon_identifier": "ic_cate2_wancan",
+   "names": [
+    {
+     "resource_id": "0x7f120276",
+     "name": "bill_display_style_demo_category",
+     "values": {
+      "default": "三餐",
+      "ja": "食事",
+      "en": "Meals",
+      "in": "Makan",
+      "es": "Comidas",
+      "ms": "Makan",
+      "zh-HK": "三餐",
+      "zh-CN": "三餐",
+      "zh-TW": "三餐"
+     }
+    },
+    {
+     "resource_id": "0x7f120277",
+     "name": "bill_display_style_demo_category2",
+     "values": {
+      "default": "晚餐",
+      "ja": "夕食",
+      "en": "Dinner",
+      "in": "Makan malam",
+      "es": "Cena",
+      "ms": "Makan malam",
+      "zh-HK": "晚餐",
+      "zh-CN": "晚餐",
+      "zh-TW": "晚餐"
+     }
+    }
+   ]
+  },
+  "font_scale_preview_category": {
+   "resource_id": "0x7f120557",
+   "name": "font_scale_preview_category",
+   "values": {
+    "default": "餐饮",
+    "ja": "食費",
+    "en": "Dining",
+    "in": "Makan",
+    "es": "Comida",
+    "ms": "Makan",
+    "zh-HK": "餐飲",
+    "zh-CN": "餐饮",
+    "zh-TW": "餐飲"
+   }
+  },
+  "special_bill_type_default_icons": [
+   {
+    "bill_types": [
+     2
+    ],
+    "icon_name": "app/cate_default_transfer.png",
+    "url": "http://res.qianjiapp.com/app/cate_default_transfer.png",
+    "note": "transfer",
+    "source": "com.mutangtech.qianji.data.model.Bill.getBillDefaultIcon(int) (Bill.java:298-328) + lb.d.getResUrl (lb/d.java:17,72)"
+   },
+   {
+    "bill_types": [
+     3,
+     4
+    ],
+    "icon_name": "app/cate_default_creditpay.png",
+    "url": "http://res.qianjiapp.com/app/cate_default_creditpay.png",
+    "note": "credit-card repayment / debt collection",
+    "source": "com.mutangtech.qianji.data.model.Bill.getBillDefaultIcon(int) (Bill.java:298-328) + lb.d.getResUrl (lb/d.java:17,72)"
+   },
+   {
+    "bill_types": [
+     6
+    ],
+    "icon_name": "app/cate_default_debt.png",
+    "url": "http://res.qianjiapp.com/app/cate_default_debt.png",
+    "note": "borrow-in (debt)",
+    "source": "com.mutangtech.qianji.data.model.Bill.getBillDefaultIcon(int) (Bill.java:298-328) + lb.d.getResUrl (lb/d.java:17,72)"
+   },
+   {
+    "bill_types": [
+     7
+    ],
+    "icon_name": "app/cate_default_loan.png",
+    "url": "http://res.qianjiapp.com/app/cate_default_loan.png",
+    "note": "lend-out (loan)",
+    "source": "com.mutangtech.qianji.data.model.Bill.getBillDefaultIcon(int) (Bill.java:298-328) + lb.d.getResUrl (lb/d.java:17,72)"
+   },
+   {
+    "bill_types": [
+     9
+    ],
+    "icon_name": "app/cate_default_creditpay.png",
+    "url": "http://res.qianjiapp.com/app/cate_default_creditpay.png",
+    "note": "debt repayment",
+    "source": "com.mutangtech.qianji.data.model.Bill.getBillDefaultIcon(int) (Bill.java:298-328) + lb.d.getResUrl (lb/d.java:17,72)"
+   },
+   {
+    "bill_types": [
+     10,
+     11
+    ],
+    "icon_name": "app/cate_default_lixi.png",
+    "url": "http://res.qianjiapp.com/app/cate_default_lixi.png",
+    "note": "debt interest expense / income",
+    "source": "com.mutangtech.qianji.data.model.Bill.getBillDefaultIcon(int) (Bill.java:298-328) + lb.d.getResUrl (lb/d.java:17,72)"
+   },
+   {
+    "bill_types": [
+     22
+    ],
+    "icon_name": "app/cate_default_baoxiaopack.png",
+    "url": "http://res.qianjiapp.com/app/cate_default_baoxiaopack.png",
+    "note": "reimbursement package",
+    "source": "com.mutangtech.qianji.data.model.Bill.getBillDefaultIcon(int) (Bill.java:298-328) + lb.d.getResUrl (lb/d.java:17,72)"
+   }
+  ],
+  "category_colors": {
+   "spend": [
+    {
+     "index": 1,
+     "name": "cate_color_spend_1",
+     "resource_id": "0x7f060088",
+     "argb": "#FFFDA93D",
+     "rgb": "#FDA93D"
+    },
+    {
+     "index": 2,
+     "name": "cate_color_spend_2",
+     "resource_id": "0x7f060093",
+     "argb": "#FFFD663F",
+     "rgb": "#FD663F"
+    },
+    {
+     "index": 3,
+     "name": "cate_color_spend_3",
+     "resource_id": "0x7f06009b",
+     "argb": "#FF28C384",
+     "rgb": "#28C384"
+    },
+    {
+     "index": 4,
+     "name": "cate_color_spend_4",
+     "resource_id": "0x7f06009c",
+     "argb": "#FF92D66B",
+     "rgb": "#92D66B"
+    },
+    {
+     "index": 5,
+     "name": "cate_color_spend_5",
+     "resource_id": "0x7f06009d",
+     "argb": "#FF448AFF",
+     "rgb": "#448AFF"
+    },
+    {
+     "index": 6,
+     "name": "cate_color_spend_6",
+     "resource_id": "0x7f06009e",
+     "argb": "#FF03A9F4",
+     "rgb": "#03A9F4"
+    },
+    {
+     "index": 7,
+     "name": "cate_color_spend_7",
+     "resource_id": "0x7f06009f",
+     "argb": "#FF00BFA5",
+     "rgb": "#00BFA5"
+    },
+    {
+     "index": 8,
+     "name": "cate_color_spend_8",
+     "resource_id": "0x7f0600a0",
+     "argb": "#FF80CBC4",
+     "rgb": "#80CBC4"
+    },
+    {
+     "index": 9,
+     "name": "cate_color_spend_9",
+     "resource_id": "0x7f0600a1",
+     "argb": "#FF8C9EFF",
+     "rgb": "#8C9EFF"
+    },
+    {
+     "index": 10,
+     "name": "cate_color_spend_10",
+     "resource_id": "0x7f060089",
+     "argb": "#FFB388FF",
+     "rgb": "#B388FF"
+    },
+    {
+     "index": 11,
+     "name": "cate_color_spend_11",
+     "resource_id": "0x7f06008a",
+     "argb": "#FFFC65D5",
+     "rgb": "#FC65D5"
+    },
+    {
+     "index": 12,
+     "name": "cate_color_spend_12",
+     "resource_id": "0x7f06008b",
+     "argb": "#FFF596AA",
+     "rgb": "#F596AA"
+    },
+    {
+     "index": 13,
+     "name": "cate_color_spend_13",
+     "resource_id": "0x7f06008c",
+     "argb": "#FF12AA9C",
+     "rgb": "#12AA9C"
+    },
+    {
+     "index": 14,
+     "name": "cate_color_spend_14",
+     "resource_id": "0x7f06008d",
+     "argb": "#FF10AEC2",
+     "rgb": "#10AEC2"
+    },
+    {
+     "index": 15,
+     "name": "cate_color_spend_15",
+     "resource_id": "0x7f06008e",
+     "argb": "#FF475164",
+     "rgb": "#475164"
+    },
+    {
+     "index": 16,
+     "name": "cate_color_spend_16",
+     "resource_id": "0x7f06008f",
+     "argb": "#FF607D8B",
+     "rgb": "#607D8B"
+    },
+    {
+     "index": 17,
+     "name": "cate_color_spend_17",
+     "resource_id": "0x7f060090",
+     "argb": "#FF5BAE23",
+     "rgb": "#5BAE23"
+    },
+    {
+     "index": 18,
+     "name": "cate_color_spend_18",
+     "resource_id": "0x7f060091",
+     "argb": "#FFB5AA90",
+     "rgb": "#B5AA90"
+    },
+    {
+     "index": 19,
+     "name": "cate_color_spend_19",
+     "resource_id": "0x7f060092",
+     "argb": "#FF29B7CB",
+     "rgb": "#29B7CB"
+    },
+    {
+     "index": 20,
+     "name": "cate_color_spend_20",
+     "resource_id": "0x7f060094",
+     "argb": "#FF2486B9",
+     "rgb": "#2486B9"
+    },
+    {
+     "index": 21,
+     "name": "cate_color_spend_21",
+     "resource_id": "0x7f060095",
+     "argb": "#FFEF82A0",
+     "rgb": "#EF82A0"
+    },
+    {
+     "index": 22,
+     "name": "cate_color_spend_22",
+     "resource_id": "0x7f060096",
+     "argb": "#FF806D9E",
+     "rgb": "#806D9E"
+    },
+    {
+     "index": 23,
+     "name": "cate_color_spend_23",
+     "resource_id": "0x7f060097",
+     "argb": "#FF61649F",
+     "rgb": "#61649F"
+    },
+    {
+     "index": 24,
+     "name": "cate_color_spend_24",
+     "resource_id": "0x7f060098",
+     "argb": "#FF1661AB",
+     "rgb": "#1661AB"
+    },
+    {
+     "index": 25,
+     "name": "cate_color_spend_25",
+     "resource_id": "0x7f060099",
+     "argb": "#FF1781B5",
+     "rgb": "#1781B5"
+    },
+    {
+     "index": 26,
+     "name": "cate_color_spend_26",
+     "resource_id": "0x7f06009a",
+     "argb": "#FF5698C3",
+     "rgb": "#5698C3"
+    }
+   ],
+   "income": [
+    {
+     "index": 1,
+     "name": "cate_color_income_1",
+     "resource_id": "0x7f06007b",
+     "argb": "#FF6ECCAF",
+     "rgb": "#6ECCAF"
+    },
+    {
+     "index": 2,
+     "name": "cate_color_income_2",
+     "resource_id": "0x7f060080",
+     "argb": "#FF00B0FF",
+     "rgb": "#00B0FF"
+    },
+    {
+     "index": 3,
+     "name": "cate_color_income_3",
+     "resource_id": "0x7f060081",
+     "argb": "#FFADE792",
+     "rgb": "#ADE792"
+    },
+    {
+     "index": 4,
+     "name": "cate_color_income_4",
+     "resource_id": "0x7f060082",
+     "argb": "#FFFF7043",
+     "rgb": "#FF7043"
+    },
+    {
+     "index": 5,
+     "name": "cate_color_income_5",
+     "resource_id": "0x7f060083",
+     "argb": "#FFFFAB00",
+     "rgb": "#FFAB00"
+    },
+    {
+     "index": 6,
+     "name": "cate_color_income_6",
+     "resource_id": "0x7f060084",
+     "argb": "#FF0F96E8",
+     "rgb": "#0F96E8"
+    },
+    {
+     "index": 7,
+     "name": "cate_color_income_7",
+     "resource_id": "0x7f060085",
+     "argb": "#FF16CD62",
+     "rgb": "#16CD62"
+    },
+    {
+     "index": 8,
+     "name": "cate_color_income_8",
+     "resource_id": "0x7f060086",
+     "argb": "#FFBE8C63",
+     "rgb": "#BE8C63"
+    },
+    {
+     "index": 9,
+     "name": "cate_color_income_9",
+     "resource_id": "0x7f060087",
+     "argb": "#FFFFAE6D",
+     "rgb": "#FFAE6D"
+    },
+    {
+     "index": 10,
+     "name": "cate_color_income_10",
+     "resource_id": "0x7f06007c",
+     "argb": "#FF7E57C2",
+     "rgb": "#7E57C2"
+    },
+    {
+     "index": 11,
+     "name": "cate_color_income_11",
+     "resource_id": "0x7f06007d",
+     "argb": "#FFFF80AB",
+     "rgb": "#FF80AB"
+    },
+    {
+     "index": 12,
+     "name": "cate_color_income_12",
+     "resource_id": "0x7f06007e",
+     "argb": "#FF8C9EFF",
+     "rgb": "#8C9EFF"
+    },
+    {
+     "index": 13,
+     "name": "cate_color_income_13",
+     "resource_id": "0x7f06007f",
+     "argb": "#FF607D8B",
+     "rgb": "#607D8B"
+    }
+   ],
+   "palette_usage": "ib/b.java:34-35 builds spend palette from cate_color_spend_1..11 and income palette from cate_color_income_1..13; getCategoryColor(index, billType) (ib/b.java:42-45) used by sg/a.java:299,328. Resources define spend 1..26, but spend 12..26 have no decompiled code references outside R.java (unknown/legacy)."
+  },
+  "exported_ui_drawables": {
+   "manifest": "categories/manifest.json",
+   "files": [
+    "categories/ic_add_sub_category.png",
+    "categories/ic_category_more_normal.png",
+    "categories/ic_category_more_selected.png",
+    "categories/ic_v2_nav_cate.png",
+    "categories/placeholder_circle_image.png",
+    "categories/ic_add_sub_category.svg",
+    "categories/ic_category_more_normal.svg",
+    "categories/ic_category_more_selected.svg",
+    "categories/ic_v2_nav_cate.svg",
+    "categories/placeholder_circle_image.svg"
+   ]
+  }
+ },
+ "icon_mechanism": {
+  "category_icon_field": "Category.icon (String URL or custom path); no local drawable mapping for category icons",
+  "url_templates": [
+   {
+    "template": "http://res3.qianjiapp.com/{icon_identifier}.png",
+    "evidence": "BudgetSet.java:31; ji/d.java:134; demo identifiers: cateic_yinshi, cateic_yinliao, cate_yanjiu, ic_cate2_youxi, ic_cate2_dache, cateic_gouwu2, ic_cate2_wancan"
+   },
+   {
+    "template": "http://res.qianjiapp.com/{path}",
+    "evidence": "lb/d.java:17 DEFAULT_RES_HOST; lb/d.java:72 getResUrl; runtime override MMKV key \"config_res_host\" (lb/d.java:62); Bill.java:298-328 uses app/cate_default_*.png"
+   }
+  ],
+  "rendering": {
+   "view": "com.mutangtech.qianji.ui.view.CategoryIconView (CategoryIconView.java:71-130)",
+   "empty_icon_fallback": "shows Category.getIconText() = first Unicode character of name as text (Category.java:165-173; CategoryIconView.java:98-111)",
+   "remote_loading": "Glide: com.bumptech.glide.c.u(context).load(str).fitCenter().diskCacheStrategy(ALL).dontAnimate() into OverlayImageView (CategoryIconView.java:114-119)",
+   "custom_icon": "Category.isCustomIcon(str) => str.contains(\"cateupload/\") (Category.java:100-102); custom icon removes overlay tint and sets foreground fg_selector_category_icon_custom (CategoryIconView.java:87-95); upload path cateupload/ vs cateupload_tint/ selected by follow-theme flag (ui/category/submit/w.java:450; strings category_icon_follow_theme/category_icon_custom_upload)",
+   "theme_tint": "non-custom icons receive OverlayImageView overlay color (theme color category_icon_color_normal/selected or secondary); category_icon_color_mode dialog supports keep color vs follow theme (ui/category/submit/h.java)"
+  },
+  "icon_picker": {
+   "api": "category/iconlist",
+   "model": "com.mutangtech.qianji.ui.category.submit.i (fields group, icon, name, f10965a sublist)",
+   "cache_file": "cate_icons (Gson JSON array) under internal store path; TTL 86400000 ms; cache key last_update_cateicon",
+   "ui": "listitem_cate_icon (res/O9.xml) -> CategoryIconView id=icon; listitem_cate_icon_group (res/Bl.xml) -> TextView id=set_icon_group; frag_category_submit (res/A1.xml) -> submit_cate_icon, submit_cate_name, recyclerview_group, recyclerview_sublist"
+  }
+ },
+ "known_gaps": [
+  "APK 内无内置分类树（0 条）；已通过复刻请求签名调用 category/listv2 取得匿名默认一级分类 28 条（见 live_api）。",
+  "匿名默认数据无二级分类（level=2 通常为用户自建，嵌套在 sublist 中）；已登录账号的用户二级分类未获取（无账号凭据）。",
+  "分类图标为远程 URL；已导出默认 28 条分类引用的 27 个图标到 category-icons/，iconlist 的 585 个候选图标未全部下载（目录见 live_api.icon_catalog 与 live/category-iconlist.json）。"
+ ],
+ "live_api": {
+  "description": "Data obtained by calling the app's own backend endpoint after replicating the request signing (libfabricsuffer.so native_requestId/native_encreqid + ta/a.java + ab/i.java). Not embedded in the APK binary.",
+  "fetched_at": "2026-12-17T22:02:28+08:00",
+  "endpoint": {
+   "url": "https://api.qianjiapp.com/category/listv2",
+   "method": "POST (application/x-www-form-urlencoded)",
+   "params": {
+    "uid": "",
+    "bookid": "-1",
+    "t": "-1"
+   },
+   "response": {
+    "ec": 200,
+    "list_key": "list"
+   },
+   "raw_response_file": "live/category-listv2.json"
+  },
+  "counts": {
+   "level1": 28,
+   "level2": 0,
+   "expense": 22,
+   "income": 6,
+   "unique_icon_urls": 27,
+   "icons_downloaded": 27
+  },
+  "level1": [
+   {
+    "id": 10001,
+    "name": "三餐",
+    "icon": "http://res3.qianjiapp.com/cateic_yinshi.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_yinshi.png",
+    "icon_sha256": "36b2b171f88882ff11cf59065ce96324f724819a9ef2738115983a048aff4578",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10002,
+    "name": "零食",
+    "icon": "http://res3.qianjiapp.com/cateic_lingshi.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_lingshi.png",
+    "icon_sha256": "5130ff202825384330a358d63ab173f39f13dd0801508b8c022005e50321960c",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10003,
+    "name": "衣服",
+    "icon": "http://res3.qianjiapp.com/cateic_yifu.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_yifu.png",
+    "icon_sha256": "b9c5db286f451a05584c5409be3ec15b79268b1474281cd11b816c6b365e6b12",
+    "icon_dimensions": [
+     64,
+     55
+    ]
+   },
+   {
+    "id": 10004,
+    "name": "交通",
+    "icon": "http://res3.qianjiapp.com/cateic_jiaotong.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_jiaotong.png",
+    "icon_sha256": "d2d3d7e64323c82c8d416b9008de93444597592a8e231de6c4d9fe7045ba13f5",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10005,
+    "name": "旅行",
+    "icon": "http://res3.qianjiapp.com/cateic_lvxing.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_lvxing.png",
+    "icon_sha256": "c3689acda7b951d455e4d9a165f3cce8abf0ce446392d182496d4a3609f27845",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10006,
+    "name": "孩子",
+    "icon": "http://res3.qianjiapp.com/cateic_haizi.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_haizi.png",
+    "icon_sha256": "464ba9e5bfc606b29a3cc80c7373696b832435323f28d05fd131ae8b3870e20f",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10007,
+    "name": "宠物",
+    "icon": "http://res3.qianjiapp.com/cateic_pet.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_pet.png",
+    "icon_sha256": "67662ef9192354200c3e104de9dfb7407041df83615101dd08cd6c5a1b2ba422",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10008,
+    "name": "话费网费",
+    "icon": "http://res3.qianjiapp.com/cateic_dianhua.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_dianhua.png",
+    "icon_sha256": "3b98d847cf27f32fadaf0f7179f03cf6a321f90dbc295033b7b1e16326815f41",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10009,
+    "name": "烟酒",
+    "icon": "http://res3.qianjiapp.com/cateic_yanjiu.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_yanjiu.png",
+    "icon_sha256": "ec3d9e9b3c47e227265e255b0697b8da22a539496c1f165ae80d0710d7594dbe",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10010,
+    "name": "学习",
+    "icon": "http://res3.qianjiapp.com/cateic_xuexi.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_xuexi.png",
+    "icon_sha256": "9589953040855673a31bda78af54350552c8076626c8349f2d360f20d14ec682",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10012,
+    "name": "日用品",
+    "icon": "http://res3.qianjiapp.com/cateic_riyongpin.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_riyongpin.png",
+    "icon_sha256": "db4b2d6d8fde1f4c72ddd7137ccc16a36fc3659a650d258e66318e71624f8968",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10013,
+    "name": "住房",
+    "icon": "http://res3.qianjiapp.com/cateic_zhufang.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_zhufang.png",
+    "icon_sha256": "ee26c0511902a000d62205c6748c67bc3c7d48801ed0e06d5505ca87d662ee96",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10014,
+    "name": "美妆",
+    "icon": "http://res3.qianjiapp.com/cateic_meizhuang.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_meizhuang.png",
+    "icon_sha256": "665821fedd48bc0d889dd4334f099eb928b78d2519ddfbc4d2db083b740572b6",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10015,
+    "name": "医疗",
+    "icon": "http://res3.qianjiapp.com/cateic_yiliao.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_yiliao.png",
+    "icon_sha256": "40d89402ec16f3e83bd0be0e6ccedcde1db10b26d253fd3170dbf8f5802d620d",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10016,
+    "name": "发红包",
+    "icon": "http://res3.qianjiapp.com/cateic_fahongbao.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_fahongbao.png",
+    "icon_sha256": "d6394958cc1cc9f3fabd3f2b813e89ed5109a53c371d4feec61da36033d47f80",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10017,
+    "name": "汽车/加油",
+    "icon": "http://res3.qianjiapp.com/cateic_jiayou.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_jiayou.png",
+    "icon_sha256": "0d052ac3a085ea5957c58bf26309929a6b191f9e1de2674ea940fc360f4dd8d5",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10018,
+    "name": "娱乐",
+    "icon": "http://res3.qianjiapp.com/cateic_yule.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_yule.png",
+    "icon_sha256": "e3b5fa49b3e7020c6a086a3b04d942b9ef52cf52327052972eb11560f597139d",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10019,
+    "name": "请客送礼",
+    "icon": "http://res3.qianjiapp.com/cateic_qingke.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_qingke.png",
+    "icon_sha256": "3e85b6ed2fd040c1c01340c1509ecbafdfb16ea59a79011084444144d829341b",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10020,
+    "name": "电器数码",
+    "icon": "http://res3.qianjiapp.com/cateic_shuma.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_shuma.png",
+    "icon_sha256": "88562ab0a092770d080ad0e2f270d02cdb77ae5b1f39ee336013ac4efe03f937",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10021,
+    "name": "运动",
+    "icon": "http://res3.qianjiapp.com/cateic_yundong.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_yundong.png",
+    "icon_sha256": "ced45f66bcc0d4341516efd570612daa8084fa3a43ffcac71d2bfdaf4e46584d",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10022,
+    "name": "其它",
+    "icon": "http://res3.qianjiapp.com/cateic_other.png",
+    "type": 0,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 0,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_other.png",
+    "icon_sha256": "7e3fb468fcec192dfd2bb1bc88caffedc0b918bb10ba30b111f79b39cd472db3",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 20001,
+    "name": "工资",
+    "icon": "http://res3.qianjiapp.com/cateic_gongzi.png",
+    "type": 1,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_gongzi.png",
+    "icon_sha256": "a1a7d9b38b5f086eb580358dba5ba92199430021587ccf2e823f8c7f8f71943f",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 20002,
+    "name": "生活费",
+    "icon": "http://res3.qianjiapp.com/cateic_shenghuofei.png",
+    "type": 1,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_shenghuofei.png",
+    "icon_sha256": "bea2de0c7bd83d2d912f1ff87c0943b8a98a94aab2b2519ade5812864f638b6f",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 20003,
+    "name": "收红包",
+    "icon": "http://res3.qianjiapp.com/cateic_hongbao.png",
+    "type": 1,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_hongbao.png",
+    "icon_sha256": "f60288dd6e3931d749066d910fa85875b8ed2c4316c46f6253907d6629315417",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 20004,
+    "name": "外快",
+    "icon": "http://res3.qianjiapp.com/cateic_waikuai.png",
+    "type": 1,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_waikuai.png",
+    "icon_sha256": "2a1b5e26883c36d97e3be6802b5287337ec8bc4946a9726c128d381b94d2a8b5",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 20005,
+    "name": "股票基金",
+    "icon": "http://res3.qianjiapp.com/cateic_gupiao.png",
+    "type": 1,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_gupiao.png",
+    "icon_sha256": "80f66b4a3c9400da3edd5d0ec6592ac76c77f43a3f862ff4723441e88da6b631",
+    "icon_dimensions": [
+     64,
+     62
+    ]
+   },
+   {
+    "id": 20006,
+    "name": "其它",
+    "icon": "http://res3.qianjiapp.com/cateic_other.png",
+    "type": 1,
+    "sort": 0,
+    "userid": "u10001",
+    "editable": 0,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/cateic_other.png",
+    "icon_sha256": "7e3fb468fcec192dfd2bb1bc88caffedc0b918bb10ba30b111f79b39cd472db3",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   },
+   {
+    "id": 10023,
+    "name": "水电煤",
+    "icon": "http://res3.qianjiapp.com/ic_cate2_shuidianmei.png",
+    "type": 0,
+    "sort": 50,
+    "userid": "u10001",
+    "editable": 1,
+    "bookid": -1,
+    "parentid": -1,
+    "level": 1,
+    "icon_file": "category-icons/ic_cate2_shuidianmei.png",
+    "icon_sha256": "fd43d8e6789153aac4ccf28d61f5b1553560f5957f38dbd012ba4cabb8e9b3a4",
+    "icon_dimensions": [
+     64,
+     64
+    ]
+   }
+  ],
+  "level2": [],
+  "level2_note": "Anonymous default dataset (uid=\"\") contains only level=1 categories; no category has a non-empty sublist. Level-2 categories are user-created records with level=2 and parentid=<parent id>, returned nested under sublist for a logged-in account (schema in this file).",
+  "icon_catalog": {
+   "endpoint": "https://api.qianjiapp.com/category/iconlist",
+   "method": "POST (application/x-www-form-urlencoded)",
+   "params": {
+    "uid": ""
+   },
+   "raw_response_file": "live/category-iconlist.json",
+   "groups": [
+    {
+     "group": "收入",
+     "groupname": "收入",
+     "icon_count": 16
+    },
+    {
+     "group": "理财",
+     "groupname": "理财",
+     "icon_count": 12
+    },
+    {
+     "group": "餐饮",
+     "groupname": "餐饮",
+     "icon_count": 52
+    },
+    {
+     "group": "日常",
+     "groupname": "日常",
+     "icon_count": 21
+    },
+    {
+     "group": "购物",
+     "groupname": "购物",
+     "icon_count": 9
+    },
+    {
+     "group": "服饰",
+     "groupname": "服饰",
+     "icon_count": 26
+    },
+    {
+     "group": "护肤",
+     "groupname": "护肤",
+     "icon_count": 43
+    },
+    {
+     "group": "数码",
+     "groupname": "数码",
+     "icon_count": 16
+    },
+    {
+     "group": "AI",
+     "groupname": "AI",
+     "icon_count": 44
+    },
+    {
+     "group": "品牌",
+     "groupname": "品牌",
+     "icon_count": 111
+    },
+    {
+     "group": "电商",
+     "groupname": "电商",
+     "icon_count": 18
+    },
+    {
+     "group": "娱乐",
+     "groupname": "娱乐",
+     "icon_count": 20
+    },
+    {
+     "group": "运动",
+     "groupname": "运动",
+     "icon_count": 33
+    },
+    {
+     "group": "兴趣",
+     "groupname": "兴趣",
+     "icon_count": 19
+    },
+    {
+     "group": "家庭",
+     "groupname": "家庭",
+     "icon_count": 6
+    },
+    {
+     "group": "育儿",
+     "groupname": "育儿",
+     "icon_count": 15
+    },
+    {
+     "group": "宠物",
+     "groupname": "宠物",
+     "icon_count": 12
+    },
+    {
+     "group": "汽车",
+     "groupname": "汽车",
+     "icon_count": 12
+    },
+    {
+     "group": "人情",
+     "groupname": "人情",
+     "icon_count": 4
+    },
+    {
+     "group": "交通",
+     "groupname": "交通",
+     "icon_count": 12
+    },
+    {
+     "group": "住房",
+     "groupname": "住房",
+     "icon_count": 4
+    },
+    {
+     "group": "医疗",
+     "groupname": "医疗",
+     "icon_count": 13
+    },
+    {
+     "group": "校园",
+     "groupname": "校园",
+     "icon_count": 7
+    },
+    {
+     "group": "出差",
+     "groupname": "出差",
+     "icon_count": 4
+    },
+    {
+     "group": "公司",
+     "groupname": "公司",
+     "icon_count": 16
+    },
+    {
+     "group": "装修",
+     "groupname": "装修",
+     "icon_count": 15
+    },
+    {
+     "group": "物业",
+     "groupname": "物业",
+     "icon_count": 7
+    },
+    {
+     "group": "其它",
+     "groupname": "其它",
+     "icon_count": 18
+    }
+   ],
+   "icon_count": 585,
+   "unique_icon_urls": 566,
+   "icons": [
+    {
+     "group": "收入",
+     "name": "工资",
+     "icon": "http://res3.qianjiapp.com/cateic_gongzi.png"
+    },
+    {
+     "group": "收入",
+     "name": "奖金",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_jiangjin.png"
+    },
+    {
+     "group": "收入",
+     "name": "提成",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_ticheng.png"
+    },
+    {
+     "group": "收入",
+     "name": "公积金",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_gongjijin.png"
+    },
+    {
+     "group": "收入",
+     "name": "医保",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_yibao.png"
+    },
+    {
+     "group": "收入",
+     "name": "生活费",
+     "icon": "http://res3.qianjiapp.com/cateic_shenghuofei.png"
+    },
+    {
+     "group": "收入",
+     "name": "零花钱",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_linghuaqian.png"
+    },
+    {
+     "group": "收入",
+     "name": "压岁钱",
+     "icon": "http://res3.qianjiapp.com/cateic_yasuiqian.png"
+    },
+    {
+     "group": "收入",
+     "name": "收红包",
+     "icon": "http://res3.qianjiapp.com/cateic_fahongbao.png"
+    },
+    {
+     "group": "收入",
+     "name": "外快",
+     "icon": "http://res3.qianjiapp.com/cateic_waikuai.png"
+    },
+    {
+     "group": "收入",
+     "name": "租金",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_zujin.png"
+    },
+    {
+     "group": "收入",
+     "name": "退税",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_tuishui.png"
+    },
+    {
+     "group": "收入",
+     "name": "分红",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_jiangjin.png"
+    },
+    {
+     "group": "收入",
+     "name": "奖学金",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_jiangxuejin.png"
+    },
+    {
+     "group": "收入",
+     "name": "二手置换",
+     "icon": "http://res3.qianjiapp.com/cateic_zhihuan.png"
+    },
+    {
+     "group": "收入",
+     "name": "其它收益",
+     "icon": "http://res3.qianjiapp.com/cateic_other.png"
+    },
+    {
+     "group": "理财",
+     "name": "股票",
+     "icon": "http://res3.qianjiapp.com/cateic_gupiao.png"
+    },
+    {
+     "group": "理财",
+     "name": "基金",
+     "icon": "http://res3.qianjiapp.com/cateic_jijin.png"
+    },
+    {
+     "group": "理财",
+     "name": "理财产品",
+     "icon": "http://res3.qianjiapp.com/cateic_licai.png"
+    },
+    {
+     "group": "理财",
+     "name": "黄金",
+     "icon": "http://res3.qianjiapp.com/cateic_huangjin.png"
+    },
+    {
+     "group": "理财",
+     "name": "债券",
+     "icon": "http://res3.qianjiapp.com/cateic_zhaiquan.png"
+    },
+    {
+     "group": "理财",
+     "name": "外汇",
+     "icon": "http://res3.qianjiapp.com/cateic_waihui.png"
+    },
+    {
+     "group": "理财",
+     "name": "换汇",
+     "icon": "http://res3.qianjiapp.com/cate_exchange.png"
+    },
+    {
+     "group": "理财",
+     "name": "手续费",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_shouxufei.png"
+    },
+    {
+     "group": "理财",
+     "name": "服务费",
+     "icon": "http://res3.qianjiapp.com/cate_fuwufei.png"
+    },
+    {
+     "group": "理财",
+     "name": "人工费",
+     "icon": "http://res3.qianjiapp.com/cate_rengongfei.png"
+    },
+    {
+     "group": "理财",
+     "name": "利息",
+     "icon": "http://res3.qianjiapp.com/cateic_lixi.png"
+    },
+    {
+     "group": "理财",
+     "name": "信用卡年费",
+     "icon": "http://res3.qianjiapp.com/cate_nianfei.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "三餐",
+     "icon": "http://res3.qianjiapp.com/cateic_yinshi.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "早餐",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_zaocan.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "午餐",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_wucan.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "晚餐",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_wancan.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "夜宵",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_yexiao.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "外卖",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_waimai.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "零食",
+     "icon": "http://res3.qianjiapp.com/cateic_lingshi.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "水果",
+     "icon": "http://res3.qianjiapp.com/cate_shuiguo.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "奶茶",
+     "icon": "http://res3.qianjiapp.com/cateic_naicha.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "雪糕",
+     "icon": "http://res3.qianjiapp.com/cate_xgao.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "饮料",
+     "icon": "http://res3.qianjiapp.com/cateic_yinliao.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "矿泉水",
+     "icon": "http://res3.qianjiapp.com/cateic_kuangquanshui.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "纯净水",
+     "icon": "http://res3.qianjiapp.com/cate_water.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "咖啡",
+     "icon": "http://res3.qianjiapp.com/cateic_coffee.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "茶",
+     "icon": "http://res3.qianjiapp.com/cateic_cha.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "甜品",
+     "icon": "http://res3.qianjiapp.com/cateic_tianpin.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "糖果",
+     "icon": "http://res3.qianjiapp.com/cate_candy.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "巧克力",
+     "icon": "http://res3.qianjiapp.com/cate_chocolate.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "烟",
+     "icon": "http://res3.qianjiapp.com/cate_yan.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "酒",
+     "icon": "http://res3.qianjiapp.com/cate_jiu.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "烟酒",
+     "icon": "http://res3.qianjiapp.com/cate_yanjiu.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "超市",
+     "icon": "http://res3.qianjiapp.com/cate_supermarket.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "菜市场",
+     "icon": "http://res3.qianjiapp.com/cate_caishichang.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "蔬菜",
+     "icon": "http://res3.qianjiapp.com/cate_shucai.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "米",
+     "icon": "http://res3.qianjiapp.com/cate_rice.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "面粉",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_mianfen.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "油",
+     "icon": "http://res3.qianjiapp.com/cate_you.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "调料",
+     "icon": "http://res3.qianjiapp.com/cate_tiaoliao.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "葱",
+     "icon": "http://res3.qianjiapp.com/cate_cong.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "姜",
+     "icon": "http://res3.qianjiapp.com/cate_jiang.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "蒜",
+     "icon": "http://res3.qianjiapp.com/cate_suan.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "面食",
+     "icon": "http://res3.qianjiapp.com/cate_mian.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "馒头",
+     "icon": "http://res3.qianjiapp.com/cateic_mantou.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "饺子",
+     "icon": "http://res3.qianjiapp.com/cate_jiaozi.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "汤圆",
+     "icon": "http://res3.qianjiapp.com/cate_tangyuan.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "鸡蛋",
+     "icon": "http://res3.qianjiapp.com/cate_egg.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "肉类",
+     "icon": "http://res3.qianjiapp.com/cateic_meat.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "牛奶",
+     "icon": "http://res3.qianjiapp.com/cateic_niunai.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "面包",
+     "icon": "http://res3.qianjiapp.com/cateic_mianbao.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "蛋糕",
+     "icon": "http://res3.qianjiapp.com/cate_cake.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "海鲜",
+     "icon": "http://res3.qianjiapp.com/cate_seafood.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "豆制品",
+     "icon": "http://res3.qianjiapp.com/cate_douzhipin.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "烧烤",
+     "icon": "http://res3.qianjiapp.com/cateic_shaokao.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "火锅",
+     "icon": "http://res3.qianjiapp.com/cateic_huoguo.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "星巴克",
+     "icon": "http://res3.qianjiapp.com/cate_xbk.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "瑞幸",
+     "icon": "http://res3.qianjiapp.com/cate_ruixing.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "蜜雪冰城",
+     "icon": "http://res3.qianjiapp.com/cate_mxbc.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "库迪",
+     "icon": "http://res3.qianjiapp.com/cate_kudi.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "一点点",
+     "icon": "http://res3.qianjiapp.com/cate_yidiandian.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "茶百道",
+     "icon": "http://res3.qianjiapp.com/cate_chabd.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "麦当劳",
+     "icon": "http://res3.qianjiapp.com/cate_maidl.png"
+    },
+    {
+     "group": "餐饮",
+     "name": "肯德基",
+     "icon": "http://res3.qianjiapp.com/cate_kendeji.png"
+    },
+    {
+     "group": "日常",
+     "name": "日常",
+     "icon": "http://res3.qianjiapp.com/cateic_richang2.png"
+    },
+    {
+     "group": "日常",
+     "name": "柴米油盐",
+     "icon": "http://res3.qianjiapp.com/cateic_chaimiyouyan.png"
+    },
+    {
+     "group": "日常",
+     "name": "话费",
+     "icon": "http://res3.qianjiapp.com/cateic_dianhua.png"
+    },
+    {
+     "group": "日常",
+     "name": "网费",
+     "icon": "http://res3.qianjiapp.com/cateic_wangluo.png"
+    },
+    {
+     "group": "日常",
+     "name": "水电煤",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_shuidianmei.png"
+    },
+    {
+     "group": "日常",
+     "name": "清洁",
+     "icon": "http://res3.qianjiapp.com/ic_cate3_qingjie.png"
+    },
+    {
+     "group": "日常",
+     "name": "理发",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_lifa.png"
+    },
+    {
+     "group": "日常",
+     "name": "洗澡",
+     "icon": "http://res3.qianjiapp.com/cateic_xizao.png"
+    },
+    {
+     "group": "日常",
+     "name": "快递",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_kuaidi.png"
+    },
+    {
+     "group": "日常",
+     "name": "寄存费",
+     "icon": "http://res3.qianjiapp.com/cateic_jicun.png"
+    },
+    {
+     "group": "日常",
+     "name": "鲜花",
+     "icon": "http://res3.qianjiapp.com/cate_hua.png"
+    },
+    {
+     "group": "日常",
+     "name": "纸巾",
+     "icon": "http://res3.qianjiapp.com/cateic_zhijin.png"
+    },
+    {
+     "group": "日常",
+     "name": "卫生巾",
+     "icon": "http://res3.qianjiapp.com/cate_wsj.png"
+    },
+    {
+     "group": "日常",
+     "name": "卫生棉条",
+     "icon": "http://res3.qianjiapp.com/cate_tampon.png"
+    },
+    {
+     "group": "日常",
+     "name": "安全套",
+     "icon": "http://res3.qianjiapp.com/cate_condom.png"
+    },
+    {
+     "group": "日常",
+     "name": "洗衣液",
+     "icon": "http://res3.qianjiapp.com/cateic_xiyiye.png"
+    },
+    {
+     "group": "日常",
+     "name": "垃圾袋",
+     "icon": "http://res3.qianjiapp.com/cate_ljd.png"
+    },
+    {
+     "group": "日常",
+     "name": "餐具",
+     "icon": "http://res3.qianjiapp.com/cateic_canju.png"
+    },
+    {
+     "group": "日常",
+     "name": "洗洁精",
+     "icon": "http://res3.qianjiapp.com/cate_xjj.png"
+    },
+    {
+     "group": "日常",
+     "name": "工具",
+     "icon": "http://res3.qianjiapp.com/cate_tool.png"
+    },
+    {
+     "group": "日常",
+     "name": "牙膏",
+     "icon": "http://res3.qianjiapp.com/cate_yagao.png"
+    },
+    {
+     "group": "购物",
+     "name": "购物",
+     "icon": "http://res3.qianjiapp.com/cateic_gouwu2.png"
+    },
+    {
+     "group": "购物",
+     "name": "衣服",
+     "icon": "http://res3.qianjiapp.com/cateic_yifu.png"
+    },
+    {
+     "group": "购物",
+     "name": "电子产品",
+     "icon": "http://res3.qianjiapp.com/cateic_shuma.png"
+    },
+    {
+     "group": "购物",
+     "name": "电器",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_dianqi.png"
+    },
+    {
+     "group": "购物",
+     "name": "家具",
+     "icon": "http://res3.qianjiapp.com/cateic3_jiaju.png"
+    },
+    {
+     "group": "购物",
+     "name": "日用品",
+     "icon": "http://res3.qianjiapp.com/cateic_riyongpin.png"
+    },
+    {
+     "group": "购物",
+     "name": "盲盒",
+     "icon": "http://res3.qianjiapp.com/cateic_manghe.png"
+    },
+    {
+     "group": "购物",
+     "name": "手办",
+     "icon": "http://res3.qianjiapp.com/cateic_shouban.png"
+    },
+    {
+     "group": "购物",
+     "name": "情趣用品",
+     "icon": "http://res3.qianjiapp.com/cate_qqyp.png"
+    },
+    {
+     "group": "服饰",
+     "name": "帽子",
+     "icon": "http://res3.qianjiapp.com/cateic_maozi.png"
+    },
+    {
+     "group": "服饰",
+     "name": "外套",
+     "icon": "http://res3.qianjiapp.com/cateic_waitao.png"
+    },
+    {
+     "group": "服饰",
+     "name": "T恤",
+     "icon": "http://res3.qianjiapp.com/cate_txu.png"
+    },
+    {
+     "group": "服饰",
+     "name": "西服",
+     "icon": "http://res3.qianjiapp.com/cate_xifu.png"
+    },
+    {
+     "group": "服饰",
+     "name": "冲锋衣",
+     "icon": "http://res3.qianjiapp.com/cate_outdoor_jacket.png"
+    },
+    {
+     "group": "服饰",
+     "name": "羽绒服",
+     "icon": "http://res3.qianjiapp.com/cate_yurongfu.png"
+    },
+    {
+     "group": "服饰",
+     "name": "裤子",
+     "icon": "http://res3.qianjiapp.com/cateic_kuzi.png"
+    },
+    {
+     "group": "服饰",
+     "name": "内衣",
+     "icon": "http://res3.qianjiapp.com/cateic_neiyi.png"
+    },
+    {
+     "group": "服饰",
+     "name": "文胸",
+     "icon": "http://res3.qianjiapp.com/cate_wenxiong.png"
+    },
+    {
+     "group": "服饰",
+     "name": "情趣内衣",
+     "icon": "http://res3.qianjiapp.com/cate_qqny.png"
+    },
+    {
+     "group": "服饰",
+     "name": "饰品",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_shipin.png"
+    },
+    {
+     "group": "服饰",
+     "name": "包包",
+     "icon": "http://res3.qianjiapp.com/cateic_baobao.png"
+    },
+    {
+     "group": "服饰",
+     "name": "球鞋",
+     "icon": "http://res3.qianjiapp.com/cateic_qiuxie.png"
+    },
+    {
+     "group": "服饰",
+     "name": "高跟鞋",
+     "icon": "http://res3.qianjiapp.com/cateic_gaogenxie.png"
+    },
+    {
+     "group": "服饰",
+     "name": "凉鞋",
+     "icon": "http://res3.qianjiapp.com/cate_liangxie.png"
+    },
+    {
+     "group": "服饰",
+     "name": "平底鞋",
+     "icon": "http://res3.qianjiapp.com/cate_pingdixie.png"
+    },
+    {
+     "group": "服饰",
+     "name": "靴子",
+     "icon": "http://res3.qianjiapp.com/cate_boots.png"
+    },
+    {
+     "group": "服饰",
+     "name": "高筒靴",
+     "icon": "http://res3.qianjiapp.com/cate_hight_boots.png"
+    },
+    {
+     "group": "服饰",
+     "name": "裙子",
+     "icon": "http://res3.qianjiapp.com/cateic_qunzi.png"
+    },
+    {
+     "group": "服饰",
+     "name": "袜子",
+     "icon": "http://res3.qianjiapp.com/cateic_wazi.png"
+    },
+    {
+     "group": "服饰",
+     "name": "丝袜",
+     "icon": "http://res3.qianjiapp.com/cate_siwa.png"
+    },
+    {
+     "group": "服饰",
+     "name": "汉服",
+     "icon": "http://res3.qianjiapp.com/cate_hanfu.png"
+    },
+    {
+     "group": "服饰",
+     "name": "秋裤",
+     "icon": "http://res3.qianjiapp.com/cate_qiuku.png"
+    },
+    {
+     "group": "服饰",
+     "name": "秋衣",
+     "icon": "http://res3.qianjiapp.com/cate_qiuyi.png"
+    },
+    {
+     "group": "服饰",
+     "name": "泳衣",
+     "icon": "http://res3.qianjiapp.com/cate_swimsuit1.png"
+    },
+    {
+     "group": "服饰",
+     "name": "泳裤",
+     "icon": "http://res3.qianjiapp.com/cate_swimsuit3.png"
+    },
+    {
+     "group": "护肤",
+     "name": "护肤",
+     "icon": "http://res3.qianjiapp.com/cateic_meizhuang.png"
+    },
+    {
+     "group": "护肤",
+     "name": "美容",
+     "icon": "http://res3.qianjiapp.com/cateic_meirong.png"
+    },
+    {
+     "group": "护肤",
+     "name": "头饰",
+     "icon": "http://res3.qianjiapp.com/cateic_toushi.png"
+    },
+    {
+     "group": "护肤",
+     "name": "美发",
+     "icon": "http://res3.qianjiapp.com/cateic_meifa.png"
+    },
+    {
+     "group": "护肤",
+     "name": "卸妆油",
+     "icon": "http://res3.qianjiapp.com/cateic_xiezhuangyou2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "洗面奶",
+     "icon": "http://res3.qianjiapp.com/cateic_ximiannai.png"
+    },
+    {
+     "group": "护肤",
+     "name": "化妆水",
+     "icon": "http://res3.qianjiapp.com/cateic_huazhuangshui.png"
+    },
+    {
+     "group": "护肤",
+     "name": "乳液",
+     "icon": "http://res3.qianjiapp.com/cateic_ruye2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "面霜",
+     "icon": "http://res3.qianjiapp.com/cateic_mianshuang.png"
+    },
+    {
+     "group": "护肤",
+     "name": "眼霜",
+     "icon": "http://res3.qianjiapp.com/cate_yanshuang.png"
+    },
+    {
+     "group": "护肤",
+     "name": "精华",
+     "icon": "http://res3.qianjiapp.com/cateic_jinghua2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "面膜",
+     "icon": "http://res3.qianjiapp.com/cateic_mianmo.png"
+    },
+    {
+     "group": "护肤",
+     "name": "防晒",
+     "icon": "http://res3.qianjiapp.com/cateic_fangshai.png"
+    },
+    {
+     "group": "护肤",
+     "name": "粉底",
+     "icon": "http://res3.qianjiapp.com/cateic_fendi.png"
+    },
+    {
+     "group": "护肤",
+     "name": "散粉",
+     "icon": "http://res3.qianjiapp.com/cateic_lianfen.png"
+    },
+    {
+     "group": "护肤",
+     "name": "眼影",
+     "icon": "http://res3.qianjiapp.com/cateic_yanying2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "眼线笔",
+     "icon": "http://res3.qianjiapp.com/cate_yanxianbi.png"
+    },
+    {
+     "group": "护肤",
+     "name": "眉笔",
+     "icon": "http://res3.qianjiapp.com/cate_meibi.png"
+    },
+    {
+     "group": "护肤",
+     "name": "腮红",
+     "icon": "http://res3.qianjiapp.com/cateic_saihong2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "高光",
+     "icon": "http://res3.qianjiapp.com/cateic_gaoguang.png"
+    },
+    {
+     "group": "护肤",
+     "name": "香水",
+     "icon": "http://res3.qianjiapp.com/cateic_xiangshui2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "口红",
+     "icon": "http://res3.qianjiapp.com/cateic_kouhong.png"
+    },
+    {
+     "group": "护肤",
+     "name": "唇彩",
+     "icon": "http://res3.qianjiapp.com/cateic_chuncai.png"
+    },
+    {
+     "group": "护肤",
+     "name": "唇膏",
+     "icon": "http://res3.qianjiapp.com/cateic_chungao.png"
+    },
+    {
+     "group": "护肤",
+     "name": "睫毛膏",
+     "icon": "http://res3.qianjiapp.com/cateic_jiemaogao.png"
+    },
+    {
+     "group": "护肤",
+     "name": "化妆刷",
+     "icon": "http://res3.qianjiapp.com/cateic_huazhuangshua.png"
+    },
+    {
+     "group": "护肤",
+     "name": "身体乳",
+     "icon": "http://res3.qianjiapp.com/cateic_shentiru.png"
+    },
+    {
+     "group": "护肤",
+     "name": "护发素",
+     "icon": "http://res3.qianjiapp.com/cateic_hufasu.png"
+    },
+    {
+     "group": "护肤",
+     "name": "洗发露",
+     "icon": "http://res3.qianjiapp.com/cateic_xifalu.png"
+    },
+    {
+     "group": "护肤",
+     "name": "护手霜",
+     "icon": "http://res3.qianjiapp.com/cateic_hushoushuang2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "指甲油",
+     "icon": "http://res3.qianjiapp.com/cateic_zhijiayou.png"
+    },
+    {
+     "group": "护肤",
+     "name": "美甲",
+     "icon": "http://res3.qianjiapp.com/cateic_meijia2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "美发",
+     "icon": "http://res3.qianjiapp.com/cate_meifa.png"
+    },
+    {
+     "group": "护肤",
+     "name": "美睫",
+     "icon": "http://res3.qianjiapp.com/cateic_meijie.png"
+    },
+    {
+     "group": "护肤",
+     "name": "SPA",
+     "icon": "http://res3.qianjiapp.com/cateic_spa.png"
+    },
+    {
+     "group": "护肤",
+     "name": "美容仪",
+     "icon": "http://res3.qianjiapp.com/cateic_meirongyi2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "医美",
+     "icon": "http://res3.qianjiapp.com/cateic_yimei.png"
+    },
+    {
+     "group": "护肤",
+     "name": "水光针",
+     "icon": "http://res3.qianjiapp.com/cateic_shuiguangzhen.png"
+    },
+    {
+     "group": "护肤",
+     "name": "卸妆棉",
+     "icon": "http://res3.qianjiapp.com/cateic_huazhuangmian2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "洗脸巾",
+     "icon": "http://res3.qianjiapp.com/cateic_xilianjin.png"
+    },
+    {
+     "group": "护肤",
+     "name": "镜子",
+     "icon": "http://res3.qianjiapp.com/cateic_jingzi2.png"
+    },
+    {
+     "group": "护肤",
+     "name": "梳妆台",
+     "icon": "http://res3.qianjiapp.com/cateic_shuzhuangtai.png"
+    },
+    {
+     "group": "护肤",
+     "name": "粉刺针",
+     "icon": "http://res3.qianjiapp.com/cate_fencizhen.png"
+    },
+    {
+     "group": "数码",
+     "name": "手机",
+     "icon": "http://res3.qianjiapp.com/cate_phone.png"
+    },
+    {
+     "group": "数码",
+     "name": "手机配件",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_shouijpeijian.png"
+    },
+    {
+     "group": "数码",
+     "name": "相机",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_xiangji.png"
+    },
+    {
+     "group": "数码",
+     "name": "镜头",
+     "icon": "http://res3.qianjiapp.com/cate_jingtou.png"
+    },
+    {
+     "group": "数码",
+     "name": "充电宝",
+     "icon": "http://res3.qianjiapp.com/cateic_chongdianbao.png"
+    },
+    {
+     "group": "数码",
+     "name": "耳机",
+     "icon": "http://res3.qianjiapp.com/cateic_erji.png"
+    },
+    {
+     "group": "数码",
+     "name": "键盘",
+     "icon": "http://res3.qianjiapp.com/cateic_jianpan.png"
+    },
+    {
+     "group": "数码",
+     "name": "电脑",
+     "icon": "http://res3.qianjiapp.com/cateic_diannao.png"
+    },
+    {
+     "group": "数码",
+     "name": "显示器",
+     "icon": "http://res3.qianjiapp.com/cateic_monitor2.png"
+    },
+    {
+     "group": "数码",
+     "name": "购买App",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_appgoumai.png"
+    },
+    {
+     "group": "数码",
+     "name": "付费会员",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_apphuiyuan.png"
+    },
+    {
+     "group": "数码",
+     "name": "充值",
+     "icon": "http://res3.qianjiapp.com/cate_charge.png"
+    },
+    {
+     "group": "数码",
+     "name": "Apple Watch",
+     "icon": "http://res3.qianjiapp.com/cate_awatch.png"
+    },
+    {
+     "group": "数码",
+     "name": "手表",
+     "icon": "http://res3.qianjiapp.com/cate_watch.png"
+    },
+    {
+     "group": "数码",
+     "name": "音响",
+     "icon": "http://res3.qianjiapp.com/cate_yinxiang.png"
+    },
+    {
+     "group": "数码",
+     "name": "数码配件",
+     "icon": "http://res3.qianjiapp.com/cate_shumapeijian.png"
+    },
+    {
+     "group": "AI",
+     "name": "AI",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_ai.png"
+    },
+    {
+     "group": "AI",
+     "name": "AI",
+     "icon": "http://res3.qianjiapp.com/cate_ai2.png"
+    },
+    {
+     "group": "AI",
+     "name": "ChatGPT",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_chatgpt.png"
+    },
+    {
+     "group": "AI",
+     "name": "Claude",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_claude.png"
+    },
+    {
+     "group": "AI",
+     "name": "Claude Code",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_claudecode.png"
+    },
+    {
+     "group": "AI",
+     "name": "CodeBuddy",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_codebuddy.png"
+    },
+    {
+     "group": "AI",
+     "name": "Codex",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_codex.png"
+    },
+    {
+     "group": "AI",
+     "name": "Copilot",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_copilot.png"
+    },
+    {
+     "group": "AI",
+     "name": "扣子",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_coze.png"
+    },
+    {
+     "group": "AI",
+     "name": "Cursor",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_cursor.png"
+    },
+    {
+     "group": "AI",
+     "name": "DeepSeek",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_deepseek.png"
+    },
+    {
+     "group": "AI",
+     "name": "豆包",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_doubao.png"
+    },
+    {
+     "group": "AI",
+     "name": "ElevenLabs",
+     "icon": "http://res3.qianjiapp.com/cate_elevenlabs.png"
+    },
+    {
+     "group": "AI",
+     "name": "FLUX",
+     "icon": "http://res3.qianjiapp.com/cate_flux.png"
+    },
+    {
+     "group": "AI",
+     "name": "Gamma",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_gamma.png"
+    },
+    {
+     "group": "AI",
+     "name": "Gemini",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_gemini.png"
+    },
+    {
+     "group": "AI",
+     "name": "Grok",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_grok.png"
+    },
+    {
+     "group": "AI",
+     "name": "海螺 AI",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_hailuo.png"
+    },
+    {
+     "group": "AI",
+     "name": "HeyGen",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_heygen.png"
+    },
+    {
+     "group": "AI",
+     "name": "Ideogram",
+     "icon": "http://res3.qianjiapp.com/cate_ideogram.png"
+    },
+    {
+     "group": "AI",
+     "name": "即梦 AI",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_jimeng.png"
+    },
+    {
+     "group": "AI",
+     "name": "可灵 AI",
+     "icon": "http://res3.qianjiapp.com/cate_keling.png"
+    },
+    {
+     "group": "AI",
+     "name": "Kimi",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_kimi.png"
+    },
+    {
+     "group": "AI",
+     "name": "LiblibAI",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_liblib.png"
+    },
+    {
+     "group": "AI",
+     "name": "Manus",
+     "icon": "http://res3.qianjiapp.com/cate_manus.png"
+    },
+    {
+     "group": "AI",
+     "name": "Midjourney",
+     "icon": "http://res3.qianjiapp.com/cate_midjourney.png"
+    },
+    {
+     "group": "AI",
+     "name": "秘塔 AI",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_mita.png"
+    },
+    {
+     "group": "AI",
+     "name": "Monica",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_monica.png"
+    },
+    {
+     "group": "AI",
+     "name": "Notion",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_notion.png"
+    },
+    {
+     "group": "AI",
+     "name": "OpenRouter",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_openrouter.png"
+    },
+    {
+     "group": "AI",
+     "name": "Perplexity",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_perplexity.png"
+    },
+    {
+     "group": "AI",
+     "name": "Poe",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_poe.png"
+    },
+    {
+     "group": "AI",
+     "name": "Runway",
+     "icon": "http://res3.qianjiapp.com/cate_runway.png"
+    },
+    {
+     "group": "AI",
+     "name": "硅基流动",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_siliconflow.png"
+    },
+    {
+     "group": "AI",
+     "name": "Sora",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_sora.png"
+    },
+    {
+     "group": "AI",
+     "name": "Suno",
+     "icon": "http://res3.qianjiapp.com/cate_suno.png"
+    },
+    {
+     "group": "AI",
+     "name": "通义",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_tongyi.png"
+    },
+    {
+     "group": "AI",
+     "name": "TRAE",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_trae.png"
+    },
+    {
+     "group": "AI",
+     "name": "Vidu",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_vidu.png"
+    },
+    {
+     "group": "AI",
+     "name": "文心一言",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_wenxin.png"
+    },
+    {
+     "group": "AI",
+     "name": "Windsurf",
+     "icon": "http://res3.qianjiapp.com/cate_windsurf.png"
+    },
+    {
+     "group": "AI",
+     "name": "讯飞星火",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_xinghuo.png"
+    },
+    {
+     "group": "AI",
+     "name": "腾讯元宝",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_yuanbao.png"
+    },
+    {
+     "group": "AI",
+     "name": "智谱 AI",
+     "icon": "http://res3.qianjiapp.com/cateupload/cate_zhipu.png"
+    },
+    {
+     "group": "品牌",
+     "name": "优衣库",
+     "icon": "http://res3.qianjiapp.com/cate_uniqlo.png"
+    },
+    {
+     "group": "品牌",
+     "name": "ZARA",
+     "icon": "http://res3.qianjiapp.com/cate_zara.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Primark",
+     "icon": "http://res3.qianjiapp.com/cate_primark.png"
+    },
+    {
+     "group": "品牌",
+     "name": "ONLY",
+     "icon": "http://res3.qianjiapp.com/cate_only.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Vero Moda",
+     "icon": "http://res3.qianjiapp.com/cate_vm.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Ochirly",
+     "icon": "http://res3.qianjiapp.com/cate_ochirly.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Miu Miu",
+     "icon": "http://res3.qianjiapp.com/cate_miumiu.png"
+    },
+    {
+     "group": "品牌",
+     "name": "HM",
+     "icon": "http://res3.qianjiapp.com/cate_hm.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Nike",
+     "icon": "http://res3.qianjiapp.com/cate_nike.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Adidas",
+     "icon": "http://res3.qianjiapp.com/cate_adidas.png"
+    },
+    {
+     "group": "品牌",
+     "name": "NewBalance",
+     "icon": "http://res3.qianjiapp.com/cate_newb.png"
+    },
+    {
+     "group": "品牌",
+     "name": "安德玛",
+     "icon": "http://res3.qianjiapp.com/cate_adm.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Fila",
+     "icon": "http://res3.qianjiapp.com/cate_fila.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Vans",
+     "icon": "http://res3.qianjiapp.com/cate_vans.png"
+    },
+    {
+     "group": "品牌",
+     "name": "安踏",
+     "icon": "http://res3.qianjiapp.com/cate_anta.png"
+    },
+    {
+     "group": "品牌",
+     "name": "李宁",
+     "icon": "http://res3.qianjiapp.com/cate_lining.png"
+    },
+    {
+     "group": "品牌",
+     "name": "鸿星尔克",
+     "icon": "http://res3.qianjiapp.com/cate_erke.png"
+    },
+    {
+     "group": "品牌",
+     "name": "匡威",
+     "icon": "http://res3.qianjiapp.com/cate_kw.png"
+    },
+    {
+     "group": "品牌",
+     "name": "HOKA",
+     "icon": "http://res3.qianjiapp.com/cate_hoka.png"
+    },
+    {
+     "group": "品牌",
+     "name": "彪马",
+     "icon": "http://res3.qianjiapp.com/cate_puma.png"
+    },
+    {
+     "group": "品牌",
+     "name": "NorthFace",
+     "icon": "http://res3.qianjiapp.com/cate_northface.png"
+    },
+    {
+     "group": "品牌",
+     "name": "始祖鸟",
+     "icon": "http://res3.qianjiapp.com/cate_arcteryx.png"
+    },
+    {
+     "group": "品牌",
+     "name": "迪卡侬",
+     "icon": "http://res3.qianjiapp.com/cate_dkn.png"
+    },
+    {
+     "group": "品牌",
+     "name": "UGG",
+     "icon": "http://res3.qianjiapp.com/cate_ugg.png"
+    },
+    {
+     "group": "品牌",
+     "name": "斯凯奇",
+     "icon": "http://res3.qianjiapp.com/cate_skq.png"
+    },
+    {
+     "group": "品牌",
+     "name": "ECCO",
+     "icon": "http://res3.qianjiapp.com/cate_ecco.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Timberland",
+     "icon": "http://res3.qianjiapp.com/cate_timber.png"
+    },
+    {
+     "group": "品牌",
+     "name": "711",
+     "icon": "http://res3.qianjiapp.com/cate_711.png"
+    },
+    {
+     "group": "品牌",
+     "name": "纪梵希",
+     "icon": "http://res3.qianjiapp.com/cage_givenchy.png"
+    },
+    {
+     "group": "品牌",
+     "name": "LV",
+     "icon": "http://res3.qianjiapp.com/cate_lv.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Armani",
+     "icon": "http://res3.qianjiapp.com/cate_armani.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Prada",
+     "icon": "http://res3.qianjiapp.com/cate_prada.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Gucci",
+     "icon": "http://res3.qianjiapp.com/cate_gucci.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Coach",
+     "icon": "http://res3.qianjiapp.com/cate_coach.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Chanel",
+     "icon": "http://res3.qianjiapp.com/cate_chanel.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Burberry",
+     "icon": "http://res3.qianjiapp.com/cate_burberry.png"
+    },
+    {
+     "group": "品牌",
+     "name": "CK",
+     "icon": "http://res3.qianjiapp.com/cate_ck.png"
+    },
+    {
+     "group": "品牌",
+     "name": "范思哲",
+     "icon": "http://res3.qianjiapp.com/cate_versace.png"
+    },
+    {
+     "group": "品牌",
+     "name": "华伦天奴",
+     "icon": "http://res3.qianjiapp.com/cate_valentino.png"
+    },
+    {
+     "group": "品牌",
+     "name": "NFT",
+     "icon": "http://res3.qianjiapp.com/cateic_nft.png"
+    },
+    {
+     "group": "品牌",
+     "name": "比特币",
+     "icon": "http://res3.qianjiapp.com/cateic_bitcoin.png"
+    },
+    {
+     "group": "品牌",
+     "name": "加密货币",
+     "icon": "http://res3.qianjiapp.com/cateic_cryptocurrency.png"
+    },
+    {
+     "group": "品牌",
+     "name": "纪念币",
+     "icon": "http://res3.qianjiapp.com/cateic_jinianbi.png"
+    },
+    {
+     "group": "品牌",
+     "name": "纪念钞",
+     "icon": "http://res3.qianjiapp.com/cateic_jinianchao.png"
+    },
+    {
+     "group": "品牌",
+     "name": "淘宝闪购",
+     "icon": "http://res3.qianjiapp.com/cateic_taobaosg.png"
+    },
+    {
+     "group": "品牌",
+     "name": "美团",
+     "icon": "http://res3.qianjiapp.com/cateic_meituan.png"
+    },
+    {
+     "group": "品牌",
+     "name": "京东Plus",
+     "icon": "http://res3.qianjiapp.com/cateic_jingdong.png"
+    },
+    {
+     "group": "品牌",
+     "name": "阿里88VIP",
+     "icon": "http://res3.qianjiapp.com/cateic_88vip2.png"
+    },
+    {
+     "group": "品牌",
+     "name": "阿里1688",
+     "icon": "http://res3.qianjiapp.com/cate_1688.png"
+    },
+    {
+     "group": "品牌",
+     "name": "抖音",
+     "icon": "http://res3.qianjiapp.com/cateic_douying.png"
+    },
+    {
+     "group": "品牌",
+     "name": "快手",
+     "icon": "http://res3.qianjiapp.com/cate_kuaishou.png"
+    },
+    {
+     "group": "品牌",
+     "name": "爱奇艺",
+     "icon": "http://res3.qianjiapp.com/cateic_iqiyi.png"
+    },
+    {
+     "group": "品牌",
+     "name": "优酷",
+     "icon": "http://res3.qianjiapp.com/cateic_youku.png"
+    },
+    {
+     "group": "品牌",
+     "name": "BiliBili",
+     "icon": "http://res3.qianjiapp.com/cateic_bilibili.png"
+    },
+    {
+     "group": "品牌",
+     "name": "腾讯视频",
+     "icon": "http://res3.qianjiapp.com/cateic_tencenttv.png"
+    },
+    {
+     "group": "品牌",
+     "name": "腾讯体育",
+     "icon": "http://res3.qianjiapp.com/cateic_tencentsport.png"
+    },
+    {
+     "group": "品牌",
+     "name": "芒果TV",
+     "icon": "http://res3.qianjiapp.com/cateic_mangguotv.png"
+    },
+    {
+     "group": "品牌",
+     "name": "咪咕视频",
+     "icon": "http://res3.qianjiapp.com/cateic_migu.png"
+    },
+    {
+     "group": "品牌",
+     "name": "BestTV百视通",
+     "icon": "http://res3.qianjiapp.com/cateic_bestv.png"
+    },
+    {
+     "group": "品牌",
+     "name": "CIBN互联",
+     "icon": "http://res3.qianjiapp.com/cateic_cibn.png"
+    },
+    {
+     "group": "品牌",
+     "name": "YouTube",
+     "icon": "http://res3.qianjiapp.com/cateic_youtube.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Netflix",
+     "icon": "http://res3.qianjiapp.com/cateic_netflix.png"
+    },
+    {
+     "group": "品牌",
+     "name": "HBO",
+     "icon": "http://res3.qianjiapp.com/cateic_hbo.png"
+    },
+    {
+     "group": "品牌",
+     "name": "AppleTV",
+     "icon": "http://res3.qianjiapp.com/cateic_applemusic.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Hulu",
+     "icon": "http://res3.qianjiapp.com/cateic_hulu.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Twitch",
+     "icon": "http://res3.qianjiapp.com/cateic_twitch.png"
+    },
+    {
+     "group": "品牌",
+     "name": "米哈游",
+     "icon": "http://res3.qianjiapp.com/cate_mihoyo.png"
+    },
+    {
+     "group": "品牌",
+     "name": "PlayStation",
+     "icon": "http://res3.qianjiapp.com/cateic_playstation.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Steam",
+     "icon": "http://res3.qianjiapp.com/cateic_steam.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Switch",
+     "icon": "http://res3.qianjiapp.com/cate_switch.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Xbox",
+     "icon": "http://res3.qianjiapp.com/cate_xbox.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Disney+",
+     "icon": "http://res3.qianjiapp.com/cateic_disney.png"
+    },
+    {
+     "group": "品牌",
+     "name": "UU加速器",
+     "icon": "http://res3.qianjiapp.com/cateic_uujiasuqi2.png"
+    },
+    {
+     "group": "品牌",
+     "name": "腾讯加速器",
+     "icon": "http://res3.qianjiapp.com/cateic_tengxunjiasu.png"
+    },
+    {
+     "group": "品牌",
+     "name": "QQ音乐",
+     "icon": "http://res3.qianjiapp.com/cateic_qqmusic.png"
+    },
+    {
+     "group": "品牌",
+     "name": "网易云音乐",
+     "icon": "http://res3.qianjiapp.com/cateic_wangyimusic.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Apple",
+     "icon": "http://res3.qianjiapp.com/cateic_applemusic.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Apple Music",
+     "icon": "http://res3.qianjiapp.com/cateic_applemusic.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Spotify",
+     "icon": "http://res3.qianjiapp.com/cateic_spotify.png"
+    },
+    {
+     "group": "品牌",
+     "name": "酷狗音乐",
+     "icon": "http://res3.qianjiapp.com/cateic_kugou.png"
+    },
+    {
+     "group": "品牌",
+     "name": "酷我音乐",
+     "icon": "http://res3.qianjiapp.com/cateic_kuwo.png"
+    },
+    {
+     "group": "品牌",
+     "name": "QQ会员",
+     "icon": "http://res3.qianjiapp.com/cateic_qqvip.png"
+    },
+    {
+     "group": "品牌",
+     "name": "微博会员",
+     "icon": "http://res3.qianjiapp.com/cateic_weibovip.png"
+    },
+    {
+     "group": "品牌",
+     "name": "知乎盐选",
+     "icon": "http://res3.qianjiapp.com/cateic_zhihuvip.png"
+    },
+    {
+     "group": "品牌",
+     "name": "微信读书",
+     "icon": "http://res3.qianjiapp.com/cate_weread2.png"
+    },
+    {
+     "group": "品牌",
+     "name": "WPS",
+     "icon": "http://res3.qianjiapp.com/cate_wps.png"
+    },
+    {
+     "group": "品牌",
+     "name": "喜马拉雅",
+     "icon": "http://res3.qianjiapp.com/cateic_ximalaya.png"
+    },
+    {
+     "group": "品牌",
+     "name": "QQ阅读",
+     "icon": "http://res3.qianjiapp.com/cateic_qqyuedu.png"
+    },
+    {
+     "group": "品牌",
+     "name": "懒人听书",
+     "icon": "http://res3.qianjiapp.com/cate_lanren.png"
+    },
+    {
+     "group": "品牌",
+     "name": "起点阅读",
+     "icon": "http://res3.qianjiapp.com/cateic_qidian.png"
+    },
+    {
+     "group": "品牌",
+     "name": "书旗小说",
+     "icon": "http://res3.qianjiapp.com/cateic_shuqi.png"
+    },
+    {
+     "group": "品牌",
+     "name": "快看漫画",
+     "icon": "http://res3.qianjiapp.com/cateic_kuaikan.png"
+    },
+    {
+     "group": "品牌",
+     "name": "晋江文学",
+     "icon": "http://res3.qianjiapp.com/cate_jjwx.png"
+    },
+    {
+     "group": "品牌",
+     "name": "掌阅",
+     "icon": "http://res3.qianjiapp.com/cate_zhangyue.png"
+    },
+    {
+     "group": "品牌",
+     "name": "iCloud",
+     "icon": "http://res3.qianjiapp.com/cateic_icloud.png"
+    },
+    {
+     "group": "品牌",
+     "name": "百度网盘",
+     "icon": "http://res3.qianjiapp.com/cateic_baiduyun.png"
+    },
+    {
+     "group": "品牌",
+     "name": "阿里云盘",
+     "icon": "http://res3.qianjiapp.com/cateic_aliyunpan.png"
+    },
+    {
+     "group": "品牌",
+     "name": "腾讯微云",
+     "icon": "http://res3.qianjiapp.com/cateic_tencentcloud.png"
+    },
+    {
+     "group": "品牌",
+     "name": "115网盘",
+     "icon": "http://res3.qianjiapp.com/cateic_115.png"
+    },
+    {
+     "group": "品牌",
+     "name": "夸克网盘",
+     "icon": "http://res3.qianjiapp.com/cate_kuakewp.png"
+    },
+    {
+     "group": "品牌",
+     "name": "小米云",
+     "icon": "http://res3.qianjiapp.com/cateic_xiaomiyun.png"
+    },
+    {
+     "group": "品牌",
+     "name": "华为云空间",
+     "icon": "http://res3.qianjiapp.com/cateic_huaweiyun.png"
+    },
+    {
+     "group": "品牌",
+     "name": "GoogleDrive",
+     "icon": "http://res3.qianjiapp.com/cateic_googledrive.png"
+    },
+    {
+     "group": "品牌",
+     "name": "Dropbox",
+     "icon": "http://res3.qianjiapp.com/cateic_dropbox.png"
+    },
+    {
+     "group": "品牌",
+     "name": "微软",
+     "icon": "http://res3.qianjiapp.com/cate_microsoft.png"
+    },
+    {
+     "group": "品牌",
+     "name": "虎牙",
+     "icon": "http://res3.qianjiapp.com/cateic_huya.png"
+    },
+    {
+     "group": "品牌",
+     "name": "斗鱼",
+     "icon": "http://res3.qianjiapp.com/cate_douyu.png"
+    },
+    {
+     "group": "品牌",
+     "name": "AcFun",
+     "icon": "http://res3.qianjiapp.com/cate_acfun.png"
+    },
+    {
+     "group": "品牌",
+     "name": "迅雷",
+     "icon": "http://res3.qianjiapp.com/cate_xunlei.png"
+    },
+    {
+     "group": "品牌",
+     "name": "货拉拉",
+     "icon": "http://res3.qianjiapp.com/cate_huolala.png"
+    },
+    {
+     "group": "品牌",
+     "name": "快狗打车",
+     "icon": "http://res3.qianjiapp.com/cate_kuaigou.png"
+    },
+    {
+     "group": "电商",
+     "name": "淘宝",
+     "icon": "http://res3.qianjiapp.com/cateic_taobao.png"
+    },
+    {
+     "group": "电商",
+     "name": "天猫",
+     "icon": "http://res3.qianjiapp.com/cateic_tianmao.png"
+    },
+    {
+     "group": "电商",
+     "name": "京东",
+     "icon": "http://res3.qianjiapp.com/cateic_jingdong.png"
+    },
+    {
+     "group": "电商",
+     "name": "拼多多",
+     "icon": "http://res3.qianjiapp.com/cateic_pdd.png"
+    },
+    {
+     "group": "电商",
+     "name": "盒马鲜生",
+     "icon": "http://res3.qianjiapp.com/cate_hema.png"
+    },
+    {
+     "group": "电商",
+     "name": "山姆会员",
+     "icon": "http://res3.qianjiapp.com/cate_sumsclub.png"
+    },
+    {
+     "group": "电商",
+     "name": "亚马逊",
+     "icon": "http://res3.qianjiapp.com/cateic_amazon.png"
+    },
+    {
+     "group": "电商",
+     "name": "小红书",
+     "icon": "http://res3.qianjiapp.com/cateic_xiaohongshu.png"
+    },
+    {
+     "group": "电商",
+     "name": "网易考拉",
+     "icon": "http://res3.qianjiapp.com/cateic_wangyikaola.png"
+    },
+    {
+     "group": "电商",
+     "name": "网易严选",
+     "icon": "http://res3.qianjiapp.com/cateic_yanxuan.png"
+    },
+    {
+     "group": "电商",
+     "name": "当当网",
+     "icon": "http://res3.qianjiapp.com/cateic_dangdang.png"
+    },
+    {
+     "group": "电商",
+     "name": "苏宁易购",
+     "icon": "http://res3.qianjiapp.com/cateic_suning.png"
+    },
+    {
+     "group": "电商",
+     "name": "小米有品",
+     "icon": "http://res3.qianjiapp.com/cateic_xioamiyoupin.png"
+    },
+    {
+     "group": "电商",
+     "name": "小米商城",
+     "icon": "http://res3.qianjiapp.com/cate_xiaomi.png"
+    },
+    {
+     "group": "电商",
+     "name": "闲鱼",
+     "icon": "http://res3.qianjiapp.com/cateic_xianyu.png"
+    },
+    {
+     "group": "电商",
+     "name": "唯品会",
+     "icon": "http://res3.qianjiapp.com/cate_wph.png"
+    },
+    {
+     "group": "电商",
+     "name": "微店",
+     "icon": "http://res3.qianjiapp.com/cate_wd.png"
+    },
+    {
+     "group": "电商",
+     "name": "微信小程序",
+     "icon": "http://res3.qianjiapp.com/cate_xcx.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "娱乐",
+     "icon": "http://res3.qianjiapp.com/cateic_yule.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "游戏",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_youxi.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "游戏机",
+     "icon": "http://res3.qianjiapp.com/cate_youxiji.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "展览",
+     "icon": "http://res3.qianjiapp.com/cateic_zhanlan.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "聚会",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_juhui.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "电影",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_dianying.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "K歌",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_kge.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "打赏",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_dashang.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "旅行",
+     "icon": "http://res3.qianjiapp.com/cateic_lvxing.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "景区门票",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_menpiao.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "纪念品",
+     "icon": "http://res3.qianjiapp.com/cate_jinianpin.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "演出",
+     "icon": "http://res3.qianjiapp.com/cateic_yanchu.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "钓鱼",
+     "icon": "http://res3.qianjiapp.com/cateic_diaoyu.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "露营",
+     "icon": "http://res3.qianjiapp.com/cateic_luying.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "麻将",
+     "icon": "http://res3.qianjiapp.com/cateic_majiang.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "扑克牌",
+     "icon": "http://res3.qianjiapp.com/cateic_puke.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "桑拿按摩",
+     "icon": "http://res3.qianjiapp.com/cateic_sangna.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "绿植",
+     "icon": "http://res3.qianjiapp.com/cateic_lvzhi.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "养鱼",
+     "icon": "http://res3.qianjiapp.com/cateic_yangyu.png"
+    },
+    {
+     "group": "娱乐",
+     "name": "养鸟",
+     "icon": "http://res3.qianjiapp.com/cateic_yangniao.png"
+    },
+    {
+     "group": "运动",
+     "name": "锻炼",
+     "icon": "http://res3.qianjiapp.com/cateic_yundong.png"
+    },
+    {
+     "group": "运动",
+     "name": "健身器材",
+     "icon": "http://res3.qianjiapp.com/cateic_jianshenqicai.png"
+    },
+    {
+     "group": "运动",
+     "name": "健身房",
+     "icon": "http://res3.qianjiapp.com/cateic_jianshenfang.png"
+    },
+    {
+     "group": "运动",
+     "name": "瑜伽",
+     "icon": "http://res3.qianjiapp.com/cateic_yujia2.png"
+    },
+    {
+     "group": "运动",
+     "name": "舞蹈",
+     "icon": "http://res3.qianjiapp.com/cateic_wodao.png"
+    },
+    {
+     "group": "运动",
+     "name": "游泳",
+     "icon": "http://res3.qianjiapp.com/cateic_youyong.png"
+    },
+    {
+     "group": "运动",
+     "name": "篮球",
+     "icon": "http://res3.qianjiapp.com/cateic_lanqiu.png"
+    },
+    {
+     "group": "运动",
+     "name": "足球",
+     "icon": "http://res3.qianjiapp.com/cateic_zuqiu.png"
+    },
+    {
+     "group": "运动",
+     "name": "排球",
+     "icon": "http://res3.qianjiapp.com/cate_paiqiu.png"
+    },
+    {
+     "group": "运动",
+     "name": "网球",
+     "icon": "http://res3.qianjiapp.com/cateic_wangqiu.png"
+    },
+    {
+     "group": "运动",
+     "name": "棒球",
+     "icon": "http://res3.qianjiapp.com/cateic_bangqiu.png"
+    },
+    {
+     "group": "运动",
+     "name": "台球",
+     "icon": "http://res3.qianjiapp.com/cate_taiqiu.png"
+    },
+    {
+     "group": "运动",
+     "name": "乒乓球",
+     "icon": "http://res3.qianjiapp.com/cateic_pingpang.png"
+    },
+    {
+     "group": "运动",
+     "name": "羽毛球",
+     "icon": "http://res3.qianjiapp.com/cateic_yumaoqiu.png"
+    },
+    {
+     "group": "运动",
+     "name": "高尔夫",
+     "icon": "http://res3.qianjiapp.com/cateic_gaoerfu.png"
+    },
+    {
+     "group": "运动",
+     "name": "搏击",
+     "icon": "http://res3.qianjiapp.com/cateic_boji.png"
+    },
+    {
+     "group": "运动",
+     "name": "散打",
+     "icon": "http://res3.qianjiapp.com/cateic_sanda.png"
+    },
+    {
+     "group": "运动",
+     "name": "跆拳道",
+     "icon": "http://res3.qianjiapp.com/cateic_taiquandao.png"
+    },
+    {
+     "group": "运动",
+     "name": "空手道",
+     "icon": "http://res3.qianjiapp.com/cateic_kongshoudao.png"
+    },
+    {
+     "group": "运动",
+     "name": "骑行",
+     "icon": "http://res3.qianjiapp.com/cateic_qixing.png"
+    },
+    {
+     "group": "运动",
+     "name": "徒步",
+     "icon": "http://res3.qianjiapp.com/cateic_tubu.png"
+    },
+    {
+     "group": "运动",
+     "name": "滑雪",
+     "icon": "http://res3.qianjiapp.com/cateic_huaxue.png"
+    },
+    {
+     "group": "运动",
+     "name": "滑冰",
+     "icon": "http://res3.qianjiapp.com/cateic_huabing.png"
+    },
+    {
+     "group": "运动",
+     "name": "滑板",
+     "icon": "http://res3.qianjiapp.com/cateic_huaban.png"
+    },
+    {
+     "group": "运动",
+     "name": "轮滑",
+     "icon": "http://res3.qianjiapp.com/cateic_lunhua.png"
+    },
+    {
+     "group": "运动",
+     "name": "漂流",
+     "icon": "http://res3.qianjiapp.com/cateic_piaoliu.png"
+    },
+    {
+     "group": "运动",
+     "name": "冲浪",
+     "icon": "http://res3.qianjiapp.com/cateic_chonglang.png"
+    },
+    {
+     "group": "运动",
+     "name": "潜水",
+     "icon": "http://res3.qianjiapp.com/cateic_qianshui.png"
+    },
+    {
+     "group": "运动",
+     "name": "攀岩",
+     "icon": "http://res3.qianjiapp.com/cateic_panyan.png"
+    },
+    {
+     "group": "运动",
+     "name": "射箭",
+     "icon": "http://res3.qianjiapp.com/cate_shejian.png"
+    },
+    {
+     "group": "运动",
+     "name": "飞盘",
+     "icon": "http://res3.qianjiapp.com/cate_feipan.png"
+    },
+    {
+     "group": "运动",
+     "name": "摩托车",
+     "icon": "http://res3.qianjiapp.com/cateic_motuo.png"
+    },
+    {
+     "group": "运动",
+     "name": "卡丁车",
+     "icon": "http://res3.qianjiapp.com/cate_kadingche.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "书法",
+     "icon": "http://res3.qianjiapp.com/cate_shufa.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "美术",
+     "icon": "http://res3.qianjiapp.com/cate_meishu.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "手工",
+     "icon": "http://res3.qianjiapp.com/cate_shougong.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "舞蹈",
+     "icon": "http://res3.qianjiapp.com/cate_dance.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "吉他",
+     "icon": "http://res3.qianjiapp.com/cate_guitar.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "小提琴",
+     "icon": "http://res3.qianjiapp.com/cate_violin.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "大提琴",
+     "icon": "http://res3.qianjiapp.com/cate_cello.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "小号",
+     "icon": "http://res3.qianjiapp.com/cate_trumpet.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "长号",
+     "icon": "http://res3.qianjiapp.com/cate_trombone.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "萨克斯",
+     "icon": "http://res3.qianjiapp.com/cate_saxophone.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "钢琴",
+     "icon": "http://res3.qianjiapp.com/cate_piano.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "竖琴",
+     "icon": "http://res3.qianjiapp.com/cate_harp.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "口琴",
+     "icon": "http://res3.qianjiapp.com/cate_harmonica.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "手风琴",
+     "icon": "http://res3.qianjiapp.com/cate_accordion.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "长笛",
+     "icon": "http://res3.qianjiapp.com/cate_flute.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "古筝",
+     "icon": "http://res3.qianjiapp.com/cate_guzheng.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "阮",
+     "icon": "http://res3.qianjiapp.com/cate_ruan.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "二胡",
+     "icon": "http://res3.qianjiapp.com/cate_erhu.png"
+    },
+    {
+     "group": "兴趣",
+     "name": "琵琶",
+     "icon": "http://res3.qianjiapp.com/cate_biwa.png"
+    },
+    {
+     "group": "家庭",
+     "name": "家人",
+     "icon": "http://res3.qianjiapp.com/cateic_jiaren.png"
+    },
+    {
+     "group": "家庭",
+     "name": "父母",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_fumu.png"
+    },
+    {
+     "group": "家庭",
+     "name": "恋爱",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_lianai.png"
+    },
+    {
+     "group": "家庭",
+     "name": "孩子",
+     "icon": "http://res3.qianjiapp.com/cateic_haizi.png"
+    },
+    {
+     "group": "家庭",
+     "name": "朋友",
+     "icon": "http://res3.qianjiapp.com/cateic_pengyou.png"
+    },
+    {
+     "group": "家庭",
+     "name": "宠物",
+     "icon": "http://res3.qianjiapp.com/cateic_pet.png"
+    },
+    {
+     "group": "育儿",
+     "name": "育儿",
+     "icon": "http://res3.qianjiapp.com/cateic_haizi.png"
+    },
+    {
+     "group": "育儿",
+     "name": "产检",
+     "icon": "http://res3.qianjiapp.com/cate_chanjian.png"
+    },
+    {
+     "group": "育儿",
+     "name": "奶粉",
+     "icon": "http://res3.qianjiapp.com/cateic_naifen.png"
+    },
+    {
+     "group": "育儿",
+     "name": "奶瓶",
+     "icon": "http://res3.qianjiapp.com/cateic_naiping.png"
+    },
+    {
+     "group": "育儿",
+     "name": "辅食",
+     "icon": "http://res3.qianjiapp.com/cateic_fushi.png"
+    },
+    {
+     "group": "育儿",
+     "name": "纸尿裤",
+     "icon": "http://res3.qianjiapp.com/cateic_zhiniaoku.png"
+    },
+    {
+     "group": "育儿",
+     "name": "玩具",
+     "icon": "http://res3.qianjiapp.com/cateic_wanju.png"
+    },
+    {
+     "group": "育儿",
+     "name": "衣服",
+     "icon": "http://res3.qianjiapp.com/cateic_yifu.png"
+    },
+    {
+     "group": "育儿",
+     "name": "药品",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_yaoping.png"
+    },
+    {
+     "group": "育儿",
+     "name": "早教",
+     "icon": "http://res3.qianjiapp.com/cateic_zaojiao.png"
+    },
+    {
+     "group": "育儿",
+     "name": "亲子游",
+     "icon": "http://res3.qianjiapp.com/cateic_qinziyou.png"
+    },
+    {
+     "group": "育儿",
+     "name": "疫苗",
+     "icon": "http://res3.qianjiapp.com/cateic_yimiao.png"
+    },
+    {
+     "group": "育儿",
+     "name": "就诊",
+     "icon": "http://res3.qianjiapp.com/cate_jiuzhen.png"
+    },
+    {
+     "group": "育儿",
+     "name": "月嫂",
+     "icon": "http://res3.qianjiapp.com/cate_yuesao.png"
+    },
+    {
+     "group": "育儿",
+     "name": "住院",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_zhuyuan.png"
+    },
+    {
+     "group": "宠物",
+     "name": "狗粮",
+     "icon": "http://res3.qianjiapp.com/cate_dogfood.png"
+    },
+    {
+     "group": "宠物",
+     "name": "狗狗玩具",
+     "icon": "http://res3.qianjiapp.com/cate_dogtoys.png"
+    },
+    {
+     "group": "宠物",
+     "name": "猫粮",
+     "icon": "http://res3.qianjiapp.com/cate_catfood.png"
+    },
+    {
+     "group": "宠物",
+     "name": "猫咪玩具",
+     "icon": "http://res3.qianjiapp.com/cate_cattoys.png"
+    },
+    {
+     "group": "宠物",
+     "name": "猫砂",
+     "icon": "http://res3.qianjiapp.com/cate_catlitter.png"
+    },
+    {
+     "group": "宠物",
+     "name": "零食",
+     "icon": "http://res3.qianjiapp.com/cate_pet_guantou.png"
+    },
+    {
+     "group": "宠物",
+     "name": "窝",
+     "icon": "http://res3.qianjiapp.com/cate_petbed.png"
+    },
+    {
+     "group": "宠物",
+     "name": "饮水机",
+     "icon": "http://res3.qianjiapp.com/cate_petwater.png"
+    },
+    {
+     "group": "宠物",
+     "name": "药品",
+     "icon": "http://res3.qianjiapp.com/cat_petpill.png"
+    },
+    {
+     "group": "宠物",
+     "name": "疫苗",
+     "icon": "http://res3.qianjiapp.com/cate_petvaccine.png"
+    },
+    {
+     "group": "宠物",
+     "name": "看病",
+     "icon": "http://res3.qianjiapp.com/cate_petclinic.png"
+    },
+    {
+     "group": "宠物",
+     "name": "寄养",
+     "icon": "http://res3.qianjiapp.com/cate_pet_jiyang.png"
+    },
+    {
+     "group": "汽车",
+     "name": "汽车",
+     "icon": "http://res3.qianjiapp.com/cateic_qiche.png"
+    },
+    {
+     "group": "汽车",
+     "name": "油费",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_qichejiayou.png"
+    },
+    {
+     "group": "汽车",
+     "name": "充电",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_qichechongdian.png"
+    },
+    {
+     "group": "汽车",
+     "name": "停车费",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_qichetingchefei.png"
+    },
+    {
+     "group": "汽车",
+     "name": "洗车",
+     "icon": "http://res.qianjiapp.com/ic_cate2_qichexiche.png"
+    },
+    {
+     "group": "汽车",
+     "name": "过路费",
+     "icon": "http://res.qianjiapp.com/ic_cate2_qicheguolufei.png"
+    },
+    {
+     "group": "汽车",
+     "name": "汽车罚款",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_qichefakuan.png"
+    },
+    {
+     "group": "汽车",
+     "name": "维修保养",
+     "icon": "http://res.qianjiapp.com/ic_cate2_qicheweixiu.png"
+    },
+    {
+     "group": "汽车",
+     "name": "车贷",
+     "icon": "http://res.qianjiapp.com/ic_cate2_qichechedai.png"
+    },
+    {
+     "group": "汽车",
+     "name": "配件",
+     "icon": "http://res.qianjiapp.com/ic_cate2_qichepeijian.png"
+    },
+    {
+     "group": "汽车",
+     "name": "车检",
+     "icon": "http://res.qianjiapp.com/ic_cate2_qichechejian.png"
+    },
+    {
+     "group": "汽车",
+     "name": "车险",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_qichebaoxian.png"
+    },
+    {
+     "group": "人情",
+     "name": "人情",
+     "icon": "http://res3.qianjiapp.com/cateic_renqing.png"
+    },
+    {
+     "group": "人情",
+     "name": "请客送礼",
+     "icon": "http://res3.qianjiapp.com/cateic_qingke.png"
+    },
+    {
+     "group": "人情",
+     "name": "发红包",
+     "icon": "http://res3.qianjiapp.com/cateic_fahongbao.png"
+    },
+    {
+     "group": "人情",
+     "name": "礼金",
+     "icon": "http://res3.qianjiapp.com/cateic3_pinli.png"
+    },
+    {
+     "group": "交通",
+     "name": "交通",
+     "icon": "http://res3.qianjiapp.com/cateic_jiaotong.png"
+    },
+    {
+     "group": "交通",
+     "name": "公交",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_gongjiao.png"
+    },
+    {
+     "group": "交通",
+     "name": "地铁",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_ditie2.png"
+    },
+    {
+     "group": "交通",
+     "name": "火车",
+     "icon": "http://res3.qianjiapp.com/cateic_huoche.png"
+    },
+    {
+     "group": "交通",
+     "name": "磁悬浮",
+     "icon": "http://res3.qianjiapp.com/cate_cixuanfu.png"
+    },
+    {
+     "group": "交通",
+     "name": "飞机",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_feiji.png"
+    },
+    {
+     "group": "交通",
+     "name": "打车",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_dache.png"
+    },
+    {
+     "group": "交通",
+     "name": "电瓶车",
+     "icon": "http://res3.qianjiapp.com/cate_dianpc.png"
+    },
+    {
+     "group": "交通",
+     "name": "自行车",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_zixingche.png"
+    },
+    {
+     "group": "交通",
+     "name": "共享单车",
+     "icon": "http://res3.qianjiapp.com/cateic_gongxiangdc.png"
+    },
+    {
+     "group": "交通",
+     "name": "轮船",
+     "icon": "http://res3.qianjiapp.com/cateic_lunchuan.png"
+    },
+    {
+     "group": "交通",
+     "name": "摩托车",
+     "icon": "http://res3.qianjiapp.com/cateic_motuo.png"
+    },
+    {
+     "group": "住房",
+     "name": "住房",
+     "icon": "http://res3.qianjiapp.com/cateic_zhufang.png"
+    },
+    {
+     "group": "住房",
+     "name": "酒店",
+     "icon": "http://res3.qianjiapp.com/cateic3_jiudian.png"
+    },
+    {
+     "group": "住房",
+     "name": "房租",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_fangzu.png"
+    },
+    {
+     "group": "住房",
+     "name": "房贷",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_fangdai.png"
+    },
+    {
+     "group": "医疗",
+     "name": "医疗",
+     "icon": "http://res3.qianjiapp.com/cateic_yiliao.png"
+    },
+    {
+     "group": "医疗",
+     "name": "挂号费",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_guahao.png"
+    },
+    {
+     "group": "医疗",
+     "name": "就诊",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_jiuzhen.png"
+    },
+    {
+     "group": "医疗",
+     "name": "药品",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_yaoping.png"
+    },
+    {
+     "group": "医疗",
+     "name": "住院",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_zhuyuan.png"
+    },
+    {
+     "group": "医疗",
+     "name": "保健",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_baojian.png"
+    },
+    {
+     "group": "医疗",
+     "name": "核酸",
+     "icon": "http://res3.qianjiapp.com/ic_cate_hesuan.png"
+    },
+    {
+     "group": "医疗",
+     "name": "疫苗",
+     "icon": "http://res3.qianjiapp.com/cate_vaccine.png"
+    },
+    {
+     "group": "医疗",
+     "name": "口罩",
+     "icon": "http://res3.qianjiapp.com/ic_cate_kouzhao.png"
+    },
+    {
+     "group": "医疗",
+     "name": "就诊卡",
+     "icon": "http://res3.qianjiapp.com/cateic_jiuzhenka.png"
+    },
+    {
+     "group": "医疗",
+     "name": "保健品",
+     "icon": "http://res3.qianjiapp.com/cate_baojianpin.png"
+    },
+    {
+     "group": "医疗",
+     "name": "养生",
+     "icon": "http://res3.qianjiapp.com/cate_yangsheng.png"
+    },
+    {
+     "group": "医疗",
+     "name": "牙齿",
+     "icon": "http://res3.qianjiapp.com/cate_yachi.png"
+    },
+    {
+     "group": "校园",
+     "name": "学习",
+     "icon": "http://res3.qianjiapp.com/cateic_xuexi.png"
+    },
+    {
+     "group": "校园",
+     "name": "考试",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_kaoshi.png"
+    },
+    {
+     "group": "校园",
+     "name": "书籍",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_shuji.png"
+    },
+    {
+     "group": "校园",
+     "name": "文具",
+     "icon": "http://res3.qianjiapp.com/cateic_wenju.png"
+    },
+    {
+     "group": "校园",
+     "name": "培训",
+     "icon": "http://res3.qianjiapp.com/cateic_peixun.png"
+    },
+    {
+     "group": "校园",
+     "name": "课程",
+     "icon": "http://res3.qianjiapp.com/cate_kecheng.png"
+    },
+    {
+     "group": "校园",
+     "name": "报名费",
+     "icon": "http://res3.qianjiapp.com/cateic_baomingfei.png"
+    },
+    {
+     "group": "出差",
+     "name": "交通",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_feiji.png"
+    },
+    {
+     "group": "出差",
+     "name": "酒店住宿",
+     "icon": "http://res3.qianjiapp.com/cateic3_jiudian.png"
+    },
+    {
+     "group": "出差",
+     "name": "差旅津贴",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_gongzi.png"
+    },
+    {
+     "group": "出差",
+     "name": "宴请招待",
+     "icon": "http://res.qianjiapp.com/cateic_qingke.png"
+    },
+    {
+     "group": "公司",
+     "name": "员工工资",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_gongzi.png"
+    },
+    {
+     "group": "公司",
+     "name": "五险一金",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_yibao.png"
+    },
+    {
+     "group": "公司",
+     "name": "员工奖金",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_jiangjin.png"
+    },
+    {
+     "group": "公司",
+     "name": "员工团建",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_juhui.png"
+    },
+    {
+     "group": "公司",
+     "name": "水电杂费",
+     "icon": "http://res.qianjiapp.com/ic_cate2_shuidianmei.png"
+    },
+    {
+     "group": "公司",
+     "name": "网络通讯",
+     "icon": "http://res.qianjiapp.com/cateic_dianhua.png"
+    },
+    {
+     "group": "公司",
+     "name": "办公用品",
+     "icon": "http://res.qianjiapp.com/ic_cate3_bangongyongpin.png"
+    },
+    {
+     "group": "公司",
+     "name": "场地租金",
+     "icon": "http://res.qianjiapp.com/ic_cate2_zujin.png"
+    },
+    {
+     "group": "公司",
+     "name": "进货费用",
+     "icon": "http://res.qianjiapp.com/ic_cate3_jinhuo.png"
+    },
+    {
+     "group": "公司",
+     "name": "维修费",
+     "icon": "http://res.qianjiapp.com/ic_cate2_weixiufei.png"
+    },
+    {
+     "group": "公司",
+     "name": "清洁费",
+     "icon": "http://res.qianjiapp.com/ic_cate3_qingjie.png"
+    },
+    {
+     "group": "公司",
+     "name": "材料费",
+     "icon": "http://res.qianjiapp.com/ic_cate3_cailiao.png"
+    },
+    {
+     "group": "公司",
+     "name": "物流费",
+     "icon": "http://res.qianjiapp.com/ic_cate2_kuaidi.png"
+    },
+    {
+     "group": "公司",
+     "name": "公司营收",
+     "icon": "http://res3.qianjiapp.com/ic_cate3_yingshou.png"
+    },
+    {
+     "group": "公司",
+     "name": "政策补贴",
+     "icon": "http://res3.qianjiapp.com/ic_cate3_butie.png"
+    },
+    {
+     "group": "公司",
+     "name": "物品转卖",
+     "icon": "http://res3.qianjiapp.com/ic_cate3_zhuanrang.png"
+    },
+    {
+     "group": "装修",
+     "name": "地板瓷砖",
+     "icon": "http://res.qianjiapp.com/cateic3_diban.png"
+    },
+    {
+     "group": "装修",
+     "name": "门窗",
+     "icon": "http://res.qianjiapp.com/cateic3_menchuang.png"
+    },
+    {
+     "group": "装修",
+     "name": "线路改造",
+     "icon": "http://res.qianjiapp.com/cateic3_xianlugaizao.png"
+    },
+    {
+     "group": "装修",
+     "name": "辅助材料",
+     "icon": "http://res.qianjiapp.com/cateic3_cailiao.png"
+    },
+    {
+     "group": "装修",
+     "name": "厨房",
+     "icon": "http://res.qianjiapp.com/cateic3_chufang.png"
+    },
+    {
+     "group": "装修",
+     "name": "卫浴",
+     "icon": "http://res.qianjiapp.com/cateic3_weiyu.png"
+    },
+    {
+     "group": "装修",
+     "name": "家具",
+     "icon": "http://res.qianjiapp.com/cateic3_jiaju.png"
+    },
+    {
+     "group": "装修",
+     "name": "家电",
+     "icon": "http://res.qianjiapp.com/cateic3_jiadian.png"
+    },
+    {
+     "group": "装修",
+     "name": "插座",
+     "icon": "http://res.qianjiapp.com/cateic3_chazuo.png"
+    },
+    {
+     "group": "装修",
+     "name": "灯具",
+     "icon": "http://res.qianjiapp.com/cateic3_dengju.png"
+    },
+    {
+     "group": "装修",
+     "name": "窗帘",
+     "icon": "http://res.qianjiapp.com/cateic3_chuanglian.png"
+    },
+    {
+     "group": "装修",
+     "name": "人工费",
+     "icon": "http://res.qianjiapp.com/cateic3_rengong.png"
+    },
+    {
+     "group": "装修",
+     "name": "设计费",
+     "icon": "http://res.qianjiapp.com/cateic3_sheji.png"
+    },
+    {
+     "group": "装修",
+     "name": "装饰物品",
+     "icon": "http://res.qianjiapp.com/cateic3_zhuangshi.png"
+    },
+    {
+     "group": "装修",
+     "name": "油漆涂料",
+     "icon": "http://res.qianjiapp.com/cateic3_youqi.png"
+    },
+    {
+     "group": "物业",
+     "name": "物业费",
+     "icon": "http://res3.qianjiapp.com/cate_wyf.png"
+    },
+    {
+     "group": "物业",
+     "name": "水费",
+     "icon": "http://res3.qianjiapp.com/cateic_shuifei.png.png"
+    },
+    {
+     "group": "物业",
+     "name": "电费",
+     "icon": "http://res3.qianjiapp.com/cateic_dianfei.png"
+    },
+    {
+     "group": "物业",
+     "name": "燃气",
+     "icon": "http://res3.qianjiapp.com/cateic_ranqi.png"
+    },
+    {
+     "group": "物业",
+     "name": "停车费",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_qichetingchefei.png"
+    },
+    {
+     "group": "物业",
+     "name": "垃圾费",
+     "icon": "http://res3.qianjiapp.com/ic_cate3_qingjie.png"
+    },
+    {
+     "group": "物业",
+     "name": "取暖费",
+     "icon": "http://res3.qianjiapp.com/cateic_qunuan.png"
+    },
+    {
+     "group": "其它",
+     "name": "其它",
+     "icon": "http://res3.qianjiapp.com/cateic_other.png"
+    },
+    {
+     "group": "其它",
+     "name": "工作",
+     "icon": "http://res3.qianjiapp.com/cateic_gongzuo.png"
+    },
+    {
+     "group": "其它",
+     "name": "团费",
+     "icon": "http://res3.qianjiapp.com/cateic_tuanfei.png"
+    },
+    {
+     "group": "其它",
+     "name": "党费",
+     "icon": "http://res3.qianjiapp.com/cateic_dangfei.png"
+    },
+    {
+     "group": "其它",
+     "name": "保险",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_baoxian.png"
+    },
+    {
+     "group": "其它",
+     "name": "捐赠慈善",
+     "icon": "http://res3.qianjiapp.com/ic_cate2_juanzeng.png"
+    },
+    {
+     "group": "其它",
+     "name": "彩票",
+     "icon": "http://res3.qianjiapp.com/cateic_caipiao.png"
+    },
+    {
+     "group": "其它",
+     "name": "代驾",
+     "icon": "http://res3.qianjiapp.com/cateic_daijia.png"
+    },
+    {
+     "group": "其它",
+     "name": "中介费",
+     "icon": "http://res3.qianjiapp.com/cateic_zhongjie.png"
+    },
+    {
+     "group": "其它",
+     "name": "复印",
+     "icon": "http://res3.qianjiapp.com/cate_fuyin.png"
+    },
+    {
+     "group": "其它",
+     "name": "眼镜",
+     "icon": "http://res3.qianjiapp.com/cate_yanjing.png"
+    },
+    {
+     "group": "其它",
+     "name": "关税",
+     "icon": "http://res3.qianjiapp.com/cate_guanshui.png"
+    },
+    {
+     "group": "其它",
+     "name": "发票",
+     "icon": "http://res3.qianjiapp.com/cate_fapiao.png"
+    },
+    {
+     "group": "其它",
+     "name": "祈福",
+     "icon": "http://res3.qianjiapp.com/cate_qifu.png"
+    },
+    {
+     "group": "其它",
+     "name": "律师费",
+     "icon": "http://res3.qianjiapp.com/cate_lvshifei1.png"
+    },
+    {
+     "group": "其它",
+     "name": "律师费",
+     "icon": "http://res3.qianjiapp.com/cate_lvshifei2.png"
+    },
+    {
+     "group": "其它",
+     "name": "签证",
+     "icon": "http://res3.qianjiapp.com/cate_qianzheng.png"
+    },
+    {
+     "group": "其它",
+     "name": "押金",
+     "icon": "http://res3.qianjiapp.com/cate_yajin.png"
+    }
+   ]
+  }
+ }
+}
