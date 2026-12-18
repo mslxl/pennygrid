@@ -37,6 +37,7 @@ import {
   typeKey,
 } from "./pickers";
 import { recordOpen } from "./links";
+import { categoryWindow } from "./categories";
 import { Button, Card, layout } from "./ui";
 
 type EntryKind = "expense" | "income" | "transfer" | "refund" | "reimbursement";
@@ -432,7 +433,7 @@ export function Record() {
   };
 
   const amountCard = () => (
-    <Card class="gap-2">
+    <Card class="gap-2" style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
       <View class="flex-row items-center gap-3">
         <If
           when={isTransfer()}
@@ -499,7 +500,9 @@ export function Record() {
   /** Account, date, extras and note: above the keypad when it is on. */
   const details = () => (
     <View class="gap-2">
-      <View class="flex-row flex-wrap items-center gap-2">
+      {/* One scrolling row over the keypad, so the categories keep their room. */}
+      <Scroll horizontal={keypadOn()} scrollbar={false}>
+      <View class="flex-row items-center gap-2" classList={{ "flex-wrap": !keypadOn() }}>
         <If
           when={isTransfer()}
           else={
@@ -576,6 +579,7 @@ export function Record() {
           />
         </If>
       </View>
+      </Scroll>
       <If when={attachments().length > 0}>
         <View class="flex-row flex-wrap gap-2">
           <Each of={attachments()} key={(item) => item.file}>
@@ -675,14 +679,14 @@ export function Record() {
   return (
     <View class="flex-1">
       <If when={keypadOn()}>
-        <View class="px-4 pt-4">{header()}</View>
+        <View class="px-4 pb-1 pt-4">{header()}</View>
       </If>
       <Scroll testID="record-scroll" class="flex-1">
-        <View class="gap-4 p-4" classList={{ "pb-28": layout() === "compact" && !keypadOn() }}>
+        <View class="gap-4 px-4 py-3" classList={{ "pb-28": layout() === "compact" && !keypadOn() }}>
           <If when={!keypadOn()}>{header()}</If>
           <If when={!isTransfer() && !isRecovery()}>
             <CategoryPicker
-              editable
+              onManage={() => categoryWindow.set(kind() === "income" ? "income" : "expense")}
               testID="record-category"
               categories={categories()}
               selected={category()?.id ?? ""}
@@ -690,7 +694,7 @@ export function Record() {
             />
           </If>
           <If when={!keypadOn()}>
-            <Card class="gap-4">
+            <Card class="gap-3" style={{ padding: 16 }}>
               {details()}
               {status()}
               {saveButton()}
@@ -699,7 +703,7 @@ export function Record() {
         </View>
       </Scroll>
       <If when={keypadOn()}>
-        <View testID="record-dock" class="gap-2 border-t border-border p-3" classList={{ "pb-24": layout() === "compact" }}>
+        <View testID="record-dock" class="gap-3 border-t border-border px-4 pb-3 pt-3" classList={{ "pb-24": layout() === "compact" }}>
           {details()}
           {status()}
           <If when={showKeypad()} else={saveButton()}>

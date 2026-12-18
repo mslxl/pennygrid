@@ -3108,6 +3108,7 @@ test("walks a fresh install through the first-run guide", async () => {
 
 // ---------------------------------------------------------------- entry form
 
+
 test("types the amount on the keypad on phones, into a subcategory", async () => {
   const app = await open("./App.tsx", {
     width: 390,
@@ -3144,11 +3145,11 @@ test("types the amount on the keypad on phones, into a subcategory", async () =>
   await app.type("id:record-amount", "3");
 });
 
-test("leaves the keypad off on computers", async () => {
+test("leaves the keypad off on wide screens", async () => {
   const app = await open("./App.tsx", {
     width: 1280,
     height: 900,
-    platform: "macos",
+    platform: "ios",
     storage: { "wealth.onboarding": "done" },
     locale: "zh-CN",
   });
@@ -3230,7 +3231,7 @@ test("takes a sum in the amount field on computers", async () => {
   await app.waitFor("-¥18.00");
 });
 
-test("opens subcategories under their category's row and edits categories in place", async () => {
+test("opens subcategories under their category's row and manages categories on their own page", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await openRecord(app);
@@ -3238,23 +3239,76 @@ test("opens subcategories under their category's row and edits categories in pla
   const children = app.layout("id:record-category-children")!;
   expect(children.y).toBeGreaterThan(app.layout("id:record-category-cat-food")!.y);
   expect(children.y).toBeLessThan(app.layout("id:record-category-cat-entertainment")!.y);
-  // Add a subcategory, rename it, remove it; add a category.
-  await app.press("id:record-category-edit");
-  await app.type("id:category-new-name", "早餐");
+  // 管理 opens the manager in its own window, not in the record panel.
+  await app.press("id:record-category-manage");
+  await app.waitFor("id:category-window");
+  expect(app.shows("id:record-amount")).toBe(true);
+  await app.press("id:manage-category-cat-food");
   await app.press("id:category-add-child");
-  await app.waitFor("早餐");
-  await app.clear("id:category-rename");
-  await app.type("id:category-rename", "早饭");
-  await app.press("id:category-rename-save");
-  await app.waitFor("早饭");
-  expect(app.texts()).not.toContain("早餐");
-  await app.press("id:category-remove");
-  await app.waitUntil(() => !app.texts().includes("早饭"));
-  await app.type("id:category-new-name", "旅游");
-  await app.press("id:category-add-top");
-  await app.waitFor("旅游");
-  await app.press("id:record-category-edit");
-  expect(app.shows("id:category-editor")).toBe(false);
+  // Icons come in groups; one suggests a name, a typed name stays.
+  expect(app.shows("id:category-icon-group-food")).toBe(true);
+  await app.press("id:category-icon-snacks");
+  expect(app.value("id:category-name")).toBe("零食");
+  await app.press("id:category-icon-drinks");
+  expect(app.value("id:category-name")).toBe("烟酒");
+  await app.clear("id:category-name");
+  await app.type("id:category-name", "下午茶");
+  await app.press("id:category-icon-snacks");
+  expect(app.value("id:category-name")).toBe("下午茶");
+  await app.press("id:category-save");
+  await app.waitFor("下午茶");
+  // Renaming keeps it in place; the catch-all cannot be removed.
+  await app.press("id:category-manager >> label:下午茶");
+  await app.clear("id:category-name");
+  await app.type("id:category-name", "茶歇");
+  await app.press("id:category-save");
+  await app.waitFor("茶歇");
+  await app.press("id:manage-category-cat-other-expense");
+  expect(app.shows("id:category-delete")).toBe(false);
+  await app.press("id:category-add");
+  await app.press("id:category-icon-travel");
+  await app.press("id:category-save");
+  await app.waitFor("旅行");
+  await app.press("id:category-window-close");
+  await app.waitUntil(() => !app.shows("id:category-window"));
+  // Back in the form, the new subcategory is offered under 餐饮.
+  await app.press("id:record-category-cat-food");
+  await app.waitFor("茶歇");
+  await app.press("label:茶歇");
+  await app.type("id:record-amount", "12");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  // Removing it stops offering it.
+  await app.press("id:record-category-manage");
+  await app.press("id:manage-category-cat-food");
+  await app.press("id:category-manager >> label:茶歇");
+  await app.press("id:category-delete");
+  await app.press("id:category-window-close");
+  await app.waitUntil(() => !app.shows("id:category-window"));
+  await app.press("id:record-category-cat-food");
+  // Only the saved entry still says 茶歇; the picker no longer offers it.
+  expect(app.texts().filter((text) => text === "茶歇")).toHaveLength(1);
+});
+
+test("manages categories from settings", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await goSetting(app, "categories");
+  await app.waitFor("id:category-manager");
+  await app.press("id:seg-income");
+  await app.press("id:category-add");
+  await app.press("id:category-icon-side");
+  expect(app.value("id:category-name")).toBe("外快");
+  await app.press("id:category-save");
+  await app.waitFor("外快");
+  // A color chosen for a category is kept with it.
+  await app.press("id:seg-expense");
+  await app.press("id:manage-category-cat-food");
+  await app.press("id:category-color-3b82f6");
+  await app.press("id:category-save");
+  await app.press("id:manage-category-cat-transport");
+  await app.press("id:manage-category-cat-food");
+  expect(app.viewStyle("id:category-preview")?.backgroundColor).toBe("#3b82f6ff");
 });
 
 test("asks the picker for files of any type to attach", async () => {

@@ -1,16 +1,16 @@
 // The pieces entry forms share: category and currency pickers with their
 // badges, the badge of an account's bank or website, and the amount keypad.
 
-import { Image, Share, signal, Storage, platform, Text, token, View } from "nsh";
+import { Canvas, Image, Share, signal, Storage, Text, windowSize, token, View } from "nsh";
 import type { ImageAsset, JSX } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { Popover } from "nsh/base";
 import { readFile } from "fs/promises";
 import process from "process";
 import { t } from "nsh/i18n";
 import type { Account, Attachment, Category } from "wealth-native";
 import { BANKS } from "./banks";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
-import { applyPayload, shown } from "./state";
+import { shown } from "./state";
 import { glassOn, GlassLayer } from "./appearance";
 import clothes from "../assets/categories/cateic_yifu.png";
 import digital from "../assets/categories/cateic_shuma.png";
@@ -83,6 +83,38 @@ const CATEGORY_IMAGES: Record<string, ImageAsset> = {
   "cat-dividend-income": stocks,
 };
 
+/** The icons a category can be given, by key; the order the icon picker
+ * shows them in (spending first, then income). */
+export const CATEGORY_ICONS: Record<string, ImageAsset> = {
+  meals,
+  snacks,
+  drinks,
+  transit,
+  fuel,
+  travel,
+  supplies,
+  clothes,
+  digital,
+  makeup,
+  home,
+  utilities,
+  phone,
+  leisure,
+  sports,
+  learning,
+  health,
+  gift,
+  "red-out": redOut,
+  family,
+  pets,
+  other,
+  salary,
+  "red-in": redIn,
+  living,
+  side,
+  stocks,
+};
+
 // Imported categories by their names.
 const CATEGORY_WORDS: [RegExp, ImageAsset][] = [
   [/零食|水果|snack|fruit/i, snacks],
@@ -115,6 +147,12 @@ const CATEGORY_WORDS: [RegExp, ImageAsset][] = [
 
 const BADGE_COLORS = ["#F59E0B", "#3B82F6", "#EC4899", "#10B981", "#8B5CF6", "#EF4444", "#14B8A6", "#F97316"];
 
+/** The colors a category can be given. */
+export const CATEGORY_COLORS = [
+  "#EF4444", "#F97316", "#F59E0B", "#84CC16", "#10B981", "#14B8A6",
+  "#06B6D4", "#3B82F6", "#6366F1", "#8B5CF6", "#EC4899", "#64748B",
+];
+
 function hashColor(text: string): string {
   let hash = 0;
   for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
@@ -134,7 +172,9 @@ export function topCategoryId(id: string): string {
 /** A category's name in the app's language: built-in ones are translated. */
 export function categoryLabel(category: { id: string; name: string } | undefined): string {
   if (!category) return "";
-  // Built-in names are translated until the user renames them.
+  // Built-in names are translated until the user renames them; the user's
+  // own and imported categories (`cat-user-…`, `cat-imp-…`) keep theirs.
+  if (/^cat-(user|imp)-/.test(category.id)) return category.name;
   const key = `categories.builtin.${category.id}`;
   if (t(key, { locale: "zh" }) !== category.name) return category.name;
   return t(key);
@@ -148,17 +188,48 @@ export function categoryPath(id: string, fallback = ""): string {
   return parent ? `${categoryLabel(parent)} · ${categoryLabel(category)}` : categoryLabel(category);
 }
 
-function categoryImage(id: string, name: string): ImageAsset | undefined {
+function categoryImage(id: string, name: string, icon?: string): ImageAsset | undefined {
+  const chosen = icon ?? categoryById(id)?.icon;
+  if (chosen && CATEGORY_ICONS[chosen]) return CATEGORY_ICONS[chosen];
   if (CATEGORY_IMAGES[id]) return CATEGORY_IMAGES[id];
   for (const [pattern, image] of CATEGORY_WORDS) if (pattern.test(name)) return image;
   return undefined;
 }
 
-/** A category's icon on a round tile in its top-level category's color. */
-export function CategoryBadge(props: { id: string; name: string; primitive?: string; size?: "sm" | "md" }) {
-  const image = () => (props.primitive === "transfer" || props.primitive === "trade" ? undefined : categoryImage(props.id, props.name));
-  const color = () => hashColor(topCategoryId(props.id));
+/** A category's color: the one chosen for it, else its parent's, else one
+ * the app picks from its top-level category's id. */
+export function categoryColorOf(id: string): string {
+  const category = categoryById(id);
+  const parent = category?.parentId ? categoryById(category.parentId) : undefined;
+  return category?.color || parent?.color || hashColor(topCategoryId(id));
+}
+
+/** The key of the icon a category shows now: the one chosen, else the one
+ * its id or name gives; empty for a line icon. */
+export function categoryIconKey(category: { id: string; name: string }): string {
+  const image = categoryImage(category.id, category.name);
+  return Object.keys(CATEGORY_ICONS).find((key) => CATEGORY_ICONS[key] === image) ?? "";
+}
+
+/** A category's icon on a round tile in its top-level category's color.
+ * `icon` shows another icon (an unsaved choice); `colorOf` names the
+ * category whose color it takes (a new category's parent). */
+export function CategoryBadge(props: {
+  id: string;
+  name: string;
+  primitive?: string;
+  size?: "sm" | "md" | "lg";
+  icon?: string;
+  /** Another color (an unsaved choice). */
+  color?: string;
+  testID?: string;
+  colorOf?: string;
+}) {
+  const image = () =>
+    props.primitive === "transfer" || props.primitive === "trade" ? undefined : categoryImage(props.id, props.name, props.icon);
+  const color = () => props.color || categoryColorOf(props.colorOf ?? props.id);
   const small = props.size === "sm";
+  const large = props.size === "lg";
   return (
     <If
       when={image()}
@@ -170,11 +241,12 @@ export function CategoryBadge(props: { id: string; name: string; primitive?: str
       }
     >
       <View
+        testID={props.testID}
         class="items-center justify-center rounded-full"
-        classList={{ "h-9 w-9": !small, "h-7 w-7": small }}
+        classList={{ "h-9 w-9": !small && !large, "h-7 w-7": small, "h-14 w-14": large }}
         style={{ backgroundColor: color() }}
       >
-        <Image src={image()!} class={small ? "h-4 w-4" : "h-5 w-5"} style={{ tintColor: "#ffffff" }} />
+        <Image src={image()!} class={small ? "h-4 w-4" : large ? "h-8 w-8" : "h-5 w-5"} style={{ tintColor: "#ffffff" }} />
       </View>
     </If>
   );
@@ -193,221 +265,131 @@ export function topCategories(categories: Category[], selected = ""): Category[]
 
 const COLUMNS = 4;
 
+/** A category's tile: its badge over its name. */
+function CategoryTile(props: { category: Category; testID: string; selected: boolean; small?: boolean; onPress: () => void }) {
+  return (
+    <View
+      role="button"
+      testID={`${props.testID}-${props.category.id}`}
+      accessibilityLabel={categoryLabel(props.category)}
+      onPress={props.onPress}
+      class="w-1/4 items-center gap-1 py-1.5 active:opacity-70"
+    >
+      <View class="rounded-full p-0.5" style={{ borderWidth: 2, borderColor: props.selected ? token("primary") : "transparent" }}>
+        <CategoryBadge size={props.small ? "sm" : "md"} id={props.category.id} name={props.category.name} />
+      </View>
+      <Text
+        class="text-xs"
+        classList={{ "font-semibold text-foreground": props.selected, "text-muted-foreground": !props.selected }}
+      >
+        {categoryLabel(props.category)}
+      </Text>
+    </View>
+  );
+}
+
+/** The categories still offered: not removed, nor under a removed one (the
+ * chosen one always shows). */
+export function liveCategories(categories: Category[], selected = ""): Category[] {
+  return categories.filter((category) => {
+    if (category.id === selected) return true;
+    if (category.archived) return false;
+    const parent = category.parentId ? categories.find((item) => item.id === category.parentId) : undefined;
+    return !parent?.archived;
+  });
+}
+
 /** Picks a category in two steps: a top-level one, then (optionally) one of
- * its subcategories, which open on the row under it. Each option's test id is
- * `${testID}-${category id}`. With `editable`, a pencil turns the grid into
- * a quick editor: rename, remove and add categories and subcategories. */
+ * its subcategories, which open on the row under it, on the same columns,
+ * pointed at it. Each option's test id is `${testID}-${category id}`;
+ * `onManage` adds 管理, which opens the category manager. */
 export function CategoryPicker(props: {
   categories: Category[];
   selected: string;
   onPick: (id: string) => void;
   testID: string;
-  editable?: boolean;
+  onManage?: () => void;
 }) {
-  const editing = signal(false);
-  const live = () =>
-    props.categories.filter((category) => {
-      if (category.id === props.selected) return true;
-      if (category.archived) return false;
-      const parent = category.parentId ? props.categories.find((item) => item.id === category.parentId) : undefined;
-      return !parent?.archived;
-    });
+  const live = () => liveCategories(props.categories, props.selected);
   const top = () => topCategories(live(), props.selected);
-  const openTop = () => {
-    const selected = props.categories.find((category) => category.id === props.selected);
-    return selected?.parentId || selected?.id || "";
-  };
+  const selected = () => props.categories.find((category) => category.id === props.selected);
+  const openTop = () => selected()?.parentId || selected()?.id || "";
   const children = () => live().filter((category) => category.parentId !== "" && category.parentId === openTop());
   const rows = () => {
-    const out: Category[][] = [];
     const tiles = top();
+    const out: Category[][] = [];
     for (let index = 0; index < tiles.length; index += COLUMNS) out.push(tiles.slice(index, index + COLUMNS));
     return out;
   };
-  const kind = () => props.categories[0]?.kind ?? "expense";
-
   return (
-    <View class="gap-2">
-      <If when={props.editable}>
-        <View class="flex-row items-center justify-end">
+    <View class="gap-1">
+      <View class="flex-row items-center justify-between">
+        <Text class="text-xs font-medium text-muted-foreground">{t("categories.title")}</Text>
+        <If when={props.onManage}>
           <View
             role="button"
-            testID={`${props.testID}-edit`}
-            onPress={() => editing.set(!editing())}
+            testID={`${props.testID}-manage`}
+            onPress={() => props.onManage?.()}
             class="flex-row items-center gap-1 rounded-full px-2 py-1 active:opacity-70"
-            classList={{ "bg-muted": editing() }}
           >
-            <Icon size="sm" name={editing() ? "check" : "edit"} color={token("muted-foreground")} />
-            <Text class="text-xs text-muted-foreground">{t(editing() ? "categories.edit.done" : "categories.edit.start")}</Text>
+            <Icon size="sm" name="edit" color={token("muted-foreground")} />
+            <Text class="text-xs text-muted-foreground">{t("categories.manage.open")}</Text>
           </View>
-        </View>
-      </If>
+        </If>
+      </View>
       <Each of={rows()} key={(row) => row.map((category) => category.id).join(",")}>
         {(row) => (
-          <View class="gap-2">
+          <View>
             <View class="flex-row">
               <Each of={row()} key={(category) => category.id}>
                 {(category) => (
-                  <View
-                    role="button"
-                    testID={`${props.testID}-${category().id}`}
-                    accessibilityLabel={categoryLabel(category())}
+                  <CategoryTile
+                    category={category()}
+                    testID={props.testID}
+                    selected={openTop() === category().id}
                     onPress={() => props.onPick(category().id)}
-                    class="w-1/4 items-center gap-1 py-1 active:opacity-70"
-                  >
-                    <View
-                      class="rounded-full p-0.5"
-                      style={{ borderWidth: 2, borderColor: openTop() === category().id ? token("primary") : "transparent" }}
-                    >
-                      <CategoryBadge id={category().id} name={category().name} />
-                    </View>
-                    <Text
-                      class="text-xs"
-                      classList={{
-                        "font-semibold text-foreground": openTop() === category().id,
-                        "text-muted-foreground": openTop() !== category().id,
-                      }}
-                    >
-                      {categoryLabel(category())}
-                    </Text>
-                  </View>
+                  />
                 )}
               </Each>
             </View>
-            <If when={row().some((category) => category.id === openTop()) && (children().length > 0 || editing())}>
-              <View testID={`${props.testID}-children`} class="flex-row flex-wrap gap-2 rounded-(--radius) bg-muted p-2">
-                <Each of={children()} key={(category) => category.id}>
-                  {(category) => (
-                    <View
-                      role="button"
-                      testID={`${props.testID}-${category().id}`}
-                      onPress={() => props.onPick(props.selected === category().id ? openTop() : category().id)}
-                      class="flex-row items-center gap-1.5 rounded-full py-1 pl-1 pr-3 active:opacity-70"
-                      classList={{ "bg-card": props.selected === category().id }}
-                      style={{ borderWidth: 1, borderColor: props.selected === category().id ? token("primary") : "transparent" }}
-                    >
-                      <CategoryBadge size="sm" id={category().id} name={category().name} />
-                      <Text class="text-sm text-foreground">{categoryLabel(category())}</Text>
-                    </View>
-                  )}
-                </Each>
+            <If when={row().some((category) => category.id === openTop()) && children().length > 0}>
+              <View>
+                {/* A caret under the category the subcategories belong to. */}
+                <View class="flex-row">
+                  <View style={{ width: `${row().findIndex((category) => category.id === openTop()) * 25}%` }} />
+                  <View class="w-1/4 items-center">
+                    <Canvas
+                      class="h-2 w-4"
+                      draw={(cx, size) => {
+                        cx.fillStyle = token("muted");
+                        cx.beginPath();
+                        cx.moveTo(0, size.height);
+                        cx.lineTo(size.width / 2, 0);
+                        cx.lineTo(size.width, size.height);
+                        cx.closePath();
+                        cx.fill();
+                      }}
+                    />
+                  </View>
+                </View>
+                <View testID={`${props.testID}-children`} class="flex-row flex-wrap rounded-(--radius) bg-muted px-1 py-1.5">
+                  <Each of={children()} key={(category) => category.id}>
+                    {(category) => (
+                      <CategoryTile
+                        small
+                        category={category()}
+                        testID={props.testID}
+                        selected={props.selected === category().id}
+                        onPress={() => props.onPick(props.selected === category().id ? openTop() : category().id)}
+                      />
+                    )}
+                  </Each>
+                </View>
               </View>
             </If>
           </View>
         )}
       </Each>
-      <If when={editing()}>
-        <CategoryEditor
-          kind={kind()}
-          selected={props.categories.find((category) => category.id === props.selected)}
-          openTop={props.categories.find((category) => category.id === openTop())}
-          onCreated={(id) => props.onPick(id)}
-          onRemoved={(fallback) => props.onPick(fallback)}
-        />
-      </If>
-    </View>
-  );
-}
-
-/** Applies a category command; the message on failure, else null. */
-function categoryCommand(payload: object): string | null {
-  return applyPayload(payload) ? null : t("categories.edit.failed");
-}
-
-/** Rename or remove the chosen category; add a category or a subcategory. */
-function CategoryEditor(props: {
-  kind: string;
-  selected: Category | undefined;
-  openTop: Category | undefined;
-  onCreated: (id: string) => void;
-  onRemoved: (fallback: string) => void;
-}) {
-  const rename = signal(props.selected ? categoryLabel(props.selected) : "");
-  const renamedId = signal(props.selected?.id ?? "");
-  const added = signal("");
-  const message = signal<string | null>(null);
-  const current = () => {
-    if (props.selected?.id !== renamedId()) {
-      renamedId.set(props.selected?.id ?? "");
-      rename.set(props.selected ? categoryLabel(props.selected) : "");
-    }
-    return props.selected;
-  };
-  const newest = (before: Set<string>) => shown().categories.find((category) => !before.has(category.id))?.id;
-  const add = (parentId: string) => {
-    const name = added().trim();
-    if (!name) return;
-    const before = new Set(shown().categories.map((category) => category.id));
-    const failure = categoryCommand({ type: "create_category", name, kind: props.kind, parent_id: parentId });
-    message.set(failure);
-    if (failure) return;
-    added.set("");
-    const id = newest(before);
-    if (id) props.onCreated(id);
-  };
-  return (
-    <View testID="category-editor" class="gap-2 rounded-(--radius) border border-border p-3">
-      <If when={current()}>
-        {(category) => (
-          <View class="flex-row items-center gap-2">
-            <CategoryBadge size="sm" id={category().id} name={category().name} />
-            <Input
-              testID="category-rename"
-              value={rename()}
-              onChange={(event) => rename.set(event.value)}
-              onSubmit={() => {
-                message.set(categoryCommand({ type: "update_category", category_id: category().id, name: rename() }));
-              }}
-              class="min-w-0 flex-1 rounded-(--radius) border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
-            />
-            <View
-              role="button"
-              testID="category-rename-save"
-              onPress={() => message.set(categoryCommand({ type: "update_category", category_id: category().id, name: rename() }))}
-              class="rounded-(--radius) px-2 py-1.5 active:opacity-70"
-            >
-              <Text class="text-sm text-primary">{t("categories.edit.rename")}</Text>
-            </View>
-            <View
-              role="button"
-              testID="category-remove"
-              onPress={() => {
-                const failure = categoryCommand({ type: "update_category", category_id: category().id, archived: true });
-                message.set(failure);
-                if (!failure) props.onRemoved(category().parentId);
-              }}
-              class="rounded-(--radius) px-2 py-1.5 active:opacity-70"
-            >
-              <Text class="text-sm text-down">{t("categories.edit.remove")}</Text>
-            </View>
-          </View>
-        )}
-      </If>
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Input
-          testID="category-new-name"
-          value={added()}
-          placeholder={t("categories.edit.newPlaceholder")}
-          onChange={(event) => added.set(event.value)}
-          class="min-w-0 flex-1 rounded-(--radius) border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
-        />
-        <View role="button" testID="category-add-top" onPress={() => add("")} class="rounded-full border border-input px-3 py-1.5 active:opacity-70">
-          <Text class="text-sm text-foreground">{t("categories.edit.addTop")}</Text>
-        </View>
-        <If when={props.openTop && !props.openTop.parentId}>
-          <View
-            role="button"
-            testID="category-add-child"
-            onPress={() => add(props.openTop?.id ?? "")}
-            class="rounded-full border border-input px-3 py-1.5 active:opacity-70"
-          >
-            <Text class="text-sm text-foreground">{t("categories.edit.addChild", { name: categoryLabel(props.openTop) })}</Text>
-          </View>
-        </If>
-      </View>
-      <If when={message() !== null}>
-        <Text class="text-xs text-down">{message() ?? ""}</Text>
-      </If>
     </View>
   );
 }
@@ -629,18 +611,25 @@ export function AccountBadge(props: { account: Pick<Account, "kind" | "instituti
 
 const KEYPAD_KEY = "wealth.entry.keypad";
 
-/** Whether amounts are typed on the app's keypad: on phones by default, off on
- * computers; the choice is kept on this device. */
-export const keypadOn = signal(!platform.desktop);
+const WIDE_KEYPAD_KEY = `${KEYPAD_KEY}.wide`;
+const narrowKeypad = signal(true);
+const wideKeypad = signal(false);
+const narrow = () => windowSize().width < 600;
+
+/** Whether amounts are typed on the app's keypad: on by default on phone-width
+ * windows, off on wide ones. Each width keeps its own choice on this device. */
+export const keypadOn = () => (narrow() ? narrowKeypad() : wideKeypad());
 
 export async function startKeypad(): Promise<void> {
-  const stored = await Storage.getItem(KEYPAD_KEY);
-  if (stored === "on" || stored === "off") keypadOn.set(stored === "on");
+  for (const [key, choice] of [[KEYPAD_KEY, narrowKeypad], [WIDE_KEYPAD_KEY, wideKeypad]] as const) {
+    const stored = await Storage.getItem(key);
+    if (stored === "on" || stored === "off") choice.set(stored === "on");
+  }
 }
 
 export function setKeypad(on: boolean): void {
-  keypadOn.set(on);
-  void Storage.setItem(KEYPAD_KEY, on ? "on" : "off");
+  (narrow() ? narrowKeypad : wideKeypad).set(on);
+  void Storage.setItem(narrow() ? KEYPAD_KEY : WIDE_KEYPAD_KEY, on ? "on" : "off");
 }
 
 const OPERATORS = "+-×÷";

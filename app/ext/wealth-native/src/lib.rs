@@ -2394,6 +2394,10 @@ pub struct Category {
     pub parent_id: String,
     /// Whether it is no longer offered for new entries.
     pub archived: bool,
+    /// The icon the user chose (a key of the app's set), or empty: by name.
+    pub icon: String,
+    /// The color the user chose, `#rrggbb`, or empty: its parent's, or the app's.
+    pub color: String,
     /// Positive in the category's direction: spent for expense, earned for
     /// income. In `currency` minor units.
     pub total_minor: i64,

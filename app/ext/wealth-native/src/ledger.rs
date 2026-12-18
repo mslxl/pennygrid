@@ -4168,12 +4168,23 @@ impl Store {
                 name,
                 kind,
                 parent_id,
-            } => create_category(&book, &command.command_id, name, kind, parent_id)?,
+                icon,
+                color,
+            } => create_category(&book, &command.command_id, name, kind, parent_id, icon, color)?,
             CommandPayload::UpdateCategory {
                 category_id,
                 name,
+                icon,
+                color,
                 archived,
-            } => update_category(&book, category_id, name.as_deref(), *archived)?,
+            } => update_category(
+                &book,
+                category_id,
+                name.as_deref(),
+                icon.as_deref(),
+                color.as_deref(),
+                *archived,
+            )?,
             CommandPayload::BulkUpdateTransactions {
                 transaction_ids,
                 category_id,
@@ -10245,6 +10256,12 @@ enum CommandPayload {
         kind: String,
         #[serde(default)]
         parent_id: String,
+        /// The icon the user chose, by its key in the app's set; empty: by name.
+        #[serde(default)]
+        icon: String,
+        /// Its color, `#rrggbb`; empty: its parent's, or the app's choice.
+        #[serde(default)]
+        color: String,
     },
     /// Renames a category, or archives it (and so its subcategories) so it is
     /// no longer offered; its transactions keep it.
@@ -10252,6 +10269,10 @@ enum CommandPayload {
         category_id: String,
         #[serde(default)]
         name: Option<String>,
+        #[serde(default)]
+        icon: Option<String>,
+        #[serde(default)]
+        color: Option<String>,
         #[serde(default)]
         archived: Option<bool>,
     },
@@ -11591,14 +11612,40 @@ fn category_name_checked(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
+/// An icon key: lowercase letters, digits and hyphens, or empty.
+fn category_icon_checked(icon: &str) -> Result<&str, String> {
+    let icon = icon.trim();
+    if icon.len() > 32 || !icon.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return Err(format!("{icon} is not an icon"));
+    }
+    Ok(icon)
+}
+
+/// A color as `#rrggbb`, or empty.
+fn category_color_checked(color: &str) -> Result<&str, String> {
+    let color = color.trim();
+    let valid = color.is_empty()
+        || (color.len() == 7
+            && color.starts_with('#')
+            && color[1..].chars().all(|c| c.is_ascii_hexdigit()));
+    if !valid {
+        return Err(format!("{color} is not a color"));
+    }
+    Ok(color)
+}
+
 fn create_category(
     book: &LoroMap,
     command_id: &str,
     name: &str,
     kind: &str,
     parent_id: &str,
+    icon: &str,
+    color: &str,
 ) -> Result<(), String> {
     let name = category_name_checked(name)?;
+    let icon = category_icon_checked(icon)?;
+    let color = category_color_checked(color)?;
     if kind != "expense" && kind != "income" {
         return Err(format!("a category is for expense or income, not {kind}"));
     }
@@ -11615,7 +11662,7 @@ fn create_category(
     let categories = book
         .ensure_mergeable_map("categories")
         .map_err(|error| error.to_string())?;
-    let id = format!("cat-{command_id}");
+    let id = format!("cat-user-{command_id}");
     if categories.get(&id).is_some() {
         return Err("the category already exists".into());
     }
@@ -11636,7 +11683,7 @@ fn create_category(
     let category = categories
         .ensure_mergeable_map(&id)
         .map_err(|error| error.to_string())?;
-    for (key, value) in [("name", name), ("kind", kind), ("parent_id", parent_id)] {
+    for (key, value) in [("name", name), ("kind", kind), ("parent_id", parent_id), ("icon", icon), ("color", color)] {
         category.insert(key, value).map_err(|error| error.to_string())?;
     }
     category
@@ -11652,6 +11699,8 @@ fn update_category(
     book: &LoroMap,
     category_id: &str,
     name: Option<&str>,
+    icon: Option<&str>,
+    color: Option<&str>,
     archived: Option<bool>,
 ) -> Result<(), String> {
     let category = category_map(book, category_id)?;
@@ -11662,6 +11711,14 @@ fn update_category(
     if let Some(name) = name {
         let name = category_name_checked(name)?;
         category.insert("name", name).map_err(|error| error.to_string())?;
+    }
+    if let Some(icon) = icon {
+        let icon = category_icon_checked(icon)?;
+        category.insert("icon", icon).map_err(|error| error.to_string())?;
+    }
+    if let Some(color) = color {
+        let color = category_color_checked(color)?;
+        category.insert("color", color).map_err(|error| error.to_string())?;
     }
     if let Some(archived) = archived {
         if archived && PROTECTED_CATEGORIES.contains(&category_id) {
@@ -16286,6 +16343,8 @@ fn read_categories(book: &LoroMapValue, base_currency: &str, base_scale: i64) ->
                 kind,
                 parent_id,
                 archived: bool_of(map, "archived"),
+                icon: string_of(map, "icon").unwrap_or_default(),
+                color: string_of(map, "color").unwrap_or_default(),
                 total_minor,
                 currency: base_currency.into(),
                 scale: base_scale,

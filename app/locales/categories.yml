@@ -1,6 +1,9 @@
 _version: 2
 
 categories:
+  title:
+    en: "Category"
+    zh: "分类"
   builtin:
     cat-food:
       en: "Food"
@@ -200,27 +203,183 @@ categories:
       en: "Keypad"
       zh: "键盘"
   edit:
-    start:
-      en: "Edit"
-      zh: "编辑"
-    done:
-      en: "Done"
-      zh: "完成"
-    rename:
-      en: "Rename"
-      zh: "改名"
-    remove:
-      en: "Remove"
-      zh: "删除"
     newPlaceholder:
-      en: "New category name"
-      zh: "新分类名称"
-    addTop:
-      en: "Add category"
-      zh: "添加大类"
-    addChild:
-      en: "Add under %{name}"
-      zh: "加到「%{name}」下"
+      en: "Category name"
+      zh: "分类名称"
     failed:
       en: "Couldn't change the category"
       zh: "分类修改失败"
+  manage:
+    color:
+      en: "Color"
+      zh: "颜色"
+    colorInherit:
+      en: "Same as its category"
+      zh: "跟随大类"
+    pick:
+      en: "Open a category to edit it"
+      zh: "选择左侧分类进行编辑"
+    iconChange:
+      en: "Change"
+      zh: "更换图标"
+    iconDone:
+      en: "Done"
+      zh: "收起"
+    open:
+      en: "Manage"
+      zh: "管理"
+    back:
+      en: "Back to the entry"
+      zh: "返回记一笔"
+    title:
+      en: "Categories"
+      zh: "分类"
+    expense:
+      en: "Spending"
+      zh: "支出"
+    income:
+      en: "Income"
+      zh: "收入"
+    childCount:
+      en: "%{count} sub"
+      zh: "%{count} 个细项"
+    add:
+      en: "Add category"
+      zh: "添加分类"
+    under:
+      en: "Under %{name}"
+      zh: "「%{name}」的细项"
+    name:
+      en: "Name"
+      zh: "名称"
+    icon:
+      en: "Icon"
+      zh: "图标"
+    children:
+      en: "Subcategories"
+      zh: "细项"
+    addChild:
+      en: "Add subcategory"
+      zh: "添加细项"
+    nameRequired:
+      en: "A category needs a name"
+      zh: "请填写名称"
+    save:
+      en: "Save"
+      zh: "保存"
+    create:
+      en: "Add"
+      zh: "添加"
+    remove:
+      en: "Remove category"
+      zh: "删除分类"
+  icons:
+    meals:
+      en: "Meals"
+      zh: "三餐"
+    snacks:
+      en: "Snacks"
+      zh: "零食"
+    drinks:
+      en: "Drinks"
+      zh: "烟酒"
+    transit:
+      en: "Transport"
+      zh: "交通"
+    fuel:
+      en: "Fuel"
+      zh: "加油"
+    travel:
+      en: "Travel"
+      zh: "旅行"
+    supplies:
+      en: "Daily goods"
+      zh: "日用品"
+    clothes:
+      en: "Clothes"
+      zh: "衣服"
+    digital:
+      en: "Electronics"
+      zh: "数码"
+    makeup:
+      en: "Beauty"
+      zh: "美妆"
+    home:
+      en: "Housing"
+      zh: "住房"
+    utilities:
+      en: "Utilities"
+      zh: "水电煤"
+    phone:
+      en: "Phone & internet"
+      zh: "话费网费"
+    leisure:
+      en: "Fun"
+      zh: "娱乐"
+    sports:
+      en: "Sports"
+      zh: "运动"
+    learning:
+      en: "Learning"
+      zh: "学习"
+    health:
+      en: "Health"
+      zh: "医疗"
+    gift:
+      en: "Gifts"
+      zh: "请客送礼"
+    red-out:
+      en: "Red packets"
+      zh: "发红包"
+    family:
+      en: "Kids"
+      zh: "孩子"
+    pets:
+      en: "Pets"
+      zh: "宠物"
+    other:
+      en: "Other"
+      zh: "其他"
+    salary:
+      en: "Salary"
+      zh: "工资"
+    red-in:
+      en: "Red packets"
+      zh: "收红包"
+    living:
+      en: "Allowance"
+      zh: "生活费"
+    side:
+      en: "Side income"
+      zh: "外快"
+    stocks:
+      en: "Investing"
+      zh: "理财"
+  iconGroups:
+    food:
+      en: "Food"
+      zh: "餐饮"
+    transport:
+      en: "Getting around"
+      zh: "出行"
+    shopping:
+      en: "Shopping"
+      zh: "购物"
+    home:
+      en: "Home"
+      zh: "居住"
+    leisure:
+      en: "Leisure & learning"
+      zh: "休闲与学习"
+    family:
+      en: "Health & family"
+      zh: "健康与家庭"
+    social:
+      en: "Gifts & red packets"
+      zh: "人情"
+    income:
+      en: "Income"
+      zh: "收入"
+    other:
+      en: "Other"
+      zh: "其他"

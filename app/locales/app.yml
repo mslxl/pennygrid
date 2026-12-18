@@ -108,6 +108,9 @@ app:
     widgets:
       en: Widgets and reminders
       zh: 小组件与提醒
+    categories:
+      en: Categories
+      zh: 分类
     periods:
       en: Analysis periods
       zh: 分析时期

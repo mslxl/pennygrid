@@ -6,6 +6,7 @@ import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { Activity } from "./activity";
 import { PeriodSettings } from "./analytics";
+import { CategoryManager, CategoryWindow } from "./categories";
 import { BackupCard } from "./backup";
 import { BrokerSyncCard } from "./broker";
 import { CaptureInbox } from "./capture";
@@ -41,6 +42,7 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
     rows: [
       { id: "books", icon: "books", label: "app.settings.books", body: () => <BookCard /> },
       { id: "cross", icon: "fx", label: "app.settings.cross", body: () => <CrossBookCard /> },
+      { id: "categories", icon: "tag", label: "app.settings.categories", body: () => <CategoryManager /> },
     ],
   },
   {
@@ -375,6 +377,7 @@ export function Shell() {
       <If when={!compact()}>
         <RecordSheet />
       </If>
+      <CategoryWindow />
     </View>
   );
 }
