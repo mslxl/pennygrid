@@ -20,8 +20,6 @@ import {
   money,
   nextCommandId,
   shown,
-  today,
-  validDate,
 } from "./state";
 import { Icon } from "./icons";
 import {
@@ -29,11 +27,14 @@ import {
   AttachmentTile,
   CategoryPicker,
   CurrencyPicker,
+  DateTimeField,
   evaluateAmount,
   hasOperator,
   Keypad,
   keypadOn,
+  nowMinute,
   setKeypad,
+  splitDateTime,
   typeKey,
 } from "./pickers";
 import { recordOpen } from "./links";
@@ -56,7 +57,8 @@ const discount = signal("");
 const discountOn = signal(false);
 const reimbursable = signal(false);
 const attachments = signal<Attachment[]>([]);
-const date = signal(today());
+/** When it happened, `YYYY-MM-DD HH:MM`. */
+const when = signal(nowMinute());
 const description = signal("");
 const formError = signal<string | null>(null);
 const saved = signal(false);
@@ -312,7 +314,8 @@ export function Record() {
       formError.set(t("record.error.discountTooLarge"));
       return;
     }
-    if (!validDate(date())) {
+    const moment = splitDateTime(when());
+    if (!moment) {
       formError.set(t("record.error.dateFormat"));
       return;
     }
@@ -348,7 +351,8 @@ export function Record() {
         currency: entryCurrency(),
         to_currency: targetCurrency,
         to_amount_minor: targetMinor,
-        occurred_on: date(),
+        occurred_on: moment.date,
+        occurred_time: moment.time,
         description: description(),
       });
       if (ok) finish();
@@ -374,7 +378,8 @@ export function Record() {
         expense_id: original?.id ?? "",
         amount_minor: minor,
         currency: entryCurrency(),
-        occurred_on: date(),
+        occurred_on: moment.date,
+        occurred_time: moment.time,
         description: description(),
       });
       if (ok) {
@@ -397,7 +402,8 @@ export function Record() {
       category_id: targetCategory.id,
       amount_minor: minor,
       currency: entryCurrency(),
-      occurred_on: date(),
+      occurred_on: moment.date,
+      occurred_time: moment.time,
       description: description(),
       ...(isExpense() ? { discount_minor: discountMinor(), reimbursable: reimbursable() } : {}),
       attachments: attachments(),
@@ -533,18 +539,14 @@ export function Record() {
             onPick={(id) => toAccountId.set(id)}
           />
         </If>
-        <View class="flex-row items-center gap-1 rounded-full border border-input pl-2.5 pr-1">
-          <Icon size="sm" name="calendar" color={token("muted-foreground")} />
-          <Input
-            testID="record-date"
-            value={date()}
-            placeholder="2026-12-07"
-            accessibilityLabel={t("record.field.date")}
-            onFocus={() => activeField.set(null)}
-            onChange={(event) => date.set(event.value)}
-            class="w-28 bg-transparent py-1.5 text-sm text-foreground"
-          />
-        </View>
+        <DateTimeField
+          testID="record-date"
+          value={when()}
+          accessibilityLabel={t("record.field.date")}
+          onOpen={() => activeField.set(null)}
+          onChange={(value) => when.set(value)}
+          class="rounded-full border border-input py-1.5 pl-2.5 pr-3"
+        />
         <If when={isExpense()}>
           <DetailChip
             icon="discount"

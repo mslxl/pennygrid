@@ -140,8 +140,8 @@ activity:
       en: Refunds or reimbursements are linked; the category cannot be changed
       zh: 已有关联退款/报销，不能改分类
     dateFormat:
-      en: Date should look like 2026-12-07
-      zh: 日期格式应为 2026-12-07
+      en: Date and time should look like 2026-12-07 09:30
+      zh: 日期时间格式应为 2026-12-07 09:30
     saveFailed:
       en: Save failed; check the amount, category and date
       zh: 保存失败，请检查金额、分类与日期

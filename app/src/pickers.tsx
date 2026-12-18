@@ -3,7 +3,8 @@
 
 import { Canvas, Image, Share, signal, Storage, Text, windowSize, token, View } from "nsh";
 import type { ImageAsset, JSX } from "nsh";
-import { Popover } from "nsh/base";
+import type { CalendarEntry } from "nsh/base";
+import { Calendar, Popover } from "nsh/base";
 import { readFile } from "fs/promises";
 import process from "process";
 import { t } from "nsh/i18n";
@@ -604,6 +605,329 @@ export function AccountBadge(props: { account: Pick<Account, "kind" | "instituti
     <If when={props.account.website} else={bankOrKind()}>
       <FaviconBadge host={props.account.website} fallback={bankOrKind} />
     </If>
+  );
+}
+
+// ---------- the date and time ----------
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+/** A day `offset` days from today on the device's clock, `YYYY-MM-DD`. */
+function dayFromToday(offset: number): string {
+  const day = new Date();
+  day.setDate(day.getDate() + offset);
+  return `${day.getFullYear()}-${pad2(day.getMonth() + 1)}-${pad2(day.getDate())}`;
+}
+
+/** This minute on the device's clock, `YYYY-MM-DD HH:MM`. */
+export function nowMinute(): string {
+  const now = new Date();
+  return `${dayFromToday(0)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+}
+
+/** A day and its time from `YYYY-MM-DD HH:MM`, or just the day (`time` is
+ * empty); null when the text is neither. */
+export function splitDateTime(text: string): { date: string; time: string } | null {
+  const match = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):(\d{2}))?$/.exec(text.trim());
+  if (!match) return null;
+  if (match[2] === undefined) return { date: match[1], time: "" };
+  if (Number(match[2]) > 23 || Number(match[3]) > 59) return null;
+  return { date: match[1], time: `${match[2]}:${match[3]}` };
+}
+
+/** The days the picker offers in one press, before today. */
+const QUICK_DAYS = [
+  { id: "today", offset: 0 },
+  { id: "yesterday", offset: -1 },
+  { id: "dayBefore", offset: -2 },
+] as const;
+
+/** How a moment reads on its button: 今天 19:10, 昨天 08:05, 12-11 08:05,
+ * the year only when it is not this one. */
+function momentLabel(date: string, time: string): string {
+  const quick = QUICK_DAYS.find((day) => dayFromToday(day.offset) === date);
+  const day = quick
+    ? t(`categories.dateTime.${quick.id}`)
+    : date.slice(0, 4) === dayFromToday(0).slice(0, 4)
+      ? date.slice(5)
+      : date;
+  return time ? `${day} ${time}` : day;
+}
+
+/** What each item of the calendar shows; a day is `${testID}-YYYY-MM-DD`. */
+function calendarItem(item: CalendarEntry, testID: string) {
+  const label = () => {
+    switch (item.kind) {
+      case "previous":
+        return "‹";
+      case "next":
+        return "›";
+      case "weekday":
+        return t(`categories.dateTime.weekdays.${item.value}`);
+      case "monthToggle":
+      case "month":
+        return t("categories.dateTime.month", { month: item.value });
+      default:
+        return String(item.value);
+    }
+  };
+  const tone =
+    item.kind === "weekday"
+      ? "text-xs text-muted-foreground"
+      : item.outside
+        ? "text-sm text-muted-foreground group-selected:text-primary-foreground"
+        : item.today
+          ? "text-sm font-semibold text-primary group-selected:text-primary-foreground"
+          : "text-sm text-foreground group-selected:text-primary-foreground";
+  return (
+    <Text testID={item.kind === "day" && item.date ? `${testID}-${item.date}` : undefined} class={tone}>
+      {label()}
+    </Text>
+  );
+}
+
+/** One cell of the hour or minute grid. */
+function TimeCell(props: { label: string; selected: boolean; testID: string; onPress: () => void }) {
+  return (
+    <View
+      role="button"
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      class="h-8 flex-1 items-center justify-center rounded-(--radius) active:opacity-70"
+      classList={{ "bg-primary": props.selected, "hover:bg-muted": !props.selected }}
+    >
+      <Text
+        class="text-sm"
+        classList={{ "text-primary-foreground font-semibold": props.selected, "text-foreground": !props.selected }}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+/** A grid of `values`, `columns` to a row. */
+function TimeGrid(props: {
+  values: number[];
+  columns: number;
+  selected: number;
+  testID: string;
+  onPick: (value: number) => void;
+}) {
+  const rows = () => {
+    const out: number[][] = [];
+    for (let index = 0; index < props.values.length; index += props.columns)
+      out.push(props.values.slice(index, index + props.columns));
+    return out;
+  };
+  return (
+    <View class="gap-1">
+      <Each of={rows()} key={(row) => String(row[0])}>
+        {(row) => (
+          <View class="flex-row gap-1">
+            <Each of={row()} key={(value) => String(value)}>
+              {(value) => (
+                <TimeCell
+                  label={pad2(value())}
+                  selected={props.selected === value()}
+                  testID={`${props.testID}-${pad2(value())}`}
+                  onPress={() => props.onPick(value())}
+                />
+              )}
+            </Each>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const MINUTES = Array.from({ length: 12 }, (_, step) => step * 5);
+
+/** When something happened, down to the minute, picked rather than typed: a
+ * button with the moment opens today, yesterday and the day before in one
+ * press, a calendar, and the hours and minutes to tap. */
+export function DateTimeField(props: {
+  testID: string;
+  /** `YYYY-MM-DD HH:MM`, or a day alone for a transaction kept without a time. */
+  value: string;
+  onChange: (value: string) => void;
+  accessibilityLabel: string;
+  onOpen?: () => void;
+  /** The look of the button. */
+  class?: string;
+}) {
+  const open = signal(false);
+  const parts = () => splitDateTime(props.value) ?? { date: dayFromToday(0), time: "" };
+  const hour = () => Number((parts().time || "00:00").slice(0, 2));
+  const minute = () => Number((parts().time || "00:00").slice(3));
+  const set = (date: string, time: string) => props.onChange(`${date} ${time || "00:00"}`);
+  const setTime = (nextHour: number, nextMinute: number) =>
+    set(parts().date, `${pad2(nextHour)}:${pad2(((nextMinute % 60) + 60) % 60)}`);
+  const wide = () => windowSize().width >= 600;
+  const id = (part: string) => `${props.testID}-${part}`;
+
+  const quickRow = (
+    <View class="flex-row items-center" classList={{ "gap-2": wide(), "gap-1.5": !wide() }}>
+      <Each of={[...QUICK_DAYS]} key={(day) => day.id}>
+        {(day) => {
+          const selected = () => parts().date === dayFromToday(day().offset);
+          return (
+            <View
+              role="button"
+              testID={id(day().id)}
+              onPress={() => {
+                set(dayFromToday(day().offset), parts().time);
+                open.set(false);
+              }}
+              class="rounded-full border py-1.5 active:opacity-70"
+              classList={{
+                "border-primary bg-primary": selected(),
+                "border-input": !selected(),
+                "px-3.5": wide(),
+                "px-2.5": !wide(),
+              }}
+            >
+              <Text
+                class="text-sm"
+                classList={{ "text-primary-foreground font-medium": selected(), "text-foreground": !selected() }}
+              >
+                {t(`categories.dateTime.${day().id}`)}
+              </Text>
+            </View>
+          );
+        }}
+      </Each>
+      <View class="flex-1" />
+      <View
+        role="button"
+        testID={id("now")}
+        onPress={() => {
+          props.onChange(nowMinute());
+          open.set(false);
+        }}
+        class="rounded-full py-1.5 pl-2 active:opacity-70"
+      >
+        <Text class="text-sm font-medium text-primary">{t("categories.dateTime.now")}</Text>
+      </View>
+    </View>
+  );
+
+  const calendar = (
+    <Calendar
+      testID={id("calendar")}
+      value={parts().date}
+      onChange={(event) => {
+        if (typeof event.value === "string") set(event.value.slice(0, 10), parts().time);
+      }}
+      previousAccessibilityLabel={t("categories.dateTime.previous")}
+      nextAccessibilityLabel={t("categories.dateTime.next")}
+      headerClass="flex-row items-center justify-between pb-1"
+      rowClass="flex-row"
+      itemClass="group h-9 w-10 items-center justify-center rounded-(--radius) hover:bg-muted selected:bg-primary disabled:opacity-40"
+      renderItem={(item) => calendarItem(item, id("day"))}
+    />
+  );
+
+  const timePanel = (
+    <View class="gap-2" style={{ width: wide() ? 248 : undefined }}>
+      <View class="flex-row items-center justify-between">
+        <Text class="text-xs font-medium text-muted-foreground">{t("categories.dateTime.time")}</Text>
+        <View class="flex-row items-center gap-1">
+          <View
+            role="button"
+            testID={id("minute-down")}
+            accessibilityLabel={t("categories.dateTime.minuteDown")}
+            onPress={() => setTime(minute() === 0 ? (hour() + 23) % 24 : hour(), minute() - 1)}
+            class="h-7 w-7 items-center justify-center rounded-full active:opacity-70 hover:bg-muted"
+          >
+            <Text class="text-base text-muted-foreground">−</Text>
+          </View>
+          <Text testID={id("time")} class="text-lg font-semibold text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {`${pad2(hour())}:${pad2(minute())}`}
+          </Text>
+          <View
+            role="button"
+            testID={id("minute-up")}
+            accessibilityLabel={t("categories.dateTime.minuteUp")}
+            onPress={() => setTime(minute() === 59 ? (hour() + 1) % 24 : hour(), minute() + 1)}
+            class="h-7 w-7 items-center justify-center rounded-full active:opacity-70 hover:bg-muted"
+          >
+            <Text class="text-base text-muted-foreground">+</Text>
+          </View>
+        </View>
+      </View>
+      <Text class="text-xs text-muted-foreground">{t("categories.dateTime.hour")}</Text>
+      <TimeGrid
+        values={HOURS}
+        columns={6}
+        selected={hour()}
+        testID={id("hour")}
+        onPick={(value) => setTime(value, minute())}
+      />
+      <Text class="pt-1 text-xs text-muted-foreground">{t("categories.dateTime.minute")}</Text>
+      <TimeGrid
+        values={MINUTES}
+        columns={6}
+        selected={minute()}
+        testID={id("minute")}
+        onPick={(value) => setTime(hour(), value)}
+      />
+    </View>
+  );
+
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(event) => {
+        open.set(event.open);
+        if (event.open) props.onOpen?.();
+      }}
+      align="start"
+      placement="top"
+      offset={6}
+      margin={8}
+      trigger={
+        <View
+          role="button"
+          testID={props.testID}
+          accessibilityLabel={`${props.accessibilityLabel} ${props.value}`}
+          class={`flex-row items-center gap-1.5 active:opacity-70 ${props.class ?? ""}`}
+        >
+          <Icon size="sm" name="calendar" color={token("muted-foreground")} />
+          <Text class="text-sm text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {momentLabel(parts().date, parts().time)}
+          </Text>
+        </View>
+      }
+    >
+      <View
+        testID={id("popup")}
+        class="gap-3 rounded-(--radius) border border-border bg-card p-4 shadow-lg"
+        style={{ width: wide() ? 600 : Math.min(360, windowSize().width - 16) }}
+      >
+        {quickRow}
+        <View class={wide() ? "flex-row gap-5" : "gap-3"}>
+          <View class="flex-1">{calendar}</View>
+          <If when={wide()}>
+            <View class="w-px bg-border" />
+          </If>
+          {timePanel}
+        </View>
+        <View class="flex-row justify-end">
+          <View
+            role="button"
+            testID={id("done")}
+            onPress={() => open.set(false)}
+            class="rounded-full bg-primary px-5 py-2 active:opacity-70"
+          >
+            <Text class="text-sm font-medium text-primary-foreground">{t("categories.dateTime.done")}</Text>
+          </View>
+        </View>
+      </View>
+    </Popover>
   );
 }
 

@@ -172,8 +172,8 @@ record:
       en: Amount must be greater than zero
       zh: 金额必须大于零
     dateFormat:
-      en: Date should look like 2026-12-07
-      zh: 日期格式应为 2026-12-07
+      en: Date and time should look like 2026-12-07 09:30
+      zh: 日期时间格式应为 2026-12-07 09:30
     transferAccounts:
       en: A transfer needs two accounts
       zh: 转账需要两个账户

@@ -108,6 +108,16 @@ async function closeSheet(app: AppHandle) {
 }
 
 /** Opens the record panel; the sidebar item toggles it, so only when closed. */
+/** A fixed moment for tests that pick days on a calendar: 2026-12-18 12:00. */
+const DEC_18 = { time: new Date(2026, 11, 18, 12, 0) };
+
+/** Picks a day (`YYYY-MM-DD`) of the month the date-time field `id` shows. */
+async function pickDay(app: AppHandle, id: string, day: string) {
+  await app.press(`id:${id}`);
+  await app.press(`id:${id}-day-${day}`);
+  await app.press(`id:${id}-done`);
+}
+
 async function openRecord(app: AppHandle) {
   if (!app.shows("id:record-amount")) await tab(app, "record");
   await app.waitFor("id:record-amount");
@@ -232,6 +242,44 @@ test("records an expense and moves balances, category totals and net worth", asy
 
   await tab(app, "activity");
   await app.waitFor("午饭");
+});
+
+test("picks the day and the minute on a calendar, yesterday in one press", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000", { date: "2026-12-01" });
+  await openRecord(app);
+  // It starts at this minute; yesterday is one press.
+  await app.waitFor("今天 12:00");
+  await app.press("id:record-date");
+  await app.press("id:record-date-yesterday");
+  expect(app.shows("id:record-date-popup")).toBe(false);
+  await app.waitFor("昨天 12:00");
+  // A day on the calendar, then the hour, the minute and one minute later.
+  await app.press("id:record-date");
+  await app.press("id:record-date-day-2026-12-11");
+  await app.press("id:record-date-hour-08");
+  await app.press("id:record-date-minute-05");
+  await app.press("id:record-date-minute-up");
+  expect(app.texts()).toContain("08:06");
+  await app.press("id:record-date-done");
+  await app.waitFor("12-11 08:06");
+  await app.type("id:record-amount", "9");
+  await app.type("id:record-description", "早餐");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+
+  await tab(app, "activity");
+  await app.waitFor("早餐");
+  expect(app.texts().some((text) => text.includes("2026-12-11 08:06"))).toBe(true);
+  await app.press("text:早餐");
+  await app.waitFor("流水详情");
+  await app.press("id:edit-date");
+  await app.press("id:edit-date-dayBefore");
+  await app.waitFor("前天 08:06");
+  await app.press("id:save-edit");
+  await app.waitFor("id:activity-scroll");
+  expect(app.texts().some((text) => text.includes("2026-12-16 08:06"))).toBe(true);
 });
 
 test("edits a transaction and re-derives its totals", async () => {
@@ -1347,7 +1395,7 @@ test("warns about consumption rows without an FX rate", async () => {
 });
 
 test("builds an annual report and shares all five templates from the ledger", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
   await app.waitFor("净资产");
   await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
@@ -1356,16 +1404,14 @@ test("builds an annual report and shares all five templates from the ledger", as
   await app.press("id:record-kind-income");
   await app.type("id:record-amount", "500");
   await app.type("id:record-description", "工资");
-  await app.clear("id:record-date");
-  await app.type("id:record-date", "2026-12-11");
+  await pickDay(app, "record-date", "2026-12-11");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
   await app.press("id:record-kind-expense");
   await app.type("id:record-amount", "100");
   await app.type("id:record-description", "午餐");
-  await app.clear("id:record-date");
-  await app.type("id:record-date", "2026-12-11");
+  await pickDay(app, "record-date", "2026-12-11");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 
@@ -2011,7 +2057,7 @@ test("records dividends, withholding tax, fees and reinvestment without losing t
 });
 
 test("shows time-weighted performance for an investment account", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
   await app.waitFor("净资产");
   await postOpening(app, "2000");
   await app.waitFor("¥2,000.00");
@@ -2025,8 +2071,7 @@ test("shows time-weighted performance for an investment account", async () => {
   await app.press("id:transfer-to");
   await app.press("label:到 券商账户");
   await app.type("id:record-amount", "1000");
-  await app.clear("id:record-date");
-  await app.type("id:record-date", "2026-12-01");
+  await pickDay(app, "record-date", "2026-12-01");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
 

@@ -4031,6 +4031,7 @@ impl Store {
                 occurred_on,
                 description,
                 extras,
+                ..
             } => post_entry(
                 &book,
                 &command.command_id,
@@ -4052,6 +4053,7 @@ impl Store {
                 occurred_on,
                 description,
                 extras,
+                ..
             } => post_entry(
                 &book,
                 &command.command_id,
@@ -4074,6 +4076,7 @@ impl Store {
                 to_amount_minor,
                 occurred_on,
                 description,
+                ..
             } => post_transfer(
                 &book,
                 &command.command_id,
@@ -4094,6 +4097,7 @@ impl Store {
                 currency,
                 occurred_on,
                 description,
+                ..
             } => post_recovery(
                 &book,
                 &command.command_id,
@@ -4113,6 +4117,7 @@ impl Store {
                 currency,
                 occurred_on,
                 description,
+                ..
             } => post_recovery(
                 &book,
                 &command.command_id,
@@ -4144,6 +4149,7 @@ impl Store {
                 category_id,
                 occurred_on,
                 description,
+                ..
             } => {
                 if let Some(reimbursable) = reimbursable {
                     set_reimbursable(&book, transaction_id, *reimbursable)?;
@@ -4740,6 +4746,23 @@ impl Store {
                 occurred_on,
                 description,
             )?,
+        }
+        match &payload {
+            CommandPayload::PostExpense { occurred_time, .. }
+            | CommandPayload::PostIncome { occurred_time, .. }
+            | CommandPayload::PostTransfer { occurred_time, .. }
+            | CommandPayload::PostRefund { occurred_time, .. }
+            | CommandPayload::PostReimbursement { occurred_time, .. } => {
+                if !occurred_time.trim().is_empty() {
+                    set_occurred_time(&book, &format!("tx-{}", command.command_id), occurred_time)?;
+                }
+            }
+            CommandPayload::UpdateTransaction {
+                transaction_id,
+                occurred_time: Some(occurred_time),
+                ..
+            } => set_occurred_time(&book, transaction_id, occurred_time)?,
+            _ => {}
         }
 
         commands
@@ -10238,6 +10261,9 @@ enum CommandPayload {
         description: String,
         #[serde(flatten)]
         extras: EntryExtras,
+        /// The time of day, `HH:MM`; empty when only the day is known.
+        #[serde(default)]
+        occurred_time: String,
     },
     PostIncome {
         account_id: String,
@@ -10249,6 +10275,9 @@ enum CommandPayload {
         description: String,
         #[serde(flatten)]
         extras: EntryExtras,
+        /// The time of day, `HH:MM`; empty when only the day is known.
+        #[serde(default)]
+        occurred_time: String,
     },
     /// Adds a category, top-level or under a top-level one of the same kind.
     CreateCategory {
@@ -10288,6 +10317,9 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        /// The time of day, `HH:MM`; empty when only the day is known.
+        #[serde(default)]
+        occurred_time: String,
     },
     PostRefund {
         account_id: String,
@@ -10298,6 +10330,9 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        /// The time of day, `HH:MM`; empty when only the day is known.
+        #[serde(default)]
+        occurred_time: String,
     },
     PostReimbursement {
         account_id: String,
@@ -10308,6 +10343,9 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        /// The time of day, `HH:MM`; empty when only the day is known.
+        #[serde(default)]
+        occurred_time: String,
     },
     ReverseTransaction {
         transaction_id: String,
@@ -10327,6 +10365,9 @@ enum CommandPayload {
         occurred_on: Option<String>,
         #[serde(default)]
         description: Option<String>,
+        /// A new time of day, `HH:MM`, or empty to keep only the day.
+        #[serde(default)]
+        occurred_time: Option<String>,
     },
     /// Edits the same category, date or note on several expense/income rows.
     /// Each row keeps its previous values in the document history.
@@ -15976,6 +16017,30 @@ fn reverse_transaction(
 /// Edits an expense or income in place. The postings are rewritten with the
 /// new amount or category, so balances and category totals re-derive; nothing
 /// stores a balance to patch.
+/// Sets the time of day a transaction happened, `HH:MM`, or clears it.
+fn set_occurred_time(book: &LoroMap, transaction_id: &str, time: &str) -> Result<(), String> {
+    let time = time.trim();
+    let bytes = time.as_bytes();
+    let shaped = time.is_empty()
+        || (bytes.len() == 5
+            && bytes[2] == b':'
+            && bytes.iter().enumerate().all(|(index, byte)| index == 2 || byte.is_ascii_digit())
+            && time[..2] < *"24"
+            && time[3..] < *"60");
+    if !shaped {
+        return Err(format!("the time must be written as HH:MM, not {time}"));
+    }
+    let transaction = book
+        .get("transactions")
+        .and_then(ValueExt::map)
+        .and_then(|transactions| transactions.get(transaction_id).and_then(ValueExt::map))
+        .ok_or_else(|| format!("no transaction {transaction_id}"))?;
+    transaction
+        .insert("occurred_time", time)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn update_transaction(
     book: &LoroMap,
     transaction_id: &str,
@@ -16573,6 +16638,7 @@ fn read_transactions(
                 id: id.clone(),
                 primitive,
                 occurred_on: string_of(map, "occurred_on").unwrap_or_default(),
+                occurred_time: string_of(map, "occurred_time").unwrap_or_default(),
                 description: string_of(map, "description").unwrap_or_default(),
                 amount_minor,
                 currency: currency.clone(),
@@ -16615,6 +16681,7 @@ fn read_transactions(
     out.sort_by(|a, b| {
         b.occurred_on
             .cmp(&a.occurred_on)
+            .then_with(|| b.occurred_time.cmp(&a.occurred_time))
             .then_with(|| b.id.cmp(&a.id))
     });
     out

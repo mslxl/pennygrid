@@ -19,10 +19,22 @@ import {
   parseMinor,
   shown,
   today,
-  validDate,
 } from "./state";
 import { filterTransactions, type TransactionFilter } from "./search";
-import { AttachmentTile, CategoryBadge, categoryLabel, categoryPath, CategoryPicker, topCategoryId } from "./pickers";
+import {
+  AttachmentTile,
+  CategoryBadge,
+  categoryLabel,
+  categoryPath,
+  CategoryPicker,
+  DateTimeField,
+  splitDateTime,
+  topCategoryId,
+} from "./pickers";
+
+/** Its day, and its time when it has one: `2026-12-07 09:30`. */
+const occurredAt = (transaction: Transaction) =>
+  transaction.occurredTime ? `${transaction.occurredOn} ${transaction.occurredTime}` : transaction.occurredOn;
 import { Icon } from "./icons";
 import { recordOpen, tab } from "./links";
 import { startRecovery } from "./record";
@@ -127,12 +139,12 @@ function Row(props: {
             ? t("activity.row.metaReversed", {
                 label: labelOf(props.transaction),
                 route: route(),
-                date: props.transaction.occurredOn,
+                date: occurredAt(props.transaction),
               })
             : t("activity.row.meta", {
                 label: labelOf(props.transaction),
                 route: route(),
-                date: props.transaction.occurredOn,
+                date: occurredAt(props.transaction),
               })}
         </Text>
       </View>
@@ -225,7 +237,7 @@ export function Detail(props: { transaction: Transaction }) {
     transaction.reverses === "";
   const amount = signal(decimalText(transaction.amountMinor, transaction.scale));
   const categoryId = signal(transaction.categoryId);
-  const date = signal(transaction.occurredOn);
+  const when = signal(occurredAt(transaction));
   const description = signal(transaction.description);
   const formError = signal<string | null>(null);
   const categories = () => shown().categories.filter((category) => category.kind === transaction.primitive);
@@ -285,7 +297,8 @@ export function Detail(props: { transaction: Transaction }) {
       formError.set(t("activity.error.categoryLocked"));
       return;
     }
-    if (!validDate(date())) {
+    const moment = splitDateTime(when());
+    if (!moment) {
       formError.set(t("activity.error.dateFormat"));
       return;
     }
@@ -301,7 +314,8 @@ export function Detail(props: { transaction: Transaction }) {
           transaction_id: transaction.id,
           amount_minor: minor,
           category_id: target.id,
-          occurred_on: date(),
+          occurred_on: moment.date,
+          occurred_time: moment.time,
           description: description(),
         },
       }),
@@ -471,7 +485,7 @@ export function Detail(props: { transaction: Transaction }) {
                   </Text>
                 </If>
               </If>
-              <Text class="text-sm text-foreground">{transaction.occurredOn}</Text>
+              <Text class="text-sm text-foreground">{occurredAt(transaction)}</Text>
               <Text class="text-sm text-muted-foreground">{transaction.description}</Text>
               <If when={transaction.reversedBy !== ""}>
                 <Text testID="tx-reversed" class="text-sm text-down">
@@ -497,11 +511,12 @@ export function Detail(props: { transaction: Transaction }) {
               </View>
               <View class="flex-1 gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.date")}</Text>
-                <Input
+                <DateTimeField
                   testID="edit-date"
-                  value={date()}
-                  onChange={(event) => date.set(event.value)}
-                  class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+                  value={when()}
+                  accessibilityLabel={t("activity.field.date")}
+                  onChange={(value) => when.set(value)}
+                  class="rounded-(--radius) border border-input bg-background px-3 py-2.5"
                 />
               </View>
             </View>

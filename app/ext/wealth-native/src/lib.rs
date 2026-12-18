@@ -2429,6 +2429,8 @@ pub struct Transaction {
     pub primitive: String,
     /// Local calendar day, `YYYY-MM-DD`.
     pub occurred_on: String,
+    /// Local time of day, `HH:MM`; empty when only the day is known.
+    pub occurred_time: String,
     /// What the user sees in the list.
     pub description: String,
     /// Absolute amount in `currency` minor units.

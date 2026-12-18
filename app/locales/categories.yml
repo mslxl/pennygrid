@@ -195,6 +195,71 @@ categories:
     INR:
       en: "Indian rupee"
       zh: "印度卢比"
+  dateTime:
+    pick:
+      en: "Pick the date and time"
+      zh: "选择日期和时间"
+    time:
+      en: "Time"
+      zh: "时间"
+    today:
+      en: "Today"
+      zh: "今天"
+    yesterday:
+      en: "Yesterday"
+      zh: "昨天"
+    dayBefore:
+      en: "2 days ago"
+      zh: "前天"
+    now:
+      en: "Now"
+      zh: "现在"
+    hour:
+      en: "Hour"
+      zh: "时"
+    minute:
+      en: "Minute"
+      zh: "分"
+    minuteDown:
+      en: "One minute earlier"
+      zh: "早一分钟"
+    minuteUp:
+      en: "One minute later"
+      zh: "晚一分钟"
+    done:
+      en: "Done"
+      zh: "完成"
+    previous:
+      en: "Previous month"
+      zh: "上个月"
+    next:
+      en: "Next month"
+      zh: "下个月"
+    month:
+      en: "%{month}"
+      zh: "%{month}月"
+    weekdays:
+      "0":
+        en: "Su"
+        zh: "日"
+      "1":
+        en: "Mo"
+        zh: "一"
+      "2":
+        en: "Tu"
+        zh: "二"
+      "3":
+        en: "We"
+        zh: "三"
+      "4":
+        en: "Th"
+        zh: "四"
+      "5":
+        en: "Fr"
+        zh: "五"
+      "6":
+        en: "Sa"
+        zh: "六"
   keypad:
     done:
       en: "Done"
