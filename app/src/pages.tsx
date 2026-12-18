@@ -209,7 +209,6 @@ function StatusHints() {
 // ---------- 05 首页 ----------
 
 const homeRange = signal("1y");
-const homeMenu = signal(false);
 const RANGES = [
   { id: "1m", label: "1M", days: 31 },
   { id: "3m", label: "3M", days: 92 },
@@ -282,8 +281,6 @@ export function HomePage(props: { navigate: Navigate }) {
           </View>
           <More
             testID="home-more"
-            open={homeMenu}
-            setOpen={(open) => homeMenu.set(open)}
             items={[
               ...shown().books.filter((book) => !book.active).map((book) => ({ label: t("pages.home.switchBook", { name: book.name }), icon: "books", testID: `menu-switch-${book.id}`, onPress: () => void switchBook(book.id) })),
               { label: t("app.settings.import"), icon: "import", testID: "menu-import", onPress: () => props.navigate("settings", "import") },
@@ -347,7 +344,6 @@ function CategoryTotals() {
   );
 }
 
-const analyticsMenu = signal(false);
 const analyticsSheet = signal<"panels" | null>(null);
 
 function PanelGrid(props: { ids: string[]; render: (id: string) => JSX.Element }) {
@@ -401,8 +397,6 @@ export function AnalyticsPage() {
               </View>
               <More
                 testID="analytics-more"
-                open={analyticsMenu}
-                setOpen={(open) => analyticsMenu.set(open)}
                 items={[
                   { label: t("pages.analytics.editPanels"), icon: "widgets", testID: "menu-panels", onPress: () => analyticsSheet.set("panels") },
                   { label: t("pages.analytics.report"), icon: "audit", testID: "menu-report", onPress: () => reportOpen.set(true) },
@@ -554,7 +548,6 @@ export function PlansPage() {
 // ---------- 10 资产 + 账户详情 ----------
 
 const assetsSheet = signal<string | null>(null);
-const assetsMenu = signal(false);
 const ASSET_SHEETS: Record<string, { title: string; body: () => JSX.Element }> = {
   new: { title: "pages.assets.new", body: () => <AccountForm /> },
   opening: { title: "pages.assets.opening", body: () => <OpeningForm /> },
@@ -587,8 +580,6 @@ export function AssetsPage() {
                 <Action primary testID="assets-new-account" icon="record" label={t("pages.assets.new")} onPress={() => assetsSheet.set("new")} />
                 <More
                   testID="assets-more"
-                  open={assetsMenu}
-                  setOpen={(open) => assetsMenu.set(open)}
                   items={[
                     { label: t("pages.assets.opening"), icon: "opening", testID: "menu-opening", onPress: () => assetsSheet.set("opening") },
                     { label: t("pages.assets.fx"), icon: "fx", testID: "menu-fx", onPress: () => assetsSheet.set("fx") },

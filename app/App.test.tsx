@@ -151,6 +151,27 @@ test("shows the empty ledger and its net worth", async () => {
   expect(app.texts()).toContain("¥0.00");
 });
 
+test("opens the overview menu without resizing the header or shifting the content", async () => {
+  const app = await open("./App.tsx", {
+    width: 1080,
+    height: 760,
+    locale: "zh-CN",
+    storage: { ...ONBOARDED, "wealth.appearance.theme": "glass" },
+  });
+  await app.waitFor("id:home-more");
+  for (const width of [1080, 390]) {
+    await app.setViewport(width, 760);
+    const header = app.layout("id:home-book");
+    const range = app.layout("text:1M");
+    await app.press("id:home-more");
+    await app.waitFor("id:menu-import");
+    expect(app.layout("id:home-book")).toEqual(header);
+    expect(app.layout("text:1M")).toEqual(range);
+    await app.press("id:home-more");
+    expect(app.shows("id:menu-import")).toBe(false);
+  }
+});
+
 test("keeps Settings aligned at the bottom after switching between the sidebar and bottom bar", async () => {
   const app = await open("./App.tsx", {
     width: 1080,

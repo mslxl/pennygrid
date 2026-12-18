@@ -3,8 +3,9 @@
 // details, ⋮ for rare actions). Colors come from `theme.json` tokens, so light
 // and dark appearances both work.
 
-import { createMotion, Scroll, token, Text, View, windowSize } from "nsh";
+import { createMotion, Scroll, signal, token, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh";
+import { Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import { GlassLayer, glassOn } from "./appearance";
 import { Icon } from "./icons";
@@ -199,7 +200,6 @@ export function Action(props: {
   );
 }
 
-/** ⋮ with a small menu under it. */
 /** The ⋮ menu's list; it fades down into place. */
 function MenuPanel(props: { children: JSX.Element }) {
   const motion = createMotion({ enter: { keyframes: { translateY: [-6, 0], opacity: [0, 1] }, duration: 140, easing: "easeOut" } });
@@ -212,37 +212,42 @@ function MenuPanel(props: { children: JSX.Element }) {
 }
 
 export function More(props: {
-  open: () => boolean;
-  setOpen: (open: boolean) => void;
   items: { label: string; icon?: string; testID?: string; onPress: () => void }[];
   testID?: string;
 }) {
+  const open = signal(false);
   return (
-    <View class="items-end gap-1">
-      <View role="button" testID={props.testID} accessibilityLabel={t("app.more")} onPress={() => props.setOpen(!props.open())} class="rounded-(--radius) px-3 py-1 active:opacity-70">
-        <Text class="text-lg text-muted-foreground">⋮</Text>
-      </View>
-      <If when={props.open()}>
-        <MenuPanel>
-          <Each of={props.items} key={(item) => item.label}>
-            {(item) => (
-              <View
-                role="button"
-                testID={item().testID}
-                onPress={() => {
-                  props.setOpen(false);
-                  item().onPress();
-                }}
-                class="flex-row items-center gap-2.5 rounded-(--radius) px-3 py-2 active:opacity-70"
-              >
-                <Icon size="sm" name={item().icon ?? "tag"} />
-                <Text class="text-sm text-foreground">{item().label}</Text>
-              </View>
-            )}
-          </Each>
-        </MenuPanel>
-      </If>
-    </View>
+    <Popover
+      open={open()}
+      onOpenChange={(event) => open.set(event.open)}
+      align="end"
+      offset={4}
+      margin={8}
+      trigger={
+        <View role="button" testID={props.testID} accessibilityLabel={t("app.more")} class="rounded-(--radius) px-3 py-1 active:opacity-70">
+          <Text class="text-lg text-muted-foreground">⋮</Text>
+        </View>
+      }
+    >
+      <MenuPanel>
+        <Each of={props.items} key={(item) => item.testID ?? item.label}>
+          {(item) => (
+            <View
+              role="button"
+              testID={item().testID}
+              onPress={() => {
+                open.set(false);
+                item().onPress();
+              }}
+              class="flex-row items-center gap-2.5 rounded-(--radius) px-3 py-2 active:opacity-70"
+            >
+              <Icon size="sm" name={item().icon ?? "tag"} />
+              <Text class="text-sm text-foreground">{item().label}</Text>
+            </View>
+          )}
+        </Each>
+      </MenuPanel>
+    </Popover>
   );
 }
 
