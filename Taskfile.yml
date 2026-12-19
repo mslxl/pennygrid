@@ -44,6 +44,56 @@ tasks:
       - nsh package {{.app}} --target web
 
   build-ios:
+    desc: "Build an unsigned iOS device IPA into app/.nsh/out/Wealth-unsigned.ipa. Add `-- --serve [--port N]` to host it and a SideStore source manifest on the LAN, `-- --watch` to rebuild on source changes, or both together"
+    cmds:
+      - bash app/ios/build-ios-ipa.sh
+      - |
+        set -euo pipefail
+        args=({{.CLI_ARGS}})
+        serve=false
+        watch=false
+        port=8787
+        i=0
+        while [ "$i" -lt "${#args[@]}" ]; do
+          case "${args[$i]}" in
+            --serve) serve=true ;;
+            --watch) watch=true ;;
+            --port)
+              i=$((i + 1))
+              if [ "$i" -ge "${#args[@]}" ]; then
+                echo "build-ios: --port needs a value" >&2
+                exit 2
+              fi
+              port="${args[$i]}"
+              ;;
+            *)
+              echo "build-ios: unknown argument: ${args[$i]}" >&2
+              exit 2
+              ;;
+          esac
+          i=$((i + 1))
+        done
+        if $watch; then
+          if $serve; then
+            python3 app/ios/serve-source.py \
+              --ipa app/.nsh/out/Wealth-unsigned.ipa \
+              --app app/.nsh/out/ios-device/Wealth.app \
+              --port "$port" &
+            server_pid=$!
+            trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+            sleep 1
+            python3 app/ios/watch-ios.py --port "$port" --serve
+          else
+            python3 app/ios/watch-ios.py --port "$port"
+          fi
+        elif $serve; then
+          python3 app/ios/serve-source.py \
+            --ipa app/.nsh/out/Wealth-unsigned.ipa \
+            --app app/.nsh/out/ios-device/Wealth.app \
+            --port "$port"
+        fi
+
+  build-ios-simulator:
     desc: Build the iOS simulator app with its App Intents extension
     cmds:
       - task: build-ios-intents

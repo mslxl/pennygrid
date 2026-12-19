@@ -73,7 +73,10 @@ local candidate; in the inbox the user can use "Copy Cloud Recognition Request" 
 
 ```sh
 task build-ios-intents     # build the simulator/device .appex, Metadata.appintents, and the macOS test harness
-task build-ios             # nsh package app --target ios-simulator (places the .appex into PlugIns)
+task build-ios             # unsigned device IPA: nsh package app --target ios, zipped as Payload/Wealth.app
+task build-ios-simulator   # simulator app: nsh package app --target ios-simulator (places the .appex into PlugIns)
+task build-ios -- --serve  # after building, host the IPA and a SideStore source.json on the LAN (optional --port N)
+task build-ios -- --watch  # rebuild the IPA when app sources change (combine with --serve to refresh the hosted files)
 ```
 
 Requires Xcode's iOS SDK (iOS 18+). The nix dev shell points `DEVELOPER_DIR` at an apple-sdk that only has the macOS
