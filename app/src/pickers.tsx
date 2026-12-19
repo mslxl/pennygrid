@@ -1,18 +1,24 @@
 // The pieces entry forms share: category and currency pickers with their
 // badges, the badge of an account's bank or website, and the amount keypad.
 
-import { Canvas, Image, Share, signal, Storage, Text, windowSize, token, View } from "nsh";
-import type { ImageAsset, JSX } from "nsh";
+import { Canvas, Image, locale, Scroll, Share, signal, Storage, Text, windowSize, token, View } from "nsh";
+import type { ImageAsset, JSX, ScrollRef } from "nsh";
 import type { CalendarEntry } from "nsh/base";
-import { Calendar, Popover } from "nsh/base";
+import { Calendar, Input, Popover, Switch } from "nsh/base";
 import { readFile } from "fs/promises";
 import process from "process";
 import { t } from "nsh/i18n";
+import { Wealth } from "wealth-native";
 import type { Account, Attachment, Category } from "wealth-native";
 import { BANKS } from "./banks";
+import { CURRENCY_FLAGS } from "./flags";
+import { syncBookRates } from "./rates";
+import { accountType } from "./accountTypes";
+import type { AccountType } from "./accountTypes";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
-import { shown } from "./state";
+import { applyPayload, shown } from "./state";
 import { glassOn, GlassLayer } from "./appearance";
+import { AppWindow } from "./ui";
 import clothes from "../assets/categories/cateic_yifu.png";
 import digital from "../assets/categories/cateic_shuma.png";
 import drinks from "../assets/categories/cateic_yanjiu.png";
@@ -45,6 +51,8 @@ import utilities from "../assets/categories/ic_cate2_shuidianmei.png";
 
 const CATEGORY_IMAGES: Record<string, ImageAsset> = {
   "cat-food": meals,
+  // Bank and transfer fees: a living cost.
+  "cat-transfer-fee": living,
   "cat-food-meals": meals,
   "cat-food-snacks": snacks,
   "cat-food-drinks": drinks,
@@ -264,7 +272,7 @@ export function topCategories(categories: Category[], selected = ""): Category[]
   return [...top.filter((category) => !CATCH_ALL.test(category.id)), ...top.filter((category) => CATCH_ALL.test(category.id))];
 }
 
-const COLUMNS = 4;
+const COLUMNS = 5;
 
 /** A category's tile: its badge over its name. */
 function CategoryTile(props: { category: Category; testID: string; selected: boolean; small?: boolean; onPress: () => void }) {
@@ -274,14 +282,18 @@ function CategoryTile(props: { category: Category; testID: string; selected: boo
       testID={`${props.testID}-${props.category.id}`}
       accessibilityLabel={categoryLabel(props.category)}
       onPress={props.onPress}
-      class="w-1/4 items-center gap-1 py-1.5 active:opacity-70"
+      class="items-center gap-0.5 px-0.5 py-1 active:opacity-70"
+      // A hair under a fifth: five always fit on a row.
+      style={{ width: "19.9%" }}
     >
       <View class="rounded-full p-0.5" style={{ borderWidth: 2, borderColor: props.selected ? token("primary") : "transparent" }}>
         <CategoryBadge size={props.small ? "sm" : "md"} id={props.category.id} name={props.category.name} />
       </View>
+      {/* One line, so every row of tiles is as tall as the next. */}
       <Text
-        class="text-xs"
+        class="line-clamp-1 text-center"
         classList={{ "font-semibold text-foreground": props.selected, "text-muted-foreground": !props.selected }}
+        style={{ fontSize: 11 }}
       >
         {categoryLabel(props.category)}
       </Text>
@@ -323,8 +335,8 @@ export function CategoryPicker(props: {
     return out;
   };
   return (
-    <View class="gap-1">
-      <View class="flex-row items-center justify-between">
+    <View>
+      <View class="flex-row items-center justify-between pb-1">
         <Text class="text-xs font-medium text-muted-foreground">{t("categories.title")}</Text>
         <If when={props.onManage}>
           <View
@@ -357,8 +369,8 @@ export function CategoryPicker(props: {
               <View>
                 {/* A caret under the category the subcategories belong to. */}
                 <View class="flex-row">
-                  <View style={{ width: `${row().findIndex((category) => category.id === openTop()) * 25}%` }} />
-                  <View class="w-1/4 items-center">
+                  <View style={{ width: `${row().findIndex((category) => category.id === openTop()) * 19.9}%` }} />
+                  <View class="items-center" style={{ width: "19.9%" }}>
                     <Canvas
                       class="h-2 w-4"
                       draw={(cx, size) => {
@@ -373,7 +385,8 @@ export function CategoryPicker(props: {
                     />
                   </View>
                 </View>
-                <View testID={`${props.testID}-children`} class="flex-row flex-wrap rounded-(--radius) bg-muted px-1 py-1.5">
+                {/* On the same columns as the row above it. */}
+                <View testID={`${props.testID}-children`} class="mb-1 flex-row flex-wrap rounded-(--radius) bg-muted py-1">
                   <Each of={children()} key={(category) => category.id}>
                     {(category) => (
                       <CategoryTile
@@ -413,13 +426,37 @@ const CURRENCY_COLORS: Record<string, string> = {
   GBP: "#0F766E",
 };
 
+/** The symbol a badge shows: the book's, else the app's list's; a symbol
+ * longer than two letters (HK$, CHF) gives way to the code's first letter. */
 function currencySymbol(code: string): string {
-  const symbol = shown().currencies.find((item) => item.code === code)?.symbol ?? "";
+  const symbol =
+    shown().currencies.find((item) => item.code === code)?.symbol ??
+    CATALOG.find((item) => item.code === code)?.symbol ??
+    "";
   return symbol && symbol !== code && symbol.length <= 2 ? symbol : code.slice(0, 1);
 }
 
+/** A currency's flag in a circle; one without a flag (an imported code) shows
+ * its symbol on a color of its own. */
 export function CurrencyBadge(props: { code: string; size?: "sm" | "md" }) {
   const small = props.size === "sm";
+  const flag = () => CURRENCY_FLAGS[props.code];
+  return (
+    <If when={flag()} else={<SymbolBadge code={props.code} small={small} />}>
+      {(src) => (
+        <Image
+          src={src()}
+          accessibilityLabel={currencyName(props.code)}
+          class="rounded-full border border-border"
+          classList={{ "h-6 w-6": small, "h-8 w-8": !small }}
+        />
+      )}
+    </If>
+  );
+}
+
+function SymbolBadge(props: { code: string; small: boolean }) {
+  const small = props.small;
   return (
     <View
       class="items-center justify-center rounded-full"
@@ -433,14 +470,218 @@ export function CurrencyBadge(props: { code: string; size?: "sm" | "md" }) {
   );
 }
 
-/** The current currency as a compact button; the book's currencies open
- * beside it. The button is `testID`, each option `${testID}-${code}`. */
-export function CurrencyPicker(props: { value: string; onPick: (code: string) => void; testID: string }) {
+/** The currencies the app offers, each with its symbol and decimal places. */
+const CATALOG = Wealth.currencyCatalog();
+
+const COMMON_KEY = "wealth.currencies.common";
+
+/** The currencies this device offers first, in its order; the rest open under
+ * "more". Until the user picks them: the ones people in the app's language
+ * use most. */
+export const commonCurrencies = signal<string[]>(defaultCommonCurrencies());
+
+function defaultCommonCurrencies(): string[] {
+  return locale().startsWith("zh") ? ["CNY", "USD", "HKD", "JPY", "EUR"] : ["USD", "EUR", "GBP", "JPY", "CNY"];
+}
+
+export async function startCurrencies(): Promise<void> {
+  const stored = await Storage.getItem(COMMON_KEY);
+  if (!stored) return;
+  try {
+    const codes = JSON.parse(stored);
+    if (Array.isArray(codes) && codes.every((code) => typeof code === "string")) commonCurrencies.set(codes);
+  } catch {
+    // A broken value keeps the defaults.
+  }
+}
+
+/** Adds `code` to the common currencies, or takes it out. */
+export function toggleCommonCurrency(code: string): void {
+  const codes = commonCurrencies();
+  const next = codes.includes(code) ? codes.filter((item) => item !== code) : [...codes, code];
+  commonCurrencies.set(next);
+  void Storage.setItem(COMMON_KEY, JSON.stringify(next));
+}
+
+/** Every currency there is to pick: the app's list, then any other the book
+ * holds (from an import). */
+function allCurrencyCodes(): string[] {
+  const codes = CATALOG.map((item) => item.code);
+  for (const item of shown().currencies) if (!codes.includes(item.code)) codes.push(item.code);
+  return codes;
+}
+
+/** Whether `query` names `code`: its code or its name, in any case. */
+function currencyMatches(code: string, query: string): boolean {
+  const text = query.trim().toLowerCase();
+  return !text || code.toLowerCase().includes(text) || currencyName(code).toLowerCase().includes(text);
+}
+
+/** Makes sure the book holds `code` before an amount uses it. */
+export function addBookCurrency(code: string): boolean {
+  if (shown().currencies.some((item) => item.code === code)) return true;
+  if (!applyPayload({ type: "add_currency", code })) return false;
+  // Its rate from the day's market, when there is one.
+  void syncBookRates([code]);
+  return true;
+}
+
+/** An on/off switch in the app's look: a track the thumb slides along. */
+export function AppSwitch(props: { checked: boolean; onChange: (checked: boolean) => void; testID: string; label: string }) {
+  return (
+    <Switch
+      testID={props.testID}
+      checked={props.checked}
+      accessibilityLabel={props.label}
+      hitSlop={8}
+      onChange={(event) => props.onChange(event.checked)}
+      trackClass="h-6 w-10 justify-center rounded-full bg-input px-0.5 transition-colors checked:bg-primary"
+      thumbClass="h-5 w-5 rounded-full bg-background shadow-sm transition-transform checked:translate-x-4"
+    />
+  );
+}
+
+/** A currency in a list: its badge, code and name and a check when it is the
+ * chosen one; with `onPick` a press picks it. `trailing` goes at the end. */
+function CurrencyRow(props: {
+  code: string;
+  selected: boolean;
+  testID: string;
+  onPick?: () => void;
+  trailing?: JSX.Element;
+}) {
+  return (
+    <View
+      role={props.onPick ? "button" : undefined}
+      testID={props.testID}
+      onPress={props.onPick}
+      class="flex-row items-center gap-3 rounded-(--radius) px-2 py-2"
+      classList={{ "bg-muted": props.selected, "active:opacity-70": props.onPick !== undefined }}
+    >
+      <CurrencyBadge code={props.code} />
+      <View class="flex-1">
+        <Text class="text-sm font-semibold text-foreground">{props.code}</Text>
+        <Text class="text-xs text-muted-foreground">{currencyName(props.code)}</Text>
+      </View>
+      <If when={props.selected}>
+        <Icon size="sm" name="check" color={token("primary")} />
+      </If>
+      {props.trailing}
+    </View>
+  );
+}
+
+/** Every currency with a search, each with a switch that makes it common.
+ * With `onPick`, a press on a row picks it (the currency window); without,
+ * the list only sets the common ones (settings, the first run). */
+export function CurrencyList(props: { value?: string; onPick?: (code: string) => void; testID: string }) {
+  const query = signal("");
+  // In the list's own order, so a row stays where it is when it is switched.
+  const codes = () => allCurrencyCodes().filter((code) => currencyMatches(code, query()));
+  return (
+    <View class="gap-3" testID={props.testID}>
+      <Input
+        testID={`${props.testID}-search`}
+        value={query()}
+        placeholder={t("categories.currencies.search")}
+        onChange={(event) => query.set(event.value)}
+        class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+      />
+      <View class="flex-row items-center justify-end px-2">
+        <Text class="text-xs text-muted-foreground">{t("categories.currencies.common")}</Text>
+      </View>
+      <View>
+        <Each of={codes()} key={(code) => code}>
+          {(code) => (
+            <CurrencyRow
+              code={code()}
+              selected={props.value === code()}
+              testID={`${props.testID}-${code()}`}
+              onPick={props.onPick ? () => props.onPick?.(code()) : undefined}
+              trailing={
+                <AppSwitch
+                  testID={`${props.testID}-${code()}-common`}
+                  label={t("categories.currencies.star")}
+                  checked={commonCurrencies().includes(code())}
+                  onChange={() => toggleCommonCurrency(code())}
+                />
+              }
+            />
+          )}
+        </Each>
+      </View>
+    </View>
+  );
+}
+
+/** The currency window a picker opens for the currencies not in its list:
+ * what is chosen now, and what to do with the pick; null: closed. */
+const currencyWindow = signal<{ value: string; onPick: (code: string) => void } | null>(null);
+
+/** Every currency in a window over the app (`AppWindow`). Mounted once, by
+ * the shell. */
+export function CurrencyWindow() {
+  const close = () => currencyWindow.set(null);
+  return (
+    <AppWindow
+      testID="currency-window"
+      closeTestID="currency-window-close"
+      title={t("categories.currencies.title")}
+      open={currencyWindow() !== null}
+      onClose={close}
+      width={440}
+      height={640}
+      fill
+      content={() => (
+        <View class="p-4">
+          <If when={currencyWindow()}>
+            {(request) => (
+              <CurrencyList
+                testID="currency-window-list"
+                value={request().value}
+                onPick={(code) => {
+                  close();
+                  request().onPick(code);
+                }}
+              />
+            )}
+          </If>
+        </View>
+      )}
+    />
+  );
+}
+
+/** The current currency as a compact button. It opens the common currencies
+ * to pick in one press; "more currencies" opens every currency in a window.
+ * The button is `testID`, each option `${testID}-${code}`. */
+export function CurrencyPicker(props: {
+  value: string;
+  onPick: (code: string) => void;
+  testID: string;
+  /** The button reads "+ addLabel" instead of the current currency (to add
+   * one to a list). */
+  addLabel?: string;
+  /** Only these (an account's currencies): no "more currencies"; with one,
+   * the currency shows without a menu. */
+  choices?: string[];
+}) {
   const open = signal(false);
+  const common = () => {
+    if (props.choices) return props.choices;
+    const codes = commonCurrencies().filter((code) => allCurrencyCodes().includes(code));
+    return codes.includes(props.value) ? codes : [props.value, ...codes];
+  };
+  const fixed = () => props.choices !== undefined && props.choices.length <= 1;
+  const pick = (code: string) => {
+    if (!addBookCurrency(code)) return;
+    open.set(false);
+    props.onPick(code);
+  };
   return (
     <Popover
-      open={open()}
-      onOpenChange={(event) => open.set(event.open)}
+      open={open() && !fixed()}
+      onOpenChange={(event) => open.set(event.open && !fixed())}
       align="start"
       offset={4}
       margin={8}
@@ -448,42 +689,66 @@ export function CurrencyPicker(props: { value: string; onPick: (code: string) =>
         <View
           role="button"
           testID={props.testID}
-          accessibilityLabel={currencyName(props.value)}
-          class="flex-row items-center gap-1.5 self-start rounded-full border border-input py-1 pl-1 pr-2.5 active:opacity-70"
+          accessibilityLabel={props.addLabel ?? currencyName(props.value)}
+          disabled={fixed()}
+          class="flex-row items-center gap-1.5 self-start rounded-full border py-1 active:opacity-70"
+          classList={{ "border-input pl-1 pr-2.5": !props.addLabel, "border-dashed border-input px-3": props.addLabel !== undefined }}
         >
-          <CurrencyBadge size="sm" code={props.value} />
-          <Text class="text-sm font-semibold text-foreground">{props.value}</Text>
-          <Text class="text-xs text-muted-foreground">▾</Text>
+          <If when={props.addLabel === undefined}>
+            <CurrencyBadge size="sm" code={props.value} />
+            <Text class="text-sm font-semibold text-foreground">{props.value}</Text>
+            <If when={!fixed()}>
+              <Text class="text-xs text-muted-foreground">▾</Text>
+            </If>
+          </If>
+          <If when={props.addLabel !== undefined}>
+            <Text class="py-0.5 text-sm text-foreground">{`+ ${props.addLabel ?? ""}`}</Text>
+          </If>
         </View>
       }
     >
-      <View class="w-60 rounded-(--radius) p-1" classList={{ "border border-border bg-card": !glassOn() }}>
+      <View class="w-64 rounded-(--radius) p-1" classList={{ "border border-border bg-card": !glassOn() }}>
         <GlassLayer round="rounded-(--radius)" />
-        <Each of={shown().currencies} key={(item) => item.code}>
-          {(item) => (
-            <View
-              role="button"
-              testID={`${props.testID}-${item().code}`}
-              onPress={() => {
-                open.set(false);
-                props.onPick(item().code);
-              }}
-              class="flex-row items-center gap-2.5 rounded-(--radius) px-2 py-2 active:opacity-70"
-              classList={{ "bg-muted": props.value === item().code }}
-            >
-              <CurrencyBadge code={item().code} />
-              <View class="flex-1">
-                <Text class="text-sm font-semibold text-foreground">{item().code}</Text>
-                <Text class="text-xs text-muted-foreground">{currencyName(item().code)}</Text>
-              </View>
-              <If when={props.value === item().code}>
-                <Icon size="sm" name="check" color={token("primary")} />
-              </If>
-            </View>
+        <Each of={common()} key={(code) => code}>
+          {(code) => (
+            <CurrencyRow
+              code={code()}
+              selected={props.value === code()}
+              testID={`${props.testID}-${code()}`}
+              onPick={() => pick(code())}
+            />
           )}
         </Each>
+        <If when={!props.choices}>
+        <View class="mx-2 my-1 h-px bg-border" />
+        <View
+          role="button"
+          testID={`${props.testID}-more`}
+          onPress={() => {
+            open.set(false);
+            currencyWindow.set({ value: props.value, onPick: pick });
+          }}
+          class="flex-row items-center gap-3 rounded-(--radius) px-2 py-2 active:opacity-70"
+        >
+          <View class="h-8 w-8 items-center justify-center rounded-full bg-muted">
+            <Icon size="sm" name="more" color={token("muted-foreground")} />
+          </View>
+          <Text class="flex-1 text-sm text-foreground">{t("categories.currencies.more")}</Text>
+          <Text class="text-base text-muted-foreground">›</Text>
+        </View>
+        </If>
       </View>
     </Popover>
+  );
+}
+
+/** The common currencies to choose, in settings and on the first run. */
+export function CommonCurrencyChoices() {
+  return (
+    <View class="gap-3">
+      <Text class="text-sm text-muted-foreground">{t("categories.currencies.commonHint")}</Text>
+      <CurrencyList testID="common-currencies" />
+    </View>
   );
 }
 
@@ -586,24 +851,35 @@ export function FaviconBadge(props: { host: string; fallback: () => JSX.Element;
   );
 }
 
-export function BankBadge(props: { icon: ImageAsset; size?: "sm" | "md" }) {
-  return <Image src={props.icon} class={props.size === "sm" ? "h-6 w-6 rounded-full" : "h-9 w-9 rounded-full"} />;
+export function AccountTypeBadge(props: { icon: AccountType["icon"]; size?: "sm" | "md" }) {
+  const badge = () => {
+    const icon = props.icon;
+    if ("url" in icon) {
+      return <Image src={icon} class="h-full w-full" style={{ objectFit: "contain" }} />;
+    }
+    return (
+      <View class="h-full w-full items-center justify-center" style={{ backgroundColor: icon.color }}>
+        <Icon size="sm" name={icon.name} color="#ffffff" />
+      </View>
+    );
+  };
+  return (
+    <View class="shrink-0 overflow-hidden rounded-full" classList={{ "h-6 w-6": props.size === "sm", "h-9 w-9": props.size !== "sm" }}>
+      {badge()}
+    </View>
+  );
 }
 
-/** An account's badge: its website's icon, else its bank's logo, else its
- * kind's icon. */
-export function AccountBadge(props: { account: Pick<Account, "kind" | "institution" | "website">; size?: "sm" | "md" }) {
-  const kindBadge = () =>
-    props.size === "sm" ? (
-      <Icon size="sm" name={accountIcon(props.account.kind)} color={accountColor(props.account.kind)} />
-    ) : (
-      <IconBadge name={accountIcon(props.account.kind)} color={accountColor(props.account.kind)} />
-    );
-  const bank = () => findBank(props.account.institution ?? "");
-  const bankOrKind = () => (bank() ? <BankBadge size={props.size} icon={bank()!.icon} /> : kindBadge());
+/** An explicit website or bank takes precedence over the account type. */
+export function AccountBadge(props: { account: Pick<Account, "kind" | "subtype" | "institution" | "website">; size?: "sm" | "md" }) {
+  const icon = () => findBank(props.account.institution)?.icon ?? accountType(props.account.subtype)?.icon ?? {
+    name: accountIcon(props.account.kind),
+    color: accountColor(props.account.kind),
+  };
+  const badge = () => <AccountTypeBadge size={props.size} icon={icon()} />;
   return (
-    <If when={props.account.website} else={bankOrKind()}>
-      <FaviconBadge host={props.account.website} fallback={bankOrKind} />
+    <If when={props.account.website} else={badge()}>
+      <FaviconBadge host={props.account.website} fallback={badge} />
     </If>
   );
 }
@@ -686,69 +962,109 @@ function calendarItem(item: CalendarEntry, testID: string) {
   );
 }
 
-/** One cell of the hour or minute grid. */
-function TimeCell(props: { label: string; selected: boolean; testID: string; onPress: () => void }) {
-  return (
-    <View
-      role="button"
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      class="h-8 flex-1 items-center justify-center rounded-(--radius) active:opacity-70"
-      classList={{ "bg-primary": props.selected, "hover:bg-muted": !props.selected }}
-    >
-      <Text
-        class="text-sm"
-        classList={{ "text-primary-foreground font-semibold": props.selected, "text-foreground": !props.selected }}
-      >
-        {props.label}
-      </Text>
-    </View>
-  );
-}
+/** The height of a row of a time wheel, and the rows it shows. */
+const WHEEL_ROW = 36;
+const WHEEL_ROWS = 5;
 
-/** A grid of `values`, `columns` to a row. */
-function TimeGrid(props: {
-  values: number[];
-  columns: number;
-  selected: number;
-  testID: string;
-  onPick: (value: number) => void;
-}) {
-  const rows = () => {
-    const out: number[][] = [];
-    for (let index = 0; index < props.values.length; index += props.columns)
-      out.push(props.values.slice(index, index + props.columns));
-    return out;
+/** A column of numbers that scrolls and stops with one in the middle band:
+ * the hours or the minutes. A press on a number brings it to the middle.
+ * Each number is `${testID}-NN`. */
+function TimeWheel(props: { count: number; value: number; testID: string; label: string; onPick: (value: number) => void }) {
+  let scroll: ScrollRef | undefined;
+  // Scrolls before the wheel is brought to its value (at offset 0 when it
+  // first lays out) say nothing about the user's choice.
+  let placed = false;
+  const values = Array.from({ length: props.count }, (_, index) => index);
+  const pad = WHEEL_ROW * Math.floor(WHEEL_ROWS / 2);
+  const settle = (y: number) => {
+    if (!placed) return;
+    const index = Math.max(0, Math.min(props.count - 1, Math.round(y / WHEEL_ROW)));
+    if (index !== props.value) props.onPick(index);
   };
   return (
-    <View class="gap-1">
-      <Each of={rows()} key={(row) => String(row[0])}>
-        {(row) => (
-          <View class="flex-row gap-1">
-            <Each of={row()} key={(value) => String(value)}>
-              {(value) => (
-                <TimeCell
-                  label={pad2(value())}
-                  selected={props.selected === value()}
-                  testID={`${props.testID}-${pad2(value())}`}
-                  onPress={() => props.onPick(value())}
-                />
-              )}
-            </Each>
-          </View>
-        )}
-      </Each>
-    </View>
+    <Scroll
+      ref={(node) => (scroll = node)}
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      scrollbar={false}
+      snapToInterval={WHEEL_ROW}
+      decelerationRate="fast"
+      onLayout={() => {
+        if (placed) return;
+        scroll?.scrollTo({ y: props.value * WHEEL_ROW, animated: false });
+        setTimeout(() => (placed = true), 0);
+      }}
+      scrollEventThrottle={16}
+      onScroll={(event) => settle(event.offset.y)}
+      onScrollEnd={(event) => {
+        settle(event.offset.y);
+        scroll?.scrollTo({ y: Math.round(event.offset.y / WHEEL_ROW) * WHEEL_ROW, animated: true });
+      }}
+      style={{ width: 64, height: WHEEL_ROW * WHEEL_ROWS }}
+    >
+      <View style={{ paddingTop: pad, paddingBottom: pad }}>
+        <Each of={values} key={(value) => String(value)}>
+          {(value) => (
+            <View
+              role="button"
+              testID={`${props.testID}-${pad2(value())}`}
+              accessibilityLabel={pad2(value())}
+              onPress={() => {
+                props.onPick(value());
+                scroll?.scrollTo({ y: value() * WHEEL_ROW, animated: true });
+              }}
+              class="items-center justify-center"
+              style={{ height: WHEEL_ROW }}
+            >
+              <Text
+                style={{ fontVariant: ["tabular-nums"] }}
+                classList={{
+                  "text-xl font-semibold text-foreground": props.value === value(),
+                  "text-base text-muted-foreground": props.value !== value(),
+                }}
+              >
+                {pad2(value())}
+              </Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </Scroll>
   );
 }
 
-const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
-const MINUTES = Array.from({ length: 12 }, (_, step) => step * 5);
+/** The hour and minute wheels side by side, the chosen time on a band
+ * across their middle rows. */
+function TimeWheels(props: { hour: number; minute: number; testID: string; onPick: (hour: number, minute: number) => void }) {
+  const middle = WHEEL_ROW * Math.floor(WHEEL_ROWS / 2);
+  return (
+    <View class="flex-row items-center justify-center self-center" style={{ height: WHEEL_ROW * WHEEL_ROWS }}>
+      <View
+        class="absolute left-0 right-0 rounded-(--radius) bg-muted"
+        style={{ top: middle, height: WHEEL_ROW, pointerEvents: "none" }}
+      />
+      <TimeWheel
+        count={24}
+        value={props.hour}
+        testID={`${props.testID}-hour`}
+        label={t("categories.dateTime.hour")}
+        onPick={(hour) => props.onPick(hour, props.minute)}
+      />
+      <Text class="text-xl font-semibold text-foreground">:</Text>
+      <TimeWheel
+        count={60}
+        value={props.minute}
+        testID={`${props.testID}-minute`}
+        label={t("categories.dateTime.minute")}
+        onPick={(minute) => props.onPick(props.hour, minute)}
+      />
+    </View>
+  );
+}
 
 /** When something happened, down to the minute, picked rather than typed: a
  * button with the moment opens today, yesterday and the day before in one
- * press, a calendar, and the hours and minutes to tap. */
+ * press, a calendar, and wheels of hours and minutes. */
 export function DateTimeField(props: {
   testID: string;
   /** `YYYY-MM-DD HH:MM`, or a day alone for a transaction kept without a time. */
@@ -764,12 +1080,10 @@ export function DateTimeField(props: {
   const hour = () => Number((parts().time || "00:00").slice(0, 2));
   const minute = () => Number((parts().time || "00:00").slice(3));
   const set = (date: string, time: string) => props.onChange(`${date} ${time || "00:00"}`);
-  const setTime = (nextHour: number, nextMinute: number) =>
-    set(parts().date, `${pad2(nextHour)}:${pad2(((nextMinute % 60) + 60) % 60)}`);
   const wide = () => windowSize().width >= 600;
   const id = (part: string) => `${props.testID}-${part}`;
 
-  const quickRow = (
+  const quickRow = () => (
     <View class="flex-row items-center" classList={{ "gap-2": wide(), "gap-1.5": !wide() }}>
       <Each of={[...QUICK_DAYS]} key={(day) => day.id}>
         {(day) => {
@@ -815,7 +1129,7 @@ export function DateTimeField(props: {
     </View>
   );
 
-  const calendar = (
+  const calendar = () => (
     <Calendar
       testID={id("calendar")}
       value={parts().date}
@@ -831,56 +1145,54 @@ export function DateTimeField(props: {
     />
   );
 
-  const timePanel = (
-    <View class="gap-2" style={{ width: wide() ? 248 : undefined }}>
-      <View class="flex-row items-center justify-between">
-        <Text class="text-xs font-medium text-muted-foreground">{t("categories.dateTime.time")}</Text>
-        <View class="flex-row items-center gap-1">
-          <View
-            role="button"
-            testID={id("minute-down")}
-            accessibilityLabel={t("categories.dateTime.minuteDown")}
-            onPress={() => setTime(minute() === 0 ? (hour() + 23) % 24 : hour(), minute() - 1)}
-            class="h-7 w-7 items-center justify-center rounded-full active:opacity-70 hover:bg-muted"
-          >
-            <Text class="text-base text-muted-foreground">−</Text>
-          </View>
-          <Text testID={id("time")} class="text-lg font-semibold text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-            {`${pad2(hour())}:${pad2(minute())}`}
-          </Text>
-          <View
-            role="button"
-            testID={id("minute-up")}
-            accessibilityLabel={t("categories.dateTime.minuteUp")}
-            onPress={() => setTime(minute() === 59 ? (hour() + 1) % 24 : hour(), minute() + 1)}
-            class="h-7 w-7 items-center justify-center rounded-full active:opacity-70 hover:bg-muted"
-          >
-            <Text class="text-base text-muted-foreground">+</Text>
-          </View>
+  const timePanel = () => (
+    <View class="gap-2" style={{ width: wide() ? 200 : undefined }}>
+      <Text class="text-xs font-medium text-muted-foreground">{t("categories.dateTime.time")}</Text>
+      <View class="flex-1 justify-center">
+        <TimeWheels
+          hour={hour()}
+          minute={minute()}
+          testID={props.testID}
+          onPick={(nextHour, nextMinute) => set(parts().date, `${pad2(nextHour)}:${pad2(nextMinute)}`)}
+        />
+      </View>
+    </View>
+  );
+
+  // The picker: under its button on computers, a sheet from the bottom on
+  // phones (`panel(false)`), where a popup could not fit the screen.
+  const panel = (floating: boolean) => (
+    <View
+      testID={id("popup")}
+      class="gap-3"
+      classList={{ "rounded-(--radius) border border-border bg-card p-4 shadow-lg": floating, "p-4": !floating }}
+      style={floating ? { width: 600 } : undefined}
+    >
+      {quickRow()}
+      <View class={wide() ? "flex-row gap-5" : "gap-3"}>
+        <View class="flex-1">{calendar()}</View>
+        <If when={wide()}>
+          <View class="w-px bg-border" />
+        </If>
+        {timePanel()}
+      </View>
+      <View class="flex-row justify-end">
+        <View
+          role="button"
+          testID={id("done")}
+          onPress={() => open.set(false)}
+          class="rounded-full bg-primary px-5 py-2 active:opacity-70"
+        >
+          <Text class="text-sm font-medium text-primary-foreground">{t("categories.dateTime.done")}</Text>
         </View>
       </View>
-      <Text class="text-xs text-muted-foreground">{t("categories.dateTime.hour")}</Text>
-      <TimeGrid
-        values={HOURS}
-        columns={6}
-        selected={hour()}
-        testID={id("hour")}
-        onPick={(value) => setTime(value, minute())}
-      />
-      <Text class="pt-1 text-xs text-muted-foreground">{t("categories.dateTime.minute")}</Text>
-      <TimeGrid
-        values={MINUTES}
-        columns={6}
-        selected={minute()}
-        testID={id("minute")}
-        onPick={(value) => setTime(hour(), value)}
-      />
     </View>
   );
 
   return (
+    <>
     <Popover
-      open={open()}
+      open={open() && wide()}
       onOpenChange={(event) => {
         open.set(event.open);
         if (event.open) props.onOpen?.();
@@ -903,31 +1215,19 @@ export function DateTimeField(props: {
         </View>
       }
     >
-      <View
-        testID={id("popup")}
-        class="gap-3 rounded-(--radius) border border-border bg-card p-4 shadow-lg"
-        style={{ width: wide() ? 600 : Math.min(360, windowSize().width - 16) }}
-      >
-        {quickRow}
-        <View class={wide() ? "flex-row gap-5" : "gap-3"}>
-          <View class="flex-1">{calendar}</View>
-          <If when={wide()}>
-            <View class="w-px bg-border" />
-          </If>
-          {timePanel}
-        </View>
-        <View class="flex-row justify-end">
-          <View
-            role="button"
-            testID={id("done")}
-            onPress={() => open.set(false)}
-            class="rounded-full bg-primary px-5 py-2 active:opacity-70"
-          >
-            <Text class="text-sm font-medium text-primary-foreground">{t("categories.dateTime.done")}</Text>
-          </View>
-        </View>
-      </View>
+      {panel(true)}
     </Popover>
+    <AppWindow
+      testID={id("sheet")}
+      closeTestID={id("close")}
+      title={props.accessibilityLabel}
+      open={open() && !wide()}
+      onClose={() => open.set(false)}
+      width={600}
+      height={560}
+      content={() => panel(false)}
+    />
+    </>
   );
 }
 
@@ -1049,8 +1349,13 @@ function Key(props: { label: string; testID: string; onPress: () => void; strong
       style={{ minHeight: 44 }}
     >
       <Text
-        class="text-lg font-medium"
-        classList={{ "text-primary-foreground": props.strong === true, "text-foreground": !props.strong }}
+        class="px-1 text-center font-medium"
+        classList={{
+          "text-lg": props.label.length <= 2,
+          "text-sm": props.label.length > 2,
+          "text-primary-foreground": props.strong === true,
+          "text-foreground": !props.strong,
+        }}
       >
         {props.label}
       </Text>

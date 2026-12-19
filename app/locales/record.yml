@@ -37,6 +37,42 @@ record:
     paid:
       en: "Paid %{amount}"
       zh: "实付 %{amount}"
+    paidIn:
+      en: "Paid"
+      zh: "实付"
+    paidEstimated:
+      en: "Estimated from the exchange rates; enter what %{account} was charged"
+      zh: "按汇率估算，可填写%{account}实际扣款"
+    paidTyped:
+      en: "What %{account} was charged"
+      zh: "%{account}实际扣款"
+    paidNoRate:
+      en: "No exchange rate; enter what %{account} was charged"
+      zh: "没有汇率，请填写%{account}实际扣款"
+    fee:
+      en: "Fee"
+      zh: "手续费"
+    sameAmount:
+      en: "Same amount"
+      zh: "同额到账"
+    targetHolds:
+      en: "%{name} holds only %{code}; turn on multi-currency in its settings to take in others."
+      zh: "%{name} 只持有 %{code}；要转入其他币种，请在该账户设置里开启多币种。"
+    rateOne:
+      en: "No rate known: 1 %{from} ="
+      zh: "暂无汇率：1 %{from} ="
+    ratePlaceholder:
+      en: "rate"
+      zh: "汇率"
+    paidByRate:
+      en: "Worked out from the rate you typed; or type what %{account} was charged"
+      zh: "按你填的汇率换算；也可直接填%{account}实际扣款"
+    exchangeIn:
+      en: "Exchange within %{name}"
+      zh: "在 %{name} 内换汇"
+    paidMarket:
+      en: "Estimated at today's market rate; enter what %{account} was charged if it differs"
+      zh: "按今日市场汇率估算；%{account}实际扣款不同时可直接改"
     reimbursable:
       en: "To reimburse"
       zh: "待报销"
@@ -149,7 +185,26 @@ record:
     readOnly:
       en: This role is read-only and cannot write to the ledger.
       zh: 当前角色是只读，不能写入账本。
+  short:
+    fallback:
+      en: "Only %{held} in %{name}, not enough: paid in %{fallback} instead."
+      zh: "%{name}余额只有 %{held}，不够付，已改用 %{fallback} 结算。"
+    keep:
+      en: "Pay in %{code} anyway"
+      zh: "仍用 %{code} 扣"
+    negative:
+      en: "Only %{held} in %{name}: the balance will be %{after}."
+      zh: "%{name}余额只有 %{held}，记账后余额为 %{after}。"
+    useFallback:
+      en: "Pay in %{code} instead"
+      zh: "改用 %{code} 结算"
+    overLimit:
+      en: "Over the credit limit: %{available} left."
+      zh: "超出信用额度，剩余可用 %{available}。"
   error:
+    feeInvalid:
+      en: "Enter the fee as an amount"
+      zh: "手续费请填写金额"
     attachmentTooLarge:
       en: "%{name} is too large to attach"
       zh: "「%{name}」太大，无法添加"
@@ -159,6 +214,12 @@ record:
     discountTooLarge:
       en: "The discount must be less than the price"
       zh: "优惠需小于价格"
+    paidMissing:
+      en: "Enter the amount paid"
+      zh: "请填写实付金额"
+    paidPositive:
+      en: "The amount paid must be greater than zero"
+      zh: "实付金额必须大于零"
     readOnly:
       en: This role is read-only and cannot write to the ledger
       zh: 当前角色是只读，不能写入账本

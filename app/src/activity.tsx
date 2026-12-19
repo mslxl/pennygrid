@@ -327,6 +327,38 @@ export function Detail(props: { transaction: Transaction }) {
     }
   };
 
+  const scaleOf = (code: string) => shown().currencies.find((item) => item.code === code)?.scale ?? transaction.scale;
+  /** The receipt's price and discount, each in its own currency, and what
+   * was paid when that differs. */
+  const priceRows = () => (
+    <View class="gap-3">
+      <If when={transaction.priceMinor > 0}>
+        <View class="flex-row items-center justify-between">
+          <Text class="text-sm text-muted-foreground">{t("activity.detail.price")}</Text>
+          <Text testID="tx-price" class="text-sm text-foreground">
+            {money(transaction.priceMinor, scaleOf(transaction.priceCurrency), transaction.priceCurrency)}
+          </Text>
+        </View>
+      </If>
+      <If when={transaction.discountMinor > 0}>
+        <View class="flex-row items-center justify-between">
+          <Text class="text-sm text-muted-foreground">{t("activity.detail.discount")}</Text>
+          <Text testID="tx-discount" class="text-sm text-up">
+            {money(transaction.discountMinor, scaleOf(transaction.discountCurrency), transaction.discountCurrency)}
+          </Text>
+        </View>
+      </If>
+      <If when={transaction.priceMinor > 0}>
+        <View class="flex-row items-center justify-between">
+          <Text class="text-sm text-muted-foreground">{t("activity.detail.paid")}</Text>
+          <Text testID="tx-paid" class="text-sm font-medium text-foreground">
+            {money(transaction.amountMinor, transaction.scale, transaction.currency)}
+          </Text>
+        </View>
+      </If>
+    </View>
+  );
+
   const reverse = () => {
     const ok = apply(
       JSON.stringify({
@@ -404,16 +436,12 @@ export function Detail(props: { transaction: Transaction }) {
           </View>
         </If>
 
+        <If when={transaction.priceMinor > 0 && transaction.primitive === "income"}>
+          <Card class="gap-3">{priceRows()}</Card>
+        </If>
         <If when={transaction.primitive === "expense"}>
           <Card class="gap-3">
-            <If when={transaction.discountMinor > 0}>
-              <View class="flex-row items-center justify-between">
-                <Text class="text-sm text-muted-foreground">{t("activity.detail.discount")}</Text>
-                <Text testID="tx-discount" class="text-sm text-up">
-                  {money(transaction.discountMinor, transaction.scale, transaction.currency)}
-                </Text>
-              </View>
-            </If>
+            {priceRows()}
             <View
               role="button"
               testID="tx-reimbursable"
@@ -521,15 +549,12 @@ export function Detail(props: { transaction: Transaction }) {
               </View>
             </View>
 
-            <View class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.category")}</Text>
-              <CategoryPicker
-                testID="edit-category"
-                categories={categories()}
-                selected={category()?.id ?? ""}
-                onPick={(id) => categoryId.set(id)}
-              />
-            </View>
+            <CategoryPicker
+              testID="edit-category"
+              categories={categories()}
+              selected={category()?.id ?? ""}
+              onPick={(id) => categoryId.set(id)}
+            />
 
             <View class="gap-1.5">
               <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.description")}</Text>
@@ -912,6 +937,8 @@ function HistoryList() {
   return (
     <WithSheet
       title={sheetTitle()}
+      // A row's detail is gone into; filters and batch edits are tasks.
+      entrance={opened() ? "side" : "up"}
       onClose={() => {
         opened.set(null);
         filtersOpen.set(false);

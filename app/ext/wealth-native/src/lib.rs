@@ -143,6 +143,17 @@ impl Wealth {
         ledger::current()
     }
 
+    /// The currencies the app offers, each with its symbol and decimal places;
+    /// `add_currency` adds one of them to the book.
+    pub fn currency_catalog() -> Vec<Currency> {
+        ledger::currency_catalog()
+    }
+
+    /// Whether the account can keep separate balances in multiple currencies.
+    pub fn supports_multi_currency(kind: String, subtype: String) -> bool {
+        ledger::supports_multi_currency(&kind, &subtype)
+    }
+
     /// Daily net worth and its attribution between two local days. Valuations
     /// use the same prices and FX history as investment performance; missing
     /// data is flagged rather than guessed.
@@ -2322,12 +2333,27 @@ pub struct Account {
     pub name: String,
     /// `cash`, `bank`, `credit`, `loan`, `investment`, ...
     pub kind: String,
+    /// Account type such as `wechat`, `phone` or `mortgage`.
+    pub subtype: String,
     /// The account's primary currency.
     pub primary_currency: String,
     /// Decimal places of the primary currency.
     pub primary_scale: i64,
     /// One bucket per currency that has postings.
     pub balances: Vec<Balance>,
+    /// It keeps balances in several currencies (`currencies`); else only in
+    /// its primary one.
+    pub multi_currency: bool,
+    /// The currencies it holds, its primary first.
+    pub currencies: Vec<String>,
+    /// `fixed`: entries are paid in the primary currency; `spend`: in the
+    /// spend's currency when it holds it, the primary as the fallback.
+    pub settle_mode: String,
+    /// The currency a multi-currency account's total shows in; empty: the
+    /// app's default.
+    pub display_currency: String,
+    /// A credit card's one limit, in the primary currency; 0: none.
+    pub credit_limit_minor: i64,
     /// The group this account belongs to, or empty.
     pub group_id: String,
     /// The bank or card issuer it is held at, or empty.
@@ -2497,8 +2523,16 @@ pub struct Transaction {
     pub plan_id: String,
     /// The plan occurrence it materialized, or empty.
     pub occurrence_id: String,
-    /// What a discount took off an expense's price; `amount_minor` is what was paid.
+    /// What a discount took off an expense's price, in `discount_currency`;
+    /// `amount_minor` is what was paid.
     pub discount_minor: i64,
+    /// The discount's currency.
+    pub discount_currency: String,
+    /// The price as the receipt shows it, when not in the currency paid (in
+    /// `price_currency`); 0 when the price is the amount paid plus the discount.
+    pub price_minor: i64,
+    /// The price's currency, or empty.
+    pub price_currency: String,
     /// Whether the expense is to be reimbursed later.
     pub reimbursable: bool,
     /// Files kept with it, such as receipts.

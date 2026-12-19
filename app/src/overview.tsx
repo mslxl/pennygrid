@@ -2,7 +2,8 @@
 // a user needs first — an opening balance and new accounts. Every figure comes
 // from the Book document's postings; no balance is stored.
 
-import { Scroll, signal, Text, View } from "nsh";
+import { createMotion, Scroll, signal, Text, token, View } from "nsh";
+import type { JSX } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Account, AccountPerformance, AclMember, Balance, Currency } from "wealth-native";
@@ -12,6 +13,7 @@ import { instrumentName as instrumentTypeLabel } from "./reports";
 import {
   addLocalMember,
   apply,
+  applyPayload,
   canWrite,
   configureRelay,
   confirmRecovery,
@@ -47,11 +49,15 @@ import { BackupCard } from "./backup";
 import { HealthCard } from "./health";
 import { LanguageCard } from "./language";
 import { SecurityCard } from "./security-view";
-import { accountColor, accountIcon, Icon, IconBadge } from "./icons";
-import { AccountBadge, BankBadge, CurrencyPicker, FaviconBadge, findBank, searchBanks, websiteHost } from "./pickers";
+import { accountColor, Icon, IconBadge } from "./icons";
+import { AccountBadge, AccountTypeBadge, CurrencyBadge, FaviconBadge, findBank, searchBanks, websiteHost } from "./pickers";
 import { openedAccount } from "./links";
-import { Button, Card, Pill } from "./ui";
+import { AppWindow, Button, Card, Chip, ConfirmDialog, layout, Pill } from "./ui";
 import { WidgetsCard } from "./widgets-view";
+import { CurrencySetupFields, newSetup, setupPayload } from "./accountCurrencies";
+import { ACCOUNT_TYPE_SECTIONS, accountType, canHoldCurrencies, typeName } from "./accountTypes";
+import type { AccountType } from "./accountTypes";
+import type { CurrencySetup } from "./accountCurrencies";
 
 
 const recoveryCodeInput = signal("");
@@ -173,8 +179,10 @@ export function OpeningForm() {
   const selectable = () => shown().accounts.filter((item) => !item.archived);
   const chosen = () => accountId() || selectable()[0]?.id || "";
   const account = () => selectable().find((item) => item.id === chosen());
+  // Only a currency the account holds: its own, or one of a multi-currency
+  // account's.
   const chosenCurrency = () =>
-    currency() || account()?.primaryCurrency || shown().baseCurrency;
+    (account()?.currencies.includes(currency()) ? currency() : "") || account()?.primaryCurrency || shown().baseCurrency;
   const chosenScale = () =>
     shown().currencies.find((item) => item.code === chosenCurrency())?.scale ??
     shown().baseScale;
@@ -208,7 +216,18 @@ export function OpeningForm() {
       </View>
       <View class="gap-1.5">
         <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.currency")}</Text>
-        <CurrencyPicker testID="opening-currency" value={chosenCurrency()} onPick={(code) => currency.set(code)} />
+        <If
+          when={(account()?.currencies.length ?? 0) > 1}
+          else={<Text testID="opening-currency" class="text-sm font-semibold text-foreground">{chosenCurrency()}</Text>}
+        >
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={account()?.currencies ?? []} key={(code) => code}>
+              {(code) => (
+                <Chip testID={`opening-currency-${code()}`} label={code()} selected={chosenCurrency() === code()} onPress={() => currency.set(code())} />
+              )}
+            </Each>
+          </View>
+        </If>
       </View>
       <View class="flex-col gap-3 sm:flex-row">
         <View class="flex-1 gap-1.5">
@@ -288,16 +307,84 @@ export function OpeningForm() {
   );
 }
 
+type FormStep = "kind" | "institution" | "details";
+const formStep = signal<FormStep>("kind");
+/** Which way the last step went: the next page slides in from that side. */
+const stepDirection = signal<"forward" | "back">("forward");
+/** The type picked on the first page (`ACCOUNT_TYPE_SECTIONS`). */
+const formType = signal("bank");
+const formKind = () => accountType(formType())?.kind ?? "other";
+const withInstitution = () => accountType(formType())?.institution === true;
+
+function goStep(step: FormStep, direction: "forward" | "back") {
+  stepDirection.set(direction);
+  formStep.set(step);
+}
+
+/** The title of the page the account form is on. */
+export function accountFormTitle(): string {
+  const step = formStep();
+  if (step === "kind") return t("overview.accountForm.stepKind");
+  if (step === "institution") return t(formKind() === "credit" ? "overview.accountForm.stepIssuer" : "overview.accountForm.stepBank");
+  return t("overview.accountForm.stepDetails");
+}
+
+/** The form is past its first page: back goes up one. */
+export const accountFormCanBack = () => formStep() !== "kind";
+
+export function accountFormBack(): void {
+  goStep(formStep() === "details" && withInstitution() ? "institution" : "kind", "back");
+}
+
+/** A step's page: it slides in from the right going on, from the left going
+ * back. */
+function StepPage(props: { testID: string; children: JSX.Element }) {
+  const from = stepDirection() === "forward" ? 56 : -56;
+  const motion = createMotion({ enter: { keyframes: { translateX: [from, 0], opacity: [0, 1] }, duration: 240, easing: "easeOut" } });
+  return (
+    <View testID={props.testID} class="gap-4" style={motion.style}>
+      {props.children}
+    </View>
+  );
+}
+
+/** Adding an account, one page per step: what kind it is, then (for a bank
+ * account or a card) the bank, then its name, currencies and balances. The
+ * sheet's back arrow goes up a step (`accountFormBack`). */
 export function AccountForm() {
+  goStep("kind", "forward");
   const name = signal("");
-  const kind = signal("bank");
-  const currency = signal("");
+  const kind = formKind;
+  const setup = signal<CurrencySetup>(newSetup(shown().baseCurrency));
+  const openings = signal<Record<string, string>>({});
   const institution = signal("");
   const bankQuery = signal("");
   const website = signal("");
   const nameEdited = signal(false);
-  const hasInstitution = () => kind() === "bank" || kind() === "credit";
-  const host = () => websiteHost(website());
+  const hasInstitution = withInstitution;
+  // A bank from the app's list has its icon; only one typed in asks for a site.
+  const customInstitution = () => institution() !== "" && !findBank(institution());
+  const host = () => (customInstitution() ? websiteHost(website()) : null);
+  const debt = () => LIABILITY_KINDS.includes(kind());
+  const formError = signal<string | null>(null);
+  const created = signal<string | null>(null);
+  const pickType = (next: AccountType) => {
+    if (formType() !== next.id) {
+      institution.set("");
+      website.set("");
+      bankQuery.set("");
+      if (!canHoldCurrencies(next.kind, next.id)) {
+        setup.set(newSetup(setup().primary));
+        openings.set({ [setup().primary]: openings()[setup().primary] ?? "" });
+      }
+    }
+    formType.set(next.id);
+    created.set(null);
+    formError.set(null);
+    // Named after its type (微信, 话费) until the user names it.
+    if (!nameEdited()) name.set(next.institution ? "" : typeName(next.id));
+    goStep(next.institution ? "institution" : "details", "forward");
+  };
   const pickInstitution = (next: string) => {
     institution.set(next);
     bankQuery.set("");
@@ -305,280 +392,283 @@ export function AccountForm() {
       name.set(next);
       nameEdited.set(false);
     }
-    created.set(null);
+    goStep("details", "forward");
   };
-  const formError = signal<string | null>(null);
-  const created = signal<string | null>(null);
+  const reset = () => {
+    name.set("");
+    nameEdited.set(false);
+    institution.set("");
+    website.set("");
+    bankQuery.set("");
+    openings.set({});
+    setup.set(newSetup(shown().baseCurrency));
+    formError.set(null);
+    goStep("kind", "back");
+  };
+  const held = () => (setup().multi ? setup().currencies : [setup().primary]);
+  const scaleOf = (code: string) => shown().currencies.find((item) => item.code === code)?.scale ?? shown().baseScale;
+  const submit = () => {
+    created.set(null);
+    const trimmed = name().trim();
+    if (!trimmed) {
+      formError.set(t("overview.accountForm.error.nameRequired"));
+      return;
+    }
+    if (customInstitution() && website().trim() !== "" && !host()) {
+      formError.set(t("overview.accountForm.error.website"));
+      return;
+    }
+    const currencies = setupPayload(setup(), kind(), formType());
+    if ("error" in currencies) {
+      formError.set(currencies.error);
+      return;
+    }
+    // Each currency's starting balance (a debt's is what is owed).
+    const starts: { code: string; minor: number }[] = [];
+    for (const code of held()) {
+      const text = (openings()[code] ?? "").trim();
+      if (!text) continue;
+      const minor = parseMinor(text, scaleOf(code));
+      if (minor === null) {
+        formError.set(t("overview.accountForm.error.opening", { code }));
+        return;
+      }
+      // What is owed is typed as it reads, above zero, and kept below it.
+      if (debt() && minor < 0) {
+        formError.set(t("overview.accountForm.error.owedPositive"));
+        return;
+      }
+      if (minor !== 0) starts.push({ code, minor: debt() ? -minor : minor });
+    }
+    const commandId = nextCommandId();
+    const command = (id: string, payload: object) =>
+      apply(
+        JSON.stringify({
+          command_id: id,
+          book_id: shown().bookId,
+          device_id: shown().deviceId,
+          acl_rev: shown().acl.rev,
+          issued_at: new Date().toISOString(),
+          payload,
+        }),
+      );
+    const ok = command(commandId, {
+      type: "create_account",
+      name: trimmed,
+      kind: kind(),
+      subtype: formType(),
+      currency: setup().primary,
+      institution: hasInstitution() ? institution() : "",
+      website: host() ?? "",
+      currency_settings: currencies.settings,
+    });
+    if (!ok) {
+      formError.set(t("overview.accountForm.error.createFailed"));
+      return;
+    }
+    for (const start of starts) {
+      command(nextCommandId(), {
+        type: "post_opening",
+        account_id: `acc-${commandId}`,
+        amount_minor: start.minor,
+        currency: start.code,
+        occurred_on: today(),
+        description: t("overview.defaults.opening"),
+      });
+    }
+    reset();
+    created.set(trimmed);
+  };
+
+  const stepNumber = () => (formStep() === "kind" ? 1 : formStep() === "institution" || !hasInstitution() ? 2 : 3);
+  const steps = () => (hasInstitution() ? 3 : 2);
 
   return (
-    <Card class="gap-3">
-      <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">{t("overview.accountForm.title")}</Text>
+    <View class="gap-4">
+      <View class="flex-row items-center gap-1.5" accessibilityLabel={t("overview.accountForm.stepOf", { step: stepNumber(), total: steps() })}>
+        <Each of={Array.from({ length: steps() }, (_, index) => index + 1)} key={(index) => String(index)}>
+          {(index) => <View class="h-1 flex-1 rounded-full" classList={{ "bg-primary": index() <= stepNumber(), "bg-muted": index() > stepNumber() }} />}
+        </Each>
       </View>
-      <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.name")}</Text>
-        <Input
-          testID="account-name"
-          value={name()}
-          placeholder={t("overview.accountForm.namePlaceholder")}
-          onChange={(event) => {
-            name.set(event.value);
-            nameEdited.set(true);
-            created.set(null);
-          }}
-          class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-        />
-      </View>
-      <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.type")}</Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={ACCOUNT_KINDS} key={(item) => item.value}>
-            {(item) => (
-              <View
-                role="button"
-                testID={`account-kind-${item().value}`}
-                onPress={() => kind.set(item().value)}
-                class="flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 active:opacity-70"
-                classList={{
-                  "border-primary bg-muted": kind() === item().value,
-                  "border-input": kind() !== item().value,
-                }}
-              >
-                <Icon size="sm" name={accountIcon(item().value)} color={accountColor(item().value)} />
-                <Text class="text-sm text-foreground">{kindLabel(item().value)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-      </View>
-      <If when={hasInstitution()}>
-        <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">
-            {t(kind() === "credit" ? "overview.accountForm.issuer" : "overview.accountForm.bank")}
-          </Text>
-          <If when={institution()}>
-            <View testID="account-bank-chosen" class="flex-row items-center gap-2.5 rounded-(--radius) border border-primary px-3 py-2">
-              <AccountBadge account={{ kind: kind(), institution: institution(), website: host() ?? "" }} />
-              <Text class="flex-1 text-sm font-medium text-foreground">{institution()}</Text>
-              <View role="button" testID="account-bank-clear" onPress={() => institution.set("")} class="active:opacity-70">
-                <Text class="text-sm text-muted-foreground">{t("overview.accountForm.change")}</Text>
-              </View>
-            </View>
-          </If>
-          <If when={!institution()}>
-            <View class="gap-2">
-              <Input
-                testID="account-bank-search"
-                value={bankQuery()}
-                placeholder={t("overview.accountForm.bankSearch")}
-                onChange={(event) => bankQuery.set(event.value)}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={searchBanks(bankQuery(), bankQuery().trim() ? 24 : 12)} key={(bank) => bank.name}>
-                  {(bank) => (
-                    <View
-                      role="button"
-                      testID={`account-bank-${bank().name}`}
-                      onPress={() => pickInstitution(bank().name)}
-                      class="flex-row items-center gap-1.5 rounded-full border border-input py-1 pl-1 pr-3 active:opacity-70"
-                    >
-                      <BankBadge size="sm" icon={bank().icon} />
-                      <Text class="text-sm text-foreground">{bank().name}</Text>
-                    </View>
-                  )}
-                </Each>
-                <If when={bankQuery().trim() && !findBank(bankQuery())}>
-                  <View
-                    role="button"
-                    testID="account-bank-custom"
-                    onPress={() => pickInstitution(bankQuery().trim())}
-                    class="flex-row items-center gap-1.5 rounded-full border border-dashed border-input px-3 py-1.5 active:opacity-70"
-                  >
-                    <Icon size="sm" name="record" />
-                    <Text class="text-sm text-foreground">{t("overview.accountForm.bankCustom", { name: bankQuery().trim() })}</Text>
-                  </View>
-                </If>
-              </View>
-            </View>
-          </If>
-          <View class="flex-row items-center gap-2">
-            <Input
-              testID="account-website"
-              value={website()}
-              placeholder={t("overview.accountForm.websitePlaceholder")}
-              keyboardType="url"
-              autoCapitalize="none"
-              onChange={(event) => {
-                website.set(event.value);
-                created.set(null);
-              }}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <If when={host()}>
-              <FaviconBadge testID="account-favicon" host={host() ?? ""} fallback={() => <IconBadge name="bank" color={accountColor(kind())} />} />
-            </If>
-          </View>
-          <If when={website().trim() !== "" && !host()}>
-            <Text class="text-xs text-down">{t("overview.accountForm.error.website")}</Text>
-          </If>
-        </View>
-      </If>
-      <View class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.currency")}</Text>
-        <CurrencyPicker testID="account-currency" value={currency() || shown().baseCurrency} onPick={(code) => currency.set(code)} />
-      </View>
-      <If when={formError() !== null}>
-        <Text class="text-xs text-down">{formError() ?? ""}</Text>
-      </If>
+
       <If when={created() !== null}>
-        <Text testID="account-created" class="text-xs text-up">
+        <Text testID="account-created" class="text-sm text-up">
           {t("overview.accountForm.created", { name: created() ?? "" })}
         </Text>
       </If>
-      <Button
-        label={t("overview.accountForm.submit")}
-        testID="create-account"
-        onPress={() => {
-          created.set(null);
-          const trimmed = name().trim();
-          if (!trimmed) {
-            formError.set(t("overview.accountForm.error.nameRequired"));
-            return;
-          }
-          if (hasInstitution() && website().trim() !== "" && !host()) {
-            formError.set(t("overview.accountForm.error.website"));
-            return;
-          }
-          const ok = apply(
-            JSON.stringify({
-              command_id: nextCommandId(),
-              book_id: shown().bookId,
-              device_id: shown().deviceId,
-              acl_rev: shown().acl.rev,
-              issued_at: new Date().toISOString(),
-              payload: {
-                type: "create_account",
-                name: trimmed,
-                kind: kind(),
-                currency: currency() || shown().baseCurrency,
-                institution: hasInstitution() ? institution() : "",
-                website: hasInstitution() ? host() ?? "" : "",
-              },
-            }),
-          );
-          if (ok) {
-            name.set("");
-            nameEdited.set(false);
-            institution.set("");
-            website.set("");
-            formError.set(null);
-            created.set(trimmed);
-          } else {
-            formError.set(t("overview.accountForm.error.createFailed"));
-          }
-        }}
-      />
-    </Card>
-  );
-}
 
-function FxRateRow(props: { currency: Currency }) {
-  const input = signal("");
-  const rowError = signal<string | null>(null);
-  const quote = () => {
-    const base = shown().baseCurrency;
-    const direct = shown().fxRates.find(
-      (rate) => rate.fromCurrency === props.currency.code && rate.toCurrency === base,
-    );
-    if (direct) return decimalText(direct.rateScaled, direct.scale);
-    const inverse = shown().fxRates.find(
-      (rate) => rate.fromCurrency === base && rate.toCurrency === props.currency.code,
-    );
-    if (inverse && inverse.rateScaled > 0) {
-      return decimalText(Math.round(10 ** 16 / inverse.rateScaled), 8);
-    }
-    return null;
-  };
+      <If when={formStep() === "kind"}>
+        <StepPage testID="account-step-kind">
+          {/* One grid, the sections only titled: many types in view at once. */}
+          <View class="-mx-1 gap-3">
+            <Each of={ACCOUNT_TYPE_SECTIONS} key={(section) => section.id}>
+              {(section) => (
+                <View>
+                  <Text class="px-1 pb-0.5 text-xs font-medium text-muted-foreground">{t(`accounts.section.${section().id}`)}</Text>
+                  <View class="flex-row flex-wrap">
+                    <Each of={section().types} key={(item) => item.id}>
+                      {(item) => (
+                        <View
+                          role="button"
+                          testID={`account-kind-${item().id}`}
+                          accessibilityLabel={typeName(item().id)}
+                          onPress={() => pickType(item())}
+                          class="items-center gap-1 rounded-(--radius) px-0.5 py-1.5 active:bg-muted"
+                          // A hair under a fifth: five always fit on a row.
+                          style={{ width: "19.9%" }}
+                        >
+                          <AccountTypeBadge icon={item().icon} />
+                          <Text class="line-clamp-1 text-center text-foreground" style={{ fontSize: 11 }}>
+                            {typeName(item().id)}
+                          </Text>
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                </View>
+              )}
+            </Each>
+          </View>
+        </StepPage>
+      </If>
 
-  const save = () => {
-    const minor = parseMinor(input(), 8);
-    if (minor === null || minor <= 0) {
-      rowError.set(t("overview.fx.error.invalidRate"));
-      return;
-    }
-    const ok = apply(
-      JSON.stringify({
-        command_id: nextCommandId(),
-        book_id: shown().bookId,
-        device_id: shown().deviceId,
-        acl_rev: shown().acl.rev,
-        issued_at: new Date().toISOString(),
-        payload: {
-          type: "set_fx_rate",
-          from_currency: props.currency.code,
-          to_currency: shown().baseCurrency,
-          rate_scaled: minor,
-          occurred_on: today(),
-        },
-      }),
-    );
-    if (ok) {
-      input.set("");
-      rowError.set(null);
-    } else {
-      rowError.set(t("overview.fx.error.saveFailed"));
-    }
-  };
+      <If when={formStep() === "institution"}>
+        <StepPage testID="account-step-institution">
+          <Input
+            testID="account-bank-search"
+            value={bankQuery()}
+            placeholder={t("overview.accountForm.bankSearch")}
+            onChange={(event) => bankQuery.set(event.value)}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+          />
+          <Text class="text-xs font-medium text-muted-foreground">
+            {bankQuery().trim() ? t("overview.accountForm.results") : t("overview.accountForm.popular")}
+          </Text>
+          <View class="overflow-hidden rounded-(--radius) border border-border bg-card">
+            <Each of={searchBanks(bankQuery(), bankQuery().trim() ? 24 : 12)} key={(bank) => bank.name}>
+              {(bank) => (
+                <View
+                  role="button"
+                  testID={`account-bank-${bank().name}`}
+                  onPress={() => pickInstitution(bank().name)}
+                  class="flex-row items-center gap-3 border-b border-border px-3 py-2.5 active:bg-muted"
+                  classList={{ "bg-muted": institution() === bank().name }}
+                >
+                  <AccountTypeBadge icon={bank().icon} />
+                  <Text class="flex-1 text-sm text-foreground">{bank().name}</Text>
+                  <Icon size="sm" name="forward" color={token("muted-foreground")} />
+                </View>
+              )}
+            </Each>
+            <If when={bankQuery().trim() && !findBank(bankQuery())}>
+              <View
+                role="button"
+                testID="account-bank-custom"
+                onPress={() => pickInstitution(bankQuery().trim())}
+                class="flex-row items-center gap-3 px-3 py-2.5 active:bg-muted"
+              >
+                <IconBadge name="record" color={accountColor(kind())} />
+                <Text class="flex-1 text-sm text-foreground">{t("overview.accountForm.bankCustom", { name: bankQuery().trim() })}</Text>
+              </View>
+            </If>
+          </View>
+          <View
+            role="button"
+            testID="account-bank-skip"
+            onPress={() => {
+              institution.set("");
+              goStep("details", "forward");
+            }}
+            class="self-center py-1 active:opacity-70"
+          >
+            <Text class="text-sm text-primary">{t("overview.accountForm.skipBank")}</Text>
+          </View>
+        </StepPage>
+      </If>
 
-  return (
-    <View class="gap-2">
-      <View class="flex-row items-center justify-between">
-        <Text class="text-sm text-foreground">{`1 ${props.currency.code}`}</Text>
-        <Text
-          testID={`fx-current-${props.currency.code}`}
-          class="text-sm font-medium text-foreground"
-        >
-          {quote() === null ? t("overview.common.missingFx") : `= ${quote()} ${shown().baseCurrency}`}
-        </Text>
-      </View>
-      <View class="flex-row items-center gap-2">
-        <Input
-          testID={`fx-rate-${props.currency.code}`}
-          value={input()}
-          placeholder={quote() ?? t("overview.fx.ratePlaceholder")}
-          keyboardType="decimal-pad"
-          onChange={(event) => input.set(event.value)}
-          class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-        />
-        <Button
-          label={t("overview.common.save")}
-          testID={`save-fx-${props.currency.code}`}
-          variant="ghost"
-          onPress={save}
-        />
-      </View>
-      <If when={rowError() !== null}>
-        <Text class="text-xs text-down">{rowError() ?? ""}</Text>
+      <If when={formStep() === "details"}>
+        <StepPage testID="account-step-details">
+          <View testID="account-bank-chosen" class="flex-row items-center gap-3 rounded-(--radius) bg-muted px-3 py-2.5">
+            <AccountBadge account={{ kind: kind(), subtype: formType(), institution: institution(), website: host() ?? "" }} />
+            <View class="flex-1">
+              <Text class="text-sm font-medium text-foreground">{institution() || typeName(formType())}</Text>
+              <If when={institution()}>
+                <Text class="text-xs text-muted-foreground">{typeName(formType())}</Text>
+              </If>
+            </View>
+          </View>
+          <View class="gap-1.5">
+            <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.name")}</Text>
+            <Input
+              testID="account-name"
+              value={name()}
+              placeholder={hasInstitution() ? t(`overview.accountForm.namePlaceholders.${kind()}`) : typeName(formType())}
+              onChange={(event) => {
+                name.set(event.value);
+                nameEdited.set(true);
+                created.set(null);
+              }}
+              class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+            />
+          </View>
+          <If when={customInstitution()}>
+            <View class="gap-1.5">
+              <Text class="text-xs font-medium text-muted-foreground">{t("overview.accountForm.website")}</Text>
+              <View class="flex-row items-center gap-2">
+                <Input
+                  testID="account-website"
+                  value={website()}
+                  placeholder={t("overview.accountForm.websitePlaceholder")}
+                  keyboardType="url"
+                  autoCapitalize="none"
+                  onChange={(event) => website.set(event.value)}
+                  class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+                />
+                <If when={host()}>
+                  <FaviconBadge testID="account-favicon" host={host() ?? ""} fallback={() => <IconBadge name="bank" color={accountColor(kind())} />} />
+                </If>
+              </View>
+              <If when={website().trim() !== "" && !host()}>
+                <Text class="text-xs text-down">{t("overview.accountForm.error.website")}</Text>
+              </If>
+            </View>
+          </If>
+          <View class="h-px bg-border" />
+          <CurrencySetupFields kind={kind()} subtype={formType()} value={setup()} onChange={(next) => setup.set(next)} />
+          <View class="gap-1.5">
+            <Text class="text-xs font-medium text-muted-foreground">
+              {t(debt() ? "overview.accountForm.owedNow" : "overview.accountForm.balanceNow")}
+            </Text>
+            <View class="overflow-hidden rounded-(--radius) border border-border bg-card">
+              <Each of={held()} key={(code) => code}>
+                {(code) => (
+                  <View class="flex-row items-center gap-3 border-b border-border px-3 py-1.5">
+                    <CurrencyBadge size="sm" code={code()} />
+                    <Text class="w-12 text-sm font-semibold text-foreground">{code()}</Text>
+                    <Input
+                      testID={`account-opening-${code()}`}
+                      value={openings()[code()] ?? ""}
+                      placeholder="0.00"
+                      keyboardType="decimal-pad"
+                      onChange={(event) => openings.set({ ...openings(), [code()]: event.value })}
+                      class="flex-1 py-1.5 text-right text-base text-foreground"
+                      style={{ fontVariant: ["tabular-nums"] }}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+            <Text class="text-xs text-muted-foreground">
+              {t(debt() ? "overview.accountForm.owedHint" : "overview.accountForm.balanceHint")}
+            </Text>
+          </View>
+          <If when={formError() !== null}>
+            <Text class="text-xs text-down">{formError() ?? ""}</Text>
+          </If>
+          <Button label={t("overview.accountForm.submit")} testID="create-account" onPress={submit} />
+        </StepPage>
       </If>
     </View>
-  );
-}
-
-export function FxRates() {
-  const foreign = () => shown().currencies.filter((item) => item.code !== shown().baseCurrency);
-  return (
-    <Card class="gap-3">
-      <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">{t("overview.fx.title")}</Text>
-      </View>
-      <If when={foreign().length === 0}>
-        <Text class="text-sm text-muted-foreground">{t("overview.fx.onlyBaseCurrency")}</Text>
-      </If>
-      <Each of={foreign()} key={(item) => item.code}>
-        {(item) => <FxRateRow currency={item()} />}
-      </Each>
-    </Card>
   );
 }
 
@@ -2429,6 +2519,7 @@ export function AccountSettings(props: { account: Account }) {
   const account = () =>
     shown().accounts.find((item) => item.id === props.account.id) ?? props.account;
   const groupName = signal("");
+  const groupWindow = signal(false);
   const valuation = signal("");
   const valuationDate = signal(today());
   const notice = signal<string | null>(null);
@@ -2477,6 +2568,10 @@ export function AccountSettings(props: { account: Account }) {
     if (ok) {
       groupName.set("");
       notice.set(null);
+      // The new group takes the account at once.
+      const made = shown().groups.find((group) => group.name === name);
+      if (made) updateAccount({ group_id: made.id });
+      groupWindow.set(false);
     } else {
       notice.set(t("overview.accountDetail.error.groupCreateFailed"));
     }
@@ -2519,68 +2614,68 @@ export function AccountSettings(props: { account: Account }) {
 
   return (
     <View testID="account-detail" class="gap-5">
-        <Card class="gap-3">
-          <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.groupTitle")}</Text>
-          <View class="flex-row flex-wrap gap-2">
-            <View
-              role="button"
-              testID="account-group-none"
-              onPress={() => updateAccount({ group_id: "" })}
-              class="rounded-full border px-3 py-1.5 active:opacity-70"
-              classList={{
-                "border-primary bg-muted": account().groupId === "",
-                "border-input": account().groupId !== "",
-              }}
-            >
-              <Text class="text-sm text-foreground">{t("overview.accountDetail.noGroup")}</Text>
-            </View>
-            <Each of={shown().groups} key={(group) => group.id}>
-              {(group) => (
-                <View
-                  role="button"
-                  testID={`account-group-${group().id}`}
-                  onPress={() => updateAccount({ group_id: group().id })}
-                  class="rounded-full border px-3 py-1.5 active:opacity-70"
-                  classList={{
-                    "border-primary bg-muted": account().groupId === group().id,
-                    "border-input": account().groupId !== group().id,
-                  }}
-                >
-                  <Text class="text-sm text-foreground">{group().name}</Text>
+        <Card class="gap-0 p-0">
+          <View
+            role="button"
+            testID="account-group-open"
+            onPress={() => groupWindow.set(true)}
+            class="flex-row items-center gap-3 px-5 py-4 active:opacity-70"
+          >
+            <Text class="flex-1 text-sm font-medium text-foreground">{t("overview.accountDetail.groupTitle")}</Text>
+            <Text testID="account-group-current" class="text-sm text-muted-foreground">
+              {shown().groups.find((group) => group.id === account().groupId)?.name ?? t("overview.accountDetail.noGroup")}
+            </Text>
+            <Icon size="sm" name="forward" color={token("muted-foreground")} />
+          </View>
+        </Card>
+        <AppWindow
+          testID="group-window"
+          closeTestID="group-window-close"
+          title={t("overview.accountDetail.pickGroup")}
+          open={groupWindow()}
+          onClose={() => groupWindow.set(false)}
+          width={400}
+          height={480}
+          content={() => (
+            <View class="gap-4 p-4">
+              <View class="overflow-hidden rounded-(--radius) border border-border">
+                <Each of={[{ id: "", name: t("overview.accountDetail.noGroup") }, ...shown().groups]} key={(group) => group.id || "none"}>
+                  {(group) => (
+                    <View
+                      role="radio"
+                      testID={`account-group-${group().id || "none"}`}
+                      accessibilityState={{ checked: account().groupId === group().id }}
+                      onPress={() => {
+                        updateAccount({ group_id: group().id });
+                        groupWindow.set(false);
+                      }}
+                      class="flex-row items-center gap-3 border-b border-border px-4 py-3 active:bg-muted"
+                    >
+                      <Text class="flex-1 text-sm text-foreground">{group().name}</Text>
+                      <If when={account().groupId === group().id}>
+                        <Icon size="sm" name="check" color={token("primary")} />
+                      </If>
+                    </View>
+                  )}
+                </Each>
+              </View>
+              <View class="gap-1.5">
+                <Text class="text-xs font-medium text-muted-foreground">{t("overview.accountDetail.newGroup")}</Text>
+                <View class="flex-row items-center gap-2">
+                  <Input
+                    testID="group-name"
+                    value={groupName()}
+                    placeholder={t("overview.accountDetail.groupNamePlaceholder")}
+                    onChange={(event) => groupName.set(event.value)}
+                    class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+                  />
+                  <Button label={t("overview.accountDetail.createGroup")} testID="create-group" variant="ghost" onPress={createGroup} />
                 </View>
-              )}
-            </Each>
-          </View>
-          <View class="flex-row items-center gap-2">
-            <Input
-              testID="group-name"
-              value={groupName()}
-              placeholder={t("overview.accountDetail.groupNamePlaceholder")}
-              onChange={(event) => groupName.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-            />
-            <Button label={t("overview.accountDetail.createGroup")} testID="create-group" variant="ghost" onPress={createGroup} />
-          </View>
-        </Card>
-
-        <Card class="gap-3">
-          <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.visibilityTitle")}</Text>
-          <View class="flex-row flex-wrap gap-2">
-            <Button
-              label={account().hidden ? t("overview.accountDetail.unhide") : t("overview.accountDetail.hide")}
-              testID="toggle-hidden"
-              variant="ghost"
-              onPress={() => updateAccount({ hidden: !account().hidden })}
-            />
-            <Button
-              label={account().archived ? t("overview.accountDetail.unarchive") : t("overview.accountDetail.archive")}
-              testID="archive-account"
-              variant="ghost"
-              disabled={!account().archived && hasBalance()}
-              onPress={() => updateAccount({ archived: !account().archived })}
-            />
-          </View>
-        </Card>
+                <Text class="text-xs text-muted-foreground">{t("overview.accountDetail.newGroupHint")}</Text>
+              </View>
+            </View>
+          )}
+        />
 
         <If when={VALUED_KINDS.includes(account().kind) && !account().archived}>
           <Card class="gap-3">
@@ -2629,6 +2724,76 @@ export function AccountSettings(props: { account: Account }) {
             {notice() ?? ""}
           </Text>
         </If>
+    </View>
+  );
+}
+
+/** Hiding and archiving an account: last on its settings, in red, each
+ * asked again before it happens. */
+export function AccountDangerZone(props: { account: Account }) {
+  const account = () => shown().accounts.find((item) => item.id === props.account.id) ?? props.account;
+  const asking = signal<"hide" | "archive" | null>(null);
+  const error = signal<string | null>(null);
+  const hasBalance = () => account().balances.some((balance) => balance.amountMinor !== 0);
+  const update = (body: { hidden?: boolean; archived?: boolean }) => {
+    const ok = applyPayload({ type: "update_account", account_id: account().id, ...body });
+    error.set(ok ? null : t("overview.accountDetail.error.updateFailed"));
+  };
+  const Row = (row: { testID: string; label: string; detail: string; disabled?: boolean; onPress: () => void }) => (
+    <View
+      role="button"
+      testID={row.testID}
+      disabled={row.disabled}
+      onPress={row.onPress}
+      class="gap-0.5 border-t border-border px-5 py-3.5 active:opacity-70"
+      classList={{ "opacity-50": row.disabled === true }}
+    >
+      <Text class="text-sm font-medium text-down">{row.label}</Text>
+      <Text class="text-xs text-muted-foreground">{row.detail}</Text>
+    </View>
+  );
+  return (
+    <View class="gap-2">
+      <Text class="px-1 text-xs font-medium text-down">{t("overview.accountDetail.danger")}</Text>
+      <Card class="gap-0 overflow-hidden p-0">
+        <View class="-mt-px">
+          {Row({
+            testID: "toggle-hidden",
+            label: account().hidden ? t("overview.accountDetail.unhide") : t("overview.accountDetail.hide"),
+            detail: t(account().hidden ? "overview.accountDetail.unhideDetail" : "overview.accountDetail.hideDetail"),
+            onPress: () => (account().hidden ? update({ hidden: false }) : asking.set("hide")),
+          })}
+          {Row({
+            testID: "archive-account",
+            label: account().archived ? t("overview.accountDetail.unarchive") : t("overview.accountDetail.archive"),
+            detail: t(
+              account().archived
+                ? "overview.accountDetail.unarchiveDetail"
+                : hasBalance()
+                  ? "overview.accountDetail.archiveBlocked"
+                  : "overview.accountDetail.archiveDetail",
+            ),
+            disabled: !account().archived && hasBalance(),
+            onPress: () => (account().archived ? update({ archived: false }) : asking.set("archive")),
+          })}
+        </View>
+      </Card>
+      <If when={error()}>
+        <Text class="text-xs text-down">{error() ?? ""}</Text>
+      </If>
+      <ConfirmDialog
+        open={asking() !== null}
+        title={t(asking() === "archive" ? "overview.accountDetail.archiveAsk" : "overview.accountDetail.hideAsk", { name: account().name })}
+        message={t(asking() === "archive" ? "overview.accountDetail.archiveDetail" : "overview.accountDetail.hideDetail")}
+        confirmLabel={t(asking() === "archive" ? "overview.accountDetail.archive" : "overview.accountDetail.hide")}
+        onCancel={() => asking.set(null)}
+        onConfirm={() => {
+          const what = asking();
+          asking.set(null);
+          if (what === "archive") update({ archived: true });
+          else if (what === "hide") update({ hidden: true });
+        }}
+      />
     </View>
   );
 }

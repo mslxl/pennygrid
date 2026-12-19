@@ -40,7 +40,11 @@ export const ICONS: Record<string, string> = {
   filter: "M22 3H2l8 9.5V19l4 2v-8.5Z",
   check: "M20 6 9 17l-5-5",
   close: "M18 6 6 18 M6 6l12 12",
+  back: "M15 18l-6-6 6-6",
+  forward: "M9 18l6-6-6-6",
   // account kinds
+  qr: "M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h3v3h-3Z M18 18h3v3h-3Z M6 6h1 M17 6h1 M6 17h1",
+  shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z M9 12h6",
   cash: "M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5 M16 14h.5",
   bank: "M3 21h18 M3 10h18 M5 6l7-3 7 3 M4 10v11 M20 10v11 M8 14v3 M12 14v3 M16 14v3",
   credit: CARD,
@@ -124,13 +128,14 @@ export function IconBadge(props: { name: string; color: string }) {
 const PALETTE = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"] as const;
 
 export function accountIcon(kind: string): string {
-  return ICONS[kind] ? kind : "other";
+  const own: Record<string, string> = { wallet: "qr", prepaid: "credit", social: "shield" };
+  return own[kind] ?? (ICONS[kind] ? kind : "other");
 }
 
 export function accountColor(kind: string): string {
   const liability = kind === "credit" || kind === "loan" || kind === "payable";
   if (liability) return token("down");
-  const index = ["cash", "bank", "saving", "investment", "property", "vehicle", "collectible"].indexOf(kind);
+  const index = ["cash", "bank", "saving", "investment", "property", "vehicle", "collectible", "wallet", "prepaid", "social"].indexOf(kind);
   return token(PALETTE[(index < 0 ? 4 : index) % PALETTE.length]);
 }
 

@@ -45,6 +45,15 @@ state:
     saving:
       en: Savings
       zh: 储蓄
+    wallet:
+      en: E-wallet
+      zh: 电子钱包
+    prepaid:
+      en: Stored value
+      zh: 储值
+    social:
+      en: Social security
+      zh: 社保
     other:
       en: Other
       zh: 其他

@@ -1,12 +1,15 @@
 // The app's entry: unlock, load the ledger, then the shell (`src/shell.tsx`).
 // Reminders, widgets and deep links start here so they never miss an event.
 
+import { startBack } from "./src/nav";
+import { startAccountDisplay } from "./src/accountCurrencies";
+import { refreshLiveRates, syncBookRates } from "./src/rates";
 import { effect, lifecycle, mount, Text, View } from "nsh";
 import { Window, type WindowProps } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { loadAnalyticsLayout } from "./src/analytics";
 import { i18nReady, startI18n } from "./src/i18n";
-import { startKeypad } from "./src/pickers";
+import { startCurrencies, startKeypad } from "./src/pickers";
 import { routeTarget, startLinks } from "./src/links";
 import {
   evaluateReminders,
@@ -63,6 +66,10 @@ function App() {
   void startOnboarding();
   void startI18n();
   void startKeypad();
+  void startCurrencies();
+  startBack();
+  void startAccountDisplay();
+  void refreshLiveRates();
   if (idleTimer === null) idleTimer = setInterval(checkIdle, 30_000);
   effect(() => {
     if (!securityReady() || locked()) return;
@@ -78,6 +85,8 @@ function App() {
     if (!book || loading() || locked()) return;
     void book.bookId;
     scheduleWidgetRefresh();
+    // The day's exchange rates, into the book once a day.
+    void refreshLiveRates().then(() => syncBookRates());
     if (reminderSettingsLoaded()) setTimeout(() => void evaluateReminders(), 0);
   });
   // Lock transitions follow the actual phase change, not every re-run of an
@@ -99,8 +108,10 @@ function App() {
     <View
       class="flex-1 bg-background"
       style={{
+        // No bottom padding: what sits at the bottom (the tab bar, the
+        // keypad, a page's end) reaches the screen's edge and keeps its own
+        // content clear of the home indicator.
         paddingTop: "env(safe-area-inset-top)",
-        paddingBottom: "env(safe-area-inset-bottom)",
         paddingLeft: "env(safe-area-inset-left)",
         paddingRight: "env(safe-area-inset-right)",
       }}

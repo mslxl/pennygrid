@@ -44,6 +44,12 @@ categories:
     cat-fx-gain:
       en: "FX gain"
       zh: "汇兑收益"
+    cat-transfer-fee:
+      en: "Fees"
+      zh: "手续费"
+    cat-balance-adjust:
+      en: "Balance correction"
+      zh: "余额校正"
     cat-investment-fee:
       en: "Investment fees"
       zh: "投资费用"
@@ -150,9 +156,6 @@ categories:
     USD:
       en: "US dollar"
       zh: "美元"
-    HKD:
-      en: "Hong Kong dollar"
-      zh: "港币"
     EUR:
       en: "Euro"
       zh: "欧元"
@@ -162,39 +165,166 @@ categories:
     GBP:
       en: "British pound"
       zh: "英镑"
-    AUD:
-      en: "Australian dollar"
-      zh: "澳元"
-    CAD:
-      en: "Canadian dollar"
-      zh: "加元"
-    SGD:
-      en: "Singapore dollar"
-      zh: "新加坡元"
-    CHF:
-      en: "Swiss franc"
-      zh: "瑞士法郎"
-    KRW:
-      en: "South Korean won"
-      zh: "韩元"
+    HKD:
+      en: "Hong Kong dollar"
+      zh: "港币"
     TWD:
       en: "New Taiwan dollar"
       zh: "新台币"
     MOP:
       en: "Macanese pataca"
       zh: "澳门元"
+    KRW:
+      en: "South Korean won"
+      zh: "韩元"
+    SGD:
+      en: "Singapore dollar"
+      zh: "新加坡元"
+    AUD:
+      en: "Australian dollar"
+      zh: "澳元"
+    CAD:
+      en: "Canadian dollar"
+      zh: "加元"
     NZD:
       en: "New Zealand dollar"
       zh: "新西兰元"
-    THB:
-      en: "Thai baht"
-      zh: "泰铢"
+    CHF:
+      en: "Swiss franc"
+      zh: "瑞士法郎"
+    SEK:
+      en: "Swedish krona"
+      zh: "瑞典克朗"
+    NOK:
+      en: "Norwegian krone"
+      zh: "挪威克朗"
+    DKK:
+      en: "Danish krone"
+      zh: "丹麦克朗"
+    ISK:
+      en: "Icelandic króna"
+      zh: "冰岛克朗"
+    PLN:
+      en: "Polish złoty"
+      zh: "波兰兹罗提"
+    CZK:
+      en: "Czech koruna"
+      zh: "捷克克朗"
+    HUF:
+      en: "Hungarian forint"
+      zh: "匈牙利福林"
     RUB:
       en: "Russian ruble"
-      zh: "卢布"
+      zh: "俄罗斯卢布"
+    UAH:
+      en: "Ukrainian hryvnia"
+      zh: "乌克兰格里夫纳"
+    TRY:
+      en: "Turkish lira"
+      zh: "土耳其里拉"
+    ILS:
+      en: "Israeli new shekel"
+      zh: "以色列新谢克尔"
+    AED:
+      en: "UAE dirham"
+      zh: "阿联酋迪拉姆"
+    SAR:
+      en: "Saudi riyal"
+      zh: "沙特里亚尔"
+    QAR:
+      en: "Qatari riyal"
+      zh: "卡塔尔里亚尔"
+    KWD:
+      en: "Kuwaiti dinar"
+      zh: "科威特第纳尔"
+    EGP:
+      en: "Egyptian pound"
+      zh: "埃及镑"
+    ZAR:
+      en: "South African rand"
+      zh: "南非兰特"
+    NGN:
+      en: "Nigerian naira"
+      zh: "尼日利亚奈拉"
     INR:
       en: "Indian rupee"
       zh: "印度卢比"
+    PKR:
+      en: "Pakistani rupee"
+      zh: "巴基斯坦卢比"
+    BDT:
+      en: "Bangladeshi taka"
+      zh: "孟加拉塔卡"
+    NPR:
+      en: "Nepalese rupee"
+      zh: "尼泊尔卢比"
+    LKR:
+      en: "Sri Lankan rupee"
+      zh: "斯里兰卡卢比"
+    THB:
+      en: "Thai baht"
+      zh: "泰铢"
+    MYR:
+      en: "Malaysian ringgit"
+      zh: "马来西亚林吉特"
+    IDR:
+      en: "Indonesian rupiah"
+      zh: "印尼盾"
+    PHP:
+      en: "Philippine peso"
+      zh: "菲律宾比索"
+    VND:
+      en: "Vietnamese đồng"
+      zh: "越南盾"
+    KHR:
+      en: "Cambodian riel"
+      zh: "柬埔寨瑞尔"
+    LAK:
+      en: "Lao kip"
+      zh: "老挝基普"
+    MMK:
+      en: "Myanmar kyat"
+      zh: "缅甸元"
+    MNT:
+      en: "Mongolian tögrög"
+      zh: "蒙古图格里克"
+    KZT:
+      en: "Kazakhstani tenge"
+      zh: "哈萨克斯坦坚戈"
+    BRL:
+      en: "Brazilian real"
+      zh: "巴西雷亚尔"
+    MXN:
+      en: "Mexican peso"
+      zh: "墨西哥比索"
+    ARS:
+      en: "Argentine peso"
+      zh: "阿根廷比索"
+    CLP:
+      en: "Chilean peso"
+      zh: "智利比索"
+    COP:
+      en: "Colombian peso"
+      zh: "哥伦比亚比索"
+  currencies:
+    common:
+      en: "Common"
+      zh: "常用"
+    more:
+      en: "More currencies…"
+      zh: "更多货币…"
+    title:
+      en: "Currencies"
+      zh: "货币"
+    search:
+      en: "Search code or name"
+      zh: "搜索代码或名称"
+    star:
+      en: "Add to common currencies"
+      zh: "设为常用"
+    commonHint:
+      en: "Common currencies come first when you pick one; the others are under More currencies. Switch one on to make it common."
+      zh: "选择货币时常用货币排在最前，其余在“更多货币”里。打开开关设为常用。"
   dateTime:
     pick:
       en: "Pick the date and time"
@@ -220,12 +350,6 @@ categories:
     minute:
       en: "Minute"
       zh: "分"
-    minuteDown:
-      en: "One minute earlier"
-      zh: "早一分钟"
-    minuteUp:
-      en: "One minute later"
-      zh: "晚一分钟"
     done:
       en: "Done"
       zh: "完成"

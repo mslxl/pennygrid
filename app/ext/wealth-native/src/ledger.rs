@@ -106,6 +106,7 @@ const DEFAULT_CATEGORIES: &[(&str, &str, &str, i64, &str)] = &[
     ("cat-other-income", "其他收入", "income", 3, ""),
     ("cat-fx-loss", "汇兑损失", "expense", 7, ""),
     ("cat-fx-gain", "汇兑收益", "income", 4, ""),
+    ("cat-transfer-fee", "手续费", "expense", 13, ""),
     ("cat-investment-fee", "投资费用", "expense", 8, ""),
     ("cat-investment-loss", "投资亏损", "expense", 9, ""),
     ("cat-investment-tax", "投资税", "expense", 10, ""),
@@ -114,6 +115,7 @@ const DEFAULT_CATEGORIES: &[(&str, &str, &str, i64, &str)] = &[
     ("cat-opening", "期初余额", "adjustment", 0, ""),
     ("cat-suspense", "待解释", "adjustment", 1, ""),
     ("cat-valuation", "估值变动", "adjustment", 2, ""),
+    ("cat-balance-adjust", "余额校正", "adjustment", 3, ""),
     ("cat-social", "人情", "expense", 11, ""),
     ("cat-family", "家庭", "expense", 12, ""),
     ("cat-food-meals", "三餐", "expense", 0, "cat-food"),
@@ -513,6 +515,8 @@ impl Store {
         cash.insert("name", "现金")
             .map_err(|error| error.to_string())?;
         cash.insert("kind", "cash")
+            .map_err(|error| error.to_string())?;
+        cash.insert("subtype", "cash")
             .map_err(|error| error.to_string())?;
         cash.insert("primary_currency", BASE_CURRENCY)
             .map_err(|error| error.to_string())?;
@@ -3939,6 +3943,7 @@ impl Store {
         let payload: CommandPayload = serde_json::from_value(command.payload.clone())
             .map_err(|error| format!("invalid command payload: {error}"))?;
 
+        payload.check_account_currencies(&book)?;
         commit_message(&self.book, &format!("Apply {}", payload.kind()));
         match &payload {
             CommandPayload::CreateAccount {
@@ -3948,6 +3953,8 @@ impl Store {
                 group_id,
                 institution,
                 website,
+                currency_settings,
+                subtype,
             } => {
                 let name = name.trim();
                 if name.is_empty() {
@@ -3955,6 +3962,10 @@ impl Store {
                 }
                 if !valid_account_kind(kind) {
                     return Err(format!("unknown account kind {kind}"));
+                }
+                let subtype = subtype.trim();
+                if subtype.is_empty() || subtype.chars().count() > 40 {
+                    return Err("invalid account type".into());
                 }
                 require_currency(&book, currency)?;
                 let group_id = group_id.trim();
@@ -4006,6 +4017,36 @@ impl Store {
                 account
                     .insert("hidden", json!(false))
                     .map_err(|error| error.to_string())?;
+                account
+                    .insert("subtype", subtype)
+                    .map_err(|error| error.to_string())?;
+                let mut settings = currency_settings.as_ref().cloned().unwrap_or_default();
+                settings.primary_currency = currency.clone();
+                write_account_currencies(&book, &id, &settings)?;
+            }
+            CommandPayload::AdjustBalance {
+                account_id,
+                amount_minor,
+                currency,
+                occurred_on,
+                description,
+            } => {
+                if *amount_minor == 0 {
+                    return Err("the balance is already that".into());
+                }
+                let first = account_bucket_balances(&book, account_id).is_empty();
+                let (category, default) = if first { ("cat-opening", "期初余额") } else { ("cat-balance-adjust", "余额校正") };
+                post_adjustment(
+                    &book,
+                    &command.command_id,
+                    &command.issued_at,
+                    account_id,
+                    *amount_minor,
+                    currency,
+                    occurred_on,
+                    category,
+                    if description.trim().is_empty() { default } else { description },
+                )?
             }
             CommandPayload::PostOpening {
                 account_id,
@@ -4076,20 +4117,26 @@ impl Store {
                 to_amount_minor,
                 occurred_on,
                 description,
+                fee_minor,
+                fee_currency,
                 ..
-            } => post_transfer(
-                &book,
-                &command.command_id,
-                &command.issued_at,
-                from_account_id,
-                to_account_id,
-                *amount_minor,
-                currency,
-                to_currency,
-                *to_amount_minor,
-                occurred_on,
-                description,
-            )?,
+            } => {
+                post_transfer(
+                    &book,
+                    &command.command_id,
+                    &command.issued_at,
+                    from_account_id,
+                    to_account_id,
+                    *amount_minor,
+                    currency,
+                    to_currency,
+                    *to_amount_minor,
+                    occurred_on,
+                    description,
+                )?;
+                let fee_currency = if fee_currency.trim().is_empty() { currency.as_str() } else { fee_currency.trim() };
+                post_transfer_fee(&book, &format!("tx-{}", command.command_id), from_account_id, *fee_minor, fee_currency)?;
+            }
             CommandPayload::PostRefund {
                 account_id,
                 expense_id,
@@ -4177,6 +4224,7 @@ impl Store {
                 icon,
                 color,
             } => create_category(&book, &command.command_id, name, kind, parent_id, icon, color)?,
+            CommandPayload::AddCurrency { code } => add_currency(&book, code)?,
             CommandPayload::UpdateCategory {
                 category_id,
                 name,
@@ -4255,7 +4303,13 @@ impl Store {
                 group_id,
                 hidden,
                 archived,
-            } => update_account(&book, account_id, group_id.as_deref(), *hidden, *archived)?,
+                currency_settings,
+            } => {
+                update_account(&book, account_id, group_id.as_deref(), *hidden, *archived)?;
+                if let Some(settings) = currency_settings {
+                    write_account_currencies(&book, account_id, settings)?;
+                }
+            }
             CommandPayload::PostValuation {
                 account_id,
                 amount_minor,
@@ -6922,7 +6976,7 @@ impl Ledger {
         }
         {
             let source = self.active.book.get_map(BOOK_ROOT);
-            require_account(&source, from_account_id)?;
+            check_posting_currency(&source, from_account_id, currency)?;
             require_currency(&source, currency)?;
         }
         let target = self
@@ -6937,7 +6991,7 @@ impl Ledger {
             quotes: BTreeMap::new(),
         };
         let target_book = probe.book.get_map(BOOK_ROOT);
-        require_account(&target_book, to_account_id)?;
+        check_posting_currency(&target_book, to_account_id, to_currency)?;
         require_currency(&target_book, to_currency)?;
         if map_string(&account_map(&target_book, to_account_id)?, "kind").as_deref()
             == Some("clearing")
@@ -9184,6 +9238,7 @@ fn commit_import_to_store(
                         &row.account_ref,
                     ),
                     currency: account_currency.clone(),
+                    currencies: Vec::new(),
                     group_id: String::new(),
                 });
         }
@@ -9245,6 +9300,7 @@ fn commit_import_to_store(
                                 &row.target_ref,
                             ),
                             currency: to_currency.to_string(),
+                            currencies: Vec::new(),
                             group_id: String::new(),
                         }
                     });
@@ -9449,6 +9505,14 @@ fn commit_import_to_store(
     }
 
     let has_new_rows = !row_commands.is_empty();
+    // Configure each imported account from the whole file before chunking.
+    for (id, code) in groups.keys() {
+        if let Some(account) = accounts_by_id.get_mut(id) {
+            if code != &account.currency {
+                account.currencies.push(code.clone());
+            }
+        }
+    }
     let accounts: Vec<ImportAccountCommand> = accounts_by_id.into_values().collect();
     let categories: Vec<ImportCategoryCommand> = categories_by_id.into_values().collect();
     let mut issues: Vec<ImportIssue> = Vec::new();
@@ -10156,6 +10220,8 @@ struct ImportAccountCommand {
     name: String,
     kind: String,
     currency: String,
+    /// Currencies in the import in addition to the primary currency.
+    currencies: Vec<String>,
     #[serde(default)]
     group_id: String,
 }
@@ -10242,6 +10308,22 @@ enum CommandPayload {
         /// The institution's website host, for its icon; empty for none.
         #[serde(default)]
         website: String,
+        /// The currencies it holds and how it pays; none: one currency.
+        #[serde(default)]
+        currency_settings: Option<AccountCurrencySettings>,
+        /// Account type such as `wechat`, `phone` or `mortgage`.
+        subtype: String,
+    },
+    /// Moves an account's balance in one currency by `amount_minor`, outside
+    /// income and spending: its opening balance when the account has no
+    /// entries yet, a correction (余额校正) after.
+    AdjustBalance {
+        account_id: String,
+        amount_minor: i64,
+        currency: String,
+        occurred_on: String,
+        #[serde(default)]
+        description: String,
     },
     PostOpening {
         account_id: String,
@@ -10292,6 +10374,9 @@ enum CommandPayload {
         #[serde(default)]
         color: String,
     },
+    /// Lets the book hold amounts in a currency from the app's list, with its
+    /// symbol and decimal places. Adding one the book has is a no-op.
+    AddCurrency { code: String },
     /// Renames a category, or archives it (and so its subcategories) so it is
     /// no longer offered; its transactions keep it.
     UpdateCategory {
@@ -10320,6 +10405,12 @@ enum CommandPayload {
         /// The time of day, `HH:MM`; empty when only the day is known.
         #[serde(default)]
         occurred_time: String,
+        /// A fee the source account paid on top, in `fee_currency` (the
+        /// amount's currency when empty); 0 for none.
+        #[serde(default)]
+        fee_minor: i64,
+        #[serde(default)]
+        fee_currency: String,
     },
     PostRefund {
         account_id: String,
@@ -10408,6 +10499,9 @@ enum CommandPayload {
         hidden: Option<bool>,
         #[serde(default)]
         archived: Option<bool>,
+        /// The currencies it holds and how it pays.
+        #[serde(default)]
+        currency_settings: Option<AccountCurrencySettings>,
     },
     PostValuation {
         account_id: String,
@@ -10907,10 +11001,94 @@ struct OccurrenceAction {
 }
 
 impl CommandPayload {
+    fn check_account_currencies(&self, book: &LoroMap) -> Result<(), String> {
+        let check = |id: &str, code: &str| check_posting_currency(book, id, code);
+        match self {
+            Self::CreateAccount { kind, subtype, currency_settings, .. } => {
+                if currency_settings.as_ref().is_some_and(|s| s.multi_currency)
+                    && !supports_multi_currency(kind, subtype.trim())
+                {
+                    return Err("this account type holds one currency".into());
+                }
+            }
+            Self::UpdateAccount { account_id, currency_settings: Some(settings), .. }
+                if settings.multi_currency =>
+            {
+                if !account_supports_multi_currency(&account_map(book, account_id)?) {
+                    return Err("this account type holds one currency".into());
+                }
+            }
+            Self::AdjustBalance { account_id, currency, .. }
+            | Self::PostIncome { account_id, currency, .. }
+            | Self::PostExpense { account_id, currency, .. }
+            | Self::PostOpening { account_id, currency, .. }
+            | Self::PostValuation { account_id, currency, .. }
+            | Self::PostRefund { account_id, currency, .. }
+            | Self::PostReimbursement { account_id, currency, .. }
+            | Self::PostCrossBookTransfer { account_id, currency, .. }
+            | Self::RecordInvestmentIncome { account_id, currency, .. }
+            | Self::RecordInvestmentFee { account_id, currency, .. } => check(account_id, currency)?,
+            Self::PostTransfer {
+                from_account_id, to_account_id, currency, to_currency, fee_minor, fee_currency, ..
+            } => {
+                check(from_account_id, currency)?;
+                let incoming = to_currency.trim();
+                check(to_account_id, if incoming.is_empty() { currency } else { incoming })?;
+                if *fee_minor > 0 && !fee_currency.trim().is_empty() {
+                    check(from_account_id, fee_currency.trim())?;
+                }
+            }
+            Self::CreatePlan { account_id, to_account_id, currency, kind, .. } => {
+                check(account_id, currency)?;
+                if kind == "transfer" {
+                    check(to_account_id, currency)?;
+                }
+            }
+            Self::MaterializeOccurrences { plan_id, items, .. } => {
+                if items.iter().any(|item| item.action == "post") {
+                    check_plan_currencies(book, &plan_map(book, plan_id)?)?;
+                }
+            }
+            Self::SettleLoan { plan_id, .. } => {
+                check_plan_currencies(book, &plan_map(book, plan_id)?)?;
+            }
+            Self::ImportBatch { rows, .. } => {
+                // New accounts are created by the import itself. Existing
+                // targets must accept both sides before a chunk is applied.
+                for row in rows {
+                    if account_map(book, &row.account_id).is_ok() {
+                        check(&row.account_id, &row.currency)?;
+                    }
+                    if !row.to_account_id.is_empty() && account_map(book, &row.to_account_id).is_ok() {
+                        let code = row.to_currency.trim();
+                        check(&row.to_account_id, if code.is_empty() { &row.currency } else { code })?;
+                    }
+                }
+            }
+            Self::CreateLoan { account_id, from_account_id, currency, .. }
+            | Self::CreateInstallment { account_id, from_account_id, currency, .. }
+            | Self::CreateSavingPlan { saving_account_id: account_id, from_account_id, currency, .. } => {
+                check(account_id, currency)?;
+                check(from_account_id, currency)?;
+            }
+            Self::RecordTrade { account_id, instrument_id, .. }
+            | Self::RecordCorporateAction { account_id, instrument_id, .. }
+            | Self::RecordOptionAction { account_id, instrument_id, .. }
+            | Self::RecordBondAction { account_id, instrument_id, .. } => {
+                let instrument = instrument_map(book, instrument_id)?;
+                let currency = map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+                check(account_id, &currency)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn kind(&self) -> &'static str {
         match self {
             Self::CreateAccount { .. } => "create_account",
             Self::PostOpening { .. } => "post_opening",
+            Self::AdjustBalance { .. } => "adjust_balance",
             Self::PostExpense { .. } => "post_expense",
             Self::PostIncome { .. } => "post_income",
             Self::PostTransfer { .. } => "post_transfer",
@@ -10919,6 +11097,7 @@ impl CommandPayload {
             Self::ReverseTransaction { .. } => "reverse_transaction",
             Self::UpdateTransaction { .. } => "update_transaction",
             Self::CreateCategory { .. } => "create_category",
+            Self::AddCurrency { .. } => "add_currency",
             Self::UpdateCategory { .. } => "update_category",
             Self::BulkUpdateTransactions { .. } => "bulk_update_transactions",
             Self::BulkReverseTransactions { .. } => "bulk_reverse_transactions",
@@ -10975,8 +11154,49 @@ fn valid_account_kind(kind: &str) -> bool {
             | "receivable"
             | "payable"
             | "saving"
+            | "wallet"
+            | "prepaid"
+            | "social"
             | "other"
     )
+}
+
+/// Separate balances depend on the product, even within a ledger kind.
+pub(crate) fn supports_multi_currency(kind: &str, subtype: &str) -> bool {
+    matches!(
+        (kind, subtype),
+        ("cash", "cash" | "funds-other")
+            | ("bank", "bank")
+            | ("wallet", "paypal")
+            | ("credit", "credit" | "credit-other")
+            | ("investment", "investment" | "fund" | "forex" | "futures" | "bond" | "crypto" | "invest-other")
+    )
+}
+
+fn account_supports_multi_currency(account: &LoroMap) -> bool {
+    supports_multi_currency(
+        &map_string(account, "kind").unwrap_or_default(),
+        &map_string(account, "subtype").unwrap_or_default(),
+    )
+}
+
+fn check_posting_currency(book: &LoroMap, id: &str, code: &str) -> Result<(), String> {
+    let account = account_map(book, id)?;
+    let primary = map_string(&account, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into());
+    if code == primary || account_supports_multi_currency(&account) {
+        return Ok(());
+    }
+    Err(format!("this account settles in {primary}"))
+}
+
+fn check_plan_currencies(book: &LoroMap, plan: &LoroMap) -> Result<(), String> {
+    let currency = map_string(plan, "currency").unwrap_or_default();
+    for field in ["account_id", "to_account_id"] {
+        if let Some(id) = map_string(plan, field).filter(|id| !id.is_empty()) {
+            check_posting_currency(book, &id, &currency)?;
+        }
+    }
+    Ok(())
 }
 
 fn require_currency(book: &LoroMap, code: &str) -> Result<(), String> {
@@ -11405,6 +11625,90 @@ fn update_account(
     Ok(())
 }
 
+/// How an account holds currencies: one (its primary), or several, and which
+/// one an entry is paid in.
+#[derive(Debug, Default, Clone, Deserialize)]
+struct AccountCurrencySettings {
+    /// The currency it pays in when it cannot pay in the spend's own: always
+    /// (`fixed`) or as the fallback (`spend`). Empty: keep the current one.
+    #[serde(default)]
+    primary_currency: String,
+    /// It keeps balances in `currencies`; else only in the primary one.
+    #[serde(default)]
+    multi_currency: bool,
+    /// The currencies a multi-currency account holds.
+    #[serde(default)]
+    currencies: Vec<String>,
+    /// `fixed` (default): every entry is paid in the primary currency.
+    /// `spend`: in the spend's currency when the account holds it.
+    #[serde(default)]
+    settle_mode: String,
+    /// The currency its total shows in; empty: the app's default.
+    #[serde(default)]
+    display_currency: String,
+    /// A credit card's one limit, in the primary currency; 0: none.
+    #[serde(default)]
+    credit_limit_minor: i64,
+}
+
+/// Checks and stores an account's currencies. A balance in a currency it
+/// would no longer hold has to be cleared first.
+fn write_account_currencies(
+    book: &LoroMap,
+    account_id: &str,
+    settings: &AccountCurrencySettings,
+) -> Result<(), String> {
+    let account = account_map(book, account_id)?;
+    let primary = if settings.primary_currency.trim().is_empty() {
+        map_string(&account, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into())
+    } else {
+        settings.primary_currency.trim().to_string()
+    };
+    require_currency(book, &primary)?;
+    let mut currencies = vec![primary.clone()];
+    if settings.multi_currency {
+        for code in &settings.currencies {
+            let code = code.trim();
+            require_currency(book, code)?;
+            if !currencies.iter().any(|known| known == code) {
+                currencies.push(code.to_string());
+            }
+        }
+        if currencies.len() < 2 {
+            return Err("a multi-currency account holds at least two currencies".into());
+        }
+    }
+    if let Some((code, _)) = account_bucket_balances(book, account_id)
+        .into_iter()
+        .find(|(code, amount)| *amount != 0 && !currencies.contains(code))
+    {
+        return Err(format!("the account still has a {code} balance"));
+    }
+    let settle_mode = match settings.settle_mode.as_str() {
+        "" | "fixed" => "fixed",
+        "spend" => "spend",
+        other => return Err(format!("unknown settle mode {other}")),
+    };
+    let display = settings.display_currency.trim();
+    if !display.is_empty() && !currencies.iter().any(|code| code == display) {
+        return Err(format!("the account does not hold {display}"));
+    }
+    if settings.credit_limit_minor < 0 {
+        return Err("a credit limit cannot be negative".into());
+    }
+    if settings.credit_limit_minor > 0 && map_string(&account, "kind").as_deref() != Some("credit") {
+        return Err("only a credit card has a credit limit".into());
+    }
+    let insert = |key: &str, value: Value| account.insert(key, value).map(|_| ()).map_err(|error| error.to_string());
+    insert("primary_currency", json!(primary))?;
+    insert("multi_currency", json!(settings.multi_currency))?;
+    insert("currencies", json!(currencies.join(",")))?;
+    insert("settle_mode", json!(if settings.multi_currency { settle_mode } else { "fixed" }))?;
+    insert("display_currency", json!(if settings.multi_currency { display } else { "" }))?;
+    insert("credit_limit_minor", json!(settings.credit_limit_minor))?;
+    Ok(())
+}
+
 fn account_bucket_balances(book: &LoroMap, account_id: &str) -> BTreeMap<String, i64> {
     let mut balances = BTreeMap::new();
     let Some(postings) = book.get("postings").and_then(ValueExt::map) else {
@@ -11532,9 +11836,22 @@ fn post_valuation(
 /// What an expense or income may carry besides its legs.
 #[derive(Debug, Default, Deserialize)]
 struct EntryExtras {
-    /// What a discount took off the price; `amount_minor` is what was paid.
+    /// What a discount took off the price, in `discount_currency`;
+    /// `amount_minor` is what was paid.
     #[serde(default)]
     discount_minor: i64,
+    /// The discount's currency; empty: the price's.
+    #[serde(default)]
+    discount_currency: String,
+    /// The price as the receipt shows it when it is not in the currency paid
+    /// (1141 EGP paid from an SGD account), in minor units of
+    /// `price_currency`. Empty: the price is in the currency paid, the amount
+    /// paid plus the discount. Only the amount paid enters the ledger; the
+    /// price is what the receipt said.
+    #[serde(default)]
+    price_minor: i64,
+    #[serde(default)]
+    price_currency: String,
     /// An expense to be reimbursed later.
     #[serde(default)]
     reimbursable: bool,
@@ -11551,12 +11868,36 @@ struct AttachmentInput {
 }
 
 impl EntryExtras {
-    fn validate(&self, primitive: &str) -> Result<(), String> {
+    /// `currency` is the one paid in.
+    fn validate(&self, book: &LoroMap, primitive: &str, currency: &str) -> Result<(), String> {
         if self.discount_minor < 0 {
             return Err("a discount cannot be negative".into());
         }
         if primitive != "expense" && (self.discount_minor != 0 || self.reimbursable) {
             return Err("only an expense has a discount or is reimbursable".into());
+        }
+        let price_currency = self.price_currency.trim();
+        if price_currency.is_empty() {
+            if self.price_minor != 0 {
+                return Err("a price needs its currency".into());
+            }
+        } else {
+            require_currency(book, price_currency)?;
+            if self.price_minor <= 0 {
+                return Err("the price must be greater than zero".into());
+            }
+        }
+        let price_currency = if price_currency.is_empty() { currency } else { price_currency };
+        let discount_currency = self.discount_currency.trim();
+        if !discount_currency.is_empty() {
+            require_currency(book, discount_currency)?;
+            if discount_currency != currency && self.price_currency.trim().is_empty() {
+                return Err("a discount in another currency than the one paid needs the price".into());
+            }
+        }
+        let discount_currency = if discount_currency.is_empty() { price_currency } else { discount_currency };
+        if self.price_minor > 0 && discount_currency == price_currency && self.discount_minor >= self.price_minor {
+            return Err("the discount must be less than the price".into());
         }
         for attachment in &self.attachments {
             if !valid_attachment_file(&attachment.file) || attachment.name.chars().count() > 120 {
@@ -11570,6 +11911,19 @@ impl EntryExtras {
         if self.discount_minor > 0 {
             transaction
                 .insert("discount_minor", json!(self.discount_minor))
+                .map_err(|error| error.to_string())?;
+            if !self.discount_currency.trim().is_empty() {
+                transaction
+                    .insert("discount_currency", self.discount_currency.trim())
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        if self.price_minor > 0 {
+            transaction
+                .insert("price_minor", json!(self.price_minor))
+                .map_err(|error| error.to_string())?;
+            transaction
+                .insert("price_currency", self.price_currency.trim())
                 .map_err(|error| error.to_string())?;
         }
         if self.reimbursable {
@@ -11632,6 +11986,8 @@ const PROTECTED_CATEGORIES: &[&str] = &[
     "cat-other-income",
     "cat-fx-loss",
     "cat-fx-gain",
+    "cat-transfer-fee",
+    "cat-balance-adjust",
     "cat-investment-fee",
     "cat-investment-loss",
     "cat-investment-tax",
@@ -11797,7 +12153,7 @@ fn post_entry(
     if kind != primitive {
         return Err(format!("the category is for {kind}, not {primitive}"));
     }
-    extras.validate(primitive)?;
+    extras.validate(book, primitive, currency)?;
     require_date(occurred_on)?;
     let description = description.trim();
     let description = if description.is_empty() {
@@ -15113,7 +15469,88 @@ pub(crate) fn plan_resolve(items_json: &str, action: &str) -> Result<Snapshot, S
     plan_resolve_on(&mut store(), items_json, action)
 }
 
-fn ensure_import_currency(book: &LoroMap, code: &str) -> Result<(), String> {
+/// The currencies the app knows: ISO code, the symbol shown before an amount,
+/// and the decimal places of an amount (ISO 4217's minor units).
+pub(crate) const CURRENCY_CATALOG: &[(&str, &str, i64)] = &[
+    ("CNY", "¥", 2),
+    ("USD", "$", 2),
+    ("EUR", "€", 2),
+    ("JPY", "¥", 0),
+    ("GBP", "£", 2),
+    ("HKD", "HK$", 2),
+    ("TWD", "NT$", 2),
+    ("MOP", "MOP$", 2),
+    ("KRW", "₩", 0),
+    ("SGD", "S$", 2),
+    ("AUD", "A$", 2),
+    ("CAD", "C$", 2),
+    ("NZD", "NZ$", 2),
+    ("CHF", "CHF", 2),
+    ("SEK", "kr", 2),
+    ("NOK", "kr", 2),
+    ("DKK", "kr", 2),
+    ("ISK", "kr", 0),
+    ("PLN", "zł", 2),
+    ("CZK", "Kč", 2),
+    ("HUF", "Ft", 2),
+    ("RUB", "₽", 2),
+    ("UAH", "₴", 2),
+    ("TRY", "₺", 2),
+    ("ILS", "₪", 2),
+    ("AED", "AED", 2),
+    ("SAR", "SAR", 2),
+    ("QAR", "QAR", 2),
+    ("KWD", "KD", 3),
+    ("EGP", "E£", 2),
+    ("ZAR", "R", 2),
+    ("NGN", "₦", 2),
+    ("INR", "₹", 2),
+    ("PKR", "Rs", 2),
+    ("BDT", "৳", 2),
+    ("NPR", "Rs", 2),
+    ("LKR", "Rs", 2),
+    ("THB", "฿", 2),
+    ("MYR", "RM", 2),
+    ("IDR", "Rp", 2),
+    ("PHP", "₱", 2),
+    ("VND", "₫", 0),
+    ("KHR", "៛", 2),
+    ("LAK", "₭", 2),
+    ("MMK", "K", 2),
+    ("MNT", "₮", 2),
+    ("KZT", "₸", 2),
+    ("BRL", "R$", 2),
+    ("MXN", "MX$", 2),
+    ("ARS", "AR$", 2),
+    ("CLP", "CLP$", 0),
+    ("COP", "COL$", 2),
+];
+
+/// The app's currencies, in the order the list offers them.
+pub(crate) fn currency_catalog() -> Vec<Currency> {
+    CURRENCY_CATALOG
+        .iter()
+        .map(|(code, symbol, scale)| Currency {
+            code: (*code).into(),
+            scale: *scale,
+            symbol: (*symbol).into(),
+        })
+        .collect()
+}
+
+/// Adds a currency of the app's list to the book.
+fn add_currency(book: &LoroMap, code: &str) -> Result<(), String> {
+    let code = code.trim().to_uppercase();
+    if !CURRENCY_CATALOG.iter().any(|(known, _, _)| *known == code) {
+        return Err(format!("unknown currency {code}"));
+    }
+    ensure_currency(book, &code)
+}
+
+/// Makes sure the book has `code`: a currency of the app's list keeps its
+/// symbol and decimal places; another one (from an import) gets its code as
+/// the symbol and two places.
+fn ensure_currency(book: &LoroMap, code: &str) -> Result<(), String> {
     let code = code.trim().to_uppercase();
     if code.is_empty() {
         return Err("币种不能为空".into());
@@ -15124,20 +15561,16 @@ fn ensure_import_currency(book: &LoroMap, code: &str) -> Result<(), String> {
     if currencies.get(&code).is_some() {
         return Ok(());
     }
-    let symbol = match code.as_str() {
-        "CNY" => "¥",
-        "USD" => "$",
-        "HKD" => "HK$",
-        "EUR" => "€",
-        "JPY" => "¥",
-        "GBP" => "£",
-        _ => code.as_str(),
-    };
+    let (symbol, scale) = CURRENCY_CATALOG
+        .iter()
+        .find(|(known, _, _)| *known == code)
+        .map(|(_, symbol, scale)| (*symbol, *scale))
+        .unwrap_or((code.as_str(), 2));
     let currency = currencies
         .ensure_mergeable_map(&code)
         .map_err(|error| error.to_string())?;
     currency
-        .insert("scale", json!(2))
+        .insert("scale", json!(scale))
         .map_err(|error| error.to_string())?;
     currency
         .insert("symbol", symbol)
@@ -15221,10 +15654,13 @@ fn apply_import_batch(
     rows: &[ImportRowCommand],
 ) -> Result<(), String> {
     for command in accounts {
-        ensure_import_currency(book, &command.currency)?;
+        ensure_currency(book, &command.currency)?;
+        for code in &command.currencies {
+            ensure_currency(book, code)?;
+        }
     }
     for row in rows {
-        ensure_import_currency(book, &row.currency)?;
+        ensure_currency(book, &row.currency)?;
     }
     let account_maps = book
         .ensure_mergeable_map("accounts")
@@ -15253,8 +15689,19 @@ fn apply_import_batch(
             .insert("kind", command.kind.as_str())
             .map_err(|error| error.to_string())?;
         account
+            .insert("subtype", command.kind.as_str())
+            .map_err(|error| error.to_string())?;
+        account
             .insert("primary_currency", command.currency.as_str())
             .map_err(|error| error.to_string())?;
+        if !command.currencies.is_empty() {
+            write_account_currencies(book, &command.id, &AccountCurrencySettings {
+                multi_currency: true,
+                currencies: command.currencies.clone(),
+                settle_mode: "spend".into(),
+                ..Default::default()
+            })?;
+        }
         account
             .insert("group_id", command.group_id.trim())
             .map_err(|error| error.to_string())?;
@@ -15544,7 +15991,9 @@ fn post_transfer(
     if amount_minor <= 0 {
         return Err("the amount must be greater than zero".into());
     }
-    if from_account_id == to_account_id {
+    // One account to itself is an exchange between two of its currencies.
+    let exchange = from_account_id == to_account_id;
+    if exchange && (to_currency.trim().is_empty() || to_currency.trim() == currency) {
         return Err("a transfer needs two different accounts".into());
     }
     require_account(book, from_account_id)?;
@@ -15571,11 +16020,13 @@ fn post_transfer(
     }
 
     let base_currency = book_base_currency(book);
+    // Without the book's rates there is no gain or loss to tell.
     let fx_posting = if to_currency == currency {
         None
-    } else {
-        let from_value = convert_with_book(book, amount_minor, currency)?;
-        let to_value = convert_with_book(book, to_amount_minor, to_currency)?;
+    } else if let (Ok(from_value), Ok(to_value)) = (
+        convert_with_book(book, amount_minor, currency),
+        convert_with_book(book, to_amount_minor, to_currency),
+    ) {
         let balance = from_value - to_value;
         if balance == 0 {
             None
@@ -15587,13 +16038,17 @@ fn post_transfer(
             };
             Some((category_id, balance))
         }
+    } else {
+        None
     };
 
     require_date(occurred_on)?;
     let to_kind = map_string(&account_map(book, to_account_id)?, "kind").unwrap_or_default();
     let description = description.trim();
     let description = if description.is_empty() {
-        if to_currency != currency {
+        if exchange {
+            "换汇"
+        } else if to_currency != currency {
             "购汇"
         } else if is_liability_kind(&to_kind) {
             "还款"
@@ -15690,6 +16145,41 @@ fn post_transfer(
         posting
             .insert("book_value_minor", json!(amount))
             .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The fee a transfer's source account paid on top: out of the account, into
+/// 手续费, in the transfer's own transaction.
+fn post_transfer_fee(book: &LoroMap, tx_id: &str, account_id: &str, fee_minor: i64, currency: &str) -> Result<(), String> {
+    if fee_minor == 0 {
+        return Ok(());
+    }
+    if fee_minor < 0 {
+        return Err("a fee cannot be negative".into());
+    }
+    require_currency(book, currency)?;
+    let postings = book
+        .ensure_mergeable_map("postings")
+        .map_err(|error| error.to_string())?;
+    for (suffix, target_type, target_id, amount) in [
+        ("-fee-1", "account", account_id, -fee_minor),
+        ("-fee-2", "category", "cat-transfer-fee", fee_minor),
+    ] {
+        let posting = postings
+            .ensure_mergeable_map(&format!("{tx_id}{suffix}"))
+            .map_err(|error| error.to_string())?;
+        for (key, value) in [
+            ("transaction_id", json!(tx_id)),
+            ("transfer_group_id", json!(tx_id)),
+            ("target_type", json!(target_type)),
+            ("target_id", json!(target_id)),
+            ("currency", json!(currency)),
+            ("amount_minor", json!(amount)),
+            ("book_value_minor", json!(amount)),
+        ] {
+            posting.insert(key, value).map_err(|error| error.to_string())?;
+        }
     }
     Ok(())
 }
@@ -16343,18 +16833,38 @@ fn read_accounts(
                     scale: currency_scale(currencies, currency).unwrap_or(BASE_SCALE),
                 })
                 .collect();
-            if account_balances.is_empty() {
-                account_balances.push(Balance {
-                    currency: primary.clone(),
-                    amount_minor: 0,
-                    scale: primary_scale,
-                });
+            let kind = string_of(map, "kind").unwrap_or_else(|| "other".into());
+            let subtype = string_of(map, "subtype").unwrap_or_default();
+            let multi_currency = bool_of(map, "multi_currency") && supports_multi_currency(&kind, &subtype);
+            let mut held_codes = vec![primary.clone()];
+            if multi_currency {
+                let stored = string_of(map, "currencies").unwrap_or_default();
+                held_codes.extend(stored.split(',').filter(|code| !code.is_empty() && *code != primary).map(String::from));
+            }
+            // A broker sync can supply just one cash balance in the broker's
+            // currency. Keep it as the visible balance for a single account.
+            if multi_currency || account_balances.is_empty() {
+                for code in &held_codes {
+                    if !account_balances.iter().any(|balance| &balance.currency == code) {
+                        account_balances.push(Balance {
+                            currency: code.clone(),
+                            amount_minor: 0,
+                            scale: currency_scale(currencies, code).unwrap_or(BASE_SCALE),
+                        });
+                    }
+                }
             }
             account_balances.sort_by(|a, b| a.currency.cmp(&b.currency));
             Account {
                 id: id.clone(),
                 name: string_of(map, "name").unwrap_or_else(|| id.clone()),
-                kind: string_of(map, "kind").unwrap_or_else(|| "other".into()),
+                kind,
+                subtype,
+                multi_currency,
+                currencies: held_codes,
+                settle_mode: string_of(map, "settle_mode").unwrap_or_else(|| "fixed".into()),
+                display_currency: string_of(map, "display_currency").unwrap_or_default(),
+                credit_limit_minor: int_of(map, "credit_limit_minor"),
                 primary_currency: primary,
                 primary_scale,
                 balances: account_balances,
@@ -16673,6 +17183,16 @@ fn read_transactions(
                 plan_id: string_of(map, "plan_id").unwrap_or_default(),
                 occurrence_id: string_of(map, "occurrence_id").unwrap_or_default(),
                 discount_minor: int_of(map, "discount_minor"),
+                discount_currency: {
+                    let code = string_of(map, "discount_currency").unwrap_or_default();
+                    if code.is_empty() {
+                        string_of(map, "price_currency").unwrap_or_else(|| currency.clone())
+                    } else {
+                        code
+                    }
+                },
+                price_minor: int_of(map, "price_minor"),
+                price_currency: string_of(map, "price_currency").unwrap_or_default(),
                 reimbursable: bool_of(map, "reimbursable"),
                 attachments: read_attachments(map),
             }
@@ -20716,7 +21236,8 @@ fn totals_of(
         if account.kind == "clearing" {
             continue;
         }
-        for balance in &account.balances {
+        // A currency held at zero needs no rate.
+        for balance in account.balances.iter().filter(|balance| balance.amount_minor != 0) {
             let Some(value) = convert_to_base(
                 balance.amount_minor,
                 &balance.currency,
@@ -21494,6 +22015,7 @@ mod tests {
                     "type": "create_account",
                     "name": "银行卡",
                     "kind": "bank",
+                    "subtype": "bank",
                     "currency": "CNY",
                 }),
             ))
@@ -21546,6 +22068,7 @@ mod tests {
                     "type": "create_account",
                     "name": "信用卡",
                     "kind": "credit",
+                    "subtype": "credit",
                     "currency": "CNY",
                 }),
             ))
@@ -21624,6 +22147,7 @@ mod tests {
                     "type": "create_account",
                     "name": "房贷",
                     "kind": "loan",
+                    "subtype": "loan",
                     "currency": "CNY",
                 }),
             ))
@@ -21689,6 +22213,7 @@ mod tests {
                     "type": "create_account",
                     "name": "美元账户",
                     "kind": "bank",
+                    "subtype": "bank",
                     "currency": "USD",
                 }),
             ))
@@ -21708,25 +22233,21 @@ mod tests {
         };
         assert!(dispatch(&mut store, "cmd-bad-33a", "acc-cash", "acc-cash").is_err());
         assert!(dispatch(&mut store, "cmd-bad-33b", "acc-cash", "acc-missing").is_err());
-        // A different account may hold any currency, but a cross-currency
-        // transfer needs the destination amount and both rates.
-        assert!(
-            store
-                .dispatch(&command(
-                    "cmd-bad-33d",
-                    json!({
-                        "type": "post_transfer",
-                        "from_account_id": "acc-cash",
-                        "to_account_id": "acc-cmd-account-33",
-                        "amount_minor": 100,
-                        "currency": "CNY",
-                        "to_currency": "USD",
-                        "to_amount_minor": 100,
-                        "occurred_on": "2026-12-07",
-                    }),
-                ))
-                .is_err()
-        );
+        // Without a rate the actual amounts on both sides are required.
+        let mut transfer = json!({
+            "type": "post_transfer",
+            "from_account_id": "acc-cash",
+            "to_account_id": "acc-cmd-account-33",
+            "amount_minor": 720,
+            "currency": "CNY",
+            "to_currency": "USD",
+            "occurred_on": "2026-12-07",
+        });
+        assert!(store.dispatch(&command("cmd-bad-33d", transfer.clone())).is_err());
+        transfer["to_amount_minor"] = json!(100);
+        let snapshot = store.dispatch(&command("cmd-transfer-33", transfer)).unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), -720);
+        assert_eq!(account_balance(&snapshot, "acc-cmd-account-33"), 100);
     }
 
     fn expense_of(store: &mut Store, command_id: &str, amount: i64) -> String {
@@ -22105,6 +22626,38 @@ mod tests {
     }
 
     #[test]
+    fn single_currency_wallet_rejects_other_currencies() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        let settings = json!({"multi_currency": true, "currencies": ["CNY", "USD"]});
+        let create = command("wallet", json!({
+            "type": "create_account", "name": "微信", "kind": "wallet", "subtype": "wechat",
+            "currency": "CNY", "currency_settings": settings,
+        }));
+        assert!(store.dispatch(&create).is_err());
+        assert!(account_map(&store.book.get_map(BOOK_ROOT), "acc-wallet").is_err());
+
+        let signed = store.sign(&create).unwrap();
+        assert!(store.execute_signed_inner(&signed, true).is_err());
+        store.dispatch(&command("wallet", json!({
+            "type": "create_account", "name": "微信", "kind": "wallet", "subtype": "wechat",
+            "currency": "CNY",
+        }))).unwrap();
+        assert!(store.dispatch(&command("settings", json!({
+            "type": "update_account", "account_id": "acc-wallet", "currency_settings": settings,
+        }))).is_err());
+        assert!(store.dispatch(&command("fee", json!({
+            "type": "post_transfer", "from_account_id": "acc-wallet", "to_account_id": "acc-cash",
+            "currency": "CNY", "amount_minor": 100, "fee_currency": "USD", "fee_minor": 1,
+            "occurred_on": "2026-12-07",
+        }))).is_err());
+        assert!(store.dispatch(&command("adjust", json!({
+            "type": "adjust_balance", "account_id": "acc-wallet", "currency": "USD",
+            "amount_minor": 100, "occurred_on": "2026-12-07",
+        }))).is_err());
+    }
+
+    #[test]
     fn one_account_holds_multiple_currency_buckets() {
         let mut store = Store::new();
         store.seed_for_test().unwrap();
@@ -22160,6 +22713,7 @@ mod tests {
                     "type": "create_account",
                     "name": "美元账户",
                     "kind": "bank",
+                    "subtype": "bank",
                     "currency": "USD",
                 }),
             ))
@@ -22263,6 +22817,7 @@ mod tests {
                     "type": "create_account",
                     "name": "自住房",
                     "kind": "property",
+                    "subtype": "property",
                     "currency": "CNY",
                     "group_id": group_id,
                 }),
@@ -23254,6 +23809,7 @@ mod tests {
                         "type": "create_account",
                         "name": name,
                         "kind": "bank",
+                        "subtype": "bank",
                         "currency": "CNY",
                     }),
                 ))
@@ -24047,6 +24603,7 @@ mod tests {
                     "type": "create_account",
                     "name": "招行信用卡",
                     "kind": "credit",
+                    "subtype": "credit",
                     "currency": "CNY",
                 }),
             ))
@@ -24688,6 +25245,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "房贷",
                     "kind": "loan",
+                    "subtype": "loan",
                     "currency": "CNY",
                 }),
             ))
@@ -24863,6 +25421,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "应急金",
                     "kind": "saving",
+                    "subtype": "saving",
                     "currency": "CNY",
                 }),
             ))
@@ -25186,6 +25745,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "券商账户",
                     "kind": "investment",
+                    "subtype": "investment",
                     "currency": "CNY",
                 }),
             ))
@@ -25460,6 +26020,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元券商",
                     "kind": "investment",
+                    "subtype": "investment",
                     "currency": "USD",
                 }),
             ))
@@ -25747,6 +26308,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元券商",
                     "kind": "investment",
+                    "subtype": "investment",
                     "currency": "USD",
                 }),
             ))
@@ -26097,6 +26659,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元现金",
                     "kind": "cash",
+                    "subtype": "cash",
                     "currency": "USD",
                 }),
             ))
@@ -26217,6 +26780,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元券商",
                     "kind": "investment",
+                    "subtype": "investment",
                     "currency": "USD",
                 }),
             ))
@@ -26336,6 +26900,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元券商",
                     "kind": "investment",
+                    "subtype": "investment",
                     "currency": "USD",
                 }),
             ))
@@ -27299,6 +27864,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "教育金账户",
                     "kind": "saving",
+                    "subtype": "saving",
                     "currency": "CNY",
                 }),
             ))
@@ -27389,6 +27955,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元账户",
                     "kind": "cash",
+                    "subtype": "cash",
                     "currency": "USD",
                 }),
             ))
@@ -27527,6 +28094,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "目标信用卡",
                     "kind": "credit",
+                    "subtype": "credit",
                     "currency": "CNY",
                 }),
             ))
@@ -27863,6 +28431,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "自住房",
                     "kind": "property",
+                    "subtype": "property",
                     "currency": "CNY",
                 }),
             ))
@@ -27893,6 +28462,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元现金",
                     "kind": "cash",
+                    "subtype": "cash",
                     "currency": "USD",
                 }),
             ))
@@ -28224,6 +28794,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "type": "create_account",
                     "name": "美元账户",
                     "kind": "bank",
+                    "subtype": "bank",
                     "currency": "USD",
                 }),
             ))
@@ -28631,6 +29202,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                         "type": "create_account",
                         "name": name,
                         "kind": "bank",
+                        "subtype": "bank",
                         "currency": "CNY",
                     }),
                 ))

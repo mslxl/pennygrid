@@ -3,7 +3,9 @@
 // forms and details on demand in a side sheet (full screen on phones), rare
 // actions behind ⋮. The ledger screen lives in `activity.tsx`.
 
-import { effect, Scroll, signal, Text, token, View } from "nsh";
+import { typeName } from "./accountTypes";
+import { AccountCurrencyCard, accountTotalText, convertCode, creditLeft } from "./accountCurrencies";
+import { createMotion, effect, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import type { Account, Budget, NetWorthReport } from "wealth-native";
@@ -24,13 +26,15 @@ import {
 } from "./analytics";
 import {
   AccountBalances,
+  AccountDangerZone,
   AccountForm,
+  accountFormBack,
+  accountFormCanBack,
+  accountFormTitle,
   CreditCardCard,
   CrossBookCard,
-  FxRates,
   InvestmentCard,
   type InvestmentSection,
-  OpeningForm,
   AccountSettings,
   PerformanceCard,
 } from "./overview";
@@ -52,10 +56,11 @@ import {
   SavingForm,
 } from "./plans";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
-import { AccountBadge, CategoryBadge, categoryLabel } from "./pickers";
+import { AccountBadge, CategoryBadge, categoryLabel, CurrencyBadge, currencyName } from "./pickers";
 import { openedAccount } from "./links";
 import { kindLabel, money, netWorthReport, shown, switchBook, today } from "./state";
-import { Action, Columns, EmptyState, Hero, layout, More, pad, SectionTitle, Segmented, WithSheet } from "./ui";
+import { Action, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "./ui";
+import { BalanceEditor } from "./balanceEdit";
 
 
 const fmt = (minor: number) => money(minor, shown().totals.scale, shown().totals.currency);
@@ -93,15 +98,60 @@ function accountGroups() {
     .filter((section) => section.accounts.length > 0)
     .map((section) => ({
       ...section,
-      // Subtotal in the book currency; other currencies are left out of it.
+      // Subtotal in the book currency, the others converted (left out
+      // without a rate).
       subtotal: section.accounts
         .flatMap((account) => account.balances)
-        .filter((balance) => balance.currency === shown().totals.currency)
-        .reduce((total, balance) => total + balance.amountMinor, 0),
+        .reduce((total, balance) => total + (convertCode(balance.amountMinor, balance.currency, shown().totals.currency)?.minor ?? 0), 0),
     }));
 }
 
+/** A multi-currency account's balances under its row, opened in place: one
+ * line per currency, a card's limit left, and the way into its detail. */
+function AccountCurrencies(props: { account: Account; onOpen: () => void }) {
+  const motion = createMotion({ enter: { keyframes: { translateY: [-6, 0], opacity: [0, 1] }, duration: 180, easing: "easeOut" } });
+  const left = () => creditLeft(props.account);
+  return (
+    <View testID={`account-currencies-${props.account.id}`} class="gap-0.5 border-b border-border pb-2 pl-12" style={motion.style}>
+      <Each of={props.account.balances} key={(balance) => balance.currency}>
+        {(balance) => (
+          <View class="flex-row items-center gap-2 py-1">
+            <CurrencyBadge size="sm" code={balance().currency} />
+            <Text class="flex-1 text-sm text-muted-foreground">{currencyName(balance().currency)}</Text>
+            <Text
+              testID={`account-${props.account.id}-${balance().currency}`}
+              class="text-sm text-foreground"
+              style={{ fontVariant: ["tabular-nums"] }}
+            >
+              {money(balance().amountMinor, balance().scale, balance().currency)}
+            </Text>
+          </View>
+        )}
+      </Each>
+      <If when={left() !== null}>
+        <View class="flex-row items-center gap-2 py-1">
+          <Text class="flex-1 text-xs text-muted-foreground">{t("pages.accounts.creditLeft")}</Text>
+          <Text class="text-xs text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {t("pages.accounts.creditOf", {
+              left: money(left() ?? 0, props.account.primaryScale, props.account.primaryCurrency),
+              limit: money(props.account.creditLimitMinor, props.account.primaryScale, props.account.primaryCurrency),
+            })}
+          </Text>
+        </View>
+      </If>
+      <View role="button" testID={`account-details-${props.account.id}`} onPress={props.onOpen} class="flex-row items-center gap-1 self-start py-1.5 active:opacity-70">
+        <Text class="text-sm font-medium text-primary">{t("pages.accounts.details")}</Text>
+        <Icon size="sm" name="forward" color={token("primary")} />
+      </View>
+    </View>
+  );
+}
+
 function AccountList(props: { onOpen: (id: string) => void }) {
+  // Multi-currency accounts open their balances in place first.
+  const expanded = signal<string[]>([]);
+  const toggle = (id: string) =>
+    expanded.set(expanded().includes(id) ? expanded().filter((item) => item !== id) : [...expanded(), id]);
   return (
     <View class="gap-5">
       <Each of={accountGroups()} key={(section) => section.id || "none"}>
@@ -111,17 +161,20 @@ function AccountList(props: { onOpen: (id: string) => void }) {
             <View class="rounded-(--radius) border border-border bg-card px-4">
               <Each of={section().accounts} key={(account) => account.id}>
                 {(account) => (
+                  <View>
                   <View
                     role="button"
                     testID={`account-open-${account().id}`}
-                    onPress={() => props.onOpen(account().id)}
-                    class="flex-row items-center gap-3 border-b border-border py-3 active:opacity-70"
+                    accessibilityState={account().multiCurrency ? { expanded: expanded().includes(account().id) } : undefined}
+                    onPress={() => (account().multiCurrency ? toggle(account().id) : props.onOpen(account().id))}
+                    class="flex-row items-center gap-3 py-3 active:opacity-70"
+                    classList={{ "border-b border-border": !expanded().includes(account().id) }}
                   >
                     <AccountBadge account={account()} />
                     <View class="flex-1">
                       <Text class="text-sm text-foreground">{account().name}</Text>
                       <View class="flex-row items-center gap-1.5">
-                        <Text class="text-xs text-muted-foreground">{kindLabel(account().kind)}</Text>
+                        <Text class="text-xs text-muted-foreground">{typeName(account().subtype)}</Text>
                         <If when={account().hidden}>
                           <Text class="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{t("pages.accounts.hidden")}</Text>
                         </If>
@@ -130,10 +183,25 @@ function AccountList(props: { onOpen: (id: string) => void }) {
                         </If>
                       </View>
                     </View>
-                    <Text class="text-sm font-medium text-foreground">
-                      {primary(account()) ? money(primary(account())!.amountMinor, primary(account())!.scale, primary(account())!.currency) : "—"}
+                    <View class="items-end">
+                      <Text testID={`account-total-${account().id}`} class="text-sm font-medium text-foreground">
+                        {account().multiCurrency
+                          ? accountTotalText(account())
+                          : primary(account())
+                            ? money(primary(account())!.amountMinor, primary(account())!.scale, primary(account())!.currency)
+                            : "—"}
+                      </Text>
+                      <If when={account().multiCurrency}>
+                        <Text class="text-xs text-muted-foreground">{account().currencies.join(" · ")}</Text>
+                      </If>
+                    </View>
+                    <Text class="text-sm text-muted-foreground">
+                      {account().multiCurrency ? (expanded().includes(account().id) ? "⌃" : "⌄") : "›"}
                     </Text>
-                    <Text class="text-sm text-muted-foreground">›</Text>
+                  </View>
+                  <If when={account().multiCurrency && expanded().includes(account().id)}>
+                    <AccountCurrencies account={account()} onOpen={() => props.onOpen(account().id)} />
+                  </If>
                   </View>
                 )}
               </Each>
@@ -482,6 +550,7 @@ export function PlansPage() {
     <WithSheet
       title={sheetTitle()}
       onClose={() => { newKind.set(null); goalDetail.set(false); }}
+      entrance={goalDetail() ? "side" : "up"}
       sheet={() => (
         <If when={goalDetail()} else={
           <If when={newKind() === ""} else={NEW_KINDS.find((item) => item.id === newKind())?.form()}>
@@ -563,11 +632,13 @@ export function PlansPage() {
 // ---------- 10 资产 + 账户详情 ----------
 
 const assetsSheet = signal<string | null>(null);
-const ASSET_SHEETS: Record<string, { title: string; body: () => JSX.Element }> = {
-  new: { title: "pages.assets.new", body: () => <AccountForm /> },
-  opening: { title: "pages.assets.opening", body: () => <OpeningForm /> },
-  fx: { title: "pages.assets.fx", body: () => <FxRates /> },
-  cross: { title: "pages.assets.cross", body: () => <CrossBookCard /> },
+const ASSET_SHEETS: Record<
+  string,
+  { title: () => string; body: () => JSX.Element; canBack?: () => boolean; onBack?: () => void }
+> = {
+  // Adding an account goes a page per step; back goes up one.
+  new: { title: accountFormTitle, body: () => <AccountForm />, canBack: accountFormCanBack, onBack: accountFormBack },
+  cross: { title: () => t("pages.assets.cross"), body: () => <CrossBookCard /> },
 };
 
 export function AssetsPage() {
@@ -575,8 +646,10 @@ export function AssetsPage() {
   return (
     <If when={account()} else={
       <WithSheet
-        title={assetsSheet() ? t(ASSET_SHEETS[assetsSheet()!]?.title ?? "") : null}
+        title={assetsSheet() ? (ASSET_SHEETS[assetsSheet()!]?.title() ?? "") : null}
         onClose={() => assetsSheet.set(null)}
+        canBack={ASSET_SHEETS[assetsSheet() ?? ""]?.canBack?.() ?? false}
+        onBack={() => ASSET_SHEETS[assetsSheet() ?? ""]?.onBack?.()}
         sheet={() => ASSET_SHEETS[assetsSheet() ?? ""]?.body()}
       >
         <Scroll class="flex-1">
@@ -596,8 +669,6 @@ export function AssetsPage() {
                 <More
                   testID="assets-more"
                   items={[
-                    { label: t("pages.assets.opening"), icon: "opening", testID: "menu-opening", onPress: () => assetsSheet.set("opening") },
-                    { label: t("pages.assets.fx"), icon: "fx", testID: "menu-fx", onPress: () => assetsSheet.set("fx") },
                     { label: t("pages.assets.cross"), icon: "books", testID: "menu-cross", onPress: () => assetsSheet.set("cross") },
                   ]}
                 />
@@ -615,6 +686,8 @@ export function AssetsPage() {
 
 const detailTab = signal("overview");
 const recordSheet = signal(false);
+/** The balance editor is open over the account. */
+const balanceSheet = signal(false);
 const recordSection = signal<InvestmentSection>("trade");
 const RECORD_SECTIONS: { id: InvestmentSection; icon: string; label: string }[] = [
   { id: "trade", icon: "trade", label: "pages.account.records.trade" },
@@ -644,11 +717,21 @@ function AccountPage(props: { account: Account }) {
   const related = () =>
     shown().transactions.filter((item) => item.accountId === props.account.id || item.toAccountId === props.account.id);
   const balance = () => primary(props.account);
+  const leave = () => {
+    openedAccount.set(null);
+    detailTab.set("overview");
+    balanceSheet.set(false);
+  };
   return (
+    // The sheet goes over the whole page, its bar included, on phones.
     <WithSheet
-      title={recordSheet() ? t("pages.account.recordTitle") : null}
-      onClose={() => recordSheet.set(false)}
+      title={recordSheet() ? t("pages.account.recordTitle") : balanceSheet() ? t("accounts.balance.title") : null}
+      onClose={() => {
+        recordSheet.set(false);
+        balanceSheet.set(false);
+      }}
       sheet={() => (
+        <If when={!recordSheet()} else={
         <>
           <View class="flex-row flex-wrap gap-2">
             <Each of={RECORD_SECTIONS} key={(item) => item.id}>
@@ -678,22 +761,38 @@ function AccountPage(props: { account: Account }) {
           />
           <InvestmentCard account={props.account} section={recordSection()} />
         </>
+        }>
+          <BalanceEditor account={props.account} onDone={() => balanceSheet.set(false)} />
+        </If>
       )}
     >
+      <PushedPage title={props.account.name} backTestID="account-back" onBack={leave}>
       <Scroll class="flex-1">
         <View class={`gap-5 ${pad()}`}>
-          <View role="button" testID="account-back" onPress={() => { openedAccount.set(null); detailTab.set("overview"); }} class="active:opacity-70">
-            <Text class="text-sm text-primary">{t("pages.account.back")}</Text>
-          </View>
           <View class="flex-row items-end justify-between gap-3">
             <AccountBadge account={props.account} />
             <View class="flex-1">
             <Hero
               small
-              label={`${props.account.name} · ${kindLabel(props.account.kind)}`}
-              value={balance() ? money(balance()!.amountMinor, balance()!.scale, balance()!.currency) : "—"}
+              label={`${props.account.name} · ${typeName(props.account.subtype)}`}
+              value={
+                props.account.multiCurrency
+                  ? accountTotalText(props.account)
+                  : balance()
+                    ? money(balance()!.amountMinor, balance()!.scale, balance()!.currency)
+                    : "—"
+              }
             />
             </View>
+            <Action
+              testID="account-edit-balance"
+              icon="edit"
+              label={t("accounts.balance.open")}
+              onPress={() => {
+                recordSheet.set(false);
+                balanceSheet.set(true);
+              }}
+            />
             <If when={investment()}>
               <Action primary testID="account-record" icon="record" label={t("pages.account.record")} onPress={() => openRecordSection(recordSection())} />
             </If>
@@ -718,14 +817,18 @@ function AccountPage(props: { account: Account }) {
           </If>
           <If when={detailTab() === "settings"}>
             <AccountSettings account={props.account} />
+            <AccountCurrencyCard account={props.account} />
             <If when={investment()}>
               <View class="gap-4 rounded-(--radius) border border-border bg-card p-4">
                 <InvestmentCard account={props.account} section="costBasis" />
               </View>
             </If>
+            {/* Hard to undo: last, in red. */}
+            <AccountDangerZone account={props.account} />
           </If>
         </View>
       </Scroll>
+      </PushedPage>
     </WithSheet>
   );
 }

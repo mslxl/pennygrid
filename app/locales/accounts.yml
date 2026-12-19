@@ -1,0 +1,360 @@
+_version: 2
+
+accounts:
+  title:
+    en: Currencies
+    zh: 币种
+  currency:
+    en: Currency
+    zh: 币种
+  multi:
+    title:
+      en: Multi-currency account
+      zh: 多币种账户
+    hint:
+      en: Keeps a separate balance per currency, like a foreign-currency card or a multi-currency wallet
+      zh: 每种货币各记一份余额，适合外币卡、多币种钱包
+  held:
+    en: Currencies it holds
+    zh: 持有的币种
+  add:
+    en: Add
+    zh: 添加
+  remove:
+    en: "Remove %{code}"
+    zh: "移除 %{code}"
+  settleCurrency:
+    en: Settlement currency
+    zh: 结算币种
+  mode:
+    title:
+      en: Pays in
+      zh: 结算方式
+    fixed:
+      en: "Always in %{name}"
+      zh: "总是用%{name}结算"
+    fixedDetail:
+      en: "Whatever the currency of a purchase, it is charged in %{name} at the exchange rate."
+      zh: "不论消费什么货币，都从%{name}扣，按汇率换算。"
+    spend:
+      en: Purchase's currency first
+      zh: 消费币种优先
+    spendDetail:
+      en: "Charged in the purchase's currency when the account holds enough of it; otherwise falls back to %{name}."
+      zh: "账户持有该货币且余额足够时直接扣该货币，否则回退到%{name}结算。"
+  display:
+    title:
+      en: Total shown in
+      zh: 总额显示为
+    followDefault:
+      en: "Default (%{code})"
+      zh: "默认（%{code}）"
+    default:
+      en: Total of multi-currency accounts
+      zh: 多币种账户的总额显示为
+    defaultHint:
+      en: Each account can choose its own in its settings.
+      zh: 每个账户也可以在账户设置里单独选。
+  limit:
+    title:
+      en: "Credit limit (%{code}, optional)"
+      zh: "信用额度（%{code}，可不填）"
+    shared:
+      en: "Credit limit (%{code}, shared by every currency; optional)"
+      zh: "信用额度（%{code}，各币种共用，可不填）"
+    placeholder:
+      en: "e.g. 50000"
+      zh: "如 50000"
+  save:
+    en: Save currencies
+    zh: 保存币种设置
+  saved:
+    en: Saved.
+    zh: 已保存。
+  error:
+    twoCurrencies:
+      en: A multi-currency account holds at least two currencies.
+      zh: 多币种账户至少要有两种货币。
+    limit:
+      en: Enter the credit limit as an amount.
+      zh: 信用额度请填写金额。
+    stillHeld:
+      en: A currency you removed still has a balance; clear it first.
+      zh: 移除的币种还有余额，请先清零再移除。
+  balance:
+    open:
+      en: Edit balance
+      zh: 编辑余额
+    title:
+      en: Edit balance
+      zh: 编辑余额
+    now:
+      en: Balance in the app
+      zh: 账上余额
+    owedNow:
+      en: Owed in the app
+      zh: 账上欠款
+    real:
+      en: What it really holds
+      zh: 实际余额
+    owedReal:
+      en: What is really owed
+      zh: 实际欠款
+    owedHint:
+      en: Type what is owed as a plain amount; it stays a debt, below zero.
+      zh: 按正数填写欠款，自动记为负债（负数）。
+    difference:
+      en: "Difference %{amount}"
+      zh: "差额 %{amount}"
+    how:
+      en: How to record the difference
+      zh: 差额怎么记
+    direct:
+      en: Set the balance
+      zh: 直接修改余额
+    directDetail:
+      en: Only the balance changes; it is left out of spending and income. For a new account or squaring up with the bank.
+      zh: 只改余额，不计入收支统计。适合新账户或与银行对账。
+    entry:
+      en: Record it as an entry
+      zh: 补记一笔收支
+    entryDetail:
+      en: The difference becomes income or spending in a category, as an entry that was missed.
+      zh: 差额作为一笔收入或支出记入分类，适合补上漏记的账。
+    asIncome:
+      en: Record as income in
+      zh: 记为收入，分类
+    asExpense:
+      en: Record as spending in
+      zh: 记为支出，分类
+    entryNote:
+      en: Balance difference
+      zh: 余额差额
+    when:
+      en: When
+      zh: 时间
+    save:
+      en: Save
+      zh: 保存
+    error:
+      amount:
+        en: Enter the balance as an amount.
+        zh: 请填写金额。
+      owedPositive:
+        en: Type what is owed without a minus sign; it is kept as a debt.
+        zh: 欠款请填正数，不用加负号，会自动记为负债。
+      same:
+        en: That is the balance already.
+        zh: 与账上余额相同，无需修改。
+      failed:
+        en: Couldn't save; check the amount.
+        zh: 保存失败，请检查金额。
+  section:
+    funds:
+      en: "Money"
+      zh: "资金账户"
+    credit:
+      en: "Credit"
+      zh: "信用账户"
+    prepaid:
+      en: "Stored value"
+      zh: "充值账户"
+    invest:
+      en: "Investments"
+      zh: "投资理财"
+    social:
+      en: "Social security"
+      zh: "社会保障账户"
+    debt:
+      en: "Loans and debts"
+      zh: "借贷"
+    things:
+      en: "Things you own"
+      zh: "实物资产"
+  type:
+    yulibao:
+      en: "Yulibao"
+      zh: "余利宝"
+    xiaohebao:
+      en: "Xiaohebao"
+      zh: "小荷包"
+    qqwallet:
+      en: "QQ Wallet"
+      zh: "QQ钱包"
+    jdfinance:
+      en: "JD Finance"
+      zh: "京东金融"
+    huaweiwallet:
+      en: "Huawei"
+      zh: "华为钱包"
+    duoduo:
+      en: "Duoduo"
+      zh: "多多钱包"
+    jiebei:
+      en: "Jiebei"
+      zh: "借呗"
+    sinopec:
+      en: "Sinopec"
+      zh: "石化钱包"
+    apple:
+      en: "Apple"
+      zh: "Apple"
+    unemployment:
+      en: "Unemployment"
+      zh: "失业保险"
+    injury:
+      en: "Injury"
+      zh: "工伤保险"
+    maternity:
+      en: "Maternity"
+      zh: "生育保险"
+    cash:
+      en: "Cash"
+      zh: "现金"
+    bank:
+      en: "Bank card"
+      zh: "银行卡"
+    wechat:
+      en: "WeChat Pay"
+      zh: "微信"
+    alipay:
+      en: "Alipay"
+      zh: "支付宝"
+    yuebao:
+      en: "Yu’e Bao"
+      zh: "余额宝"
+    lingqiantong:
+      en: "Lingqian"
+      zh: "微信零钱通"
+    unionpay:
+      en: "UnionPay"
+      zh: "云闪付"
+    ecny:
+      en: "e-CNY"
+      zh: "数字人民币"
+    paypal:
+      en: "PayPal"
+      zh: "PayPal"
+    funds-other:
+      en: "Other"
+      zh: "其他资金"
+    credit:
+      en: "Credit card"
+      zh: "信用卡"
+    huabei:
+      en: "Huabei"
+      zh: "花呗"
+    baitiao:
+      en: "JD Baitiao"
+      zh: "京东白条"
+    meituan:
+      en: "Meituan"
+      zh: "美团月付"
+    douyin:
+      en: "Douyin"
+      zh: "抖音月付"
+    fenfu:
+      en: "Fenfu"
+      zh: "微信分付"
+    credit-other:
+      en: "Other"
+      zh: "其他信用"
+    phone:
+      en: "Phone"
+      zh: "话费"
+    utilities:
+      en: "Utilities"
+      zh: "水电"
+    meal:
+      en: "Meal card"
+      zh: "饭卡"
+    transit:
+      en: "Transit"
+      zh: "公交卡"
+    member:
+      en: "Member"
+      zh: "会员卡"
+    fuel:
+      en: "Fuel card"
+      zh: "加油卡"
+    deposit:
+      en: "Deposit"
+      zh: "押金"
+    prepaid-other:
+      en: "Other"
+      zh: "其他充值卡"
+    investment:
+      en: "Stocks"
+      zh: "股票"
+    fund:
+      en: "Funds"
+      zh: "基金"
+    gold:
+      en: "Gold"
+      zh: "黄金"
+    forex:
+      en: "Forex"
+      zh: "外汇"
+    futures:
+      en: "Futures"
+      zh: "期货"
+    bond:
+      en: "Bonds"
+      zh: "债券"
+    saving:
+      en: "Term"
+      zh: "定期 · 固收"
+    crypto:
+      en: "Crypto"
+      zh: "加密货币"
+    invest-other:
+      en: "Other"
+      zh: "其他理财"
+    housing-fund:
+      en: "Housing"
+      zh: "公积金"
+    pension:
+      en: "Pension"
+      zh: "养老保险"
+    personal-pension:
+      en: "Private"
+      zh: "个人养老金"
+    medical:
+      en: "Medical"
+      zh: "医保"
+    annuity:
+      en: "Annuity"
+      zh: "企业年金"
+    social-other:
+      en: "Other"
+      zh: "其他社保"
+    mortgage:
+      en: "Mortgage"
+      zh: "房贷"
+    carloan:
+      en: "Car loan"
+      zh: "车贷"
+    loan:
+      en: "Loan"
+      zh: "其他贷款"
+    payable:
+      en: "Borrowed"
+      zh: "借入"
+    receivable:
+      en: "Lent out"
+      zh: "借出"
+    debt-other:
+      en: "Other"
+      zh: "其他负债"
+    property:
+      en: "Property"
+      zh: "房产"
+    vehicle:
+      en: "Vehicle"
+      zh: "车辆"
+    collectible:
+      en: "Collectible"
+      zh: "收藏品"
+    other:
+      en: "Other"
+      zh: "其他实物"

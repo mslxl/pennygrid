@@ -2,6 +2,15 @@ _version: 2
 
 pages:
   accounts:
+    details:
+      en: "Account details"
+      zh: "查看账户详情"
+    creditLeft:
+      en: "Credit left"
+      zh: "可用额度"
+    creditOf:
+      en: "%{left} of %{limit}"
+      zh: "%{left} / 共 %{limit}"
     ungrouped:
       en: "Ungrouped"
       zh: "未分组"

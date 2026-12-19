@@ -70,6 +70,132 @@ overview:
     namePlaceholder:
       en: "e.g. CMB credit card"
       zh: "例如：招行信用卡"
+    namePlaceholders:
+      cash:
+        en: "e.g. Wallet"
+        zh: "例如：钱包"
+      bank:
+        en: "e.g. CMB debit card"
+        zh: "例如：招行储蓄卡"
+      credit:
+        en: "e.g. CMB credit card"
+        zh: "例如：招行信用卡"
+      saving:
+        en: "e.g. Emergency fund"
+        zh: "例如：应急金"
+      investment:
+        en: "e.g. Brokerage"
+        zh: "例如：券商账户"
+      loan:
+        en: "e.g. Mortgage"
+        zh: "例如：房贷"
+      property:
+        en: "e.g. Home"
+        zh: "例如：自住房"
+      vehicle:
+        en: "e.g. Car"
+        zh: "例如：家用车"
+      collectible:
+        en: "e.g. Watch"
+        zh: "例如：手表"
+      other:
+        en: "Account name"
+        zh: "账户名"
+    kindHint:
+      cash:
+        en: "Cash, wallets"
+        zh: "现金、钱包"
+      bank:
+        en: "Savings and debit cards"
+        zh: "储蓄卡、借记卡"
+      credit:
+        en: "Credit cards, with a statement day and a limit"
+        zh: "信用卡，可设账单日和额度"
+      saving:
+        en: "Term deposits, money market funds"
+        zh: "定期存款、货币基金"
+      investment:
+        en: "Brokerage and fund accounts"
+        zh: "券商、基金账户"
+      loan:
+        en: "Mortgages, car loans and other debts"
+        zh: "房贷、车贷等借款"
+      property:
+        en: "Homes and land, valued by hand"
+        zh: "房产，手动估值"
+      vehicle:
+        en: "Cars, valued by hand"
+        zh: "车辆，手动估值"
+      collectible:
+        en: "Art, watches, valued by hand"
+        zh: "收藏品，手动估值"
+      other:
+        en: "Anything else"
+        zh: "其他"
+    section:
+      daily:
+        en: "Everyday"
+        zh: "日常"
+      growth:
+        en: "Savings and investments"
+        zh: "储蓄与投资"
+      debt:
+        en: "Debts"
+        zh: "负债"
+      things:
+        en: "Things you own"
+        zh: "实物资产"
+    stepKind:
+      en: "What kind of account?"
+      zh: "选择账户类型"
+    stepBank:
+      en: "Which bank?"
+      zh: "选择银行"
+    stepIssuer:
+      en: "Which card issuer?"
+      zh: "选择发卡行"
+    stepDetails:
+      en: "Name and currency"
+      zh: "名称与币种"
+    stepOf:
+      en: "%{step} of %{total}"
+      zh: "%{step}/%{total}"
+    back:
+      en: "Back"
+      zh: "上一步"
+    popular:
+      en: "Popular"
+      zh: "常用"
+    results:
+      en: "Results"
+      zh: "搜索结果"
+    skipBank:
+      en: "Skip, no bank"
+      zh: "跳过，不选银行"
+    changeKind:
+      en: "Change type"
+      zh: "换类型"
+    changeBank:
+      en: "Change bank"
+      zh: "换银行"
+    changeIssuer:
+      en: "Change issuer"
+      zh: "换发卡行"
+    website:
+      en: "Website (optional, for its icon)"
+      zh: "官网（可选，用于显示图标）"
+    balanceNow:
+      en: "Balance now (optional)"
+      zh: "当前余额（可不填）"
+    owedNow:
+      en: "Owed now (optional)"
+      zh: "当前欠款（可不填）"
+    balanceHint:
+      en: "Recorded as today's opening balance."
+      zh: "记为今天的期初余额。"
+    owedHint:
+      en: "Type what is owed as a plain amount; it is kept as a debt, below zero."
+      zh: "按正数填写欠款，记账时自动记为负债（负数）。"
     created:
       en: "Added account “%{name}”."
       zh: "已添加账户「%{name}」。"
@@ -104,6 +230,12 @@ overview:
       createFailed:
         en: "Couldn't create the account; check the name"
         zh: "创建失败，请检查账户名"
+      owedPositive:
+        en: "Type what is owed as a plain amount, without a minus sign"
+        zh: "欠款请填写正数，不用加负号"
+      opening:
+        en: "Enter the %{code} balance as an amount"
+        zh: "%{code} 余额请填写金额"
   fx:
     title:
       en: "Exchange rates"
@@ -628,6 +760,39 @@ overview:
         en: "Couldn't save the benchmark"
         zh: "基准保存失败"
   accountDetail:
+    pickGroup:
+      en: "Group"
+      zh: "选择分组"
+    newGroup:
+      en: "New group"
+      zh: "新建分组"
+    newGroupHint:
+      en: "The account joins it at once."
+      zh: "建好后本账户直接归入该分组。"
+    danger:
+      en: "Hard to undo"
+      zh: "敏感操作"
+    hideDetail:
+      en: "It leaves the home screen and the lists; its value still counts in net worth."
+      zh: "从首页和列表中隐藏，金额仍计入净资产。"
+    unhideDetail:
+      en: "It shows on the home screen again."
+      zh: "重新在首页显示。"
+    archiveDetail:
+      en: "It is put away: no new entries, kept for its history."
+      zh: "收起账户：不能再记账，历史记录保留。"
+    archiveBlocked:
+      en: "Only at a zero balance in every currency."
+      zh: "所有币种余额为零后才能归档。"
+    unarchiveDetail:
+      en: "It takes entries again."
+      zh: "恢复后可以继续记账。"
+    hideAsk:
+      en: "Hide “%{name}”?"
+      zh: "隐藏「%{name}」？"
+    archiveAsk:
+      en: "Archive “%{name}”?"
+      zh: "归档「%{name}」？"
     back:
       en: "← Back to home"
       zh: "← 返回首页"

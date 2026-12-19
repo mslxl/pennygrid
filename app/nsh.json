@@ -21,7 +21,8 @@
     "network": {
       "hosts": [
         "paper-api.alpaca.markets",
-        "api.alpaca.markets"
+        "api.alpaca.markets",
+        "open.er-api.com"
       ],
       "http": [
         {

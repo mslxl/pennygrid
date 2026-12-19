@@ -15,10 +15,27 @@ app:
     retry:
       en: Retry
       zh: 重试
+  menu:
+    edit:
+      en: Edit
+      zh: 编辑
+    go:
+      en: Go
+      zh: 前往
+    window:
+      en: Window
+      zh: 窗口
+  confirm:
+    cancel:
+      en: Cancel
+      zh: 取消
   sheet:
     close:
       en: Close
       zh: 关闭
+    back:
+      en: Back
+      zh: 返回
   more:
     en: More
     zh: 更多
@@ -111,6 +128,9 @@ app:
     categories:
       en: Categories
       zh: 分类
+    currencies:
+      en: Common currencies
+      zh: 常用货币
     periods:
       en: Analysis periods
       zh: 分析时期

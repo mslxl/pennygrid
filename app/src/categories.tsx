@@ -3,8 +3,8 @@
 // suggests a name, which stays editable), its name, its subcategories.
 // Removing a category only stops offering it; its entries keep it.
 
-import { Scroll, signal, Text, token, View, windowSize } from "nsh";
-import { Dialog, Input } from "nsh/base";
+import { signal, Text, token, View } from "nsh";
+import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Category } from "wealth-native";
 import { Icon } from "./icons";
@@ -19,7 +19,7 @@ import {
   topCategories,
 } from "./pickers";
 import { applyPayload, canWrite, shown } from "./state";
-import { Card, layout, Segmented } from "./ui";
+import { AppWindow, Card, layout, Segmented } from "./ui";
 
 type Kind = "expense" | "income";
 /** What the manager shows: the list, or one category (new when no `id`). */
@@ -97,49 +97,25 @@ function Divider() {
 /** Which kind's categories the category window shows; null: closed. */
 export const categoryWindow = signal<Kind | null>(null);
 
-/** The manager in a window of its own over the app: centered on computers,
- * the whole screen on phones. Open it with `categoryWindow.set(kind)`. */
+/** The manager in a window of its own over the app (`AppWindow`). Open it
+ * with `categoryWindow.set(kind)`. */
 export function CategoryWindow() {
-  const compact = () => layout() === "compact";
   return (
-    <Dialog
+    <AppWindow
       testID="category-window"
+      closeTestID="category-window-close"
+      title={t("categories.manage.title")}
       open={categoryWindow() !== null}
-      animation={compact() ? "slide" : "fade"}
-      accessibilityLabel={t("categories.manage.title")}
-      onOpenChange={(event) => {
-        if (!event.open) categoryWindow.set(null);
-      }}
-      backdropClass="bg-black/40"
-      class={compact() ? "overflow-hidden bg-background" : "overflow-hidden rounded-(--radius) border border-border bg-background"}
-      style={
-        compact()
-          ? { width: windowSize().width, height: windowSize().height }
-          : (() => {
-              // Centered in the window.
-              const width = Math.min(880, windowSize().width - 64);
-              const height = Math.min(680, windowSize().height - 64);
-              return {
-                width,
-                height,
-                marginLeft: (windowSize().width - width) / 2,
-                marginTop: (windowSize().height - height) / 2,
-              };
-            })()
-      }
-    >
-      <View class="flex-row items-center justify-between border-b border-border px-5 py-3">
-        <Text class="text-base font-semibold text-foreground">{t("categories.manage.title")}</Text>
-        <View role="button" testID="category-window-close" onPress={() => categoryWindow.set(null)} class="active:opacity-70">
-          <Text class="text-sm text-muted-foreground">{t("app.sheet.close")}</Text>
-        </View>
-      </View>
-      <Scroll class="flex-1">
-        <View class="p-5" classList={{ "pb-16": compact() }}>
+      onClose={() => categoryWindow.set(null)}
+      width={880}
+      height={680}
+      fill
+      content={() => (
+        <View class="p-5">
           <If when={categoryWindow()}>{(kind) => <CategoryManager kind={kind()} />}</If>
         </View>
-      </Scroll>
-    </Dialog>
+      )}
+    />
   );
 }
 

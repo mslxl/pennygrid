@@ -55,6 +55,12 @@ activity:
     discount:
       en: "Discount"
       zh: "优惠"
+    price:
+      en: "Price"
+      zh: "标价"
+    paid:
+      en: "Paid"
+      zh: "实付"
     reimbursable:
       en: "To reimburse"
       zh: "待报销"

@@ -824,7 +824,15 @@ function watchOtherWindows() {
  * What is stored first is merged into the documents, so a change another tab
  * made between this app's last read and this write is not lost.
  */
-async function save() {
+// Saves run one after another: two at once could import the stored copy the
+// other has not replaced yet, and lose what was just written.
+let saving: Promise<void> = Promise.resolve();
+function save(): Promise<void> {
+  saving = saving.then(saveNow);
+  return saving;
+}
+
+async function saveNow() {
   try {
     const stored = await secureGet(SNAPSHOT_KEY);
     if (stored && stored !== lastSaved) Wealth.importUpdate(stored);
@@ -840,13 +848,18 @@ async function save() {
 export function money(minor: number, scale: number, currency: string): string {
   if (amountsMasked()) return "••••";
   const amount = minor / 10 ** scale;
-  return new Intl.NumberFormat(locale(), {
+  const text = new Intl.NumberFormat(locale(), {
     style: "currency",
     currency,
     currencyDisplay: "narrowSymbol",
     minimumFractionDigits: scale,
     maximumFractionDigits: scale,
   }).format(amount);
+  // The narrow "$" of HKD, SGD, AUD... reads as US dollars next to them:
+  // those take the book's symbol (HK$, S$).
+  if (currency === "USD" || !text.includes("$")) return text;
+  const symbol = shown().currencies.find((item) => item.code === currency)?.symbol ?? "";
+  return symbol.includes("$") && symbol !== "$" ? text.replace("$", symbol) : text;
 }
 
 /** Formats integer minor units with an explicit sign. */
@@ -910,6 +923,9 @@ const KIND_KEYS: Record<string, string> = {
   receivable: "state.kind.receivable",
   payable: "state.kind.payable",
   saving: "state.kind.saving",
+  wallet: "state.kind.wallet",
+  prepaid: "state.kind.prepaid",
+  social: "state.kind.social",
   other: "state.kind.other",
 };
 

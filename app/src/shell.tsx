@@ -1,12 +1,14 @@
 // Wide and medium windows share a labelled sidebar. Phones show a floating
 // bar with a separate record button and put the remaining pages under More.
 
-import { Scroll, signal, Text, token, View } from "nsh";
+import { DefaultDisplayCurrency } from "./accountCurrencies";
+import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { Activity } from "./activity";
 import { PeriodSettings } from "./analytics";
 import { CategoryManager, CategoryWindow } from "./categories";
+import { CommonCurrencyChoices, CurrencyWindow } from "./pickers";
 import { BackupCard } from "./backup";
 import { BrokerSyncCard } from "./broker";
 import { CaptureInbox } from "./capture";
@@ -26,9 +28,10 @@ import {
   SyncCard,
 } from "./overview";
 import { AnalyticsPage, AssetsPage, HomePage, PlansPage } from "./pages";
-import { Record } from "./record";
+import { keypadShowing, Record } from "./record";
 import { touch } from "./security";
-import { layout, SheetFrame } from "./ui";
+import { layout, PushedPage, SheetFrame } from "./ui";
+import { subPageOpen } from "./nav";
 import { SecurityCard } from "./security-view";
 import { shown } from "./state";
 import { WidgetsCard } from "./widgets-view";
@@ -43,6 +46,13 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
       { id: "books", icon: "books", label: "app.settings.books", body: () => <BookCard /> },
       { id: "cross", icon: "fx", label: "app.settings.cross", body: () => <CrossBookCard /> },
       { id: "categories", icon: "tag", label: "app.settings.categories", body: () => <CategoryManager /> },
+      { id: "currencies", icon: "fx", label: "app.settings.currencies", body: () => (
+          <View class="gap-5">
+            <DefaultDisplayCurrency />
+            <CommonCurrencyChoices />
+          </View>
+        ),
+      },
     ],
   },
   {
@@ -86,15 +96,11 @@ const ALL_ROWS = SETTING_GROUPS.flatMap((group) => group.rows);
 function SettingBody(props: { id: string }) {
   const row = () => ALL_ROWS.find((item) => item.id === props.id);
   return (
-    <Scroll class="flex-1">
-      <View class="gap-4 p-6" classList={{ "pb-28": layout() === "compact" }}>
-        <View role="button" testID="setting-back" onPress={() => settingOpen.set(null)} class="active:opacity-70">
-          <Text class="text-sm text-primary">{t("app.back")}</Text>
-        </View>
-        <Text class="text-xl font-semibold text-foreground">{t(row()?.label ?? "")}</Text>
-        {row()?.body()}
-      </View>
-    </Scroll>
+    <PushedPage title={t(row()?.label ?? "")} backTestID="setting-back" onBack={() => settingOpen.set(null)}>
+      <Scroll class="flex-1">
+        <View class="gap-4 p-5 pb-10">{row()?.body()}</View>
+      </Scroll>
+    </PushedPage>
   );
 }
 
@@ -103,7 +109,7 @@ function SettingsList() {
   return (
     <If when={settingOpen()} else={
       <Scroll class="flex-1">
-        <View class="gap-6 p-6" classList={{ "pb-28": layout() === "compact" }}>
+        <View class="gap-6 p-6" classList={{ "pb-32": layout() === "compact" }}>
           <View class="flex-row items-center gap-3">
             <View class="h-12 w-12 items-center justify-center rounded-full bg-muted">
               <Text class="text-base text-foreground">{shown().bookName.slice(0, 1)}</Text>
@@ -296,6 +302,12 @@ export function Shell() {
     </View>
   );
   const compact = () => layout() === "compact";
+  // While the record form's keypad is up on a phone, it takes the bar's place;
+  // the form's own Close still closes it.
+  // The floating bar sits just over the home indicator (12 points up on a
+  // screen without one).
+  const barBottom = () => Math.max(12, safeArea().bottom);
+  const barShown = () => compact() && !(recordOpen() && keypadShowing()) && !subPageOpen();
   // On macOS, restoring a zero-sized Text during live resize can leave its
   // layer blank. Keep both bars laid out with visibility: hidden, taking the
   // inactive sidebar out of the row so the page can use its width.
@@ -328,12 +340,22 @@ export function Shell() {
         <SideItem testID="tab-settings" stacked={rail()} icon="settings" label={t("app.nav.settings")} active={tab() === "settings"} onPress={() => go("settings")} />
       </View>
 
-      <View class="flex-1">
-        <If when={compact() && recordOpen()} else={content}>
-          <RecordSheet />
-        </If>
+      <View class="flex-1" classList={{ invisible: compact() && recordOpen() }}>
+        {content}
+      </View>
+
+      {/* One record sheet for every width, so a resize never mounts it again:
+          beside the page on wide windows, over it on phones. */}
+      <View
+        classList={{ "absolute top-0 right-0 bottom-0 left-0": compact(), "flex-1": !compact() && recordOpen() }}
+        style={{ maxWidth: compact() ? undefined : 420, pointerEvents: "box-none" }}
+      >
+        <RecordSheet />
+      </View>
+
+      <View class="absolute top-0 right-0 bottom-0 left-0" classList={{ invisible: !compact() }} style={{ pointerEvents: "box-none" }}>
         <If when={compact() && moreOpen()}>
-          <View class="absolute right-4 bottom-24 w-56 gap-1 rounded-3xl p-2" style={floating()}>
+          <View class="absolute right-4 w-56 gap-1 rounded-3xl p-2" style={{ ...floating(), bottom: barBottom() + 72 }}>
             <GlassLayer round="rounded-3xl" />
             <Each of={moreItems} key={(item) => item.id}>
               {(item) => <SideItem testID={`tab-${item().id}`} icon={item().icon} label={t(item().label)} active={tab() === item().id} onPress={() => go(item().id)} />}
@@ -341,9 +363,9 @@ export function Shell() {
           </View>
         </If>
         <View
-          class="absolute bottom-3 left-4 right-20 flex-row items-center rounded-full p-1"
-          classList={{ invisible: !compact() }}
-          style={floating()}
+          class="absolute left-4 right-20 flex-row items-center rounded-full p-1"
+          classList={{ invisible: !barShown() }}
+          style={{ ...floating(), bottom: barBottom() }}
         >
           <GlassLayer round="rounded-full" />
           <TabItem testID="tab-home" icon="home" label={t("app.nav.home")} active={tab() === "home" && !recordOpen()} onPress={() => go("home")} />
@@ -365,19 +387,19 @@ export function Shell() {
             moreOpen.set(false);
             recordOpen.set(!recordOpen());
           }}
-          class="absolute bottom-3 right-4 h-14 w-14 items-center justify-center rounded-full active:opacity-80"
-          classList={{ invisible: !compact() }}
-          style={recordOpen() ? floating() : { backgroundColor: token("primary"), boxShadow: "0 8px 20px -6px rgb(0 0 0 / 0.35)" }}
+          class="absolute right-4 h-14 w-14 items-center justify-center rounded-full active:opacity-80"
+          classList={{ invisible: !barShown() }}
+          style={{
+            ...(recordOpen() ? floating() : { backgroundColor: token("primary"), boxShadow: "0 8px 20px -6px rgb(0 0 0 / 0.35)" }),
+            bottom: barBottom(),
+          }}
         >
           <If when={recordOpen()}><GlassLayer round="rounded-full" /></If>
           <Icon name={recordOpen() ? "close" : "record"} color={token(recordOpen() ? "foreground" : "primary-foreground")} />
         </View>
       </View>
-
-      <If when={!compact()}>
-        <RecordSheet />
-      </If>
       <CategoryWindow />
+      <CurrencyWindow />
     </View>
   );
 }

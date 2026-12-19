@@ -38,31 +38,41 @@ async function assetsList(app: AppHandle) {
   if (app.shows("id:account-back")) await app.press("id:account-back");
 }
 
-/** Opens a sheet from the 资产 ⋮ menu: `opening`, `fx` or `cross`. */
-async function assetsMenu(app: AppHandle, item: "opening" | "fx" | "cross") {
+/** Opens a sheet from the 资产 ⋮ menu. */
+async function assetsMenu(app: AppHandle, item: "cross") {
   await assetsList(app);
   await app.press("id:assets-more");
   await app.press(`id:menu-${item}`);
 }
 
-/** Posts an opening balance from 资产 › ⋮ › 期初余额, then closes the sheet. */
-async function postOpening(app: AppHandle, amount: string, options: { date?: string } = {}) {
-  await assetsMenu(app, "opening");
-  await app.type("id:opening-amount", amount);
-  if (options.date) {
-    await app.clear("id:opening-date");
-    await app.type("id:opening-date", options.date);
-  }
-  await app.press("id:post-opening");
-  await closeSheet(app);
+/** Sets 现金's balance from its detail (编辑余额, set directly: its opening
+ * balance on a new account), then goes back to 资产. */
+async function postOpening(app: AppHandle, amount: string, options: { date?: string; currency?: string } = {}) {
+  await openAccount(app, "现金");
+  await app.press("id:account-edit-balance");
+  await app.waitFor("id:balance-editor");
+  if (options.currency) await app.press(`id:balance-currency-${options.currency}`);
+  await app.type("id:balance-new", amount);
+  if (options.date) await pickDay(app, "balance-date", options.date);
+  await app.press("id:balance-save");
+  await app.waitFor("id:balance-editor", { state: "gone" });
+  await app.press("id:account-back");
+  await app.waitFor("id:account-back", { state: "gone" });
 }
 
-/** Creates an account from 资产 › 新建账户, then closes the sheet. */
-async function createAccount(app: AppHandle, name: string, kind: string) {
+/** Creates an account from 资产 › 新建账户 (kind, no bank, name, and a
+ * currency when given), then closes the sheet. */
+async function createAccount(app: AppHandle, name: string, kind: string, currency?: string) {
   await assetsList(app);
   await app.press("id:assets-new-account");
-  await app.type("id:account-name", name);
   await app.press(`id:account-kind-${kind}`);
+  if (app.shows("id:account-bank-skip")) await app.press("id:account-bank-skip");
+  await app.clear("id:account-name");
+  await app.type("id:account-name", name);
+  if (currency) {
+    await app.press("id:account-currency");
+    await app.press(`id:account-currency-${currency}`);
+  }
   await app.press("id:create-account");
   await app.waitFor("id:account-created");
   await closeSheet(app);
@@ -77,8 +87,27 @@ async function openAccount(
   await assetsList(app);
   if (app.shows("id:sheet-close")) await closeSheet(app);
   await app.press(`text:${name} >> nth=0`);
+  // A multi-currency account opens its balances first (a press on an open
+  // one folds them).
+  if (!app.shows("id:account-back") && !app.shows("text:查看账户详情")) await app.press(`text:${name} >> nth=0`);
+  if (!app.shows("id:account-back")) await app.press("text:查看账户详情 >> nth=0");
   await app.waitFor("id:account-back");
   if (segment) await app.press(`id:seg-${segment}`);
+}
+
+/** Makes an account hold `codes` besides its own currency, paying as `mode`
+ * says, from its 设置. */
+async function makeMultiCurrency(app: AppHandle, name: string, codes: string[], mode: "fixed" | "spend") {
+  await openAccount(app, name, "settings");
+  await app.press("id:account-multi");
+  for (const code of codes) {
+    await app.press("id:account-held-add");
+    await app.press(`id:account-held-add-${code}`);
+  }
+  await app.press(`id:account-mode-${mode}`);
+  await app.press("id:account-currencies-save");
+  await app.waitFor("text:已保存。");
+  await app.press("id:account-back");
 }
 
 /** Opens an investment account's record sheet (trades, instruments, prices…). */
@@ -244,6 +273,29 @@ test("records an expense and moves balances, category totals and net worth", asy
   await app.waitFor("午饭");
 });
 
+test("opens the date and every currency as sheets on phones, closable under the status bar", async () => {
+  const app = await open("./App.tsx", {
+    width: 390,
+    height: 844,
+    safeArea: { top: 59, bottom: 34 },
+    storage: { ...ONBOARDED },
+    locale: "zh-CN",
+    clock: DEC_18,
+  });
+  await app.waitFor("净资产");
+  await openRecord(app);
+  await app.press("id:record-date");
+  await app.waitFor("id:record-date-sheet");
+  await app.press("id:record-date-day-2026-12-11");
+  await app.press("id:record-date-close");
+  await app.waitFor("12-11 12:00");
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-more");
+  await app.waitFor("id:currency-window");
+  await app.press("id:currency-window-close");
+  await app.waitFor("id:currency-window", { state: "gone" });
+});
+
 test("picks the day and the minute on a calendar, yesterday in one press", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
   await app.waitFor("净资产");
@@ -255,13 +307,11 @@ test("picks the day and the minute on a calendar, yesterday in one press", async
   await app.press("id:record-date-yesterday");
   expect(app.shows("id:record-date-popup")).toBe(false);
   await app.waitFor("昨天 12:00");
-  // A day on the calendar, then the hour, the minute and one minute later.
+  // A day on the calendar, then the hour and the minute on their wheels.
   await app.press("id:record-date");
   await app.press("id:record-date-day-2026-12-11");
   await app.press("id:record-date-hour-08");
-  await app.press("id:record-date-minute-05");
-  await app.press("id:record-date-minute-up");
-  expect(app.texts()).toContain("08:06");
+  await app.press("id:record-date-minute-06");
   await app.press("id:record-date-done");
   await app.waitFor("12-11 08:06");
   await app.type("id:record-amount", "9");
@@ -321,7 +371,7 @@ test("repays a credit card without counting the transfer as spending", async () 
 
   // Spend 200 on the card: the liability grows and net worth falls.
   await openRecord(app);
-  await app.press("id:record-scroll >> text:招行信用卡");
+  await app.press("id:record-dock >> text:招行信用卡");
   await app.type("id:record-amount", "200");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
@@ -448,29 +498,28 @@ test("reverses a mistaken transaction and keeps the original", async () => {
 });
 
 test("holds multiple currencies, converts at the rate and books FX loss", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  // The day's market rates come in at start and go into the book.
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 900,
+    storage: { ...ONBOARDED },
+    locale: "zh-CN",
+    network: { "GET https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } } },
+  });
   await app.waitFor("净资产");
   await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
 
   // The USD rate turns a foreign bucket into base-currency net worth.
-  await assetsMenu(app, "fx");
-  await app.type("id:fx-rate-USD", "7");
-  await app.press("id:save-fx-USD");
-  await app.waitFor("text:= 7.00000000 CNY");
-  await assetsMenu(app, "opening");
-  await app.press("id:opening-currency");
-  await app.press("id:opening-currency-USD");
-  await app.type("id:opening-amount", "10");
-  await app.press("id:post-opening");
+  await makeMultiCurrency(app, "现金", ["USD"], "spend");
+  await postOpening(app, "10", { currency: "USD" });
   await app.waitFor("¥1,070.00");
-  await closeSheet(app);
 
-  await createAccount(app, "美元账户", "bank");
+  await createAccount(app, "美元账户", "bank", "USD");
 
   // Spend USD 4 from the same cash account: the CNY and USD buckets coexist.
   await openRecord(app);
-  await app.press("id:record-scroll >> text:现金");
+  await app.press("id:record-dock >> text:现金");
   await app.press("id:record-currency");
   await app.press("id:record-currency-USD");
   await app.type("id:record-amount", "4");
@@ -500,8 +549,7 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
   await app.press("label:到 美元账户");
   await app.press("id:transfer-currency");
   await app.press("id:transfer-currency-CNY");
-  await app.press("id:transfer-to-currency");
-  await app.press("id:transfer-to-currency-USD");
+  // 美元账户 holds only USD: what it takes in is USD.
   await app.type("id:record-amount", "72");
   await app.type("id:record-to-amount", "10");
   await app.press("id:save-record");
@@ -532,11 +580,12 @@ test("groups, hides, values and archives a manually valued account", async () =>
   await app.press("id:save-valuation");
   await app.waitFor("¥500,000.00");
 
-  // A group is created from the account, then the account joins it.
+  // A group is made from the account's group picker, and takes it at once.
+  await app.press("id:account-group-open");
   await app.type("id:group-name", "资产");
   await app.press("id:create-group");
-  await app.waitFor("text:资产");
-  await app.press("id:account-detail >> text:资产");
+  await app.waitFor("id:group-window", { state: "gone" });
+  expect(app.texts()).toContain("资产");
   await app.press("id:account-back");
   await app.waitUntil(() => app.texts().includes("资产"));
 
@@ -545,6 +594,9 @@ test("groups, hides, values and archives a manually valued account", async () =>
   await app.waitFor("id:account-detail");
   await reveal(app, "id:toggle-hidden");
   await app.press("id:toggle-hidden");
+  // Asked again first.
+  await app.waitFor("id:confirm-dialog");
+  await app.press("id:confirm-ok");
   await app.waitFor("取消隐藏");
   await app.press("id:account-back");
   await app.waitFor("id:hidden-note");
@@ -558,11 +610,13 @@ test("groups, hides, values and archives a manually valued account", async () =>
   await app.type("id:valuation-amount", "0");
   await app.press("id:save-valuation");
   await app.waitFor("¥0.00");
+  await reveal(app, "id:archive-account");
   await app.press("id:archive-account");
+  await app.press("id:confirm-ok");
   await app.waitFor("取消归档");
   await app.press("id:account-back");
-  await app.waitFor("¥0.00");
-  expect(app.texts()).toContain("已归档");
+  await app.waitFor("已归档");
+  expect(app.texts()).toContain("¥0.00");
 });
 
 test("creates a local identity and recovers it on a new device", async () => {
@@ -1376,11 +1430,16 @@ test("warns about consumption rows without an FX rate", async () => {
   await app.waitFor("净资产");
   await postOpening(app, "1000");
   await app.waitFor("¥1,000.00");
+  await makeMultiCurrency(app, "现金", ["USD"], "fixed");
 
   await openRecord(app);
   await app.type("id:record-amount", "10");
   await app.press("id:record-currency");
   await app.press("id:record-currency-USD");
+  // Paid in dollars too: the cash account holds USD, without a rate.
+  await app.press("id:record-paid-currency");
+  await app.press("id:record-paid-currency-USD");
+  expect(app.shows("id:record-settle")).toBe(false);
   await app.type("id:record-description", "美元午餐");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
@@ -1670,7 +1729,7 @@ test("repays a bill installment without counting principal twice", async () => {
 
   // The purchase already happened; the installment plan only repays it.
   await openRecord(app);
-  await app.press("id:record-scroll >> text:招行信用卡");
+  await app.press("id:record-dock >> text:招行信用卡");
   await app.type("id:record-amount", "30");
   await app.type("id:record-description", "空调");
   await app.press("id:save-record");
@@ -1933,7 +1992,7 @@ test("shows a credit card statement derived from its postings", async () => {
   await app.waitFor("账单设置已保存");
 
   await openRecord(app);
-  await app.press("id:record-scroll >> text:招行信用卡");
+  await app.press("id:record-dock >> text:招行信用卡");
   await app.type("id:record-amount", "20");
   await app.press("id:save-record");
   await app.waitFor("id:record-saved");
@@ -3164,8 +3223,11 @@ test("types the amount on the keypad on phones, into a subcategory", async () =>
   });
   await app.waitFor("净资产");
   await tab(app, "record");
-  // The keypad is on by default on a phone and types into the amount.
+  // The keypad is on by default on a phone and types into the amount; it
+  // takes the tab bar's place.
   await app.waitFor("id:keypad");
+  expect(app.shows("id:tab-home")).toBe(false);
+  expect(app.shows("id:tab-record")).toBe(false);
   for (const key of ["1", "2", "dot", "5", "0", "7"]) await app.press(`id:keypad-${key}`);
   expect(app.texts()).toContain("12.50");
   await app.press("id:keypad-back");
@@ -3175,11 +3237,14 @@ test("types the amount on the keypad on phones, into a subcategory", async () =>
   await app.press("id:record-category-cat-food-snacks");
   await app.type("id:record-description", "薯片");
   expect(app.shows("id:keypad")).toBe(false);
+  // The record form is a page of its own: the tab bar stays away until it closes.
+  expect(app.shows("id:tab-home")).toBe(false);
   await app.press("id:record-amount");
   await app.waitFor("id:keypad");
   await app.press("id:keypad-done");
   await app.waitFor("id:record-saved");
   await app.press("id:record-close");
+  await app.waitFor("id:tab-activity");
   await tab(app, "activity");
   await app.waitFor("薯片");
   expect(app.texts().some((text) => text.includes("餐饮 · 零食"))).toBe(true);
@@ -3210,6 +3275,339 @@ test("leaves the keypad off on wide screens", async () => {
   expect(app.shows("id:record-currency-CNY")).toBe(false);
 });
 
+test("offers the common currencies first and any other under more", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await openRecord(app);
+  await app.press("id:record-currency");
+  // The common ones, for Chinese: CNY, USD, HKD, JPY, EUR.
+  await app.waitFor("id:record-currency-HKD");
+  expect(app.shows("id:record-currency-THB")).toBe(false);
+  // The others are in a window of their own, with a search.
+  await app.press("id:record-currency-more");
+  await app.waitFor("id:currency-window");
+  await app.type("id:currency-window-list-search", "泰");
+  await app.waitFor("id:currency-window-list-THB");
+  expect(app.shows("id:currency-window-list-GBP")).toBe(false);
+  // Its switch makes it common; a press on the row picks it.
+  await app.press("id:currency-window-list-THB-common");
+  expect(JSON.parse(app.storage()["wealth.currencies.common"])).toContain("THB");
+  await app.press("id:currency-window-list-THB");
+  expect(app.shows("id:currency-window")).toBe(false);
+  await app.waitFor("THB");
+  await app.type("id:record-amount", "120");
+  await app.type("id:record-description", "芒果饭");
+  // The cash account holds no baht: it pays in yuan, what it was charged.
+  await app.waitFor("id:record-settle");
+  await app.press("id:save-record");
+  await app.waitFor("请填写实付金额");
+  await app.type("id:record-paid-amount", "25");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  // Common now, it is one press away.
+  await app.press("id:record-currency");
+  await app.waitFor("id:record-currency-THB");
+  await app.back();
+
+  // Settings choose them too.
+  await goSetting(app, "currencies");
+  await app.press("id:common-currencies-JPY-common");
+  expect(JSON.parse(app.storage()["wealth.currencies.common"])).not.toContain("JPY");
+});
+
+test("keeps a price, a discount and the amount paid in three currencies", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000");
+  await openRecord(app);
+  // 1141 EGP, 2 USD off, from a yuan account that holds neither.
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-more");
+  await app.type("id:currency-window-list-search", "EGP");
+  await app.press("id:currency-window-list-EGP");
+  await app.type("id:record-amount", "1141");
+  await app.press("id:record-discount-toggle");
+  await app.press("id:record-discount-currency");
+  await app.press("id:record-discount-currency-USD");
+  await app.type("id:record-discount", "2");
+  await app.waitFor("id:record-settle");
+  expect(app.texts()).toContain("没有汇率，请填写现金实际扣款");
+  await app.type("id:record-paid-amount", "160.50");
+  await app.type("id:record-description", "金字塔门票");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+
+  // The account paid in yuan; the receipt's price and discount stay with it.
+  await tab(app, "home");
+  await app.waitFor("¥839.50");
+  await tab(app, "activity");
+  await app.press("text:金字塔门票");
+  await app.waitFor("流水详情");
+  expect(app.texts().some((text) => text.includes("1,141.00"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("$2.00"))).toBe(true);
+  expect(app.texts()).toContain("¥160.50");
+});
+
+/** Picks the account of the record form by its name. */
+async function recordAccount(app: AppHandle, name: string) {
+  if (app.shows(`id:record-account >> text:${name}`)) return;
+  await app.press("id:record-account");
+  await app.press(`text:${name} >> nth=1`);
+}
+
+test("adds a multi-currency credit card step by step, with one shared limit", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-new-account");
+  await app.press("id:account-kind-credit");
+  await app.waitFor("text:选择发卡行");
+  await app.type("id:account-bank-search", "招行");
+  await app.press("id:account-bank-招商银行");
+  expect(app.value("id:account-name")).toBe("招商银行");
+  await app.press("id:account-multi");
+  await app.press("id:create-account");
+  await app.waitFor("text:多币种账户至少要有两种货币。");
+  await app.press("id:account-held-add");
+  await app.press("id:account-held-add-USD");
+  await app.press("id:account-mode-spend");
+  await app.type("id:account-limit", "100");
+  await app.press("id:create-account");
+  await app.waitFor("id:account-created");
+  await closeSheet(app);
+  await app.waitFor("text:CNY · USD");
+
+  // Past the one limit it warns, and still pays in the spend's currency.
+  await openRecord(app);
+  await recordAccount(app, "招商银行");
+  await app.type("id:record-amount", "120");
+  await app.waitFor("id:record-short");
+  expect(app.texts()).toContain("超出信用额度，剩余可用 ¥100.00。");
+  expect(app.shows("id:record-settle")).toBe(false);
+});
+
+test("pays in the spend's currency first and falls back when it is short", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await createAccount(app, "港币钱包", "bank");
+  await makeMultiCurrency(app, "港币钱包", ["HKD"], "spend");
+
+  // HKD 50 comes in, kept in HKD.
+  await openRecord(app);
+  await app.press("id:record-kind-income");
+  await recordAccount(app, "港币钱包");
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-HKD");
+  await app.type("id:record-amount", "50");
+  expect(app.shows("id:record-settle")).toBe(false);
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+
+  // HKD 80 is more than it holds: paid in CNY, unless kept in HKD.
+  await app.press("id:record-kind-expense");
+  await recordAccount(app, "港币钱包");
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-HKD");
+  await app.type("id:record-amount", "80");
+  await app.waitFor("id:record-short");
+  expect(app.texts()).toContain("港币余额只有 HK$50.00，不够付，已改用 CNY 结算。");
+  await app.waitFor("id:record-settle");
+  await app.press("id:record-short-keep");
+  await app.waitFor("text:港币余额只有 HK$50.00，记账后余额为 -HK$30.00。");
+  expect(app.shows("id:record-settle")).toBe(false);
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  await closeRecord(app);
+  await openAccount(app, "港币钱包");
+  await app.waitFor("id:account-balance-HKD");
+  expect(app.texts()).toContain("-HK$30.00");
+});
+
+test("estimates what a single-currency account pays at the market rate", async () => {
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 900,
+    storage: { ...ONBOARDED },
+    locale: "zh-CN",
+    network: {
+      "GET https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7.2, HKD: 7.8 } } },
+    },
+  });
+  await app.waitFor("净资产");
+  await createAccount(app, "港币卡", "bank", "HKD");
+  await openRecord(app);
+  await recordAccount(app, "港币卡");
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-CNY");
+  await app.type("id:record-amount", "78");
+  await app.waitFor("id:record-settle");
+  // The day's rate went into the book as HKD came in.
+  expect(app.texts()).toContain("按汇率估算，可填写港币卡实际扣款");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  await closeRecord(app);
+  await openAccount(app, "港币卡");
+  await app.waitFor("id:account-balance-HKD");
+  expect(app.texts()).toContain("-HK$84.50");
+});
+
+test("starts each currency's balance when adding, and opens them in place in the list", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-new-account");
+  await app.press("id:account-kind-cash");
+  await app.waitFor("id:account-step-details");
+  await app.clear("id:account-name");
+  await app.type("id:account-name", "旅行钱包");
+  await app.press("id:account-multi");
+  await app.press("id:account-held-add");
+  await app.press("id:account-held-add-HKD");
+  await app.type("id:account-opening-CNY", "200");
+  await app.type("id:account-opening-HKD", "50");
+  await app.press("id:create-account");
+  await app.waitFor("id:account-created");
+  await closeSheet(app);
+
+  // A press opens its balances under the row; the detail is one more press.
+  await app.press("text:旅行钱包");
+  await app.waitFor("text:查看账户详情");
+  expect(app.texts()).toContain("¥200.00");
+  expect(app.texts()).toContain("HK$50.00");
+
+  // Income lands in its own currency, whatever the account pays in.
+  await openRecord(app);
+  await app.press("id:record-kind-income");
+  await recordAccount(app, "旅行钱包");
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-HKD");
+  await app.type("id:record-amount", "20");
+  expect(app.shows("id:record-settle")).toBe(false);
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+
+  // CNY 100 becomes HKD 108 inside the same account, for a CNY 5 fee.
+  await app.press("id:record-kind-transfer");
+  await app.press("id:transfer-from");
+  await app.press("label:从 旅行钱包");
+  await app.press("id:transfer-to");
+  await app.press("label:在 旅行钱包 内换汇");
+  await app.press("id:transfer-currency");
+  await app.press("id:transfer-currency-CNY");
+  // An exchange takes in the account's other currency.
+  await app.waitFor("id:record-to-amount");
+  expect(app.texts()).toContain("HKD");
+  await app.type("id:record-amount", "100");
+  await app.type("id:record-to-amount", "108");
+  await app.press("id:record-fee-toggle");
+  await app.type("id:record-fee", "5");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  await closeRecord(app);
+  await openAccount(app, "旅行钱包");
+  await app.waitFor("id:account-balance-HKD");
+  expect(app.texts()).toContain("¥95.00");
+  expect(app.texts()).toContain("HK$178.00");
+});
+
+test("goes back a page at a time, with the tab bar away on phones", async () => {
+  const app = await open("./App.tsx", { width: 390, height: 844, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await app.press("label:更多 >> nth=1");
+  await app.press("text:资产");
+  await app.press("id:assets-new-account");
+  await app.press("id:account-kind-bank");
+  await app.waitFor("id:account-step-institution");
+  // A page over the tab's own: no tab bar; its ‹ goes up one step.
+  expect(app.shows("id:tab-home")).toBe(false);
+  await app.press("id:sheet-back");
+  await app.waitFor("id:account-step-kind");
+  await app.press("id:sheet-close");
+  await app.waitFor("id:tab-home");
+});
+
+test("corrects a balance by recording the difference as spending", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000");
+  await openAccount(app, "现金");
+  await app.press("id:account-edit-balance");
+  await app.type("id:balance-new", "960");
+  await app.waitFor("text:差额 −¥40.00");
+  await app.press("id:balance-mode-entry");
+  await app.press("id:balance-category-cat-food");
+  await app.press("id:balance-save");
+  await app.waitFor("id:balance-editor", { state: "gone" });
+  expect(app.texts()).toContain("¥960.00");
+  // It counts as spending on 餐饮.
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-category-cat-food");
+  expect(app.texts()).toContain("¥40.00");
+});
+
+test("offers many kinds of account, one currency for things and debts, debts typed as owed", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-new-account");
+  // Wallets have different rules. Going back must drop the second balance.
+  await app.press("id:account-kind-paypal");
+  await app.press("id:account-multi");
+  await app.press("id:account-held-add");
+  await app.press("id:account-held-add-USD");
+  await app.type("id:account-opening-USD", "20");
+  await app.press("id:sheet-back");
+  await app.press("id:account-kind-wechat");
+  expect(app.value("id:account-name")).toBe("微信");
+  expect(app.shows("id:account-multi")).toBe(false);
+  expect(app.shows("id:account-opening-USD")).toBe(false);
+  expect(app.shows("id:account-opening-CNY")).toBe(true);
+  await app.press("id:sheet-back");
+  for (const type of ["yuebao", "huabei", "ecny", "gold", "saving", "property", "other"]) {
+    await app.press(`id:account-kind-${type}`);
+    expect(app.shows("id:account-multi")).toBe(false);
+    expect(app.shows("id:account-currency")).toBe(true);
+    await app.press("id:sheet-back");
+  }
+
+  // A mortgage is typed as what is owed and kept below zero.
+  await app.press("id:account-kind-mortgage");
+  expect(app.value("id:account-name")).toBe("房贷");
+  expect(app.shows("id:account-multi")).toBe(false);
+  await app.type("id:account-opening-CNY", "-500000");
+  await app.press("id:create-account");
+  await app.waitFor("text:欠款请填写正数，不用加负号");
+  await app.clear("id:account-opening-CNY");
+  await app.type("id:account-opening-CNY", "500000");
+  await app.press("id:create-account");
+  await app.waitFor("id:account-created");
+  await closeSheet(app);
+  await app.waitFor("-¥500,000.00");
+  expect(app.texts()).toContain("房贷");
+});
+
+test("settles foreign prices in a single-currency wallet and keeps its settings single", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await createAccount(app, "日常钱包", "alipay");
+  await openAccount(app, "日常钱包", "settings");
+  expect(app.shows("id:account-multi")).toBe(false);
+  expect(app.shows("id:account-currency")).toBe(true);
+  await app.press("id:account-back");
+  await openRecord(app);
+  await recordAccount(app, "日常钱包");
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-USD");
+  await app.type("id:record-amount", "10");
+  await app.type("id:record-paid-amount", "72");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  await closeRecord(app);
+  await openAccount(app, "日常钱包", "overview");
+  expect(app.shows("id:account-balance-USD")).toBe(false);
+  await app.waitFor("text:-¥72.00");
+});
+
 test("picks a bank for a credit card and checks its website", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
@@ -3220,11 +3618,18 @@ test("picks a bank for a credit card and checks its website", async () => {
   await app.press("id:account-bank-招商银行");
   await app.waitFor("id:account-bank-chosen");
   expect(app.value("id:account-name")).toBe("招商银行");
-  await app.type("id:account-website", "https://user:pw@cmbchina.com");
+  // A bank from the list has its icon: no website to ask for.
+  expect(app.shows("id:account-website")).toBe(false);
+  // Back goes up a page at a time.
+  await app.press("id:sheet-back");
+  await app.waitFor("id:account-step-institution");
+  await app.type("id:account-bank-search", "小镇信用社");
+  await app.press("id:account-bank-custom");
+  await app.type("id:account-website", "https://user:pw@example-bank.com");
   await app.press("id:create-account");
   expect(app.shows("id:account-created")).toBe(false);
   await app.clear("id:account-website");
-  await app.type("id:account-website", "https://www.cmbchina.com/personal?x=1");
+  await app.type("id:account-website", "https://www.example-bank.com/personal?x=1");
   await app.press("id:create-account");
   await app.waitFor("id:account-created");
 });
@@ -3256,6 +3661,7 @@ test("works out sums on the keypad and records a discounted expense to reimburse
   await app.press("id:keypad-done");
   await app.waitFor("id:record-saved");
   await app.press("id:record-close");
+  await app.waitFor("id:tab-activity");
   await tab(app, "activity");
   await app.waitFor("-¥15.00");
   expect(app.texts()).toContain("待报销");
@@ -3282,8 +3688,10 @@ test("opens subcategories under their category's row and manages categories on t
   await openRecord(app);
   await app.press("id:record-category-cat-food");
   const children = app.layout("id:record-category-children")!;
-  expect(children.y).toBeGreaterThan(app.layout("id:record-category-cat-food")!.y);
-  expect(children.y).toBeLessThan(app.layout("id:record-category-cat-entertainment")!.y);
+  const firstRow = app.layout("id:record-category-cat-food")!;
+  expect(app.layout("id:record-category-cat-entertainment")!.y).toBe(firstRow.y);
+  expect(children.y).toBeGreaterThan(firstRow.y);
+  expect(children.y).toBeLessThan(app.layout("id:record-category-cat-health")!.y);
   // 管理 opens the manager in its own window, not in the record panel.
   await app.press("id:record-category-manage");
   await app.waitFor("id:category-window");

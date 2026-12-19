@@ -1,10 +1,11 @@
 // The first-run guide, after Wealthfolio's: a logo and step dots on top, one
 // step at a time in the middle, back/continue fixed at the bottom. Three
-// steps: how to start (a new book or an import), preferences (language and an
-// optional opening balance), and appearance. A book that already has entries
+// steps: how to start (a new book or an import), preferences (language, the
+// common currencies and an optional opening balance), and appearance. A book that already has entries
 // never sees it.
 
-import { createMotion, Scroll, signal, Storage, Text, token, View } from "nsh";
+import { DefaultDisplayCurrency } from "./accountCurrencies";
+import { createMotion, safeArea, Scroll, signal, Storage, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { AppearancePicker } from "./appearance";
@@ -12,6 +13,7 @@ import { Icon, IconBadge } from "./icons";
 import { LanguageChoices } from "./language";
 import { openSetting, tab } from "./links";
 import { OpeningForm } from "./overview";
+import { CommonCurrencyChoices } from "./pickers";
 import { shown } from "./state";
 import { Action, layout } from "./ui";
 
@@ -137,6 +139,11 @@ function StepPreferences() {
           <LanguageChoices />
         </View>
         <View class="gap-2">
+          <Text class="text-sm font-semibold text-foreground">{t("onboarding.preferences.currencies")}</Text>
+          <DefaultDisplayCurrency />
+          <CommonCurrencyChoices />
+        </View>
+        <View class="gap-2">
           <Text class="text-sm font-semibold text-foreground">{t("onboarding.preferences.opening")}</Text>
           <OpeningForm />
         </View>
@@ -171,7 +178,7 @@ export function Onboarding() {
           <If when={step() === 3}><StepAppearance /></If>
         </View>
       </Scroll>
-      <View class="flex-row items-center justify-between border-t border-border px-6 py-4">
+      <View class="flex-row items-center justify-between border-t border-border px-6 pt-4" style={{ paddingBottom: Math.max(16, safeArea().bottom) }}>
         <View style={{ opacity: step() > 1 ? 1 : 0 }}>
           <Action testID="onboarding-back" label={t("onboarding.back")} onPress={() => step.set(Math.max(1, step() - 1))} />
         </View>

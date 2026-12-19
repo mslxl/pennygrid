@@ -3,12 +3,13 @@
 // details, ⋮ for rare actions). Colors come from `theme.json` tokens, so light
 // and dark appearances both work.
 
-import { createMotion, Scroll, signal, token, Text, View, windowSize } from "nsh";
+import { createMotion, safeArea, Scroll, signal, token, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh";
-import { Popover } from "nsh/base";
+import { Dialog, Popover, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
 import { GlassLayer, glassOn } from "./appearance";
 import { Icon } from "./icons";
+import { EdgeSwipe, subPageOpen, useBack } from "./nav";
 
 /** An account kind's color: the app's chart tokens, which follow the theme. */
 export function kindColor(kind: string): string {
@@ -130,8 +131,10 @@ export const layout = (): Layout => {
   const width = windowSize().width;
   return width >= 1024 ? "wide" : width >= 600 ? "medium" : "compact";
 };
-/** Page padding; on phones it leaves room at the bottom for the floating tab bar. */
-export const pad = () => (layout() === "compact" ? "p-5 pb-28" : "p-8");
+/** Page padding; on phones it leaves room at the bottom for the floating tab
+ * bar and the home indicator, or for the home indicator alone on a page over
+ * the tabs (where the bar steps aside). */
+export const pad = () => (layout() === "compact" ? (subPageOpen() ? "p-5 pb-12" : "p-5 pb-32") : "p-8");
 export function Hero(props: { label: string; value: string; sub?: string; small?: boolean }) {
   return (
     <View class="gap-1">
@@ -251,19 +254,39 @@ export function More(props: {
   );
 }
 
-/** A page with an optional sheet: a right panel when wide, the whole screen on phones. */
-/** A sheet's frame: it slides in from the right (from the bottom on phones)
- * when it opens and back out when its close button is pressed. */
+/** How a sheet comes onto a phone: `up` from the bottom for a task (record,
+ * add, edit: it closes with 关闭), `side` from the right for a detail one goes
+ * into (it goes back with ‹ and a swipe from the left edge). */
+export type SheetEntrance = "up" | "side";
+
+/** A sheet's frame: beside the page on wide windows, where it slides in from
+ * the right with a close button; on phones the whole screen, coming in as
+ * `entrance` says. `canBack`: a step back inside it (a form's previous step)
+ * comes before closing; `onBack` takes it. */
 export function SheetFrame(props: {
   title: string;
   onClose: () => void;
   closeTestID?: string;
   maxWidth?: number;
+  canBack?: boolean;
+  onBack?: () => void;
+  entrance?: SheetEntrance;
   children: JSX.Element;
 }) {
-  const compact = layout() === "compact";
-  const offset = compact ? { translateY: [40, 0], opacity: [0, 1] } : { translateX: [40, 0], opacity: [0, 1] };
-  const motion = createMotion({ enter: { keyframes: offset, duration: 220, easing: "easeOut" } });
+  // Read again on every resize: a sheet stays open while the window crosses
+  // the phone width.
+  const compact = () => layout() === "compact";
+  const side = () => compact() && props.entrance === "side";
+  const up = () => compact() && props.entrance !== "side";
+  const width = () => windowSize().width;
+  const height = () => windowSize().height;
+  const enter = () =>
+    up()
+      ? { keyframes: { translateY: [height(), 0] }, duration: 280, easing: "easeOut" as const }
+      : side()
+        ? { keyframes: { translateX: [width(), 0] }, duration: 260, easing: "easeOut" as const }
+        : { keyframes: { translateX: [40, 0], opacity: [0, 1] }, duration: 220, easing: "easeOut" as const };
+  const motion = createMotion({ enter: enter() });
   let closing = false;
   const close = () => {
     if (closing) return;
@@ -271,48 +294,279 @@ export function SheetFrame(props: {
     // The same frame can show another sheet while this one slides out; only
     // close it if it still shows the sheet the user closed.
     const title = props.title;
-    const back = compact ? { translateY: [0, 40], opacity: [1, 0] } : { translateX: [0, 40], opacity: [1, 0] };
-    void motion.play({ keyframes: back, duration: 160, easing: "easeIn" }).then(() => {
+    const out = up()
+      ? { keyframes: { translateY: [0, height()] }, duration: 220, easing: "easeIn" as const }
+      : side()
+        ? { keyframes: { translateX: [drag(), width()] }, duration: 220, easing: "easeIn" as const }
+        : { keyframes: { translateX: [0, 40], opacity: [1, 0] }, duration: 160, easing: "easeIn" as const };
+    void motion.play(out).then(() => {
       closing = false;
+      drag.set(0);
       if (props.title === title) props.onClose();
-      else void motion.play({ keyframes: offset, duration: 220, easing: "easeOut" });
+      else void motion.play(enter());
     });
   };
+  const back = () => {
+    if (props.canBack && props.onBack) props.onBack();
+    else close();
+  };
+  // The system's back (and Escape) leaves it as its own ‹ does.
+  useBack(() => true, back);
+  // A detail drags away with a swipe from the left edge on phones.
+  const drag = signal(0);
+  const closeID = () => props.closeTestID ?? "sheet-close";
   return (
     <View
       class="flex-1"
-      classList={{ "border-l border-border": !compact && !glassOn(), "bg-background": !glassOn(), "m-2 rounded-(--radius)": glassOn() && !compact }}
-      style={{ maxWidth: compact ? undefined : props.maxWidth ?? 440, ...motion.style }}
+      classList={{ "border-l border-border": !compact() && !glassOn(), "bg-background": !glassOn() || compact(), "m-2 rounded-(--radius)": glassOn() && !compact() }}
+      style={{ maxWidth: compact() ? undefined : props.maxWidth ?? 440, ...motion.style }}
     >
-      <GlassLayer round={compact ? "" : "rounded-(--radius)"} />
-      <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
-        <Text class="text-base font-semibold text-foreground">{props.title}</Text>
-        <View role="button" testID={props.closeTestID ?? "sheet-close"} onPress={close} class="active:opacity-70">
-          <Text class="text-sm text-muted-foreground">{t("app.sheet.close")}</Text>
-        </View>
+      <View class="flex-1" style={{ transform: [{ translateX: drag() }] }}>
+      <GlassLayer round={compact() ? "" : "rounded-(--radius)"} />
+      <View class="flex-row items-center gap-2 border-b border-border px-4 py-3">
+        <If when={side() || props.canBack}>
+          <View
+            role="button"
+            // A detail's arrow is how it closes.
+            testID={side() && !props.canBack ? closeID() : "sheet-back"}
+            accessibilityLabel={t(props.canBack ? "app.sheet.back" : "app.sheet.close")}
+            hitSlop={12}
+            onPress={back}
+            class="-ml-1 pr-1 active:opacity-70"
+          >
+            <Icon name="back" color={token("foreground")} />
+          </View>
+        </If>
+        <Text class="flex-1 text-base font-semibold text-foreground">{props.title}</Text>
+        <If when={!side()}>
+          <View role="button" testID={closeID()} hitSlop={8} onPress={close} class="active:opacity-70">
+            <Text class="text-sm text-muted-foreground">{t("app.sheet.close")}</Text>
+          </View>
+        </If>
       </View>
       {props.children}
+      </View>
+      <If when={side()}>
+        <EdgeSwipe
+          width={width()}
+          onMove={(dx) => drag.set(dx)}
+          onEnd={(leave) => {
+            if (leave) back();
+            else drag.set(0);
+          }}
+        />
+      </If>
     </View>
   );
 }
 
-export function WithSheet(props: { title: string | null; onClose: () => void; sheet: () => JSX.Element; children: JSX.Element }) {
+/** A page opened from a tab's own (an account, a setting): a bar with ‹ and
+ * its title over it. On phones it slides in from the right and a swipe from
+ * the left edge takes it back; the system's back and Escape do everywhere. */
+export function PushedPage(props: { title: string; onBack: () => void; backTestID: string; children: JSX.Element }) {
+  const compact = () => layout() === "compact";
+  const width = () => windowSize().width;
+  const motion = createMotion({
+    enter: compact()
+      ? { keyframes: { translateX: [width(), 0] }, duration: 260, easing: "easeOut" }
+      : { keyframes: { translateX: [24, 0], opacity: [0, 1] }, duration: 200, easing: "easeOut" },
+  });
+  const drag = signal(0);
+  let leaving = false;
+  const back = () => {
+    if (leaving) return;
+    leaving = true;
+    // Computers go back at once; a phone's page slides away to the right.
+    if (!compact()) {
+      props.onBack();
+      return;
+    }
+    void motion
+      .play({ keyframes: { translateX: [drag(), width()] }, duration: 200, easing: "easeIn" })
+      .then(() => props.onBack());
+  };
+  useBack(() => true, back);
+  return (
+    <View class="flex-1 bg-background" style={motion.style}>
+      <View class="flex-1" style={{ transform: [{ translateX: drag() }] }}>
+        <View class="flex-row items-center gap-2 border-b border-border px-4 py-3">
+          <View
+            role="button"
+            testID={props.backTestID}
+            accessibilityLabel={t("app.sheet.back")}
+            hitSlop={12}
+            onPress={back}
+            class="-ml-1 pr-1 active:opacity-70"
+          >
+            <Icon name="back" color={token("foreground")} />
+          </View>
+          <Text class="flex-1 text-base font-semibold text-foreground">{props.title}</Text>
+        </View>
+        {props.children}
+      </View>
+      <If when={compact()}>
+        <EdgeSwipe
+          width={width()}
+          onMove={(dx) => drag.set(dx)}
+          onEnd={(leave) => {
+            if (leave) back();
+            else drag.set(0);
+          }}
+        />
+      </If>
+    </View>
+  );
+}
+
+export function WithSheet(props: {
+  title: string | null;
+  onClose: () => void;
+  sheet: () => JSX.Element;
+  /** A step back inside the sheet before it closes (see `SheetFrame`). */
+  canBack?: boolean;
+  onBack?: () => void;
+  /** How it comes onto a phone (default `up`, a task). */
+  entrance?: SheetEntrance;
+  children: JSX.Element;
+}) {
   const panel = () => (
-    <SheetFrame title={props.title ?? ""} onClose={props.onClose}>
+    <SheetFrame title={props.title ?? ""} onClose={props.onClose} canBack={props.canBack} onBack={props.onBack} entrance={props.entrance}>
       <Scroll class="flex-1">
-        <View class="gap-4 p-4" classList={{ "pb-28": layout() === "compact" }}>{props.sheet()}</View>
+        <View class="gap-4 p-4" classList={{ "pb-10": layout() === "compact" }}>{props.sheet()}</View>
       </Scroll>
     </SheetFrame>
   );
+  // The page and the sheet stay mounted across a resize (a Text mounted while
+  // the window is being resized can be drawn blank on macOS): beside the
+  // page on wide windows, over it on phones.
+  const over = () => props.title !== null && layout() === "compact";
+
   return (
-    <If when={props.title !== null && layout() === "compact"} else={
-      <View class="flex-1 flex-row">
-        <View class="flex-1">{props.children}</View>
+    <View class="flex-1 flex-row">
+      <View class="flex-1" classList={{ invisible: over() }}>{props.children}</View>
+      <View
+        classList={{ "absolute top-0 right-0 bottom-0 left-0": over(), "flex-row": !over() }}
+        style={{ pointerEvents: "box-none" }}
+      >
         <If when={props.title !== null}>{panel()}</If>
       </View>
-    }>
-      {panel()}
-    </If>
+    </View>
+  );
+}
+
+/** A window over the app with a title bar and a close button: centered on
+ * computers, a sheet from the bottom on phones that stops below the status
+ * bar (so its close button stays reachable) and closes on a swipe down.
+ * `fill`: on phones as tall as it may be (a long list), else as tall as its
+ * content. `content` is made on each opening. */
+export function AppWindow(props: {
+  testID: string;
+  closeTestID: string;
+  title: string;
+  open: boolean;
+  onClose: () => void;
+  width: number;
+  height: number;
+  fill?: boolean;
+  content: () => JSX.Element;
+}) {
+  const compact = () => layout() === "compact";
+  // The title bar carries `testID`: the sheet and the dialog do not.
+  const titleBar = () => (
+    <View testID={props.testID} class="flex-row items-center justify-between border-b border-border px-5 py-3">
+      <Text class="text-base font-semibold text-foreground">{props.title}</Text>
+      <View role="button" testID={props.closeTestID} onPress={props.onClose} class="active:opacity-70">
+        <Text class="text-sm text-muted-foreground">{t("app.sheet.close")}</Text>
+      </View>
+    </View>
+  );
+  // Both stay mounted; only the one for this width opens.
+  const sheetHeight = () => windowSize().height - safeArea().top - 24;
+  return (
+    <>
+      <Sheet
+        open={props.open && compact()}
+        side="bottom"
+        closeOnSwipe
+        grabber
+        grabberClass="mx-auto mt-2 h-1 w-10 rounded-full bg-border"
+        accessibilityLabel={props.title}
+        onOpenChange={(event) => {
+          if (!event.open) props.onClose();
+        }}
+        backdropClass="bg-black/40"
+        popupClass="overflow-hidden rounded-t-2xl bg-background"
+        popupStyle={props.fill ? { height: sheetHeight() } : { maxHeight: sheetHeight() }}
+      >
+        {titleBar()}
+        <Scroll class={props.fill ? "flex-1" : ""} style={props.fill ? undefined : { flexGrow: 0, flexShrink: 1 }}>
+          <View style={{ paddingBottom: safeArea().bottom }}>{props.content()}</View>
+        </Scroll>
+      </Sheet>
+      <Dialog
+        open={props.open && !compact()}
+        animation="fade"
+        accessibilityLabel={props.title}
+        onOpenChange={(event) => {
+          if (!event.open) props.onClose();
+        }}
+        backdropClass="bg-black/40"
+        class="overflow-hidden rounded-(--radius) border border-border bg-background"
+        style={(() => {
+          const width = Math.min(props.width, windowSize().width - 64);
+          const height = Math.min(props.height, windowSize().height - 64);
+          return {
+            width,
+            height,
+            marginLeft: (windowSize().width - width) / 2,
+            marginTop: (windowSize().height - height) / 2,
+          };
+        })()}
+      >
+        {titleBar()}
+        <Scroll class="flex-1">{props.content()}</Scroll>
+      </Dialog>
+    </>
+  );
+}
+
+/** Asks before something hard to undo: its title, what it does, a red
+ * confirm and a way out. Centered on every screen. */
+export function ConfirmDialog(props: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const width = () => Math.min(360, windowSize().width - 48);
+  return (
+    <Dialog
+      testID="confirm-dialog"
+      role="alertdialog"
+      open={props.open}
+      animation="fade"
+      accessibilityLabel={props.title}
+      accessibilityDescription={props.message}
+      onOpenChange={(event) => {
+        if (!event.open) props.onCancel();
+      }}
+      backdropClass="bg-black/40"
+      class="gap-3 rounded-(--radius) border border-border bg-background p-5"
+      style={{ width: width(), marginLeft: (windowSize().width - width()) / 2, marginTop: windowSize().height * 0.3 }}
+    >
+      <Text class="text-base font-semibold text-foreground">{props.title}</Text>
+      <Text class="text-sm text-muted-foreground">{props.message}</Text>
+      <View class="flex-row justify-end gap-2 pt-2">
+        <View role="button" testID="confirm-cancel" onPress={props.onCancel} class="rounded-(--radius) px-4 py-2 active:opacity-70">
+          <Text class="text-sm text-foreground">{t("app.confirm.cancel")}</Text>
+        </View>
+        <View role="button" testID="confirm-ok" onPress={props.onConfirm} class="rounded-(--radius) bg-down px-4 py-2 active:opacity-80">
+          <Text class="text-sm font-medium text-white">{props.confirmLabel}</Text>
+        </View>
+      </View>
+    </Dialog>
   );
 }
 

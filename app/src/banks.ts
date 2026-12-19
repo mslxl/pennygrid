@@ -1,5 +1,4 @@
-// Generated from docs/reference-app-4.7.0-data/banks.json: the banks a bank or
-// credit-card account can belong to, each with its logo.
+// The banks a bank or credit-card account can belong to, each with its logo.
 
 import i0 from "../assets/banks/ic_bank_zhongguo.png";
 import i1 from "../assets/banks/ic_bank_zhaoshang.png";
