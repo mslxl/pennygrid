@@ -2575,6 +2575,10 @@ test("syncs Alpaca trades, dividends and cash without overwriting manual edits",
   expect(app.texts().some((text) => text.includes("券商现金 $4,000.75"))).toBe(true);
   expect(app.texts().some((text) => text.includes("持仓差异"))).toBe(false);
 
+  expect(app.shows("id:broker-remember")).toBe(false);
+  expect(JSON.stringify(app.storage()).includes("PKTESTKEY")).toBe(false);
+  expect(JSON.stringify(app.storage()).includes("test-secret")).toBe(false);
+
   // The imported trade is a normal holding: cash, shares and cost all derive
   // from the signed ledger, and the user can still set a manual price.
   // The account's rows include the fee; the record sheet keeps the holdings in
@@ -3049,7 +3053,15 @@ test("encrypts local files, survives a reload and verifies before disabling", as
     String(app.storage()["wealth.ledger"] ?? "").startsWith("l1."),
   );
 
+  await goSetting(app, "broker");
+  await app.waitFor("id:broker-remember");
+  await app.type("id:broker-key-id", "PKTESTKEY");
+  await app.type("id:broker-secret", "saved-secret");
+  await app.press("id:broker-remember");
+  await app.waitUntil(() => String(app.storage()["wealth.broker.credentials"]).startsWith("l1."));
   const raw = Object.values(app.storage()).map(String).join("\n");
+  expect(raw.includes("PKTESTKEY")).toBe(false);
+  expect(raw.includes("saved-secret")).toBe(false);
   expect(raw.includes("4321.09")).toBe(false);
   expect(raw.includes("期初余额")).toBe(false);
 
@@ -3085,6 +3097,7 @@ test("encrypts local files, survives a reload and verifies before disabling", as
   await second.waitUntil(() =>
     !String(second.storage()["wealth.ledger"] ?? "").startsWith("l1."),
   );
+  expect("wealth.broker.credentials" in second.storage()).toBe(false);
   expect(Object.values(second.storage()).map(String).join("\n")).toContain("AES-256-GCM");
 });
 

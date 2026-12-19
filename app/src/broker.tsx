@@ -8,7 +8,8 @@ import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "./i18n-runtime";
-import { secureGet, secureSet } from "./security";
+import { BROKER_CREDENTIALS, localEncryption, rememberBrokerKey, secureGet, secureSet } from "./security";
+import { Storage } from "./storage";
 import type { ImportPreview } from "wealth-native";
 import {
   cancelQianjiImport,
@@ -27,8 +28,6 @@ type Tone = "info" | "ok" | "warn" | "error";
 type BrokerConfig = {
   mode: BrokerMode;
   keyId: string;
-  secret: string;
-  remember: boolean;
   accountId: string;
 };
 
@@ -87,8 +86,6 @@ const MAX_WARNINGS = 8;
 const config = signal<BrokerConfig>({
   mode: "paper",
   keyId: "",
-  secret: "",
-  remember: false,
   accountId: "",
 });
 const secret = signal("");
@@ -140,21 +137,25 @@ function parseJson<T>(text: string | null): T | null {
 function loadBrokerState(): Promise<void> {
   if (!loadPromise) {
     loadPromise = (async () => {
-      const [storedConfig, storedStatus] = await Promise.all([
+      const [storedConfig, storedStatus, credentials] = await Promise.all([
         secureGet(CONFIG_KEY),
         secureGet(STATUS_KEY),
+        localEncryption() ? secureGet(BROKER_CREDENTIALS) : null,
       ]);
       const saved = parseJson<Partial<BrokerConfig>>(storedConfig);
       if (saved) {
         const next: BrokerConfig = {
           mode: saved.mode === "live" ? "live" : "paper",
-          keyId: typeof saved.keyId === "string" ? saved.keyId : "",
-          secret: "",
-          remember: saved.remember === true,
+          keyId: "",
           accountId: typeof saved.accountId === "string" ? saved.accountId : "",
         };
         config.set(next);
-        if (next.remember && typeof saved.secret === "string") secret.set(saved.secret);
+      }
+      const keys = parseJson<{ keyId: string; secret: string }>(credentials);
+      if (keys && localEncryption()) {
+        updateConfig({ keyId: keys.keyId });
+        secret.set(keys.secret);
+        rememberBrokerKey.set(true);
       }
       const savedStatus = parseJson<BrokerStatus>(storedStatus);
       if (savedStatus && typeof savedStatus.message === "string") status.set(savedStatus);
@@ -168,15 +169,17 @@ function updateConfig(patch: Partial<BrokerConfig>) {
 }
 
 async function persistConfig() {
-  const value = config();
-  await secureSet(
-    CONFIG_KEY,
-    JSON.stringify({ ...value, secret: value.remember ? secret() : "" }),
-  );
+  const { mode, accountId, keyId } = config();
+  await secureSet(CONFIG_KEY, JSON.stringify({ mode, accountId }));
+  if (rememberBrokerKey() && localEncryption()) {
+    await secureSet(BROKER_CREDENTIALS, JSON.stringify({ keyId, secret: secret() }));
+  } else {
+    await Storage.removeItem(BROKER_CREDENTIALS);
+  }
 }
 
 function persistQuietly() {
-  void persistConfig().catch(() => undefined);
+  void persistConfig().catch((reason) => setStatus("error", cleanError(reason)));
 }
 
 function setStatus(tone: Tone, message: string, warnings: string[] = []) {
@@ -816,17 +819,19 @@ export function BrokerSyncCard() {
         onChange={(event) => secret.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
-      <Chip
-        label={t(config().remember ? "broker.remember.on" : "broker.remember.off")}
-        selected={config().remember}
-        testID="broker-remember"
-        onPress={() => {
-          updateConfig({ remember: !config().remember });
-          persistQuietly();
-        }}
-      />
-      <If when={config().remember}>
-        <Text class="text-xs text-down">{t("broker.remember.warning")}</Text>
+      <If
+        when={localEncryption()}
+        else={<Text class="text-xs text-muted-foreground">{t("broker.remember.requiresEncryption")}</Text>}
+      >
+        <Chip
+          label={t(rememberBrokerKey() ? "broker.remember.on" : "broker.remember.off")}
+          selected={rememberBrokerKey()}
+          testID="broker-remember"
+          onPress={() => {
+            rememberBrokerKey.set(!rememberBrokerKey());
+            persistQuietly();
+          }}
+        />
       </If>
       <If when={accounts().length === 0}>
         <Text testID="broker-no-account" class="text-xs text-muted-foreground">

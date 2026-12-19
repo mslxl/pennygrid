@@ -32,6 +32,8 @@ interface SecuritySettings {
   lockedUntil: number;
 }
 
+export const BROKER_CREDENTIALS = "wealth.broker.credentials";
+export const rememberBrokerKey = signal(false);
 const SETTINGS_KEY = "wealth.security.settings";
 const DATA_PREFIX = "wealth.";
 const LOCK_ENVELOPE = "l1.";
@@ -108,6 +110,7 @@ function apply(next: SecuritySettings): void {
   settings = next;
   lockEnabled.set(next.lockEnabled);
   localEncryption.set(next.localEncryption);
+  if (!next.localEncryption) rememberBrokerKey.set(false);
   autoLock.set(next.autoLock);
   maskAmountsByDefault.set(next.maskAmounts);
   eraseAfterFailures.set(next.eraseAfterFailures);
@@ -353,6 +356,10 @@ export async function disableLocalEncryption(pin: string): Promise<void> {
   if (!dataKey) dataKey = Wealth.securityUnwrapKey(pin, settings.salt, settings.wrappedKey);
   for (const key of await Storage.keys()) {
     if (!isDataKey(key)) continue;
+    if (key === BROKER_CREDENTIALS) {
+      await Storage.removeItem(key);
+      continue;
+    }
     const raw = await Storage.getItem(key);
     if (raw === null || !raw.startsWith(LOCK_ENVELOPE)) continue;
     await Storage.setItem(key, Wealth.securityOpen(dataKey, raw));
@@ -413,6 +420,7 @@ export async function secureGet(key: string): Promise<string | null> {
 /** A Storage write that seals the value when local encryption is on. */
 export async function secureSet(key: string, value: string): Promise<void> {
   if (!settings?.localEncryption) {
+    if (key === BROKER_CREDENTIALS) throw new Error(t("broker.remember.requiresEncryption"));
     await Storage.setItem(key, value);
     return;
   }

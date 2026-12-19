@@ -70,8 +70,8 @@ security:
       en: Local at-rest encryption is on; existing data has been rewritten as ciphertext
       zh: 本地静态加密已开启，现有数据已改写为密文
     disablePin:
-      en: Verify PIN to turn off
-      zh: 验证 PIN 后关闭
+      en: Verify PIN to turn off and forget saved broker keys
+      zh: 验证 PIN 后关闭并清除已保存的券商密钥
     disable:
       en: Turn off local at-rest encryption
       zh: 关闭本地静态加密

@@ -11,9 +11,9 @@ broker:
     "off":
       en: "Key used for this session only"
       zh: 仅本次会话使用密钥
-    warning:
-      en: "The key is stored in plain text in this device's Storage; nsh 0.7.2 has no cross-platform Keychain API. Keep this off on shared devices."
-      zh: 密钥会以明文保存在本机 Storage；nsh 0.7.2 没有跨平台 Keychain 接口。共享设备上请保持关闭。
+    requiresEncryption:
+      en: "To save keys, enable local encryption in Security."
+      zh: 在安全设置中开启本地加密后，可保存密钥。
   noAccount:
     en: "No investment account yet. Create one on the home screen, then come back here to sync."
     zh: 还没有投资账户。先在首页新建一个投资账户，再回到这里同步。
