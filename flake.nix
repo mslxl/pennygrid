@@ -123,11 +123,29 @@
               # macOS sysroot, and native builds must keep Apple's clang.
               # A Nix-provided Apple SDK sets DEVELOPER_DIR/SDKROOT; iOS builds
               # need Xcode's own SDKs (xcrun --sdk iphonesimulator), so point
-              # them back at the installed Xcode.
-              if xcode_dir=$(xcode-select -p 2>/dev/null); then
-                export DEVELOPER_DIR="$xcode_dir"
-                unset SDKROOT
+              # them back at the installed Xcode. `xcode-select -p` echoes
+              # DEVELOPER_DIR, so clear it first or it reports Nix's SDK.
+              unset DEVELOPER_DIR SDKROOT
+              xcode_dir=$(xcode-select -p 2>/dev/null || true)
+              if [ -z "$xcode_dir" ] || [ ! -d "$xcode_dir/Platforms/iPhoneSimulator.platform" ]; then
+                if [ -d /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform ]; then
+                  xcode_dir=/Applications/Xcode.app/Contents/Developer
+                fi
               fi
+              if [ -n "$xcode_dir" ] && [ -d "$xcode_dir/Platforms/iPhoneSimulator.platform" ]; then
+                export DEVELOPER_DIR="$xcode_dir"
+              fi
+              # Rust's toolchain propagates Nix's cc-wrapper onto PATH, and it
+              # injects -mmacos-version-min, which clang rejects alongside
+              # -mios-simulator-version-min. Point both cc-rs and rustc's
+              # linker for the iOS targets at Apple's clang instead.
+              for ios_target in aarch64_apple_ios_sim aarch64_apple_ios; do
+                export "CC_$ios_target=/usr/bin/clang"
+                export "CXX_$ios_target=/usr/bin/clang++"
+                export "AR_$ios_target=/usr/bin/ar"
+              done
+              export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER=/usr/bin/clang
+              export CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=/usr/bin/clang
               # The emulator and avdmanager keep writable state under $HOME.
               export ANDROID_USER_HOME="''${ANDROID_USER_HOME:-$HOME/.android}"
               export ANDROID_AVD_HOME="''${ANDROID_AVD_HOME:-$ANDROID_USER_HOME/avd}"
@@ -136,7 +154,7 @@
 
               echo "wealth dev shell — nsh $(nsh --version | cut -d' ' -f2), rustc $(rustc --version | cut -d' ' -f3 | tr -d '(')"
               echo "  task dev-desktop | task dev-web | task dev-ios | task dev-android"
-              if ! xcode-select -p >/dev/null 2>&1; then
+              if [ -z "''${DEVELOPER_DIR:-}" ]; then
                 echo "  note: Xcode is not installed; the iOS simulator target needs it" >&2
               fi
             '';
