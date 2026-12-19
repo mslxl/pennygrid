@@ -57,11 +57,11 @@ accounts:
       zh: 每个账户也可以在账户设置里单独选。
   limit:
     title:
-      en: "Credit limit (%{code}, optional)"
-      zh: "信用额度（%{code}，可不填）"
+      en: "Credit limit (%{code})"
+      zh: "信用额度（%{code}）"
     shared:
-      en: "Credit limit (%{code}, shared by every currency; optional)"
-      zh: "信用额度（%{code}，各币种共用，可不填）"
+      en: "Credit limit (%{code}, shared by every currency)"
+      zh: "信用额度（%{code}，各币种共用）"
     placeholder:
       en: "e.g. 50000"
       zh: "如 50000"

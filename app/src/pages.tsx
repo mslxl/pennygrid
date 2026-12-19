@@ -3,7 +3,7 @@
 // forms and details on demand in a side sheet (full screen on phones), rare
 // actions behind ⋮. The ledger screen lives in `activity.tsx`.
 
-import { typeName } from "./accountTypes";
+import { typeNote } from "./accountTypes";
 import { AccountCurrencyCard, accountTotalText, convertCode, creditLeft } from "./accountCurrencies";
 import { createMotion, effect, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
@@ -174,7 +174,6 @@ function AccountList(props: { onOpen: (id: string) => void }) {
                     <View class="flex-1">
                       <Text class="text-sm text-foreground">{account().name}</Text>
                       <View class="flex-row items-center gap-1.5">
-                        <Text class="text-xs text-muted-foreground">{typeName(account().subtype)}</Text>
                         <If when={account().hidden}>
                           <Text class="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{t("pages.accounts.hidden")}</Text>
                         </If>
@@ -774,7 +773,7 @@ function AccountPage(props: { account: Account }) {
             <View class="flex-1">
             <Hero
               small
-              label={`${props.account.name} · ${typeName(props.account.subtype)}`}
+              label={typeNote(props.account) ? `${props.account.name} · ${typeNote(props.account)}` : props.account.name}
               value={
                 props.account.multiCurrency
                   ? accountTotalText(props.account)

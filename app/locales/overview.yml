@@ -185,11 +185,11 @@ overview:
       en: "Website (optional, for its icon)"
       zh: "官网（可选，用于显示图标）"
     balanceNow:
-      en: "Balance now (optional)"
-      zh: "当前余额（可不填）"
+      en: "Balance now"
+      zh: "当前余额"
     owedNow:
-      en: "Owed now (optional)"
-      zh: "当前欠款（可不填）"
+      en: "Owed now"
+      zh: "当前欠款"
     balanceHint:
       en: "Recorded as today's opening balance."
       zh: "记为今天的期初余额。"
