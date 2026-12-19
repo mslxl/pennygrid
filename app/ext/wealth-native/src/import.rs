@@ -1129,15 +1129,23 @@ fn parse_broker(
         let ticker = get(record, "code").to_uppercase();
         let name = get(record, "name");
         let market = get(record, "market");
-        let mic = broker_mic(&market, &ticker);
+        let instrument_type =
+            broker_instrument_type(&get(record, "instrument_type"), &ticker, &name);
+        // A token ticker can start with digits and has no implied stock exchange.
+        let mic = broker_mic(
+            &market,
+            if instrument_type == "crypto" {
+                ""
+            } else {
+                &ticker
+            },
+        );
         let explicit_currency = get(record, "currency");
         let currency = if explicit_currency.is_empty() {
             broker_currency(&mic, default_currency)
         } else {
             explicit_currency.to_uppercase()
         };
-        let instrument_type =
-            broker_instrument_type(&get(record, "instrument_type"), &ticker, &name);
         let account = {
             let value = get(record, "account");
             if value.is_empty() {
@@ -1157,7 +1165,7 @@ fn parse_broker(
             let price = get(record, "price");
             let quantity = get(record, "quantity");
             if !price.is_empty() && !quantity.is_empty() {
-                if let Some(product) = decimal_product(&price, &quantity) {
+                if let Some(product) = trade_amount(&price, &quantity, &currency) {
                     if !raw_amount.is_empty()
                         && amount_minor(&raw_amount, 8).ok().map(i64::abs)
                             != amount_minor(&product, 8).ok().map(i64::abs)
@@ -1214,7 +1222,7 @@ fn parse_broker(
             };
         } else if gross_minor == Some(0) && kind != "skip" {
             error = "金额必须大于零".into();
-        } else if !ticker.is_empty() && mic.is_empty() {
+        } else if !ticker.is_empty() && mic.is_empty() && instrument_type != "crypto" {
             error = "无法识别证券交易市场（MIC）；请补充市场列".into();
         } else if matches!(kind, "broker_buy" | "broker_sell") {
             if ticker.is_empty() {
@@ -1397,11 +1405,13 @@ fn parse_broker(
     })
 }
 
-fn decimal_product(left: &str, right: &str) -> Option<String> {
-    let left = amount_minor(left, 8).ok()? as i128;
-    let right = amount_minor(right, 8).ok()? as i128;
-    let product = (left * right + 50_000_000) / 100_000_000;
-    Some(format_minor(i64::try_from(product).ok()?, 8))
+/// Use the same single rounding as the ledger, including in the import preview.
+fn trade_amount(price: &str, quantity: &str, currency: &str) -> Option<String> {
+    let scale = crate::ledger::catalog_scale(currency);
+    let price = amount_minor(price, 8).ok()?;
+    let quantity = amount_minor(quantity, 8).ok()?;
+    let amount = crate::ledger::trade_value(quantity, price, 1, scale).ok()?;
+    Some(format_minor(amount, scale))
 }
 
 fn broker_mic(market: &str, ticker: &str) -> String {
@@ -1451,7 +1461,7 @@ fn broker_instrument_type(explicit: &str, ticker: &str, name: &str) -> String {
         "基金" | "fund" | "mutualfund" => return "fund".into(),
         "债券" | "bond" | "转债" | "可转债" => return "bond".into(),
         "期权" | "option" => return "option".into(),
-        "加密" | "crypto" => return "crypto".into(),
+        "加密" | "加密货币" | "crypto" => return "crypto".into(),
         _ => {}
     }
     let name = name.to_uppercase();

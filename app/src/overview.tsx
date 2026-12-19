@@ -6,7 +6,7 @@ import { createMotion, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Account, AccountPerformance, AclMember, Balance, Currency } from "wealth-native";
+import type { Account, AccountPerformance, AclMember, Balance, Currency, Holding } from "wealth-native";
 import { ReturnChart } from "./charts";
 import { lt } from "./i18n-runtime";
 import { instrumentName as instrumentTypeLabel } from "./reports";
@@ -129,6 +129,27 @@ const CORPORATE_ACTION_KINDS = [
 ];
 
 const QUANTITY_SCALE = 8;
+
+function holdingUnit(holding: Holding): string {
+  switch (holding.instrumentType) {
+    case "crypto": return holding.ticker;
+    case "etf":
+    case "fund": return t("overview.investment.unit.fund");
+    case "option": return t("overview.investment.unit.contract");
+    case "bond": return t("overview.investment.unit.bond");
+    default: return t("overview.investment.unit.share");
+  }
+}
+
+function averageCost(holding: Holding): string {
+  let scaled = holding.wacScaled;
+  let decimals = holding.priceScale;
+  while (decimals > holding.scale && scaled % 10 === 0) {
+    scaled /= 10;
+    decimals--;
+  }
+  return money(scaled, decimals, holding.currency);
+}
 
 /** Formats a scaled quantity without trailing decimal zeros. */
 function quantityText(minor: number): string {
@@ -1058,7 +1079,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       return;
     }
     const quantity = parseMinor(tradeQuantity(), QUANTITY_SCALE);
-    const price = parseMinor(tradePrice(), instrument.scale);
+    const price = parseMinor(tradePrice(), instrument.priceScale);
     const fee = tradeFee().trim() === "" ? 0 : parseMinor(tradeFee(), instrument.scale);
     if (quantity === null || quantity <= 0) {
       tradeMessage.set(t("overview.investment.error.invalidQuantity"));
@@ -1089,7 +1110,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           instrument_id: instrument.id,
           side: tradeSide(),
           quantity_scaled: quantity,
-          price_minor: price,
+          price_scaled: price,
           fee_minor: fee,
           occurred_on: tradeDate(),
         },
@@ -1160,8 +1181,8 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       return;
     }
     const price =
-      kind === "reinvest"
-        ? parseMinor(incomePrice(), scale)
+      kind === "reinvest" && instrument
+        ? parseMinor(incomePrice(), instrument.priceScale)
         : 0;
     if (kind === "reinvest" && (price === null || price <= 0)) {
       incomeMessage.set(t("overview.investment.error.invalidReinvestPrice"));
@@ -1181,7 +1202,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           kind,
           gross_minor: gross,
           tax_minor: tax,
-          price_minor: price ?? 0,
+          price_scaled: price ?? 0,
           currency,
           occurred_on: date,
         },
@@ -1278,7 +1299,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     }
     let price = 0;
     if (kind === "rights") {
-      const parsed = parseMinor(actionPrice(), instrument.scale);
+      const parsed = parseMinor(actionPrice(), instrument.priceScale);
       if (parsed === null || parsed <= 0) {
         actionMessage.set(t("overview.investment.error.invalidRightsPrice"));
         return;
@@ -1301,7 +1322,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           ratio_num: needsRatio ? ratioNum : 0,
           ratio_den: needsRatio ? ratioDen : 0,
           quantity_scaled: quantity,
-          price_minor: price,
+          price_scaled: price,
           occurred_on: actionDate(),
         },
       }),
@@ -1387,7 +1408,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       priceMessage.set(t("overview.investment.error.selectInstrument"));
       return;
     }
-    const amount = parseMinor(priceAmount(), instrument.scale);
+    const amount = parseMinor(priceAmount(), instrument.priceScale);
     if (amount === null || amount < 0) {
       priceMessage.set(t("overview.investment.error.invalidPrice"));
       return;
@@ -1406,7 +1427,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
         payload: {
           type: "set_manual_price",
           instrument_id: instrument.id,
-          price_minor: amount,
+          price_scaled: amount,
           currency: instrument.currency,
           occurred_on: priceDate(),
         },
@@ -1463,7 +1484,8 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                         : "overview.investment.holding.short",
                       {
                         quantity: quantityText(Math.abs(holding().quantityScaled)),
-                        price: money(holding().wacMinor, holding().scale, holding().currency),
+                        unit: holdingUnit(holding()),
+                        price: averageCost(holding()),
                         proceeds: money(
                           Math.abs(holding().costMinor),
                           holding().scale,
@@ -1478,7 +1500,8 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                         : "overview.investment.holding.long",
                       {
                         quantity: quantityText(holding().quantityScaled),
-                        price: money(holding().wacMinor, holding().scale, holding().currency),
+                        unit: holdingUnit(holding()),
+                        price: averageCost(holding()),
                         total: money(holding().costMinor, holding().scale, holding().currency),
                         multiplier: holding().multiplier,
                       },
@@ -1500,6 +1523,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                       {
                         date: lot().acquiredOn,
                         quantity: quantityText(Math.abs(lot().remainingScaled)),
+                        unit: holdingUnit(holding()),
                         amount: money(
                           Math.abs(lot().remainingCostMinor),
                           holding().scale,

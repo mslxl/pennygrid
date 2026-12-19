@@ -377,19 +377,32 @@ overview:
     missingPrice:
       en: "Missing price"
       zh: "缺价格"
+    unit:
+      share:
+        en: shares
+        zh: 股
+      fund:
+        en: units
+        zh: 份
+      contract:
+        en: contracts
+        zh: 张
+      bond:
+        en: bonds
+        zh: 张
     holding:
       short:
-        en: "Short %{quantity} shares · Avg short price %{price} · Short proceeds %{proceeds}"
-        zh: "空头 %{quantity} 股 · 平均卖空价 %{price} · 卖空收入 %{proceeds}"
+        en: "Short %{quantity} %{unit} · Avg short price %{price} · Short proceeds %{proceeds}"
+        zh: "空头 %{quantity} %{unit} · 平均卖空价 %{price} · 卖空收入 %{proceeds}"
       shortMultiplier:
-        en: "Short %{quantity} shares · Avg short price %{price} · Short proceeds %{proceeds} · Multiplier %{multiplier}"
-        zh: "空头 %{quantity} 股 · 平均卖空价 %{price} · 卖空收入 %{proceeds} · 乘数 %{multiplier}"
+        en: "Short %{quantity} %{unit} · Avg short price %{price} · Short proceeds %{proceeds} · Multiplier %{multiplier}"
+        zh: "空头 %{quantity} %{unit} · 平均卖空价 %{price} · 卖空收入 %{proceeds} · 乘数 %{multiplier}"
       long:
-        en: "%{quantity} shares · Avg cost %{price} · Total cost %{total}"
-        zh: "%{quantity} 股 · 平均成本 %{price} · 成本合计 %{total}"
+        en: "%{quantity} %{unit} · Avg cost %{price} · Total cost %{total}"
+        zh: "%{quantity} %{unit} · 平均成本 %{price} · 成本合计 %{total}"
       longMultiplier:
-        en: "%{quantity} shares · Avg cost %{price} · Total cost %{total} · Multiplier %{multiplier}"
-        zh: "%{quantity} 股 · 平均成本 %{price} · 成本合计 %{total} · 乘数 %{multiplier}"
+        en: "%{quantity} %{unit} · Avg cost %{price} · Total cost %{total} · Multiplier %{multiplier}"
+        zh: "%{quantity} %{unit} · 平均成本 %{price} · 成本合计 %{total} · 乘数 %{multiplier}"
       manualPrice:
         en: "Manual price %{date} · Unrealized P&L %{amount}"
         zh: "手工价 %{date} · 浮动盈亏 %{amount}"
@@ -407,11 +420,11 @@ overview:
         zh: "缺少汇率，未计入净资产。"
     lot:
       short:
-        en: "Short lot %{date} · Remaining %{quantity} shares · Short proceeds %{amount} · Source %{source}"
-        zh: "空头批次 %{date} · 剩余 %{quantity} 股 · 卖空收入 %{amount} · 来源 %{source}"
+        en: "Short lot %{date} · Remaining %{quantity} %{unit} · Short proceeds %{amount} · Source %{source}"
+        zh: "空头批次 %{date} · 剩余 %{quantity} %{unit} · 卖空收入 %{amount} · 来源 %{source}"
       long:
-        en: "Lot %{date} · Remaining %{quantity} shares · Cost %{amount} · Source %{source}"
-        zh: "批次 %{date} · 剩余 %{quantity} 股 · 成本 %{amount} · 来源 %{source}"
+        en: "Lot %{date} · Remaining %{quantity} %{unit} · Cost %{amount} · Source %{source}"
+        zh: "批次 %{date} · 剩余 %{quantity} %{unit} · 成本 %{amount} · 来源 %{source}"
     costBasis:
       title:
         en: "Cost basis"

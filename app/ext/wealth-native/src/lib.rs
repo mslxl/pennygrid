@@ -294,11 +294,11 @@ impl Wealth {
     /// shared Book; only `set_manual_price` does.
     pub fn cache_quote(
         instrument_id: String,
-        price_minor: i64,
+        price_scaled: i64,
         currency: String,
         occurred_on: String,
     ) -> Result<Snapshot, String> {
-        ledger::cache_quote(&instrument_id, price_minor, &currency, &occurred_on)
+        ledger::cache_quote(&instrument_id, price_scaled, &currency, &occurred_on)
     }
 
     /// Signs an unsigned command with the active device key.
@@ -1251,8 +1251,8 @@ pub struct Instrument {
     pub currency: String,
     /// Decimal places of the price currency.
     pub scale: i64,
-    /// The latest price in minor units, or 0 when none is known.
-    pub price_minor: i64,
+    /// The latest unit price scaled by 1e8, or 0 when none is known.
+    pub price_scaled: i64,
     /// The latest price's currency, or empty.
     pub price_currency: String,
     /// The latest price's decimal places.
@@ -1291,14 +1291,14 @@ pub struct Holding {
     pub short: bool,
     /// Units of the underlying represented by one unit, e.g. 100 for options.
     pub multiplier: i64,
-    /// Weighted-average cost per unit in minor units, or 0.
-    pub wac_minor: i64,
+    /// Weighted-average cost per unit scaled by 1e8, or 0.
+    pub wac_scaled: i64,
     /// Remaining cost basis in minor units.
     pub cost_minor: i64,
     /// `wac`, `fifo`, `lifo` or `hifo`; the account's cost-basis method.
     pub cost_basis: String,
-    /// The price used for valuation, or 0.
-    pub price_minor: i64,
+    /// The valuation price scaled by 1e8, or 0.
+    pub price_scaled: i64,
     /// The price's currency, or empty.
     pub price_currency: String,
     /// The price's decimal places.
@@ -1341,8 +1341,8 @@ pub struct Lot {
     pub cost_minor: i64,
     /// Cost still attached to the remaining units.
     pub remaining_cost_minor: i64,
-    /// Acquisition price per unit in minor units.
-    pub price_minor: i64,
+    /// Acquisition price per unit scaled by 1e8.
+    pub price_scaled: i64,
     /// The instrument's currency.
     pub currency: String,
 }

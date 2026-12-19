@@ -58,9 +58,9 @@ const DEVICE_ID: &str = "local-device";
 const OWNER_ID: &str = "local-user";
 const BASE_CURRENCY: &str = "CNY";
 const BASE_SCALE: i64 = 2;
-/// Units of an instrument are integers scaled by 1e8, like prices use the
-/// currency's own scale.
+/// Quantities and unit prices retain eight decimals until cash settlement.
 const QUANTITY_SCALE: i64 = 100_000_000;
+const PRICE_DECIMALS: i64 = 8;
 const CAT_INVESTMENT_FEE: &str = "cat-investment-fee";
 const CAT_INVESTMENT_GAIN: &str = "cat-investment-gain";
 const CAT_INVESTMENT_LOSS: &str = "cat-investment-loss";
@@ -372,21 +372,12 @@ pub(crate) struct Bootstrap {
 
 /// The three documents the app keeps. One book is one document; the Profile
 /// only indexes books, and the ACL is a separate signed document.
-/// A quote an automatic feed cached on this install. It never enters the
-/// Book document; only a manual price is part of the shared ledger.
-#[derive(Debug, Clone, PartialEq)]
-struct CachedQuote {
-    price_minor: i64,
-    currency: String,
-    occurred_on: String,
-}
-
 pub(crate) struct Store {
     profile: LoroDoc,
     book: LoroDoc,
     acl: LoroDoc,
     book_id: String,
-    quotes: BTreeMap<String, CachedQuote>,
+    quotes: PriceHistories,
 }
 
 impl Store {
@@ -3694,15 +3685,15 @@ impl Store {
 
     /// Caches an automatic quote for this install only. The Book is not
     /// touched, so the quote never reaches another device or the shared
-    /// ledger; a manual price in the Book takes precedence when both exist.
+    /// ledger. A manual price takes precedence on the same day.
     fn set_local_quote(
         &mut self,
         instrument_id: &str,
-        price_minor: i64,
+        price_scaled: i64,
         currency: &str,
         occurred_on: &str,
     ) -> Result<Snapshot, String> {
-        if price_minor < 0 {
+        if price_scaled < 0 {
             return Err("the price must not be negative".into());
         }
         require_date(occurred_on)?;
@@ -3713,14 +3704,18 @@ impl Store {
         if currency != instrument_currency {
             return Err("价格币种必须与证券币种一致".into());
         }
-        self.quotes.insert(
-            instrument_id.to_string(),
-            CachedQuote {
-                price_minor,
-                currency: currency.to_string(),
-                occurred_on: occurred_on.trim().to_string(),
-            },
-        );
+        self.quotes
+            .entry(instrument_id.to_string())
+            .or_default()
+            .insert(
+                occurred_on.trim().to_string(),
+                PricePoint {
+                    price_scaled,
+                    currency: currency.to_string(),
+                    scale: currency_scale_in(&book, currency),
+                    source: "local",
+                },
+            );
         self.snapshot()
     }
 
@@ -3751,7 +3746,8 @@ impl Store {
         let categories = read_categories(book, &base_currency, base_scale);
         let transactions = read_transactions(book, currencies, &base_currency, base_scale);
         let budgets = read_budgets(book, &base_currency, base_scale);
-        let instruments = read_instruments(book, currencies, &self.quotes);
+        let price_histories = read_price_histories(book, &self.quotes);
+        let instruments = read_instruments(book, currencies, &price_histories);
         let cost = replay_cost(book);
         let holdings = read_holdings(
             book,
@@ -3767,7 +3763,7 @@ impl Store {
             book,
             &accounts,
             &instruments,
-            &self.quotes,
+            &price_histories,
             &base_currency,
             base_scale,
             &benchmark_instrument_id,
@@ -4674,7 +4670,7 @@ impl Store {
                 instrument_id,
                 side,
                 quantity_scaled,
-                price_minor,
+                price_scaled,
                 fee_minor,
                 fee_category_id,
                 occurred_on,
@@ -4687,7 +4683,7 @@ impl Store {
                 instrument_id,
                 side,
                 *quantity_scaled,
-                *price_minor,
+                *price_scaled,
                 *fee_minor,
                 fee_category_id,
                 occurred_on,
@@ -4695,17 +4691,17 @@ impl Store {
             )?,
             CommandPayload::SetManualPrice {
                 instrument_id,
-                price_minor,
+                price_scaled,
                 currency,
                 occurred_on,
-            } => set_manual_price(&book, instrument_id, *price_minor, currency, occurred_on)?,
+            } => set_manual_price(&book, instrument_id, *price_scaled, currency, occurred_on)?,
             CommandPayload::RecordInvestmentIncome {
                 account_id,
                 instrument_id,
                 kind,
                 gross_minor,
                 tax_minor,
-                price_minor,
+                price_scaled,
                 currency,
                 occurred_on,
                 description,
@@ -4718,7 +4714,7 @@ impl Store {
                 kind,
                 *gross_minor,
                 *tax_minor,
-                *price_minor,
+                *price_scaled,
                 currency,
                 occurred_on,
                 description,
@@ -4753,7 +4749,7 @@ impl Store {
                 ratio_num,
                 ratio_den,
                 quantity_scaled,
-                price_minor,
+                price_scaled,
                 occurred_on,
                 description,
             } => record_corporate_action(
@@ -4767,7 +4763,7 @@ impl Store {
                 *ratio_num,
                 *ratio_den,
                 *quantity_scaled,
-                *price_minor,
+                *price_scaled,
                 occurred_on,
                 description,
             )?,
@@ -5295,7 +5291,7 @@ fn health_amount(minor: i64, currency: &str, currencies: Option<&LoroMapValue>) 
 fn health_book(
     book: &LoroMapValue,
     book_id: &str,
-    quotes: &BTreeMap<String, CachedQuote>,
+    quotes: &PriceHistories,
     issues: &mut Vec<HealthIssue>,
 ) {
     let meta = book.get("meta").and_then(LoroValue::as_map);
@@ -5914,11 +5910,12 @@ fn health_book(
         let manual_valid = manual.filter(|price| {
             string_of(Some(price), "source").as_deref() == Some("manual")
                 && string_of(Some(price), "currency").as_deref() == Some(currency.as_str())
-                && int_of(Some(price), "amount_minor") > 0
+                && int_of(Some(price), "price_scaled") > 0
         });
         let cached = quotes
             .get(&instrument_id)
-            .filter(|quote| quote.currency == currency && quote.price_minor > 0);
+            .and_then(|history| history.values().next_back())
+            .filter(|quote| quote.currency == currency && quote.price_scaled > 0);
         let name = string_of(Some(instrument), "name")
             .or_else(|| string_of(Some(instrument), "ticker"))
             .unwrap_or_else(|| instrument_id.clone());
@@ -6663,7 +6660,7 @@ pub(crate) fn instance_key() -> InstanceKey {
 pub(crate) struct ShelvedBook {
     book: LoroDoc,
     acl: LoroDoc,
-    quotes: BTreeMap<String, CachedQuote>,
+    quotes: PriceHistories,
 }
 
 /// One install's books: the active one plus the ones on the shelf. Every
@@ -7681,11 +7678,11 @@ pub(crate) fn data_health() -> Result<HealthReport, String> {
 /// Caches an automatic quote on this install only.
 pub(crate) fn cache_quote(
     instrument_id: &str,
-    price_minor: i64,
+    price_scaled: i64,
     currency: &str,
     occurred_on: &str,
 ) -> Result<Snapshot, String> {
-    store().set_local_quote(instrument_id, price_minor, currency, occurred_on)
+    store().set_local_quote(instrument_id, price_scaled, currency, occurred_on)
 }
 
 pub(crate) fn sign(raw: &str) -> Result<String, String> {
@@ -7958,7 +7955,7 @@ fn currency_scale_in(book: &LoroMap, currency: &str) -> i64 {
         .and_then(|currencies| currencies.get(currency))
         .and_then(ValueExt::map)
         .map(|currency| map_int(&currency, "scale"))
-        .unwrap_or(BASE_SCALE)
+        .unwrap_or_else(|| catalog_scale(currency))
 }
 
 fn existing_category_id(book: &LoroMap, name: &str, kind: &str) -> Option<String> {
@@ -8085,10 +8082,10 @@ fn broker_details(row: &import::ParsedRow, scale: i64) -> Result<ImportBrokerDet
     } else {
         import::amount_minor(&broker.quantity_text, 8)?
     };
-    let price_minor = if broker.price_text.trim().is_empty() {
+    let price_scaled = if broker.price_text.trim().is_empty() {
         0
     } else {
-        import::amount_minor(&broker.price_text, scale)?
+        import::amount_minor(&broker.price_text, PRICE_DECIMALS)?
     };
     Ok(ImportBrokerDetails {
         ticker: broker.ticker.clone(),
@@ -8096,7 +8093,7 @@ fn broker_details(row: &import::ParsedRow, scale: i64) -> Result<ImportBrokerDet
         mic: broker.mic.clone(),
         instrument_type: broker.instrument_type.clone(),
         quantity_scaled,
-        price_minor,
+        price_scaled,
         fee_minor: row_fee_minor(row, scale)?,
         withholding_minor: row_withholding_minor(row, scale)?,
     })
@@ -10238,7 +10235,7 @@ struct ImportCategoryCommand {
 }
 
 /// Security details carried by a broker import row. The values are already
-/// converted to integer minor units when the command is built.
+/// scaled when the command is built, with cash amounts in minor units.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 struct ImportBrokerDetails {
     #[serde(default)]
@@ -10252,7 +10249,7 @@ struct ImportBrokerDetails {
     #[serde(default)]
     quantity_scaled: i64,
     #[serde(default)]
-    price_minor: i64,
+    price_scaled: i64,
     #[serde(default)]
     fee_minor: i64,
     #[serde(default)]
@@ -10740,8 +10737,8 @@ enum CommandPayload {
         side: String,
         /// Units scaled by 1e8.
         quantity_scaled: i64,
-        /// Price per unit in the instrument currency's minor units.
-        price_minor: i64,
+        /// Price per unit scaled by 1e8.
+        price_scaled: i64,
         #[serde(default)]
         fee_minor: i64,
         #[serde(default)]
@@ -10754,7 +10751,7 @@ enum CommandPayload {
     /// local cache instead and never enter this document.
     SetManualPrice {
         instrument_id: String,
-        price_minor: i64,
+        price_scaled: i64,
         currency: String,
         occurred_on: String,
     },
@@ -10772,7 +10769,7 @@ enum CommandPayload {
         tax_minor: i64,
         /// Reinvestment price per unit; ignored for the other kinds.
         #[serde(default)]
-        price_minor: i64,
+        price_scaled: i64,
         currency: String,
         occurred_on: String,
         #[serde(default)]
@@ -10820,7 +10817,7 @@ enum CommandPayload {
         #[serde(default)]
         quantity_scaled: i64,
         #[serde(default)]
-        price_minor: i64,
+        price_scaled: i64,
         occurred_on: String,
         #[serde(default)]
         description: String,
@@ -15529,6 +15526,14 @@ pub(crate) const CURRENCY_CATALOG: &[(&str, &str, i64)] = &[
     ("COP", "COL$", 2),
 ];
 
+pub(crate) fn catalog_scale(code: &str) -> i64 {
+    CURRENCY_CATALOG
+        .iter()
+        .find(|(known, _, _)| *known == code)
+        .map(|(_, _, scale)| *scale)
+        .unwrap_or(BASE_SCALE)
+}
+
 /// The app's currencies, in the order the list offers them.
 pub(crate) fn currency_catalog() -> Vec<Currency> {
     CURRENCY_CATALOG
@@ -15847,7 +15852,7 @@ fn apply_import_batch(
                         "sell"
                     },
                     row.broker.quantity_scaled,
-                    row.broker.price_minor,
+                    row.broker.price_scaled,
                     row.broker.fee_minor,
                     "",
                     &row.occurred_on,
@@ -17242,16 +17247,26 @@ fn rounded_ratio(numerator: i128, denominator: i128) -> i128 {
     }
 }
 
-fn scaled_product(left: i64, right: i64, scale: i64) -> i64 {
-    rounded_ratio(left as i128 * right as i128, scale as i128) as i64
+/// Number of scaled price units per unit of cash, e.g. 1,000,000 per cent.
+fn price_units_per_minor(scale: i64) -> i128 {
+    10i128.pow((PRICE_DECIMALS - scale).max(0) as u32)
 }
 
-/// Quantity times price times contract multiplier, rounded once.
-fn trade_value(quantity_scaled: i64, price_minor: i64, multiplier: i64) -> i64 {
-    rounded_ratio(
-        quantity_scaled as i128 * price_minor as i128 * multiplier.max(1) as i128,
-        QUANTITY_SCALE as i128,
-    ) as i64
+/// Round once, after applying both the quantity and the contract multiplier.
+pub(crate) fn trade_value(
+    quantity: i64,
+    price_scaled: i64,
+    multiplier: i64,
+    scale: i64,
+) -> Result<i64, String> {
+    let product = (quantity as i128 * price_scaled as i128)
+        .checked_mul(multiplier.max(1) as i128)
+        .ok_or("成交金额超出范围")?;
+    let divisor = QUANTITY_SCALE as i128 * price_units_per_minor(scale);
+    if product.unsigned_abs() > (i64::MAX as i128 * divisor) as u128 {
+        return Err("成交金额超出范围".into());
+    }
+    Ok(rounded_ratio(product, divisor) as i64)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -17424,8 +17439,9 @@ struct SecurityEvent {
     instrument_id: String,
     quantity_scaled: i64,
     book_value_minor: i64,
-    price_minor: i64,
-    multiplier: i64,
+    price_scaled: i64,
+    /// Gross consideration before fees. Basis postings change during replay.
+    gross_minor: i64,
     /// Signed cash the action moved through an account posting, used by
     /// option exercise/assignment and bond maturity replay.
     cash_minor: i64,
@@ -17463,8 +17479,8 @@ fn security_events(book: &LoroMapValue) -> Vec<SecurityEvent> {
                 instrument_id: string_of(Some(map), "target_id")?,
                 quantity_scaled,
                 book_value_minor: int_of(Some(map), "book_value_minor"),
-                price_minor: int_of(Some(map), "price_minor"),
-                multiplier: int_of(Some(map), "multiplier").max(1),
+                price_scaled: int_of(Some(map), "price_scaled"),
+                gross_minor: int_of(Some(map), "gross_minor"),
                 cash_minor: transaction.map_or(0, |map| int_of(Some(map), "cash_minor")),
                 action,
             })
@@ -17540,14 +17556,14 @@ struct LotState {
     quantity: i64,
     original_cost: i64,
     cost: i64,
-    price_minor: i64,
+    price_scaled: i64,
 }
 
 /// The result of replaying every security posting for one book.
 struct CostReplay {
     positions: BTreeMap<(String, String), (i64, i64)>,
     lots: BTreeMap<(String, String), Vec<LotState>>,
-    /// Realized cost basis of each sell, keyed by transaction id.
+    /// Realized gain or loss per closing transaction, including short covers.
     realized: BTreeMap<String, i64>,
 }
 
@@ -17565,12 +17581,13 @@ fn valid_cost_basis(method: &str) -> bool {
     matches!(method, "wac" | "fifo" | "lifo" | "hifo")
 }
 
-/// Replays buys, sells and corporate actions into remaining lots and cost.
-/// Sell postings' stored book values are deliberately ignored: only the
-/// account's current method decides the basis, which lets a method switch
-/// recompute history deterministically.
+/// Rebuild lots from the original gross amounts. Replaying an earlier trade
+/// or changing the cost method can change the basis of any later disposal.
 fn replay_cost(book: &LoroMapValue) -> CostReplay {
-    let events = security_events(book);
+    replay_events(book, &security_events(book))
+}
+
+fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
     let positions_map = book.get("accounts").and_then(LoroValue::as_map);
     let methods: BTreeMap<String, String> = positions_map
         .map(|accounts| {
@@ -17596,7 +17613,7 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
         .collect();
     let mut handled_conversions: BTreeSet<String> = BTreeSet::new();
 
-    for event in &events {
+    for event in events {
         let pair = (event.account_id.clone(), event.instrument_id.clone());
         let method = methods
             .get(&event.account_id)
@@ -17659,8 +17676,8 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
                         entry,
                         method,
                         event.quantity_scaled,
-                        event.book_value_minor,
-                        event.price_minor,
+                        event.gross_minor,
+                        event.price_scaled,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
@@ -17669,14 +17686,12 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
             }
             "sell" => {
                 if event.quantity_scaled < 0 {
-                    let proceeds =
-                        trade_value(-event.quantity_scaled, event.price_minor, event.multiplier);
                     apply_sell_lots(
                         entry,
                         method,
                         -event.quantity_scaled,
-                        proceeds,
-                        event.price_minor,
+                        event.gross_minor,
+                        event.price_scaled,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
@@ -17712,7 +17727,7 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
                     method,
                     event.quantity_scaled,
                     cost,
-                    event.price_minor,
+                    event.price_scaled,
                     &event.tx_id,
                     &event.occurred_on,
                     &mut realized,
@@ -17736,7 +17751,7 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
                     method,
                     event.quantity_scaled,
                     cost,
-                    event.price_minor,
+                    event.price_scaled,
                     &event.tx_id,
                     &event.occurred_on,
                     &mut realized,
@@ -17754,7 +17769,7 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
                         quantity: -quantity,
                         original_cost: -proceeds,
                         cost: -proceeds,
-                        price_minor: event.price_minor,
+                        price_scaled: event.price_scaled,
                     });
                     *realized.entry(event.tx_id.clone()).or_insert(0) += premium;
                 }
@@ -17793,7 +17808,7 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
                         quantity: event.quantity_scaled,
                         original_cost: 0,
                         cost: 0,
-                        price_minor: 0,
+                        price_scaled: 0,
                     });
                 }
             }
@@ -17806,7 +17821,7 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
                         quantity: event.quantity_scaled,
                         original_cost: event.book_value_minor.max(0),
                         cost: event.book_value_minor.max(0),
-                        price_minor: event.price_minor,
+                        price_scaled: event.price_scaled,
                     });
                 }
             }
@@ -17817,20 +17832,18 @@ fn replay_cost(book: &LoroMapValue) -> CostReplay {
                         method,
                         event.quantity_scaled,
                         event.book_value_minor,
-                        event.price_minor,
+                        event.price_scaled,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
                     );
                 } else if event.quantity_scaled < 0 {
-                    let proceeds =
-                        trade_value(-event.quantity_scaled, event.price_minor, event.multiplier);
                     apply_sell_lots(
                         entry,
                         method,
                         -event.quantity_scaled,
-                        proceeds,
-                        event.price_minor,
+                        event.gross_minor,
+                        event.price_scaled,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
@@ -17876,7 +17889,7 @@ fn apply_buy_lots(
     method: &str,
     quantity: i64,
     cost: i64,
-    price_minor: i64,
+    price_scaled: i64,
     transaction_id: &str,
     acquired_on: &str,
     realized: &mut BTreeMap<String, i64>,
@@ -17907,7 +17920,7 @@ fn apply_buy_lots(
             quantity: remaining,
             original_cost: lot_cost,
             cost: lot_cost,
-            price_minor,
+            price_scaled,
         });
     }
 }
@@ -17917,7 +17930,7 @@ fn apply_sell_lots(
     method: &str,
     quantity: i64,
     proceeds: i64,
-    price_minor: i64,
+    price_scaled: i64,
     transaction_id: &str,
     acquired_on: &str,
     realized: &mut BTreeMap<String, i64>,
@@ -17947,7 +17960,7 @@ fn apply_sell_lots(
             quantity: -short_quantity,
             original_cost: -short_proceeds,
             cost: -short_proceeds,
-            price_minor,
+            price_scaled,
         });
     }
 }
@@ -18152,7 +18165,7 @@ fn read_lots(
                 remaining_scaled: lot.quantity,
                 cost_minor: lot.original_cost,
                 remaining_cost_minor: lot.cost,
-                price_minor: lot.price_minor,
+                price_scaled: lot.price_scaled,
                 currency: (*currency).to_string(),
             });
         }
@@ -18167,6 +18180,28 @@ fn read_lots(
     out
 }
 
+/// A split, conversion or settlement fixes quantities from the position on
+/// that day. Replaying trades alone cannot reconstruct those instructions.
+fn check_trade_date(
+    book: &LoroMap,
+    account_id: &str,
+    instrument_id: &str,
+    occurred_on: &str,
+    tx_id: &str,
+) -> Result<(), String> {
+    let deep = book.get_deep_value();
+    let events = security_events(deep.as_map().ok_or("the book is not a map")?);
+    if events.iter().any(|event| {
+        event.account_id == account_id
+            && event.instrument_id == instrument_id
+            && (event.occurred_on.as_str(), event.tx_id.as_str()) > (occurred_on, tx_id)
+            && !matches!(event.action.as_str(), "buy" | "sell" | "bonus" | "rights")
+    }) {
+        return Err("补录日期之后有拆股、转换或合约结算，请先核对持仓变动".into());
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn record_trade(
     book: &LoroMap,
@@ -18176,7 +18211,7 @@ fn record_trade(
     instrument_id: &str,
     side: &str,
     quantity_scaled: i64,
-    price_minor: i64,
+    price_scaled: i64,
     fee_minor: i64,
     fee_category_id: &str,
     occurred_on: &str,
@@ -18185,7 +18220,7 @@ fn record_trade(
     if quantity_scaled <= 0 {
         return Err("the quantity must be greater than zero".into());
     }
-    if price_minor < 0 {
+    if price_scaled < 0 {
         return Err("the price must not be negative".into());
     }
     if fee_minor < 0 {
@@ -18217,63 +18252,27 @@ fn record_trade(
     };
     let ticker = map_string(&instrument, "ticker").unwrap_or_default();
 
-    let deep = book.get_deep_value();
-    let book_value = deep.as_map().ok_or("the book is not a map")?;
-    let events = security_events(book_value);
-    let latest = events
-        .iter()
-        .filter(|event| event.account_id == account_id && event.instrument_id == instrument_id)
-        .map(|event| event.occurred_on.as_str())
-        .max()
-        .unwrap_or("");
-    if occurred_on < latest {
-        return Err("交易日期不能早于该持仓的最近一笔交易".into());
-    }
-    let replay = replay_cost(book_value);
-    let method = cost_basis_method(book_value, account_id);
-    let pair = (account_id.to_string(), instrument_id.to_string());
-    let held = replay.positions.get(&pair).map_or(0, |(held, _)| *held);
+    check_trade_date(
+        book,
+        account_id,
+        instrument_id,
+        occurred_on,
+        &format!("tx-{command_id}"),
+    )?;
     let multiplier = map_int(&instrument, "multiplier").max(1);
-    let empty: &[LotState] = &[];
-    let lots = replay.lots.get(&pair).map_or(empty, Vec::as_slice);
-
-    let proceeds_or_cost = trade_value(quantity_scaled, price_minor, multiplier);
-    let (cash_minor, security_value, gain_minor) = if side == "sell" {
-        if proceeds_or_cost < fee_minor {
-            return Err("费用超过了卖出所得".into());
-        }
-        let closed = quantity_scaled.min(held.max(0));
-        let closed_proceeds = rounded_ratio(
-            proceeds_or_cost as i128 * closed as i128,
-            quantity_scaled as i128,
-        ) as i64;
-        let closed_basis = sale_basis(lots, &method, closed);
-        let short_proceeds = proceeds_or_cost - closed_proceeds;
-        (
-            proceeds_or_cost - fee_minor,
-            -(closed_basis + short_proceeds),
-            closed_proceeds - closed_basis,
-        )
-    } else {
-        let covered = quantity_scaled.min((-held).max(0));
-        let cover_cost = rounded_ratio(
-            proceeds_or_cost as i128 * covered as i128,
-            quantity_scaled as i128,
-        ) as i64;
-        let removed_proceeds = short_basis(lots, &method, covered);
-        (
-            -(proceeds_or_cost + fee_minor),
-            proceeds_or_cost,
-            removed_proceeds - cover_cost,
-        )
-    };
-    let resulting_quantity = held
-        + if side == "buy" {
-            quantity_scaled
-        } else {
-            -quantity_scaled
-        };
-    let short_position = resulting_quantity < 0;
+    let gross = trade_value(
+        quantity_scaled,
+        price_scaled,
+        multiplier,
+        currency_scale_in(book, &currency),
+    )?;
+    if side == "sell" && gross < fee_minor {
+        return Err("费用超过了卖出所得".into());
+    }
+    let signed_cost = if side == "buy" { gross } else { -gross };
+    let cash_minor = (-signed_cost)
+        .checked_sub(fee_minor)
+        .ok_or("成交金额超出范围")?;
 
     let transactions = book
         .ensure_mergeable_map("transactions")
@@ -18305,112 +18304,45 @@ fn record_trade(
             .map_err(|error| error.to_string())?;
     }
     transaction
-        .insert("short", json!(short_position))
-        .map_err(|error| error.to_string())?;
-    transaction
         .insert("multiplier", json!(multiplier))
         .map_err(|error| error.to_string())?;
     transaction
         .insert("quantity_scaled", json!(quantity_scaled))
         .map_err(|error| error.to_string())?;
     transaction
-        .insert("price_minor", json!(price_minor))
+        .insert("price_scaled", json!(price_scaled))
         .map_err(|error| error.to_string())?;
 
     let postings = book
         .ensure_mergeable_map("postings")
         .map_err(|error| error.to_string())?;
-    let cash = postings
-        .ensure_mergeable_map(&format!("{tx_id}-1"))
-        .map_err(|error| error.to_string())?;
-    for (key, value) in [
-        ("transaction_id", tx_id.as_str()),
-        ("target_type", "account"),
-        ("target_id", account_id),
-        ("currency", currency.as_str()),
-    ] {
-        cash.insert(key, value).map_err(|error| error.to_string())?;
-    }
-    cash.insert("amount_minor", json!(cash_minor))
-        .map_err(|error| error.to_string())?;
-    cash.insert("book_value_minor", json!(cash_minor))
-        .map_err(|error| error.to_string())?;
-
-    let security = postings
-        .ensure_mergeable_map(&format!("{tx_id}-2"))
-        .map_err(|error| error.to_string())?;
+    insert_posting(
+        &postings, &tx_id, "-1", "account", account_id, &currency, cash_minor,
+    )?;
     let signed_quantity = if side == "buy" {
         quantity_scaled
     } else {
         -quantity_scaled
     };
-    for (key, value) in [
-        ("transaction_id", tx_id.as_str()),
-        ("target_type", "security"),
-        ("target_id", instrument_id),
-        ("account_id", account_id),
-        ("currency", currency.as_str()),
-        ("price_currency", currency.as_str()),
-        ("action", if side == "buy" { "buy" } else { "sell" }),
-    ] {
-        security
-            .insert(key, value)
-            .map_err(|error| error.to_string())?;
+    write_security_posting(
+        &postings,
+        &format!("{tx_id}-2"),
+        &tx_id,
+        account_id,
+        instrument_id,
+        &currency,
+        signed_quantity,
+        price_scaled,
+        multiplier,
+        signed_cost,
+        side,
+    )?;
+    if let Some(category) = fee_category_id {
+        insert_posting(
+            &postings, &tx_id, "-3", "category", category, &currency, fee_minor,
+        )?;
     }
-    for (key, value) in [
-        ("quantity_scaled", signed_quantity),
-        ("price_minor", price_minor),
-        ("multiplier", multiplier),
-        ("book_value_minor", security_value),
-        ("amount_minor", security_value),
-        ("short", short_position as i64),
-    ] {
-        security
-            .insert(key, json!(value))
-            .map_err(|error| error.to_string())?;
-    }
-
-    if let Some(fee_category_id) = fee_category_id {
-        let fee = postings
-            .ensure_mergeable_map(&format!("{tx_id}-3"))
-            .map_err(|error| error.to_string())?;
-        for (key, value) in [
-            ("transaction_id", tx_id.as_str()),
-            ("target_type", "category"),
-            ("target_id", fee_category_id),
-            ("currency", currency.as_str()),
-        ] {
-            fee.insert(key, value).map_err(|error| error.to_string())?;
-        }
-        fee.insert("amount_minor", json!(fee_minor))
-            .map_err(|error| error.to_string())?;
-        fee.insert("book_value_minor", json!(fee_minor))
-            .map_err(|error| error.to_string())?;
-    }
-
-    if gain_minor != 0 {
-        let (category, amount) = if gain_minor >= 0 {
-            (CAT_INVESTMENT_GAIN, -gain_minor)
-        } else {
-            (CAT_INVESTMENT_LOSS, -gain_minor)
-        };
-        let gain = postings
-            .ensure_mergeable_map(&format!("{tx_id}-4"))
-            .map_err(|error| error.to_string())?;
-        for (key, value) in [
-            ("transaction_id", tx_id.as_str()),
-            ("target_type", "category"),
-            ("target_id", category),
-            ("currency", currency.as_str()),
-        ] {
-            gain.insert(key, value).map_err(|error| error.to_string())?;
-        }
-        gain.insert("amount_minor", json!(amount))
-            .map_err(|error| error.to_string())?;
-        gain.insert("book_value_minor", json!(amount))
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
+    recompute_realized(book, account_id)
 }
 
 /// Writes one security posting in the shape the replay engine expects.
@@ -18423,7 +18355,7 @@ fn write_security_posting(
     instrument_id: &str,
     currency: &str,
     quantity_scaled: i64,
-    price_minor: i64,
+    price_scaled: i64,
     multiplier: i64,
     book_value_minor: i64,
     action: &str,
@@ -18444,9 +18376,14 @@ fn write_security_posting(
             .insert(field, value)
             .map_err(|error| error.to_string())?;
     }
+    if matches!(action, "buy" | "sell") {
+        posting
+            .insert("gross_minor", json!(book_value_minor.abs()))
+            .map_err(|error| error.to_string())?;
+    }
     for (field, value) in [
         ("quantity_scaled", quantity_scaled),
-        ("price_minor", price_minor),
+        ("price_scaled", price_scaled),
         ("multiplier", multiplier),
         ("book_value_minor", book_value_minor),
         ("amount_minor", book_value_minor),
@@ -18458,10 +18395,7 @@ fn write_security_posting(
     Ok(())
 }
 
-/// Changes the account's method and, when history exists, rewrites every
-/// sell's basis and gain/loss posting from a fresh replay. The command log
-/// stays intact: replay ignores the stored sell values, so applying the same
-/// command again produces the same result.
+/// Reprice the account's trades and realized gains after a method change.
 fn set_cost_basis(
     book: &LoroMap,
     account_id: &str,
@@ -18500,89 +18434,73 @@ fn set_cost_basis(
 fn recompute_realized(book: &LoroMap, account_id: &str) -> Result<(), String> {
     let deep = book.get_deep_value();
     let book_value = deep.as_map().ok_or("the book is not a map")?;
-    let replay = replay_cost(book_value);
-    let events = security_events(book_value);
-    let account_transactions: BTreeSet<String> = events
-        .iter()
-        .filter(|event| event.account_id == account_id)
-        .map(|event| event.tx_id.clone())
-        .collect();
-    let transactions = book
-        .ensure_mergeable_map("transactions")
-        .map_err(|error| error.to_string())?;
+    let mut events = security_events(book_value);
+    events.retain(|event| event.account_id == account_id);
+    let replay = replay_events(book_value, &events);
     let postings = book
         .ensure_mergeable_map("postings")
         .map_err(|error| error.to_string())?;
-    for (tx_id, gain) in &replay.realized {
-        if !account_transactions.contains(tx_id) {
+    let mut quantities = BTreeMap::new();
+    for event in &events {
+        let held = quantities.entry(&event.instrument_id).or_insert(0i64);
+        *held += event.quantity_scaled;
+        let gain = replay.realized.get(&event.tx_id).copied();
+        let trade = matches!(event.action.as_str(), "buy" | "sell");
+        if !trade && gain.is_none() {
             continue;
         }
-        let transaction = transactions
-            .get(tx_id)
+        let transaction = transaction_map(book, &event.tx_id)?;
+        let primitive = map_string(&transaction, "primitive").unwrap_or_default();
+        let security = postings
+            .get(&event.key)
             .and_then(ValueExt::map)
             .ok_or("证券动作的交易记录不存在")?;
-        let primitive = map_string(&transaction, "primitive").unwrap_or_default();
+        let gain = gain.unwrap_or(0);
+        if trade {
+            let short = *held < 0;
+            if map_bool(&transaction, "short") != short {
+                transaction
+                    .insert("short", json!(short))
+                    .map_err(|error| error.to_string())?;
+                security
+                    .insert("short", json!(short as i64))
+                    .map_err(|error| error.to_string())?;
+            }
+            // A sale removes basis, and a cover removes the original short
+            // proceeds. Both balance the signed gross against realized P/L.
+            let signed = if event.action == "buy" {
+                event.gross_minor
+            } else {
+                -event.gross_minor
+            };
+            let basis = signed + gain;
+            if event.book_value_minor != basis {
+                for key in ["book_value_minor", "amount_minor"] {
+                    security
+                        .insert(key, json!(basis))
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+        }
         let suffix = match primitive.as_str() {
             "bond_action" => "-3",
+            "reinvest" => "-7", // Tax withholding already uses -4.
             _ => "-4",
         };
-        let key = format!("{tx_id}{suffix}");
-        if *gain == 0 && postings.get(&key).is_none() {
+        let key = format!("{}{suffix}", event.tx_id);
+        let previous = postings.get(&key).and_then(ValueExt::map);
+        if previous
+            .as_ref()
+            .map_or(0, |row| map_int(row, "amount_minor"))
+            == -gain
+        {
             continue;
         }
-        let existing = postings.get(&key).and_then(ValueExt::map);
-        let currency = existing
-            .as_ref()
-            .and_then(|row| map_string(row, "currency"))
-            .or_else(|| {
-                let instrument_id = map_string(&transaction, "instrument_id").unwrap_or_default();
-                instrument_map(book, &instrument_id)
-                    .ok()
-                    .and_then(|instrument| map_string(&instrument, "currency"))
-            })
-            .unwrap_or_else(|| BASE_CURRENCY.into());
-        let (category, amount) = if *gain >= 0 {
-            (CAT_INVESTMENT_GAIN, -gain)
+        if gain == 0 {
+            postings.delete(&key).map_err(|error| error.to_string())?;
         } else {
-            (CAT_INVESTMENT_LOSS, -gain)
-        };
-        let row = postings
-            .ensure_mergeable_map(&key)
-            .map_err(|error| error.to_string())?;
-        for (field, value) in [
-            ("transaction_id", tx_id.as_str()),
-            ("target_type", "category"),
-            ("target_id", category),
-            ("currency", currency.as_str()),
-        ] {
-            row.insert(field, value)
-                .map_err(|error| error.to_string())?;
-        }
-        row.insert("amount_minor", json!(amount))
-            .map_err(|error| error.to_string())?;
-        row.insert("book_value_minor", json!(amount))
-            .map_err(|error| error.to_string())?;
-
-        // A long-only sell's security posting still carries its basis. Short
-        // sales and option/bond actions derive everything from replay.
-        if primitive == "trade"
-            && map_string(&transaction, "trade_side").as_deref() == Some("sell")
-            && !map_bool(&transaction, "short")
-        {
-            let quantity = map_int(&transaction, "quantity_scaled").abs();
-            let price = map_int(&transaction, "price_minor");
-            let multiplier = map_int(&transaction, "multiplier").max(1);
-            let proceeds = trade_value(quantity, price, multiplier);
-            let basis = proceeds - *gain;
-            let security = postings
-                .ensure_mergeable_map(&format!("{tx_id}-2"))
-                .map_err(|error| error.to_string())?;
-            security
-                .insert("book_value_minor", json!(-basis))
-                .map_err(|error| error.to_string())?;
-            security
-                .insert("amount_minor", json!(-basis))
-                .map_err(|error| error.to_string())?;
+            let currency = map_string(&security, "currency").ok_or("证券缺少币种")?;
+            write_gain_posting(&postings, &event.tx_id, suffix, &currency, gain)?;
         }
     }
     Ok(())
@@ -18600,7 +18518,7 @@ fn record_corporate_action(
     ratio_num: i64,
     ratio_den: i64,
     quantity_scaled: i64,
-    price_minor: i64,
+    price_scaled: i64,
     occurred_on: &str,
     description: &str,
 ) -> Result<(), String> {
@@ -18665,10 +18583,15 @@ fn record_corporate_action(
             if quantity_scaled <= 0 {
                 return Err("配股数量必须大于零".into());
             }
-            if price_minor <= 0 {
+            if price_scaled <= 0 {
                 return Err("配股价格必须大于零".into());
             }
-            let cost = scaled_product(quantity_scaled, price_minor, QUANTITY_SCALE);
+            let cost = trade_value(
+                quantity_scaled,
+                price_scaled,
+                1,
+                currency_scale_in(book, &currency),
+            )?;
             if cost <= 0 {
                 return Err("配股金额太小".into());
             }
@@ -18809,7 +18732,7 @@ fn record_corporate_action(
                 instrument_id,
                 &currency,
                 signed_quantity,
-                price_minor,
+                price_scaled,
                 1,
                 basis,
                 action,
@@ -18955,8 +18878,15 @@ fn record_option_action(
         .get(&underlying_pair)
         .map_or(empty, Vec::as_slice);
     let underlying_multiplier = map_int(&underlying, "multiplier").max(1);
-    let underlying_quantity = contracts * multiplier;
-    let strike_amount = trade_value(contracts, strike_minor, multiplier);
+    let underlying_quantity = contracts
+        .checked_mul(multiplier)
+        .ok_or("成交金额超出范围")?;
+    // Strikes are contract terms already denominated in cash minor units.
+    let strike_amount = i64::try_from(rounded_ratio(
+        underlying_quantity as i128 * strike_minor as i128,
+        QUANTITY_SCALE as i128,
+    ))
+    .map_err(|_| "成交金额超出范围")?;
 
     let transactions = book
         .ensure_mergeable_map("transactions")
@@ -19424,11 +19354,11 @@ fn record_bond_action(
 fn set_manual_price(
     book: &LoroMap,
     instrument_id: &str,
-    price_minor: i64,
+    price_scaled: i64,
     currency: &str,
     occurred_on: &str,
 ) -> Result<(), String> {
-    if price_minor < 0 {
+    if price_scaled < 0 {
         return Err("the price must not be negative".into());
     }
     require_date(occurred_on)?;
@@ -19458,7 +19388,7 @@ fn set_manual_price(
                 .map_err(|error| error.to_string())?;
         }
         price
-            .insert("amount_minor", json!(price_minor))
+            .insert("price_scaled", json!(price_scaled))
             .map_err(|error| error.to_string())?;
     }
     let history = price
@@ -19477,7 +19407,7 @@ fn set_manual_price(
             .map_err(|error| error.to_string())?;
     }
     point
-        .insert("amount_minor", json!(price_minor))
+        .insert("price_scaled", json!(price_scaled))
         .map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -19523,7 +19453,7 @@ fn record_investment_income(
     kind: &str,
     gross_minor: i64,
     tax_minor: i64,
-    price_minor: i64,
+    price_scaled: i64,
     currency: &str,
     occurred_on: &str,
     description: &str,
@@ -19561,27 +19491,25 @@ fn record_investment_income(
     }
     let net_minor = gross_minor - tax_minor;
     let quantity_scaled = if kind == "reinvest" {
-        if price_minor <= 0 {
+        if price_scaled <= 0 {
             return Err("红利再投资需要一个大于零的价格".into());
         }
         if net_minor <= 0 {
             return Err("扣税后的红利不足以再投资".into());
         }
-        let deep = book.get_deep_value();
-        let book_value = deep.as_map().ok_or("the book is not a map")?;
-        let latest = security_events(book_value)
-            .into_iter()
-            .filter(|event| event.account_id == account_id && event.instrument_id == instrument_id)
-            .map(|event| event.occurred_on)
-            .max()
-            .unwrap_or_default();
-        if occurred_on < latest.as_str() {
-            return Err("交易日期不能早于该持仓的最近一笔交易".into());
-        }
-        let quantity = rounded_ratio(
-            net_minor as i128 * QUANTITY_SCALE as i128,
-            price_minor as i128,
-        ) as i64;
+        check_trade_date(
+            book,
+            account_id,
+            instrument_id,
+            occurred_on,
+            &format!("tx-{command_id}"),
+        )?;
+        let units = price_units_per_minor(currency_scale_in(book, currency));
+        let quantity = i64::try_from(rounded_ratio(
+            net_minor as i128 * QUANTITY_SCALE as i128 * units,
+            price_scaled as i128,
+        ))
+        .map_err(|_| "红利再投资数量超出范围")?;
         if quantity <= 0 {
             return Err("红利再投资的数量太小".into());
         }
@@ -19686,32 +19614,20 @@ fn record_investment_income(
         insert_posting(
             &postings, &tx_id, "-5", "account", account_id, currency, -net_minor,
         )?;
-        let security = postings
-            .ensure_mergeable_map(&format!("{tx_id}-6"))
-            .map_err(|error| error.to_string())?;
-        for (key, value) in [
-            ("transaction_id", tx_id.as_str()),
-            ("target_type", "security"),
-            ("target_id", instrument_id),
-            ("account_id", account_id),
-            ("currency", currency),
-            ("price_currency", currency),
-        ] {
-            security
-                .insert(key, value)
-                .map_err(|error| error.to_string())?;
-        }
-        for (key, value) in [
-            ("quantity_scaled", json!(quantity_scaled)),
-            ("price_minor", json!(price_minor)),
-            ("amount_minor", json!(net_minor)),
-            ("book_value_minor", json!(net_minor)),
-            ("action", json!("buy")),
-        ] {
-            security
-                .insert(key, value)
-                .map_err(|error| error.to_string())?;
-        }
+        write_security_posting(
+            &postings,
+            &format!("{tx_id}-6"),
+            &tx_id,
+            account_id,
+            instrument_id,
+            currency,
+            quantity_scaled,
+            price_scaled,
+            1,
+            net_minor,
+            "buy",
+        )?;
+        recompute_realized(book, account_id)?;
     }
     Ok(())
 }
@@ -19789,56 +19705,20 @@ fn record_investment_fee(
 fn read_instruments(
     book: &LoroMapValue,
     currencies: Option<&LoroMapValue>,
-    quotes: &BTreeMap<String, CachedQuote>,
+    histories: &PriceHistories,
 ) -> Vec<Instrument> {
     let Some(instruments) = book.get("instruments").and_then(LoroValue::as_map) else {
         return Vec::new();
     };
-    let prices = book.get("prices").and_then(LoroValue::as_map);
-    let trades = trade_prices(book);
     let mut out: Vec<Instrument> = instruments
         .iter()
         .map(|(id, value)| {
             let map = value.as_map();
             let currency = string_of(map, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
             let scale = currency_scale(currencies, &currency).unwrap_or(BASE_SCALE);
-            let manual = prices
-                .and_then(|prices| prices.get(id))
-                .and_then(LoroValue::as_map)
-                .filter(|price| {
-                    string_of(Some(price), "currency").as_deref() == Some(currency.as_str())
-                        && string_of(Some(price), "source").as_deref() == Some("manual")
-                })
-                .map(|price| {
-                    (
-                        int_of(Some(price), "amount_minor"),
-                        currency.clone(),
-                        string_of(Some(price), "on").unwrap_or_default(),
-                        "manual".to_string(),
-                    )
-                });
-            let cached = quotes
+            let latest = histories
                 .get(id)
-                .filter(|quote| quote.currency == currency)
-                .map(|quote| {
-                    (
-                        quote.price_minor,
-                        quote.currency.clone(),
-                        quote.occurred_on.clone(),
-                        "local".to_string(),
-                    )
-                });
-            let traded = trades
-                .get(id)
-                .and_then(|history| history.iter().next_back())
-                .filter(|(_, point)| point.currency == currency)
-                .map(|(day, point)| {
-                    (point.amount_minor, point.currency.clone(), day.clone(), "trade".to_string())
-                });
-            let (price_minor, price_currency, price_on, price_source) = manual
-                .or(cached)
-                .or(traded)
-                .unwrap_or((0, String::new(), String::new(), String::new()));
+                .and_then(|history| history.last_key_value());
             let ticker = string_of(map, "ticker").unwrap_or_else(|| id.clone());
             Instrument {
                 id: id.clone(),
@@ -19862,12 +19742,16 @@ fn read_instruments(
                 conversion_ratio_den: int_of(map, "conversion_ratio_den"),
                 currency: currency.clone(),
                 scale,
-                price_minor,
-                price_currency,
-                price_scale: scale,
-                price_on,
-                missing_price: price_source.is_empty(),
-                price_source,
+                price_scaled: latest.map_or(0, |(_, point)| point.price_scaled),
+                price_currency: latest
+                    .map(|(_, point)| point.currency.clone())
+                    .unwrap_or_default(),
+                price_scale: PRICE_DECIMALS,
+                price_on: latest.map(|(day, _)| day.clone()).unwrap_or_default(),
+                missing_price: latest.is_none(),
+                price_source: latest
+                    .map(|(_, point)| point.source.to_string())
+                    .unwrap_or_default(),
             }
         })
         .collect();
@@ -19902,17 +19786,20 @@ fn read_holdings(
         ) else {
             continue;
         };
-        let has_price =
-            !instrument.price_source.is_empty() && instrument.price_currency == instrument.currency;
-        let market_value_minor = if has_price {
-            trade_value(
-                *quantity_scaled,
-                instrument.price_minor,
-                instrument.multiplier,
-            )
-        } else {
-            0
-        };
+        let market_value_minor =
+            if !instrument.missing_price && instrument.price_currency == instrument.currency {
+                trade_value(
+                    *quantity_scaled,
+                    instrument.price_scaled,
+                    instrument.multiplier,
+                    instrument.scale,
+                )
+                .ok()
+            } else {
+                None
+            };
+        let has_price = market_value_minor.is_some();
+        let market_value_minor = market_value_minor.unwrap_or(0);
         let converted = if has_price {
             convert_to_base(
                 market_value_minor,
@@ -19936,17 +19823,15 @@ fn read_holdings(
             quantity_scaled: *quantity_scaled,
             short: *quantity_scaled < 0,
             multiplier: instrument.multiplier,
-            wac_minor: if *quantity_scaled == 0 {
-                0
-            } else {
-                rounded_ratio(
-                    cost_minor.abs() as i128 * QUANTITY_SCALE as i128,
-                    quantity_scaled.abs() as i128,
-                ) as i64
-            },
+            wac_scaled: rounded_ratio(
+                (*cost_minor as i128).abs()
+                    * QUANTITY_SCALE as i128
+                    * price_units_per_minor(instrument.scale),
+                (*quantity_scaled as i128).abs(),
+            ) as i64,
             cost_minor: *cost_minor,
             cost_basis: account.cost_basis.clone(),
-            price_minor: instrument.price_minor,
+            price_scaled: instrument.price_scaled,
             price_currency: instrument.price_currency.clone(),
             price_scale: instrument.price_scale,
             price_on: instrument.price_on.clone(),
@@ -19973,23 +19858,25 @@ fn read_holdings(
 
 const PERFORMANCE_MAX_DAYS: i64 = 3650;
 
+type PriceHistories = BTreeMap<String, BTreeMap<String, PricePoint>>;
+
 #[derive(Debug, Clone)]
 struct PricePoint {
-    amount_minor: i64,
+    price_scaled: i64,
     currency: String,
-    /// A buy or sell price standing in for a missing market price; valuations
-    /// that use one still report incomplete prices.
-    from_trade: bool,
+    scale: i64,
+    source: &'static str,
 }
 
 /// The latest buy or sell price of each instrument per trade day, in the
 /// instrument's currency. A fresh position has a real price to be valued at
 /// before any quote exists, instead of counting as worth nothing.
-fn trade_prices(book: &LoroMapValue) -> BTreeMap<String, BTreeMap<String, PricePoint>> {
+fn trade_prices(book: &LoroMapValue) -> PriceHistories {
     let instruments = book.get("instruments").and_then(LoroValue::as_map);
-    let mut out: BTreeMap<String, BTreeMap<String, PricePoint>> = BTreeMap::new();
+    let mut out: PriceHistories = BTreeMap::new();
+    let currencies = book.get("currencies").and_then(LoroValue::as_map);
     for event in security_events(book) {
-        if event.price_minor <= 0 || !matches!(event.action.as_str(), "buy" | "sell") {
+        if event.price_scaled <= 0 || !matches!(event.action.as_str(), "buy" | "sell") {
             continue;
         }
         let Some(currency) = instruments
@@ -20002,76 +19889,46 @@ fn trade_prices(book: &LoroMapValue) -> BTreeMap<String, BTreeMap<String, PriceP
         out.entry(event.instrument_id.clone()).or_default().insert(
             event.occurred_on.clone(),
             PricePoint {
-                amount_minor: event.price_minor,
+                price_scaled: event.price_scaled,
+                scale: currency_scale(currencies, &currency).unwrap_or(BASE_SCALE),
                 currency,
-                from_trade: true,
+                source: "trade",
             },
         );
     }
     out
 }
 
-/// Manual prices are the shared ledger's history; the local quote cache only
-/// fills in when an instrument has no manual price at all. This keeps an
-/// automatic quote from overriding a manual one in performance.
-fn read_price_histories(
-    book: &LoroMapValue,
-    quotes: &BTreeMap<String, CachedQuote>,
-) -> BTreeMap<String, BTreeMap<String, PricePoint>> {
-    let mut out: BTreeMap<String, BTreeMap<String, PricePoint>> = BTreeMap::new();
+/// Merge by trading day. Manual entries supersede device quotes on that day.
+fn read_price_histories(book: &LoroMapValue, quotes: &PriceHistories) -> PriceHistories {
+    let mut out = quotes.clone();
+    let currencies = book.get("currencies").and_then(LoroValue::as_map);
     if let Some(prices) = book.get("prices").and_then(LoroValue::as_map) {
         for (id, value) in prices.iter() {
-            let Some(map) = value.as_map() else {
+            let Some(history) = value
+                .as_map()
+                .and_then(|price| price.get("history"))
+                .and_then(LoroValue::as_map)
+            else {
                 continue;
             };
-            let currency = string_of(Some(map), "currency").unwrap_or_default();
-            let latest_on = string_of(Some(map), "on").unwrap_or_default();
-            let mut points = BTreeMap::new();
-            if !latest_on.is_empty() {
+            let points = out.entry(id.clone()).or_default();
+            for (day, value) in history.iter() {
+                let Some(point) = value.as_map() else {
+                    continue;
+                };
+                let currency = string_of(Some(point), "currency").unwrap_or_default();
                 points.insert(
-                    latest_on,
+                    day.clone(),
                     PricePoint {
-                        amount_minor: int_of(Some(map), "amount_minor"),
-                        currency: currency.clone(),
-                        from_trade: false,
+                        price_scaled: int_of(Some(point), "price_scaled"),
+                        scale: currency_scale(currencies, &currency).unwrap_or(BASE_SCALE),
+                        currency,
+                        source: "manual",
                     },
                 );
             }
-            if let Some(history) = map.get("history").and_then(LoroValue::as_map) {
-                for (day, value) in history.iter() {
-                    let Some(point) = value.as_map() else {
-                        continue;
-                    };
-                    let point_currency =
-                        string_of(Some(point), "currency").unwrap_or_else(|| currency.clone());
-                    let point_day = string_of(Some(point), "on").unwrap_or_else(|| day.clone());
-                    points.insert(
-                        point_day,
-                        PricePoint {
-                            amount_minor: int_of(Some(point), "amount_minor"),
-                            currency: point_currency,
-                            from_trade: false,
-                        },
-                    );
-                }
-            }
-            if !points.is_empty() {
-                out.insert(id.clone(), points);
-            }
         }
-    }
-    for (id, quote) in quotes {
-        if quote.occurred_on.trim().is_empty() || out.contains_key(id) {
-            continue;
-        }
-        out.entry(id.clone()).or_default().insert(
-            quote.occurred_on.clone(),
-            PricePoint {
-                amount_minor: quote.price_minor,
-                currency: quote.currency.clone(),
-                from_trade: false,
-            },
-        );
     }
     // Trade prices only cover the days before an instrument's first market
     // price, so they never override one.
@@ -20096,7 +19953,7 @@ fn price_at(history: &BTreeMap<String, PricePoint>, day: &str) -> Option<PricePo
 /// A benchmark is compared on market prices only: a trade price would make
 /// its return the user's own entry price.
 fn market_price_at(history: &BTreeMap<String, PricePoint>, day: &str) -> Option<PricePoint> {
-    price_at(history, day).filter(|point| !point.from_trade)
+    price_at(history, day).filter(|point| point.source != "trade")
 }
 
 #[derive(Debug, Clone, Default)]
@@ -20233,7 +20090,7 @@ fn account_performance(
     book: &LoroMapValue,
     account: &Account,
     instruments: &[Instrument],
-    quote_histories: &BTreeMap<String, BTreeMap<String, PricePoint>>,
+    quote_histories: &PriceHistories,
     fx_histories: &BTreeMap<String, FxHistory>,
     base_currency: &str,
     base_scale: i64,
@@ -20430,15 +20287,18 @@ fn account_performance(
                 priced = false;
                 continue;
             };
-            missing_prices |= price.from_trade;
+            missing_prices |= price.source == "trade";
             let multiplier = instrument_multiplier
                 .get(instrument_id.as_str())
                 .copied()
                 .unwrap_or(1);
-            let market_value = rounded_ratio(
-                *units as i128 * price.amount_minor as i128 * multiplier.max(1) as i128,
-                QUANTITY_SCALE as i128,
-            ) as f64;
+            let Ok(market_value) = trade_value(*units, price.price_scaled, multiplier, price.scale)
+            else {
+                missing_prices = true;
+                priced = false;
+                continue;
+            };
+            let market_value = market_value as f64;
             if let Some((rate, estimated)) =
                 fx_rate_to(fx_histories, day, &price.currency, base_currency)
             {
@@ -20506,7 +20366,7 @@ fn account_performance(
                     match fx_rate_to(fx_histories, day, &price.currency, base_currency) {
                         Some((rate, estimated)) => {
                             estimated_fx |= estimated;
-                            Some(price.amount_minor as f64 * rate as f64 / FX_SCALE as f64)
+                            Some(price.price_scaled as f64 * rate as f64 / FX_SCALE as f64)
                         }
                         None => {
                             missing_fx = true;
@@ -20604,7 +20464,7 @@ fn performance_series(
     let benchmark_value = |day: &str| -> Option<f64> {
         let price = market_price_at(benchmark_history?, day)?;
         let (rate, _) = fx_rate_to(fx_histories, day, &price.currency, base_currency)?;
-        Some(price.amount_minor as f64 * rate as f64 / FX_SCALE as f64)
+        Some(price.price_scaled as f64 * rate as f64 / FX_SCALE as f64)
     };
     let benchmark_start = benchmark_value(&days[0]).filter(|value| *value > 0.0);
     sampled
@@ -20628,12 +20488,11 @@ fn read_performance(
     book: &LoroMapValue,
     accounts: &[Account],
     instruments: &[Instrument],
-    quotes: &BTreeMap<String, CachedQuote>,
+    price_histories: &PriceHistories,
     base_currency: &str,
     base_scale: i64,
     benchmark_instrument_id: &str,
 ) -> Vec<AccountPerformance> {
-    let price_histories = read_price_histories(book, quotes);
     let fx_histories = read_fx_histories(book);
     let benchmark = instruments
         .iter()
@@ -20646,7 +20505,7 @@ fn read_performance(
                 book,
                 account,
                 instruments,
-                &price_histories,
+                price_histories,
                 &fx_histories,
                 base_currency,
                 base_scale,
@@ -20774,7 +20633,7 @@ fn add_balance_side(value: &mut NetWorthValue, amount: i64, investment: bool) ->
 fn net_worth_value(
     state: &NetWorthState,
     day: &str,
-    price_histories: &BTreeMap<String, BTreeMap<String, PricePoint>>,
+    price_histories: &PriceHistories,
     fx_histories: &BTreeMap<String, FxHistory>,
     instrument_multiplier: &BTreeMap<String, i64>,
     investment_accounts: &BTreeSet<String>,
@@ -20809,16 +20668,17 @@ fn net_worth_value(
             value.missing_prices = true;
             continue;
         };
-        value.missing_prices |= price.from_trade;
+        value.missing_prices |= price.source == "trade";
         let multiplier = instrument_multiplier
             .get(instrument_id)
             .copied()
             .unwrap_or(1)
             .max(1);
-        let market_value = rounded_ratio(
-            *units as i128 * price.amount_minor as i128 * multiplier as i128,
-            QUANTITY_SCALE as i128,
-        );
+        let Ok(market_value) = trade_value(*units, price.price_scaled, multiplier, price.scale)
+        else {
+            value.missing_prices = true;
+            continue;
+        };
         match fx_rate_to(fx_histories, day, &price.currency, base_currency) {
             Some((rate, estimated)) => {
                 value.estimated_fx |= estimated;
@@ -20841,7 +20701,7 @@ fn net_worth_fx_effect(
     state: &NetWorthState,
     start_day: &str,
     end_day: &str,
-    price_histories: &BTreeMap<String, BTreeMap<String, PricePoint>>,
+    price_histories: &PriceHistories,
     fx_histories: &BTreeMap<String, FxHistory>,
     instrument_multiplier: &BTreeMap<String, i64>,
     investment_accounts: &BTreeSet<String>,
@@ -20889,10 +20749,10 @@ fn net_worth_fx_effect(
             .copied()
             .unwrap_or(1)
             .max(1);
-        let market_value = rounded_ratio(
-            *units as i128 * price.amount_minor as i128 * multiplier as i128,
-            QUANTITY_SCALE as i128,
-        ) as i64;
+        let Ok(market_value) = trade_value(*units, price.price_scaled, multiplier, price.scale)
+        else {
+            continue;
+        };
         effect(market_value, &price.currency);
     }
     (total, missing_fx, estimated_fx)
@@ -20927,7 +20787,7 @@ fn apply_net_worth_events(
 
 fn net_worth_report_on(
     book: &LoroMapValue,
-    quotes: &BTreeMap<String, CachedQuote>,
+    quotes: &PriceHistories,
     from: &str,
     to: &str,
 ) -> Result<NetWorthReport, String> {
@@ -20946,12 +20806,12 @@ fn net_worth_report_on(
         .filter(|account| account.kind == "investment")
         .map(|account| account.id.clone())
         .collect();
-    let instruments = read_instruments(book, currencies, quotes);
+    let price_histories = read_price_histories(book, quotes);
+    let instruments = read_instruments(book, currencies, &price_histories);
     let instrument_multiplier: BTreeMap<String, i64> = instruments
         .iter()
         .map(|instrument| (instrument.id.clone(), instrument.multiplier))
         .collect();
-    let price_histories = read_price_histories(book, quotes);
     let fx_histories = read_fx_histories(book);
     let postings = net_worth_postings(book);
     let security = security_events(book);
@@ -24922,6 +24782,45 @@ mod tests {
     ]"#;
 
     #[test]
+    fn broker_import_keeps_security_and_crypto_units_and_precise_prices() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        let csv = concat!(
+            "成交日期,业务类型,证券代码,证券类型,市场,成交数量,成交价格,成交金额,币种,成交编号\n",
+            "2026-01-02,买入,NVDA,stock,XNAS,1.5,123.4567,185.19,USD,a\n",
+            "2026-01-03,买入,BTC,crypto,,0.00012345,80000.12345678,9.88,USD,b\n",
+        );
+        let mut batch = broker_batch(csv.as_bytes(), "trades.csv", "mixed-assets");
+        for row in &batch.parsed.rows {
+            assert!(row.error.is_empty(), "{}", row.error);
+            assert!(row.warning.is_empty(), "{}", row.warning);
+        }
+        let report =
+            commit_import_to_store(&mut store, &mut batch, "{}", "2026-01-31", "leave").unwrap();
+        assert_eq!(report.imported_rows, 2);
+        let snapshot = store.snapshot().unwrap();
+        let find = |ticker: &str| {
+            snapshot
+                .holdings
+                .iter()
+                .find(|item| item.ticker == ticker)
+                .unwrap()
+        };
+        let stock = find("NVDA");
+        let coin = find("BTC");
+        assert_eq!(stock.account_id, coin.account_id);
+        assert_eq!(stock.instrument_type, "stock");
+        assert_eq!(stock.quantity_scaled, 150_000_000);
+        assert_eq!(stock.price_scaled, 12_345_670_000);
+        assert_eq!(stock.cost_minor, 18_519);
+        assert_eq!(coin.instrument_type, "crypto");
+        assert_eq!(coin.quantity_scaled, 12_345);
+        assert_eq!(coin.price_scaled, 8_000_012_345_678);
+        assert_eq!(coin.cost_minor, 988);
+        assert_eq!(account_balance(&snapshot, &coin.account_id), -19_507);
+    }
+
+    #[test]
     fn broker_import_writes_trades_dividends_and_cash_flows_idempotently() {
         let mut store = Store::new();
         store.seed_for_test().unwrap();
@@ -25783,7 +25682,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         instrument_id: &str,
         side: &str,
         quantity_scaled: i64,
-        price_minor: i64,
+        price_cents: i64,
         fee_minor: i64,
         occurred_on: &str,
     ) -> Value {
@@ -25793,7 +25692,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             "instrument_id": instrument_id,
             "side": side,
             "quantity_scaled": quantity_scaled,
-            "price_minor": price_minor,
+            "price_scaled": price_cents * 1_000_000i64,
             "fee_minor": fee_minor,
             "occurred_on": occurred_on,
         })
@@ -25820,7 +25719,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         let holding = &snapshot.holdings[0];
         assert_eq!(holding.quantity_scaled, QUANTITY_SCALE * 10);
         assert_eq!(holding.cost_minor, 100_000);
-        assert_eq!(holding.wac_minor, 10_000);
+        assert_eq!(holding.wac_scaled, 10_000_000_000);
         // Before any market price the buy's own price values it; the totals
         // still report the missing market price.
         assert_eq!(holding.price_source, "trade");
@@ -25842,7 +25741,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": 12_000,
+                    "price_scaled": 12_000 * 1_000_000i64,
                     "currency": "CNY",
                     "occurred_on": "2026-01-02",
                 }),
@@ -25878,7 +25777,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             ))
             .unwrap();
         let cached = store
-            .set_local_quote(&instrument_id, 11_000, "CNY", "2026-01-02")
+            .set_local_quote(&instrument_id, 11_000_000_000, "CNY", "2026-01-02")
             .unwrap();
         assert_eq!(cached.instruments[0].price_source, "local");
         assert_eq!(cached.holdings[0].market_value_minor, 110_000);
@@ -25896,7 +25795,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": 12_000,
+                    "price_scaled": 12_000 * 1_000_000i64,
                     "currency": "CNY",
                     "occurred_on": "2026-01-03",
                 }),
@@ -25905,6 +25804,85 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(manual.instruments[0].price_source, "manual");
         assert_eq!(manual.holdings[0].market_value_minor, 120_000);
         assert_eq!(manual.totals.net_worth_minor, 20_000);
+        let same_day = store
+            .set_local_quote(&instrument_id, 13_000_000_000, "CNY", "2026-01-03")
+            .unwrap();
+        assert_eq!(same_day.instruments[0].price_source, "manual");
+        store
+            .set_local_quote(&instrument_id, 14_000_000_000, "CNY", "2026-01-04")
+            .unwrap();
+        let late = store
+            .set_local_quote(&instrument_id, 11_500_000_000, "CNY", "2026-01-02")
+            .unwrap();
+        assert_eq!(late.instruments[0].price_source, "local");
+        assert_eq!(late.holdings[0].market_value_minor, 140_000);
+        let report = store.net_worth_report("2026-01-02", "2026-01-04").unwrap();
+        let values: Vec<_> = report
+            .points
+            .iter()
+            .map(|point| point.net_worth_minor)
+            .collect();
+        assert_eq!(values, [15_000, 20_000, 40_000]);
+    }
+
+    #[test]
+    fn fractional_trade_prices_round_only_at_cash_settlement() {
+        let mut store = investment_store();
+        let id = only_instrument(&store).id;
+        let mut buy = trade_payload(&id, "buy", QUANTITY_SCALE * 1_000_000, 0, 0, "2026-01-02");
+        buy["price_scaled"] = json!(1_234);
+        let result = store.dispatch(&command("tiny-price", buy)).unwrap();
+        let holding = &result.holdings[0];
+        assert_eq!(holding.cost_minor, 1_234);
+        assert_eq!(holding.price_scale, 8);
+        assert_eq!(holding.price_scaled, 1_234);
+        assert_eq!(holding.wac_scaled, 1_234);
+        assert_eq!(result.lots[0].price_scaled, 1_234);
+        assert_eq!(result.totals.net_worth_minor, 0);
+        let quote = store
+            .set_local_quote(&id, 1_235, "CNY", "2026-01-03")
+            .unwrap();
+        assert_eq!(quote.holdings[0].unrealized_minor, 1);
+        assert_eq!(
+            trade_value(QUANTITY_SCALE / 2, 123_000_000, 1, 0).unwrap(),
+            1
+        );
+        assert_eq!(
+            trade_value(-QUANTITY_SCALE, 123_450_000, 1, 3).unwrap(),
+            -1_235
+        );
+        assert!(trade_value(i64::MAX, i64::MAX, 100, 2).is_err());
+    }
+
+    #[test]
+    fn backfill_turns_short_cover_into_long_trade_and_clears_old_gain() {
+        let mut store = investment_store();
+        let id = only_instrument(&store).id;
+        for (tx, side, cents, day) in [
+            ("sale", "sell", 15_000, "2026-01-02"),
+            ("cover", "buy", 10_000, "2026-01-03"),
+        ] {
+            store
+                .dispatch(&command(
+                    tx,
+                    trade_payload(&id, side, QUANTITY_SCALE, cents, 0, day),
+                ))
+                .unwrap();
+        }
+        assert_eq!(
+            category_total(&store.snapshot().unwrap(), CAT_INVESTMENT_GAIN),
+            5_000
+        );
+        let updated = store
+            .dispatch(&command(
+                "early",
+                trade_payload(&id, "buy", QUANTITY_SCALE, 18_000, 0, "2026-01-01"),
+            ))
+            .unwrap();
+        assert_eq!(category_total(&updated, CAT_INVESTMENT_GAIN), 0);
+        assert_eq!(category_total(&updated, CAT_INVESTMENT_LOSS), 3_000);
+        assert_eq!(updated.holdings[0].cost_minor, 10_000);
+        assert_eq!(updated.totals.net_worth_minor, -3_000);
     }
 
     #[test]
@@ -25953,7 +25931,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         let holding = &snapshot.holdings[0];
         assert_eq!(holding.quantity_scaled, QUANTITY_SCALE * 15);
         assert_eq!(holding.cost_minor, 225_000);
-        assert_eq!(holding.wac_minor, 15_000);
+        assert_eq!(holding.wac_scaled, 15_000_000_000);
         assert_eq!(category_total(&snapshot, CAT_INVESTMENT_GAIN), 50_000);
         assert_eq!(category_total(&snapshot, CAT_INVESTMENT_FEE), 1_000);
         let account = snapshot
@@ -25971,7 +25949,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": 25_000,
+                    "price_scaled": 25_000 * 1_000_000i64,
                     "currency": "CNY",
                     "occurred_on": "2026-01-04",
                 }),
@@ -26010,7 +25988,24 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 "2025-12-31",
             ),
         ));
-        assert!(backdated.is_err());
+        let backdated = backdated.unwrap();
+        assert!(backdated.holdings.is_empty());
+        // 21 sold at 250 against 11 bought at 100 and 10 at 200.
+        assert_eq!(category_total(&backdated, CAT_INVESTMENT_GAIN), 215_000);
+        assert_eq!(backdated.totals.net_worth_minor, 214_000);
+        let book = store.book.get_map(BOOK_ROOT);
+        assert!(!map_bool(
+            &transaction_map(&book, "tx-cmd-sell-too-many").unwrap(),
+            "short"
+        ));
+        for tx in ["tx-cmd-sell-wac", "tx-cmd-sell-too-many"] {
+            let total: i64 = transaction_postings(&book, tx)
+                .unwrap()
+                .iter()
+                .map(|(_, row)| map_int(row, "book_value_minor"))
+                .sum();
+            assert_eq!(total, 0);
+        }
     }
 
     #[test]
@@ -26057,7 +26052,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "instrument_id": instrument_id,
                     "side": "buy",
                     "quantity_scaled": QUANTITY_SCALE * 10,
-                    "price_minor": 10_000,
+                    "price_scaled": 10_000 * 1_000_000i64,
                     "occurred_on": "2026-01-01",
                 }),
             ))
@@ -26068,7 +26063,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": 12_000,
+                    "price_scaled": 12_000 * 1_000_000i64,
                     "currency": "USD",
                     "occurred_on": "2026-01-02",
                 }),
@@ -26146,7 +26141,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 "instrument_id": only_instrument(&store).id,
                 "side": "buy",
                 "quantity_scaled": QUANTITY_SCALE,
-                "price_minor": 10_000,
+                "price_scaled": 10_000 * 1_000_000i64,
                 "occurred_on": "2026-01-01",
             }),
         ));
@@ -26222,7 +26217,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "kind": "reinvest",
                     "gross_minor": 10_000,
                     "tax_minor": 1_000,
-                    "price_minor": 11_000,
+                    "price_scaled": 11_000 * 1_000_000i64,
                     "currency": "CNY",
                     "occurred_on": "2026-01-02",
                 }),
@@ -26246,7 +26241,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": 11_000,
+                    "price_scaled": 11_000 * 1_000_000i64,
                     "currency": "CNY",
                     "occurred_on": "2026-01-03",
                 }),
@@ -26345,7 +26340,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "instrument_id": instrument_id,
                     "side": "buy",
                     "quantity_scaled": QUANTITY_SCALE * 10,
-                    "price_minor": 10_000,
+                    "price_scaled": 10_000 * 1_000_000i64,
                     "occurred_on": "2026-01-01",
                 }),
             ))
@@ -26394,7 +26389,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": 12_000,
+                    "price_scaled": 12_000 * 1_000_000i64,
                     "currency": "USD",
                     "occurred_on": "2026-01-03",
                 }),
@@ -26487,14 +26482,14 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             .unwrap()
     }
 
-    fn set_price(store: &mut Store, instrument_id: &str, price_minor: i64, day: &str) {
+    fn set_price(store: &mut Store, instrument_id: &str, price_cents: i64, day: &str) {
         store
             .dispatch(&command(
                 &format!("cmd-price-{instrument_id}-{day}"),
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": price_minor,
+                    "price_scaled": price_cents * 1_000_000i64,
                     "currency": "CNY",
                     "occurred_on": day,
                 }),
@@ -26829,7 +26824,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "instrument_id": instrument_id,
                     "side": "buy",
                     "quantity_scaled": QUANTITY_SCALE * 10,
-                    "price_minor": 10_000,
+                    "price_scaled": 10_000 * 1_000_000i64,
                     "occurred_on": "2026-01-01",
                 }),
             ))
@@ -26841,7 +26836,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     json!({
                         "type": "set_manual_price",
                         "instrument_id": instrument_id,
-                        "price_minor": price,
+                        "price_scaled": price * 1_000_000i64,
                         "currency": "USD",
                         "occurred_on": day,
                     }),
@@ -26937,7 +26932,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                     "instrument_id": usd_id,
                     "side": "buy",
                     "quantity_scaled": QUANTITY_SCALE * 10,
-                    "price_minor": 10_000,
+                    "price_scaled": 10_000 * 1_000_000i64,
                     "occurred_on": "2026-01-01",
                 }),
             ))
@@ -26948,7 +26943,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": usd_id,
-                    "price_minor": 11_000,
+                    "price_scaled": 11_000 * 1_000_000i64,
                     "currency": "USD",
                     "occurred_on": "2026-01-02",
                 }),
@@ -26975,7 +26970,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         ratio_num: i64,
         ratio_den: i64,
         quantity_scaled: i64,
-        price_minor: i64,
+        price_cents: i64,
         occurred_on: &str,
     ) -> Value {
         json!({
@@ -26987,7 +26982,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             "ratio_num": ratio_num,
             "ratio_den": ratio_den,
             "quantity_scaled": quantity_scaled,
-            "price_minor": price_minor,
+            "price_scaled": price_cents * 1_000_000i64,
             "occurred_on": occurred_on,
         })
     }
@@ -27052,7 +27047,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         // FIFO sells the 100-cost lot: 500 basis, 1000 gain, 2500 left.
         assert_eq!(category_total(&fifo, CAT_INVESTMENT_GAIN), 100_000);
         assert_eq!(holding_of(&fifo, &instrument_id).cost_minor, 250_000);
-        assert_eq!(holding_of(&fifo, &instrument_id).wac_minor, 16_667);
+        assert_eq!(holding_of(&fifo, &instrument_id).wac_scaled, 16_666_666_667);
         let first = fifo
             .lots
             .iter()
@@ -27125,7 +27120,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         let holding = holding_of(&split, &instrument_id);
         assert_eq!(holding.quantity_scaled, QUANTITY_SCALE * 20);
         assert_eq!(holding.cost_minor, 100_000);
-        assert_eq!(holding.wac_minor, 5_000);
+        assert_eq!(holding.wac_scaled, 5_000_000_000);
         assert_eq!(split.lots[0].quantity_scaled, QUANTITY_SCALE * 20);
         assert_eq!(split.lots[0].remaining_scaled, QUANTITY_SCALE * 20);
 
@@ -27454,7 +27449,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(holding.quantity_scaled, -QUANTITY_SCALE * 10);
         assert!(holding.short);
         assert_eq!(holding.cost_minor, -100_000);
-        assert_eq!(holding.wac_minor, 10_000);
+        assert_eq!(holding.wac_scaled, 10_000_000_000);
 
         set_price(&mut store, &instrument_id, 8_000, "2026-01-02");
         let marked = store.snapshot().unwrap();
@@ -28866,7 +28861,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
                 json!({
                     "type": "set_manual_price",
                     "instrument_id": instrument_id,
-                    "price_minor": 12_000,
+                    "price_scaled": 12_000 * 1_000_000i64,
                     "currency": "CNY",
                     "occurred_on": "2026-01-02",
                 }),

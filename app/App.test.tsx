@@ -2022,39 +2022,39 @@ test("records a buy and values the holding with a manual price", async () => {
   await openInvestment(app, "券商账户");
 
   await app.press("id:record-instrument");
-  await app.type("id:instrument-ticker", "AAPL");
-  await app.type("id:instrument-mic", "XNAS");
-  await app.type("id:instrument-name", "Apple");
+  await app.press("id:instrument-type-fund");
+  await app.type("id:instrument-ticker", "000001");
+  await app.type("id:instrument-name", "测试基金");
   await app.press("id:instrument-create");
   await app.waitFor("证券已添加。");
 
   await app.press("id:record-trade");
-  await app.type("id:trade-quantity", "10");
-  await app.type("id:trade-price", "100");
+  await app.type("id:trade-quantity", "100");
+  await app.type("id:trade-price", "1.2345");
   await app.type("id:trade-fee", "5");
   await app.clear("id:trade-date");
   await app.type("id:trade-date", "2026-12-01");
   await app.press("id:trade-save");
   await app.waitFor("买入已记录。");
-  expect(app.texts()).toContain("10 股 · 平均成本 ¥100.00 · 成本合计 ¥1,000.00");
+  expect(app.texts()).toContain("100 份 · 平均成本 ¥1.2345 · 成本合计 ¥123.45");
   // Until a market price exists the buy's own price values it.
   expect(app.texts()).toContain("按 2026-12-01 成交价估值 · 浮动盈亏 ¥0.00 · 请设置手工价格或刷新行情");
 
   await app.press("id:record-price");
-  await app.type("id:price-amount", "120");
+  await app.type("id:price-amount", "1.4376");
   await app.clear("id:price-date");
   await app.type("id:price-date", "2026-12-02");
   await app.press("id:price-save");
   await app.waitFor("手工价格已保存。");
-  await app.waitUntil(() => app.texts().includes("¥1,200.00"));
+  await app.waitUntil(() => app.texts().includes("¥143.76"));
   expect(app.texts().some((text) => text.includes("成交价估值"))).toBe(false);
 
   await tab(app, "home");
-  await app.waitFor("¥195.00");
+  await app.waitFor("¥15.31");
   await tab(app, "analytics");
   await app.press("id:seg-investment");
   await app.waitFor("id:analytics-holdings-value");
-  expect(app.texts()).toContain("¥1,200.00");
+  expect(app.texts()).toContain("¥143.76");
 });
 
 test("records dividends, withholding tax, fees and reinvestment without losing the holding", async () => {
@@ -2216,7 +2216,7 @@ test("switches cost basis with confirmation and records a stock split", async ()
   await app.waitFor("成本基础已切换，历史已实现盈亏已重算。");
   expect(app.texts().some((text) => text.includes("当前方法：FIFO 先进先出"))).toBe(true);
   await app.press("id:seg-holdings");
-  expect(app.texts()).toContain("15 股 · 平均成本 ¥166.67 · 成本合计 ¥2,500.00");
+  expect(app.texts()).toContain("15 股 · 平均成本 ¥166.66666667 · 成本合计 ¥2,500.00");
   expect(app.texts().some((text) => text.includes("剩余 5 股"))).toBe(true);
   expect(app.texts().some((text) => text.includes("剩余 10 股"))).toBe(true);
 
@@ -2228,7 +2228,7 @@ test("switches cost basis with confirmation and records a stock split", async ()
   await app.type("id:action-date", "2026-12-04");
   await app.press("id:action-save");
   await app.waitFor("公司行动已记录。");
-  await app.waitUntil(() => app.texts().includes("30 股 · 平均成本 ¥83.33 · 成本合计 ¥2,500.00"));
+  await app.waitUntil(() => app.texts().includes("30 股 · 平均成本 ¥83.33333333 · 成本合计 ¥2,500.00"));
   expect(app.texts().some((text) => text.includes("剩余 10 股"))).toBe(true);
   expect(app.texts().some((text) => text.includes("剩余 20 股"))).toBe(true);
 });
@@ -2300,7 +2300,7 @@ test("creates an option with a multiplier and expires it", async () => {
     app
       .texts()
       .some((text) =>
-        text.includes("1 股 · 平均成本 ¥500.00 · 成本合计 ¥500.00 · 乘数 100"),
+        text.includes("1 张 · 平均成本 ¥500.00 · 成本合计 ¥500.00 · 乘数 100"),
       ),
   ).toBe(true);
 
@@ -2484,7 +2484,7 @@ test("creates a bond, pays a coupon and matures it", async () => {
   await app.type("id:trade-date", "2026-12-01");
   await app.press("id:trade-save");
   await app.waitFor("买入已记录。");
-  await app.waitFor("10 股 · 平均成本 ¥95.00 · 成本合计 ¥950.00");
+  await app.waitFor("10 张 · 平均成本 ¥95.00 · 成本合计 ¥950.00");
 
   await app.press("id:record-bond");
   await reveal(app, "id:bond-action-coupon");
