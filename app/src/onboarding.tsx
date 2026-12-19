@@ -5,7 +5,8 @@
 // never sees it.
 
 import { DefaultDisplayCurrency } from "./accountCurrencies";
-import { createMotion, safeArea, Scroll, signal, Storage, Text, token, View } from "nsh";
+import { createMotion, safeArea, Scroll, signal, Text, token, View } from "nsh";
+import { Storage } from "./storage";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { AppearancePicker } from "./appearance";

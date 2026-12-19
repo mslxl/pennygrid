@@ -7,6 +7,7 @@
 
 mod capture;
 mod crypto;
+mod dev;
 mod import;
 mod ledger;
 mod performance;
@@ -126,6 +127,29 @@ pub struct Wealth;
 
 #[module]
 impl Wealth {
+    /// Marks this run as a development build (`appInfo().development`), before
+    /// anything else: a development build syncs only with other development
+    /// builds.
+    pub fn set_development(development: bool) {
+        dev::set(development);
+    }
+
+    /// The folder a run that `nsh run` or `nsh dev` launched keeps its data in
+    /// (the app's `.dev-data/`); "" when the app uses the system's.
+    pub fn dev_data_dir() -> String {
+        dev::data_dir().map(|dir| dir.display().to_string()).unwrap_or_default()
+    }
+
+    /// A file in the development data folder, empty when it does not exist yet.
+    pub fn dev_read(path: String) -> Result<Vec<u8>, String> {
+        dev::read(&path)
+    }
+
+    /// Replaces a file in the development data folder, creating its folders.
+    pub fn dev_write(path: String, bytes: Vec<u8>) -> Result<(), String> {
+        dev::write(&path, &bytes)
+    }
+
     /// Empties the in-memory documents. `load` then starts from Storage, or
     /// seeds a clean local ledger.
     pub fn reset() {

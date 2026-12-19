@@ -10,7 +10,8 @@
 // or a keystore), so this build offers the 6-digit PIN path everywhere. The
 // biometric slot stays in the design and is documented as a platform gap.
 
-import { Storage, signal } from "nsh";
+import { signal } from "nsh";
+import { Storage } from "./storage";
 import { t } from "nsh/i18n";
 import { Wealth, type PinSetup } from "wealth-native";
 import { LOCALE_KEY } from "./i18n";

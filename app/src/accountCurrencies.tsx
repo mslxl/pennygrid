@@ -3,7 +3,8 @@
 // (`fixed`) or in the spend's own when it can (`spend`, with a fallback), and
 // shows its total in one of them.
 
-import { signal, Storage, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
+import { Storage } from "./storage";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Account } from "wealth-native";

@@ -9,7 +9,8 @@
 // rendered in the app's gallery; the snapshot format is what a future native
 // widget renderer would read.
 
-import { locale, Storage, signal } from "nsh";
+import { locale, signal } from "nsh";
+import { Storage } from "./storage";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "./i18n-runtime";
 import { Wealth } from "wealth-native";

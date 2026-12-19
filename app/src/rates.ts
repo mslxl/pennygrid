@@ -3,7 +3,8 @@
 // rates against USD), so it tells the service nothing about the book; the
 // answer is kept on the device and refreshed twice a day at most.
 
-import { signal, Storage } from "nsh";
+import { signal } from "nsh";
+import { Storage } from "./storage";
 import type { FxRate } from "wealth-native";
 import { convertMinor } from "./reports";
 import { applyPayload, shown, today } from "./state";

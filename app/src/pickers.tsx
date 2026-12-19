@@ -1,12 +1,11 @@
 // The pieces entry forms share: category and currency pickers with their
 // badges, the badge of an account's bank or website, and the amount keypad.
 
-import { Canvas, Image, locale, Scroll, Share, signal, Storage, Text, windowSize, token, View } from "nsh";
+import { Canvas, Image, locale, Scroll, Share, signal, Text, windowSize, token, View } from "nsh";
+import { dataDir, readDataFile, Storage } from "./storage";
 import type { ImageAsset, JSX, ScrollRef } from "nsh";
 import type { CalendarEntry } from "nsh/base";
 import { Calendar, Input, Popover, Switch } from "nsh/base";
-import { readFile } from "fs/promises";
-import process from "process";
 import { t } from "nsh/i18n";
 import { Wealth } from "wealth-native";
 import type { Account, Attachment, Category } from "wealth-native";
@@ -761,16 +760,15 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|heif|bmp)$/i;
  * share sheet, from where it opens in the app that reads it. */
 export function AttachmentTile(props: { attachment: Attachment; size: number; onPress?: () => void }) {
   const url = signal<string | null>(null);
-  const dir = process.dataDir;
-  if (dir !== null && IMAGE_FILE.test(props.attachment.file)) {
-    void readFile(`${dir}/${props.attachment.file}`)
+  if (dataDir !== null && IMAGE_FILE.test(props.attachment.file)) {
+    void readDataFile(props.attachment.file)
       .then((bytes) => url.set(URL.createObjectURL(new Blob([bytes]))))
       .catch(() => url.set(null));
   }
   const extension = () => /\.([a-z0-9]+)$/.exec(props.attachment.file)?.[1]?.toUpperCase() ?? "";
   const open = () => {
     if (props.onPress) return props.onPress();
-    if (dir !== null) void Share.show({ title: props.attachment.name, files: [`${dir}/${props.attachment.file}`] }).catch(() => {});
+    if (dataDir !== null) void Share.show({ title: props.attachment.name, files: [`${dataDir}/${props.attachment.file}`] }).catch(() => {});
   };
   return (
     <View

@@ -2553,11 +2553,14 @@ impl Store {
     }
 
     fn relay_container_id(&self) -> Result<String, String> {
-        if self.relay_mode()? == "shared" {
-            Ok(self.book_id.clone())
+        let id = if self.relay_mode()? == "shared" {
+            self.book_id.clone()
         } else {
-            self.relay_mailbox()
-        }
+            self.relay_mailbox()?
+        };
+        // A development build's copy of a book (restored from a backup) has
+        // its own mailbox, so it never meets the released app's at the relay.
+        Ok(if crate::dev::on() { format!("dev-{id}") } else { id })
     }
 
     fn relay_book_secret(&self) -> Option<[u8; 32]> {

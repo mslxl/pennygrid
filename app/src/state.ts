@@ -6,7 +6,8 @@
 // Rust module calls cannot reach it. TSX reads and writes it on every platform
 // (localStorage on the web), so desktop, phone and browser keep the same data.
 
-import { locale, Storage, signal } from "nsh";
+import { locale, signal } from "nsh";
+import { Storage } from "./storage";
 import { t } from "nsh/i18n";
 import { errorText } from "./i18n-runtime";
 import {

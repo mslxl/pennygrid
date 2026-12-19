@@ -26,9 +26,13 @@ use crate::ledger::{
     self, AclExchange, Bootstrap, InstanceKey, PeerDevice, base64_decode, base64_encode, hex,
     instance_key,
 };
-use crate::{InvitePreview, SyncPeer, SyncStatus, crypto};
+use crate::{InvitePreview, SyncPeer, SyncStatus, crypto, dev};
 
-const PROTOCOL: &str = "wealth-sync-v1";
+/// Development builds speak their own protocol, so they never pair or sync
+/// with the released app.
+fn protocol() -> &'static str {
+    if dev::on() { "wealth-sync-v1-dev" } else { "wealth-sync-v1" }
+}
 const INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 const SESSION_IDLE: Duration = Duration::from_millis(350);
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
@@ -61,6 +65,8 @@ struct Invite {
     role: String,
     #[serde(default)]
     sas: String,
+    /// Made by a development build.
+    dev: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,6 +300,9 @@ fn parse_invite(code: &str) -> Result<(Invite, [u8; 32]), String> {
     if invite.expires_at <= unix_now() {
         return Err("邀请码已过期".into());
     }
+    if invite.dev != dev::on() {
+        return Err("开发模式和正式版不能互相同步".into());
+    }
     let secret = base64_decode(&invite.secret)
         .filter(|secret| secret.len() == 32)
         .ok_or("邀请码的秘密部分无效")?;
@@ -390,6 +399,7 @@ fn make_invite(service: &Arc<Service>, kind: &str, role: &str) -> Result<SyncSta
         expires_at,
         role: role.into(),
         sas,
+        dev: dev::on(),
     };
     {
         let mut state = service.state();
@@ -698,7 +708,7 @@ fn pair_stream(
     let nonce = hex(&crypto::random_bytes::<16>()?);
     let proof = hello_proof(secret, &device.public_key, &nonce);
     let hello = Hello {
-        protocol: PROTOCOL.into(),
+        protocol: protocol().into(),
         mode: "pair".into(),
         book_id: invite.book_id.clone(),
         nonce: nonce.clone(),
@@ -762,7 +772,7 @@ fn server_session(service: Arc<Service>, mut stream: TcpStream) -> Result<(), St
         .map_err(|error| error.to_string())?;
     let hello: Hello = serde_json::from_str(&read_line(&mut stream)?)
         .map_err(|error| format!("配对请求无效: {error}"))?;
-    if hello.protocol != PROTOCOL || hello.book_id != book_id(service.instance)? {
+    if hello.protocol != protocol() || hello.book_id != book_id(service.instance)? {
         return Err("配对协议或账本不匹配".into());
     }
     let device = hello.device.clone().ok_or("配对请求没有设备信息")?;
@@ -1019,7 +1029,7 @@ fn resume_stream(resume: &Resume) -> Result<(TcpStream, [u8; 32]), String> {
         .map_err(|error| error.to_string())?;
     let nonce = hex(&crypto::random_bytes::<16>()?);
     let hello = Hello {
-        protocol: PROTOCOL.into(),
+        protocol: protocol().into(),
         mode: "resume".into(),
         book_id: resume.book_id.clone(),
         nonce: nonce.clone(),
@@ -1386,6 +1396,7 @@ mod tests {
                 port,
                 expires_at,
             ),
+            dev: false,
         }
     }
 
@@ -1415,6 +1426,12 @@ mod tests {
         let mut extended = invite.clone();
         extended.expires_at += 600;
         assert!(parse_invite(&serde_json::to_string(&extended).unwrap()).is_err());
+        let mut development = invite.clone();
+        development.dev = true;
+        assert_eq!(
+            parse_invite(&serde_json::to_string(&development).unwrap()).unwrap_err(),
+            "开发模式和正式版不能互相同步"
+        );
         let mut expired = invite.clone();
         expired.expires_at = 1;
         expired.sas = invite_sas(&secret, "book-main", "device-a", ROLE_OWNER, 4242, 1);

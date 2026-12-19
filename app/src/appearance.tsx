@@ -5,7 +5,8 @@
 // (bars, sheets, menus): the native material on iOS/macOS 26, a saturated
 // blur elsewhere.
 
-import { colorScheme, setColorScheme, setTheme, signal, Storage, Text, token, View } from "nsh";
+import { colorScheme, setColorScheme, setTheme, signal, Text, token, View } from "nsh";
+import { Storage } from "./storage";
 import type { Theme } from "nsh";
 import { t } from "nsh/i18n";
 import { Chip } from "./ui";

@@ -9,8 +9,7 @@ import { Clipboard, Picker, Share, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "./i18n-runtime";
-import { mkdir, writeFile } from "fs/promises";
-import process from "process";
+import { dataDir, devDataDir, writeDataFile } from "./storage";
 import { lockEnabled, verifyPin } from "./security";
 import {
   deleteBook,
@@ -56,16 +55,16 @@ async function exportBackup() {
   try {
     const text = exportWealthPackage(passphrase());
     packageText.set(text);
-    const dir = process.dataDir;
-    if (dir === null) {
+    if (dataDir === null) {
       await Clipboard.writeText(text);
       message.set(t("backup.copiedClipboard"));
       return;
     }
-    await mkdir(`${dir}/backups`, { recursive: true });
-    const path = `${dir}/backups/wealth-${today()}.wealth`;
-    await writeFile(path, text);
-    if (!(await Share.available())) {
+    const file = `backups/wealth-${today()}.wealth`;
+    await writeDataFile(file, text);
+    const path = `${dataDir}/${file}`;
+    // The share sheet reads only the system's data folder (`capabilities.fs`).
+    if (devDataDir || !(await Share.available())) {
       await Clipboard.writeText(text);
       message.set(t("backup.savedAndCopied", { path }));
       return;

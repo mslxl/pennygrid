@@ -10,8 +10,7 @@
 import { Keyboard, Picker, safeArea, Scroll, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import { mkdir, writeFile } from "fs/promises";
-import process from "process";
+import { dataDir, writeDataFile } from "./storage";
 import type { Account, Attachment, Transaction } from "wealth-native";
 import {
   apply,
@@ -144,12 +143,10 @@ async function addAttachments(): Promise<void> {
   try {
     const picked = await Picker.pickFiles({ multiple: true });
     if (picked.length === 0) return;
-    const dir = process.dataDir;
-    if (dir === null) {
+    if (dataDir === null) {
       formError.set(t("record.error.noAttachments"));
       return;
     }
-    await mkdir(`${dir}/attachments`, { recursive: true });
     const added: Attachment[] = [];
     for (const [index, item] of picked.entries()) {
       if (!item.file) {
@@ -158,7 +155,7 @@ async function addAttachments(): Promise<void> {
       }
       const extension = /\.([A-Za-z0-9]{1,10})$/.exec(item.name)?.[1]?.toLowerCase();
       const file = `attachments/${Date.now().toString(36)}-${index}${extension ? `.${extension}` : ""}`;
-      await writeFile(`${dir}/${file}`, new Uint8Array(await item.file.arrayBuffer()));
+      await writeDataFile(file, new Uint8Array(await item.file.arrayBuffer()));
       added.push({ name: (item.name || file).slice(0, 120), file });
     }
     attachments.set([...attachments(), ...added]);

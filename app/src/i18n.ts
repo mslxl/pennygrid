@@ -2,7 +2,8 @@
 // picked on the home screen. nsh reads `locales/` and provides `t`; only the
 // choice has to be saved here, because `setLocale` lasts for this run.
 
-import { Storage, locale, signal } from "nsh";
+import { locale, signal } from "nsh";
+import { Storage } from "./storage";
 import { setLocale } from "nsh/i18n";
 
 export const LOCALE_KEY = "wealth.locale";
