@@ -15,7 +15,7 @@ everyday spending, investment holdings and net worth together.
   share templates.
 - **Plans**: recurring plans, installments, loans, saving plans, budgets and
   credit-card statements.
-- **Import**: Qianji JSON/CSV/XLSX, Alipay, WeChat and broker CSVs with preview,
+- **Import**: third-party ledger JSON/CSV/XLSX, Alipay, WeChat and broker CSVs with preview,
   mapping, opening-balance reconciliation and duplicate detection.
 - **Security and sync**: local identity and recovery code, signed commands,
   Owner/Editor/Viewer ACLs, end-to-end encryption, LAN pairing and an optional
@@ -57,7 +57,7 @@ ext/wealth-native/
   src/security.rs        PIN, recovery and export wrapping
   src/sync.rs            LAN pairing and sync transport
   src/relay*.rs          optional store-and-forward relay
-  src/import.rs          Qianji/Alipay/WeChat/broker parsers
+  src/import.rs          third-party ledger/Alipay/WeChat/broker parsers
   src/plan.rs            plan/occurrence materialization
   src/risk.rs            Risk Lab
   src/capture.rs         accessibility/OCR candidate handling

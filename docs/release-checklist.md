@@ -2,7 +2,7 @@
 
 Version: Wealth 1.0.0 (build 1)
 Check date: 2026-12-14
-Build source: worktree `rea-qianji-apk-analysis`, commit baseline `ff30b22` plus this milestone's changes
+Build source: commit baseline `ff30b22` plus this milestone's changes
 (uncommitted).
 
 This checklist records the verification results and sign-off status of the v1.0.0 internal release
@@ -16,7 +16,7 @@ Section 6.
 - **P0/P1**: no unresolved P0/P1. Two issues found during the build—the filter card pushing activity rows
   off screen, and LAN pairing under VPN/fake-IP first connecting to an unreachable address—were fixed in
   #61/#62 and covered by the full regression listed in this checklist.
-- **Migration drill**: Qianji JSON/CSV/XLSX, Alipay, WeChat, and broker A-share/HK/US synthetic samples
+- **Migration drill**: third-party ledger JSON/CSV/XLSX, Alipay, WeChat, and broker A-share/HK/US synthetic samples
   all pass; differences with real samples are recorded in
   [v1-migration-drill.md](v1-migration-drill.md).
 - **Four-platform RC**: Web, macOS, iOS simulator, and Android APK install/launch pass (Section 2).
@@ -59,7 +59,7 @@ Section 6.
 | Full UI | `nsh test` | 238 tests: 234 passed, 0 failed, 4 skipped |
 | Type/build check | `nsh check` | Passed |
 | Performance gate | `cargo test --release -- --ignored --nocapture` (best of three isolated runs) | Cold start 1.339s (+8.3% vs. 1.236s last round, within 10%), 100k-row import 0.400s, 1000-operation sync 0.945s, Risk Lab 0.041s; all four below their absolute targets |
-| Migration sample validation | `python3 -I .scratch/personal-finance/samples/validate.py` | 15 Qianji, 9 Alipay, 9 WeChat, 6 A-share, and 7 HK/US rows; XLSX package valid |
+| Migration sample validation | `python3 -I .scratch/personal-finance/samples/validate.py` | 15 third-party ledger, 9 Alipay, 9 WeChat, 6 A-share, and 7 HK/US rows; XLSX package valid |
 | Migration parsing/ingestion | `cargo test import::tests`, `cargo test broker_import`, `nsh test --filter import` | 46 unique statements, 2 books; opening-balance back-calculation, reconciliation, refund linkage, multi-currency bucketing, and duplicate-import idempotency pass |
 
 For the boundaries of four-level deletion, the backup package format, and Owner transfer details, see

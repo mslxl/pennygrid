@@ -37,7 +37,7 @@ The service reads the following apps by **exact package name** only, and the ser
 - ICBC `com.icbc`, CCB `com.chinamworld.main`, Bank of China `com.chinamworld.bocmbci`
 - ABC `com.android.bankabc`, Bank of Communications `com.bankcomm.Bankcomm`, China Merchants Bank `cmb.pb`, Postal Savings Bank `com.yitong.mbank.psbc`
 
-It does not copy Qianji 4.5.6's `com.google.android.accessibility.selecttospeak` package-name impersonation,
+It does not copy another bookkeeping app's `com.google.android.accessibility.selecttospeak` package-name impersonation,
 nor does it declare the service as a system or third-party vendor component. An app that copies a package name
 is treated as a local unknown source, and the rules do not borrow the identity of a real payment app.
 

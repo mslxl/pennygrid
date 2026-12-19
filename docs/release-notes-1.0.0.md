@@ -13,7 +13,7 @@ live in the same double-entry book; by default it is stored only on the local de
   supports multi-currency accounts, FX rates, liabilities, and manually valued assets.
 - **Local-first and sync**: the book is stored in a local Loro document; two devices can connect directly over the local network, or use a
   self-hosted or official relay for offline catch-up. Shared books distinguish Owner / Editor / Viewer.
-- **Complete entry**: manual record, Qianji JSON/CSV/XLSX, Alipay/WeChat statements, broker CSV,
+- **Complete entry**: manual record, third-party ledger JSON/CSV/XLSX, Alipay/WeChat statements, broker CSV,
   Android accessibility capture confirmation, iOS screenshot OCR (optional BYOK cloud parsing), Alpaca read-only sync.
 - **Plans and investments**: recurring plans, installments, loans, saving plans, budgets, credit-card statements; buys and sells,
   dividends, fees, taxes, cost-basis switching, options/bonds/short selling, performance and benchmarks.
@@ -29,13 +29,13 @@ live in the same double-entry book; by default it is stored only on the local de
 - This is the first official release; there is no legacy data to migrate.
 - Switching devices or reinstalling: restore your identity with the 24-word recovery code, then restore the book from an encrypted `.wealth` backup;
   when either one is missing, follow the in-app prompts.
-- Migrating from Qianji/Alipay/WeChat/brokers: select the file on the Import page, preview the mapping, enter the source ending
+- Migrating from another bookkeeping app/Alipay/WeChat/brokers: select the file on the Import page, preview the mapping, enter the source ending
   balance, confirm the reconciliation, then submit. Repeated imports are identified by source fingerprint and will not be posted twice.
 - For migration details and real-sample limitations, see [v1-migration-drill.md](v1-migration-drill.md).
 
 ## Known limitations
 
-- **Real export formats not verified**: Qianji CSV/XLSX, Alipay, WeChat, and broker samples are currently synthetic
+- **Real export formats not verified**: third-party ledger CSV/XLSX, Alipay, WeChat, and broker samples are currently synthetic
   fixtures; exact headers, column order, encoding, and amount conventions may change with app versions. You must verify in the preview
   before importing; unknown columns are shown, and unrecognized rows block submission.
 - **What import does not cover**: statement images are not imported or synced; historical installment/recurring statements import only historical

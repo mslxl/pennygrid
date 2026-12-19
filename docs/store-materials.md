@@ -36,7 +36,7 @@ holdings, and net worth into a single set of double-entry books.
   investment performance are presented separately.
 - **Plans and goals**: Recurring plans, merchant/statement installments, loans, saving plans,
   budgets, goals, and FIRE projections; due items are posted only after the user confirms them.
-- **Multiple input methods**: Manual entry, Qianji JSON/CSV/XLSX, Alipay/WeChat statements, and
+- **Multiple input methods**: Manual entry, third-party ledger JSON/CSV/XLSX, Alipay/WeChat statements, and
   broker CSV; Android accessibility capture and iOS screenshot OCR only create
   pending-confirmation records, which are written only after confirmation.
 - **Understandable data**: Data health checks list reference, balance, FX rate, price, and
@@ -48,7 +48,7 @@ holdings, and net worth into a single set of double-entry books.
 
 ## Keywords (App Store, ≤100 characters)
 
-bookkeeping,ledger,double-entry,net worth,investment,holdings,budget,finance,Qianji,import,multi-currency,privacy
+bookkeeping,ledger,double-entry,net worth,investment,holdings,budget,finance,import,multi-currency,privacy
 
 ## Screenshots and Promotional Art
 
