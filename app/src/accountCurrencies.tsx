@@ -234,10 +234,7 @@ export function CurrencySetupFields(props: { kind: string; subtype: string; valu
     <View class="gap-4">
       <If when={canHoldCurrencies(props.kind, props.subtype)}>
         <View class="flex-row items-center gap-3">
-          <View class="flex-1 gap-0.5">
-            <Text class="text-sm font-medium text-foreground">{t("accounts.multi.title")}</Text>
-            <Text class="text-xs text-muted-foreground">{t("accounts.multi.hint")}</Text>
-          </View>
+          <Text class="flex-1 text-sm font-medium text-foreground">{t("accounts.multi.title")}</Text>
           <AppSwitch
             testID="account-multi"
             label={t("accounts.multi.title")}
@@ -375,7 +372,6 @@ export function AccountCurrencyCard(props: { account: Account }) {
   };
   return (
     <Card class="gap-4" testID="account-currencies">
-      <Text class="text-base font-semibold text-foreground">{t("accounts.title")}</Text>
       <CurrencySetupFields kind={account().kind} subtype={account().subtype} value={draft()} onChange={(next) => {
         draft.set(next);
         notice.set(null);

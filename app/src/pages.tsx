@@ -3,7 +3,6 @@
 // forms and details on demand in a side sheet (full screen on phones), rare
 // actions behind ⋮. The ledger screen lives in `activity.tsx`.
 
-import { typeNote } from "./accountTypes";
 import { AccountCurrencyCard, accountTotalText, convertCode, creditLeft } from "./accountCurrencies";
 import { createMotion, effect, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
@@ -773,7 +772,6 @@ function AccountPage(props: { account: Account }) {
             <View class="flex-1">
             <Hero
               small
-              label={typeNote(props.account) ? `${props.account.name} · ${typeNote(props.account)}` : props.account.name}
               value={
                 props.account.multiCurrency
                   ? accountTotalText(props.account)
@@ -798,12 +796,16 @@ function AccountPage(props: { account: Account }) {
           </View>
           <Segmented items={tabs()} value={tabs().some((tab) => tab.id === detailTab()) ? detailTab() : "overview"} onChange={(id) => detailTab.set(id)} />
           <If when={detailTab() === "overview" || !tabs().some((tab) => tab.id === detailTab())}>
-            <AccountBalances account={props.account} />
+            <If when={props.account.multiCurrency}>
+              <AccountBalances account={props.account} />
+            </If>
             <If when={investment()}>
               <PerformanceCard account={props.account} />
             </If>
-            <SectionTitle>{t("pages.recent")}</SectionTitle>
-            <TransactionDays transactions={related().slice(0, 8)} />
+            <If when={related().length > 0}>
+              <SectionTitle>{t("pages.recent")}</SectionTitle>
+              <TransactionDays transactions={related().slice(0, 8)} />
+            </If>
           </If>
           <If when={detailTab() === "activity"}>
             <TransactionDays transactions={related()} />

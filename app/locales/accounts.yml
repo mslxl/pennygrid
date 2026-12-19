@@ -1,9 +1,6 @@
 _version: 2
 
 accounts:
-  title:
-    en: Currencies
-    zh: 币种
   currency:
     en: Currency
     zh: 币种
@@ -11,9 +8,6 @@ accounts:
     title:
       en: Multi-currency account
       zh: 多币种账户
-    hint:
-      en: Keeps a separate balance per currency, like a foreign-currency card or a multi-currency wallet
-      zh: 每种货币各记一份余额，适合外币卡、多币种钱包
   held:
     en: Currencies it holds
     zh: 持有的币种

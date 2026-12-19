@@ -270,9 +270,6 @@ overview:
       en: "Remaining this cycle"
       zh: "本期剩余"
   creditCard:
-    title:
-      en: "Credit card bill"
-      zh: "信用卡账单"
     empty:
       en: "Set the statement and due days to see the bill."
       zh: "设置账单日和还款日后显示账单。"
@@ -766,27 +763,18 @@ overview:
     newGroup:
       en: "New group"
       zh: "新建分组"
-    newGroupHint:
-      en: "The account joins it at once."
-      zh: "建好后本账户直接归入该分组。"
     danger:
       en: "Hard to undo"
       zh: "敏感操作"
     hideDetail:
       en: "It leaves the home screen and the lists; its value still counts in net worth."
       zh: "从首页和列表中隐藏，金额仍计入净资产。"
-    unhideDetail:
-      en: "It shows on the home screen again."
-      zh: "重新在首页显示。"
     archiveDetail:
       en: "It is put away: no new entries, kept for its history."
       zh: "收起账户：不能再记账，历史记录保留。"
     archiveBlocked:
       en: "Only at a zero balance in every currency."
       zh: "所有币种余额为零后才能归档。"
-    unarchiveDetail:
-      en: "It takes entries again."
-      zh: "恢复后可以继续记账。"
     hideAsk:
       en: "Hide “%{name}”?"
       zh: "隐藏「%{name}」？"
@@ -802,18 +790,6 @@ overview:
     asset:
       en: "Asset"
       zh: "资产"
-    liabilityAccount:
-      en: "Liability account"
-      zh: "负债账户"
-    assetAccount:
-      en: "Asset account"
-      zh: "资产账户"
-    liabilityDetail:
-      en: "A negative balance means you owe money; repayment reduces both assets and liabilities and is not an expense."
-      zh: "负余额表示欠款；还款会同时减少资产与负债，不计入支出。"
-    assetDetail:
-      en: "The balance is derived from all account entries and is not stored separately."
-      zh: "余额由账户的所有分录推导，不单独保存。"
     groupTitle:
       en: "Group"
       zh: "分组"
@@ -844,9 +820,6 @@ overview:
     valuationTitle:
       en: "Manual valuation"
       zh: "手工估值"
-    valuationDetail:
-      en: "Current value %{value}. Saving adjusts the balance to the new value and records the difference under “Valuation change”."
-      zh: "当前价值 %{value}。保存后余额调整到新价值，差额进入「估值变动」。"
     valuationAmountLabel:
       en: "Value (%{currency})"
       zh: "价值（%{currency}）"

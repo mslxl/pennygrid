@@ -767,14 +767,8 @@ export function CreditCardCard(props: { account: Account }) {
 
   return (
     <Card testID="cc-card" class="gap-3">
-      <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">{t("overview.creditCard.title")}</Text>
-      </View>
-      <If when={bill() !== null}>
+      <If when={bill()} else={<Text class="text-sm text-muted-foreground">{t("overview.creditCard.empty")}</Text>}>
         <BillLines accountId={props.account.id} />
-      </If>
-      <If when={bill() === null}>
-        <Text class="text-sm text-muted-foreground">{t("overview.creditCard.empty")}</Text>
       </If>
       <View class="flex-row flex-wrap gap-2">
         <View class="flex-1 gap-1.5">
@@ -2523,17 +2517,8 @@ export function AccountSettings(props: { account: Account }) {
   const valuation = signal("");
   const valuationDate = signal(today());
   const notice = signal<string | null>(null);
-  const liability = () =>
-    LIABILITY_KINDS.includes(account().kind) ||
-    account().balances.some((balance) => balance.amountMinor < 0);
   const primaryBalance = () =>
     account().balances.find((balance) => balance.currency === account().primaryCurrency);
-  const hasBalance = () => account().balances.some((balance) => balance.amountMinor !== 0);
-  const related = () =>
-    shown().transactions.filter(
-      (transaction) =>
-        transaction.accountId === account().id || transaction.toAccountId === account().id,
-    );
 
   const updateAccount = (body: { group_id?: string; hidden?: boolean; archived?: boolean }) => {
     const ok = apply(
@@ -2627,7 +2612,7 @@ export function AccountSettings(props: { account: Account }) {
             </Text>
             <Icon size="sm" name="forward" color={token("muted-foreground")} />
           </View>
-        </Card>
+        {/* Inside the card, so its closed placeholder takes no gap in the page. */}
         <AppWindow
           testID="group-window"
           closeTestID="group-window-close"
@@ -2671,24 +2656,15 @@ export function AccountSettings(props: { account: Account }) {
                   />
                   <Button label={t("overview.accountDetail.createGroup")} testID="create-group" variant="ghost" onPress={createGroup} />
                 </View>
-                <Text class="text-xs text-muted-foreground">{t("overview.accountDetail.newGroupHint")}</Text>
               </View>
             </View>
           )}
         />
+        </Card>
 
         <If when={VALUED_KINDS.includes(account().kind) && !account().archived}>
           <Card class="gap-3">
             <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.valuationTitle")}</Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.accountDetail.valuationDetail", {
-                value: money(
-                  primaryBalance()?.amountMinor ?? 0,
-                  primaryBalance()?.scale ?? account().primaryScale,
-                  account().primaryCurrency,
-                ),
-              })}
-            </Text>
             <View class="flex-col gap-3 sm:flex-row">
               <View class="flex-1 gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">
@@ -2739,7 +2715,7 @@ export function AccountDangerZone(props: { account: Account }) {
     const ok = applyPayload({ type: "update_account", account_id: account().id, ...body });
     error.set(ok ? null : t("overview.accountDetail.error.updateFailed"));
   };
-  const Row = (row: { testID: string; label: string; detail: string; disabled?: boolean; onPress: () => void }) => (
+  const Row = (row: { testID: string; label: string; detail?: string; disabled?: boolean; onPress: () => void }) => (
     <View
       role="button"
       testID={row.testID}
@@ -2749,7 +2725,9 @@ export function AccountDangerZone(props: { account: Account }) {
       classList={{ "opacity-50": row.disabled === true }}
     >
       <Text class="text-sm font-medium text-down">{row.label}</Text>
-      <Text class="text-xs text-muted-foreground">{row.detail}</Text>
+      <If when={row.detail}>
+        <Text class="text-xs text-muted-foreground">{row.detail ?? ""}</Text>
+      </If>
     </View>
   );
   return (
@@ -2760,19 +2738,13 @@ export function AccountDangerZone(props: { account: Account }) {
           {Row({
             testID: "toggle-hidden",
             label: account().hidden ? t("overview.accountDetail.unhide") : t("overview.accountDetail.hide"),
-            detail: t(account().hidden ? "overview.accountDetail.unhideDetail" : "overview.accountDetail.hideDetail"),
             onPress: () => (account().hidden ? update({ hidden: false }) : asking.set("hide")),
           })}
           {Row({
             testID: "archive-account",
             label: account().archived ? t("overview.accountDetail.unarchive") : t("overview.accountDetail.archive"),
-            detail: t(
-              account().archived
-                ? "overview.accountDetail.unarchiveDetail"
-                : hasBalance()
-                  ? "overview.accountDetail.archiveBlocked"
-                  : "overview.accountDetail.archiveDetail",
-            ),
+            // Says why it is greyed out; the confirmation explains the rest.
+            detail: !account().archived && hasBalance() ? t("overview.accountDetail.archiveBlocked") : undefined,
             disabled: !account().archived && hasBalance(),
             onPress: () => (account().archived ? update({ archived: false }) : asking.set("archive")),
           })}
@@ -3753,16 +3725,9 @@ export function RelayCard() {
 
 /** An account's balance per currency, and whether it is an asset or a debt. */
 export function AccountBalances(props: { account: Account }) {
-  const account = () => props.account;
-  const liability = () =>
-    LIABILITY_KINDS.includes(account().kind) ||
-    account().balances.some((balance) => balance.amountMinor < 0);
   return (
     <Card class="gap-3">
-          <Text testID="account-direction" class="text-base font-semibold text-foreground">
-            {liability() ? t("overview.accountDetail.liabilityAccount") : t("overview.accountDetail.assetAccount")}
-          </Text>
-          <Each of={account().balances} key={(balance) => balance.currency}>
+          <Each of={props.account.balances} key={(balance) => balance.currency}>
             {(balance) => (
               <View class="flex-row items-center justify-between">
                 <Text class="text-sm text-muted-foreground">{balance().currency}</Text>
@@ -3775,11 +3740,6 @@ export function AccountBalances(props: { account: Account }) {
               </View>
             )}
           </Each>
-          <Text class="text-xs text-muted-foreground">
-            {liability()
-              ? t("overview.accountDetail.liabilityDetail")
-              : t("overview.accountDetail.assetDetail")}
-          </Text>
         </Card>
   );
 }

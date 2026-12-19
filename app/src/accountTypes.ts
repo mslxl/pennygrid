@@ -174,12 +174,6 @@ export function typeName(id: string): string {
   return t(`accounts.type.${id}`);
 }
 
-/** The type's name to show under an account, or "" when the account is simply named after its type. */
-export function typeNote(account: { name: string; subtype: string }): string {
-  const name = typeName(account.subtype);
-  return name === account.name.trim() ? "" : name;
-}
-
 /** Debts: their balance is what is owed, always at or below zero. */
 export const DEBT_KINDS = ["credit", "loan", "payable"];
 

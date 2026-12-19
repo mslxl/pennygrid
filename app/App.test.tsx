@@ -404,8 +404,6 @@ test("repays a credit card without counting the transfer as spending", async () 
   expect(app.texts()).toContain("¥200.00");
 
   await openAccount(app, "招行信用卡");
-  await app.waitFor("id:account-direction");
-  expect(app.texts()).toContain("负债账户");
   expect(app.texts()).toContain("-¥50.00");
 
   await tab(app, "activity");
@@ -534,7 +532,7 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
   expect(app.texts()).toContain("¥28.00");
 
   await openAccount(app, "现金");
-  await app.waitFor("id:account-direction");
+  await app.waitFor("id:account-balance-USD");
   expect(app.texts()).toContain("¥1,000.00");
   expect(app.texts()).toContain("$6.00");
   await app.press("id:account-back");
@@ -3447,8 +3445,7 @@ test("estimates what a single-currency account pays at the market rate", async (
   await app.waitFor("id:record-saved");
   await closeRecord(app);
   await openAccount(app, "港币卡");
-  await app.waitFor("id:account-balance-HKD");
-  expect(app.texts()).toContain("-HK$84.50");
+  await app.waitFor("text:-HK$84.50");
 });
 
 test("starts each currency's balance when adding, and opens them in place in the list", async () => {

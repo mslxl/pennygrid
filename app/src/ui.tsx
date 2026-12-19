@@ -135,10 +135,12 @@ export const layout = (): Layout => {
  * bar and the home indicator, or for the home indicator alone on a page over
  * the tabs (where the bar steps aside). */
 export const pad = () => (layout() === "compact" ? (subPageOpen() ? "p-5 pb-12" : "p-5 pb-32") : "p-8");
-export function Hero(props: { label: string; value: string; sub?: string; small?: boolean }) {
+export function Hero(props: { label?: string; value: string; sub?: string; small?: boolean }) {
   return (
     <View class="gap-1">
-      <Text class="text-xs tracking-wider text-muted-foreground">{props.label}</Text>
+      <If when={props.label}>
+        <Text class="text-xs tracking-wider text-muted-foreground">{props.label ?? ""}</Text>
+      </If>
       <Text class={`${props.small ? "text-3xl" : "text-4xl"} font-semibold text-foreground`}>{props.value}</Text>
       <If when={props.sub}>
         <Text class="text-sm text-muted-foreground">{props.sub ?? ""}</Text>
