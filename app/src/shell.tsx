@@ -193,17 +193,6 @@ function SettingsSplit() {
 }
 
 
-/** The record form: a side panel when wide, the whole screen on phones. */
-function RecordSheet() {
-  return (
-    <If when={recordOpen()}>
-      <SheetFrame title={t("app.nav.record")} closeTestID="record-close" maxWidth={420} onClose={() => recordOpen.set(false)}>
-        <Record />
-      </SheetFrame>
-    </If>
-  );
-}
-
 function SideItem(props: {
   icon: string;
   label: string;
@@ -344,14 +333,11 @@ export function Shell() {
         {content}
       </View>
 
-      {/* One record sheet for every width, so a resize never mounts it again:
-          beside the page on wide windows, over it on phones. */}
-      <View
-        classList={{ "absolute top-0 right-0 bottom-0 left-0": compact(), "flex-1": !compact() && recordOpen() }}
-        style={{ maxWidth: compact() ? undefined : 420, pointerEvents: "box-none" }}
-      >
-        <RecordSheet />
-      </View>
+      <If when={recordOpen()}>
+        <SheetFrame title={t("app.nav.record")} closeTestID="record-close" onClose={() => recordOpen.set(false)}>
+          <Record />
+        </SheetFrame>
+      </If>
 
       <View class="absolute top-0 right-0 bottom-0 left-0" classList={{ invisible: !compact() }} style={{ pointerEvents: "box-none" }}>
         <If when={compact() && moreOpen()}>

@@ -259,6 +259,8 @@ export function More(props: {
  * into (it goes back with ‹ and a swipe from the left edge). */
 export type SheetEntrance = "up" | "side";
 
+const DESKTOP_SHEET_WIDTH = 440;
+
 /** A sheet's frame: beside the page on wide windows, where it slides in from
  * the right with a close button; on phones the whole screen, coming in as
  * `entrance` says. `canBack`: a step back inside it (a form's previous step)
@@ -267,7 +269,6 @@ export function SheetFrame(props: {
   title: string;
   onClose: () => void;
   closeTestID?: string;
-  maxWidth?: number;
   canBack?: boolean;
   onBack?: () => void;
   entrance?: SheetEntrance;
@@ -317,9 +318,15 @@ export function SheetFrame(props: {
   const closeID = () => props.closeTestID ?? "sheet-close";
   return (
     <View
-      class="flex-1"
-      classList={{ "border-l border-border": !compact() && !glassOn(), "bg-background": !glassOn() || compact(), "m-2 rounded-(--radius)": glassOn() && !compact() }}
-      style={{ maxWidth: compact() ? undefined : props.maxWidth ?? 440, ...motion.style }}
+      testID="sheet-frame"
+      class="shrink-0"
+      classList={{
+        "absolute top-0 right-0 bottom-0 left-0": compact(),
+        "border-l border-border": !compact() && !glassOn(),
+        "bg-background": !glassOn() || compact(),
+        "m-2 rounded-(--radius)": glassOn() && !compact(),
+      }}
+      style={{ width: compact() ? undefined : DESKTOP_SHEET_WIDTH, ...motion.style }}
     >
       <View class="flex-1" style={{ transform: [{ translateX: drag() }] }}>
       <GlassLayer round={compact() ? "" : "rounded-(--radius)"} />
@@ -444,12 +451,7 @@ export function WithSheet(props: {
   return (
     <View class="flex-1 flex-row">
       <View class="flex-1" classList={{ invisible: over() }}>{props.children}</View>
-      <View
-        classList={{ "absolute top-0 right-0 bottom-0 left-0": over(), "flex-row": !over() }}
-        style={{ pointerEvents: "box-none" }}
-      >
-        <If when={props.title !== null}>{panel()}</If>
-      </View>
+      <If when={props.title !== null}>{panel()}</If>
     </View>
   );
 }

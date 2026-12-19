@@ -3510,6 +3510,31 @@ test("starts each currency's balance when adding, and opens them in place in the
   expect(app.texts()).toContain("HK$178.00");
 });
 
+test("keeps desktop sheets as wide as the account type picker across steps and resizes", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-new-account");
+  await app.waitFor("id:account-step-kind");
+  const picker = app.layout("id:sheet-frame")!;
+  expect(picker.width).toBe(440);
+  await app.press("id:account-kind-bank");
+  await app.waitFor("id:account-step-institution");
+  expect(app.layout("id:sheet-frame")).toEqual(picker);
+  await app.press("id:account-bank-skip");
+  await app.waitFor("id:account-step-details");
+  expect(app.layout("id:sheet-frame")).toEqual(picker);
+  await closeSheet(app);
+  await openRecord(app);
+  expect(app.layout("id:sheet-frame")).toEqual(picker);
+  for (const width of [900, 600, 390, 1280]) {
+    await app.setViewport(width, 900);
+    const sheet = app.layout("id:sheet-frame")!;
+    expect(sheet.width).toBe(width < 600 ? width : picker.width);
+    expect(sheet.x + sheet.width).toBe(width);
+  }
+});
+
 test("goes back a page at a time, with the tab bar away on phones", async () => {
   const app = await open("./App.tsx", { width: 390, height: 844, storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
