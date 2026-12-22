@@ -62,8 +62,9 @@ import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, toda
 import { Action, Chip, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "./ui";
 import { allowedAssetTypes } from "./assetCatalog";
 import { accountAssetNoun } from "./assetPicker";
-import { BrokerSyncCard } from "./broker";
-import { IbkrSyncCard } from "./ibkr";
+import { ALPACA } from "./alpaca";
+import { BrokerSyncCard } from "./brokerSync";
+import { IBKR } from "./ibkr";
 import { institutionAccountSyncKind, TaxTreatment } from "./institutions";
 import { AccountAllocationCard, CryptoValuationCard, HoldingsCalibrator, HoldingsPnlChart, PortfolioSummary } from "./positions";
 import { BalanceEditor } from "./balanceEdit";
@@ -947,10 +948,10 @@ function AccountPage(props: { account: Account }) {
           </If>
           <If when={detailTab() === "settings"}>
             <If when={institutionAccountSyncKind(props.account.institution) === "alpaca" && investment() && !props.account.archived}>
-              <BrokerSyncCard accountId={props.account.id} />
+              <BrokerSyncCard provider={ALPACA} accountId={props.account.id} />
             </If>
             <If when={institutionAccountSyncKind(props.account.institution) === "ibkr-flex" && investment() && !props.account.archived}>
-              <IbkrSyncCard accountId={props.account.id} />
+              <BrokerSyncCard provider={IBKR} accountId={props.account.id} />
             </If>
             <If when={investment() && !props.account.archived && institutionAccountSyncKind(props.account.institution) === "manual"}>
               <View testID="account-sync-manual" class="gap-1.5 rounded-(--radius) border border-border bg-card p-4">

@@ -2277,6 +2277,68 @@ test("syncs IBKR Flex trades, dividends, open positions and mark prices idempote
   expect(app.texts().some((text) => text.includes("已同步 1 个仓位"))).toBe(false);
 });
 
+test("keeps the holdings when the broker returns no positions", async () => {
+  const app = await openWithInvestmentAccount(alpacaStubs({ positions: { body: [] } }));
+  await app.type("id:broker-key-id", "PKTESTKEY");
+  await app.type("id:broker-secret", "test-secret");
+  await app.press("id:broker-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("券商没有返回任何持仓")));
+  await openInvestment(app, "美股券商");
+  expect(app.texts()).toContain("10 股");
+});
+
+test("keeps a broker sync made right after a launch", async () => {
+  const first = await openWithInvestmentAccount(alpacaStubs({}));
+  await first.wait(300);
+  const launch = async (storage: Record<string, string>) => {
+    const app = await open("./App.tsx", { width: 1280, height: 900, storage, network: alpacaStubs({}), locale: "zh-CN" });
+    await app.waitFor("净资产");
+    return app;
+  };
+  const second = await launch(first.storage());
+  await openAccount(second, "美股券商", "settings");
+  // The sync is still on; its keys were for the last session only.
+  await second.waitFor("id:broker-key-id");
+  await second.type("id:broker-key-id", "PKTESTKEY");
+  await second.type("id:broker-secret", "test-secret");
+  await second.press("id:broker-sync");
+  await second.waitUntil(() => second.texts().some((text) => text.includes("新增 4 笔")));
+  await second.wait(300);
+  const third = await launch(second.storage());
+  await openInvestment(third, "美股券商");
+  expect(third.texts()).toContain("10 股");
+});
+
+test("imports nothing from an IBKR report with a row it cannot read", async () => {
+  const trade = (id: string, side: string, price: string, fee: string) =>
+    `<Trade tradeID="${id}" symbol="NVDA" assetCategory="STK" listingExchange="NASDAQ" currency="USD" buySell="${side}" quantity="1" tradePrice="${price}" tradeMoney="${price}" ibCommission="${fee}" dateTime="20261210;100000" />`;
+  const flex = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService";
+  const network = {
+    [`${flex}/SendRequest?t=FLEXTOKEN&q=998877&v=3`]: {
+      status: 200,
+      body: "<FlexStatementResponse><Status>Success</Status><ReferenceCode>REF42</ReferenceCode></FlexStatementResponse>",
+    },
+    [`${flex}/GetStatement?t=FLEXTOKEN&q=REF42&v=3`]: {
+      status: 200,
+      // The second one's fee is more than it sold for.
+      body: `<FlexQueryResponse><Trades>${trade("T1", "BUY", "120", "-1")}${trade("T2", "SELL", "1", "-5")}</Trades></FlexQueryResponse>`,
+    },
+  };
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, network, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await createAccount(app, "盈透", "investment", "USD", "IBKR");
+  await openAccount(app, "盈透", "settings");
+  await app.waitFor("id:ibkr-enable");
+  await app.press("id:ibkr-enable");
+  await app.type("id:ibkr-token", "FLEXTOKEN");
+  await app.type("id:ibkr-query-id", "998877");
+  await app.press("id:ibkr-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("本次没有写入任何流水")));
+  expect(app.shows("id:ibkr-warning-0")).toBe(true);
+  await tab(app, "activity");
+  expect(app.texts().some((text) => text.includes("NVDA"))).toBe(false);
+});
+
 test("unifies investment buy, crypto swap, holding withdrawal and Binance catalog sync in Transfer", async () => {
   const network = {
     "https://api.binance.com/api/v3/exchangeInfo?permissions=SPOT": {

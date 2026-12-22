@@ -27,8 +27,7 @@ import {
   securityReady,
   startSecurity,
 } from "./src/security";
-import { clearBrokerSessions } from "./src/broker";
-import { clearIbkrSessions } from "./src/ibkr";
+import { clearBrokerSessions } from "./src/brokerSync";
 import { LockScreen } from "./src/security-view";
 import { startAppearance } from "./src/appearance";
 import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/onboarding";
@@ -69,7 +68,6 @@ function App() {
   effect(() => {
     if (locked() || !localEncryption()) {
       clearBrokerSessions();
-      clearIbkrSessions();
     }
   });
   void startAppearance();

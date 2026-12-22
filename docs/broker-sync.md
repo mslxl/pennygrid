@@ -10,8 +10,8 @@ import and recording are still available.
 
 | Part | Location | Purpose |
 | --- | --- | --- |
-| Broker card | `app/src/broker.tsx`, mounted on the Import page | Select Paper/Live, enter the Key, choose an investment account, sync, and show the result |
-| Provider adapter | Same file | Alpaca Trading API: account, holdings, activities, assets |
+| Shared sync | `app/src/brokerSync.tsx`, its card mounted in the account settings | Keeps settings and keys, imports activities, aligns or compares positions, caches prices, shows the result |
+| Provider adapters | `app/src/alpaca.tsx`, `app/src/ibkr.tsx` | Fetch one broker and turn it into broker CSV rows and positions (`BrokerProvider`) |
 | Import core | `app/ext/wealth-native/src/import.rs` | Generates broker CSV from activities, reusing the existing broker parser, account mapping, and signed submission |
 | Book writing | `app/ext/wealth-native/src/ledger.rs` | `broker_buy/sell/dividend/interest/cash_in/cash_out/fee` go through the existing signed command path |
 | Network authorization | `capabilities.network.hosts` in `app/nsh.json` | Only allow `paper-api.alpaca.markets` and `api.alpaca.markets` |
@@ -79,6 +79,18 @@ notice.
   by the book, Holding Difference is shown and the book stays unchanged.
 - A notice is also shown when the account status returned by the broker is not `ACTIVE`.
 
+- With position sync on, holdings are set to the broker's positions instead. When the
+  broker returns no positions at all, holdings are left alone and a notice is shown: a
+  fault cannot be told from an account that sold everything.
+- Options and bonds need their terms, so a position in one is not created automatically.
+
+## Adding a broker
+
+Write a `BrokerProvider`: its fields, the Storage prefixes, and `fetch`, which returns the
+CSV, the positions and any warnings. Give the institution an `accountSync` kind in
+`institutions.tsx`, mount `BrokerSyncCard` for it in `pages.tsx`, and allow its hosts in
+`nsh.json`. `fetch` must throw when an answer cannot be read, never return an empty list.
+
 ## Errors and rate limiting
 
 - `401`: the Key ID/Secret is invalid; `403`: the key has no read permission.
@@ -109,8 +121,8 @@ notice.
 
 ## Known limitations
 
-- There is currently only one provider: Alpaca. The integration is implemented against
-  the official Trading API and does not use unofficial scraping.
+- There are two providers: Alpaca (Trading API) and IBKR (Flex Web Service). Both use the
+  official API, not unofficial scraping.
 - Alpaca API Keys themselves have no read-only scope; this app only sends GET requests,
   but the key should still be kept safe—generate a dedicated one for Wealth and rotate it
   regularly.
