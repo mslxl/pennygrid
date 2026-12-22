@@ -295,6 +295,21 @@ export function switchBook(bookId: string): string | null {
   }
 }
 
+/** Names the new book and its cash account in `language`, when the first-run
+ * guide changes it. */
+export function localizeStarterNames(language: "zh" | "en"): void {
+  try {
+    // Set here too: the app's own effect may only run after the guide's.
+    Wealth.setLanguage(language);
+    const next = Wealth.localizeStarterNames();
+    if (!next) return;
+    portfolio.set(next);
+    void save();
+  } catch {
+    // They keep the names they have.
+  }
+}
+
 /** Creates an empty book owned by this identity and opens it. */
 export function createBook(name: string): string | null {
   try {

@@ -8,7 +8,7 @@ import { Storage } from "./storage";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Account } from "wealth-native";
-import { AppSwitch, CurrencyBadge, CurrencyPicker, addBookCurrency, currencyName } from "./pickers";
+import { AppSwitch, CurrencyChip, CurrencyPicker, addBookCurrency, currencyName } from "./pickers";
 import { canHoldCurrencies } from "./accountTypes";
 import { institutionSupportsMultiCurrency } from "./institutions";
 import { convertAny } from "./rates";
@@ -161,7 +161,7 @@ export interface CurrencySetup {
   limit: string;
 }
 
-function setupOf(account: Account): CurrencySetup {
+export function setupOf(account: Account): CurrencySetup {
   return {
     primary: account.primaryCurrency,
     multi: account.multiCurrency,
@@ -273,22 +273,11 @@ export function CurrencySetupFields(props: { kind: string; subtype: string; inst
           <View class="flex-row flex-wrap items-center gap-2">
             <Each of={setup().currencies} key={(code) => code}>
               {(code) => (
-                <View testID={`account-held-${code()}`} class="flex-row items-center gap-1.5 rounded-full border border-input py-1 pl-1 pr-2">
-                  <CurrencyBadge size="sm" code={code()} />
-                  <Text class="text-sm font-semibold text-foreground">{code()}</Text>
-                  <If when={setup().currencies.length > 1}>
-                    <View
-                      role="button"
-                      testID={`account-held-${code()}-remove`}
-                      accessibilityLabel={t("accounts.remove", { code: code() })}
-                      hitSlop={8}
-                      onPress={() => remove(code())}
-                      class="pl-0.5 active:opacity-70"
-                    >
-                      <Text class="text-sm text-muted-foreground">×</Text>
-                    </View>
-                  </If>
-                </View>
+                <CurrencyChip
+                  testID={`account-held-${code()}`}
+                  code={code()}
+                  onRemove={setup().currencies.length > 1 ? () => remove(code()) : undefined}
+                />
               )}
             </Each>
             <CurrencyPicker

@@ -61,7 +61,7 @@ import { AccountBadge, AccountTypeBadge, addBookCurrency, CurrencyBadge, Currenc
 import { openedAccount } from "./links";
 import { AppWindow, Button, Card, Chip, ConfirmDialog, layout, Pill } from "./ui";
 import { WidgetsCard } from "./widgets-view";
-import { CurrencySetupFields, newSetup, setupPayload } from "./accountCurrencies";
+import { accountTotalText, CurrencySetupFields, newSetup, setupOf, setupPayload } from "./accountCurrencies";
 import { ACCOUNT_TYPE_SECTIONS, accountType, canHoldCurrencies, typeName } from "./accountTypes";
 import type { AccountType } from "./accountTypes";
 import type { CurrencySetup } from "./accountCurrencies";
@@ -173,7 +173,9 @@ function BalanceLine(props: { balance: Balance }) {
   );
 }
 
-export function OpeningForm() {
+/** The opening balances of a new book, in the first-run guide: of an account
+ * there is, or of a new one (`onAddAccount`). */
+export function OpeningForm(props: { onAddAccount: () => void }) {
   const accountId = signal("");
   const currency = signal("");
   const amount = signal("");
@@ -182,19 +184,22 @@ export function OpeningForm() {
   const selectable = () => shown().accounts.filter((item) => !item.archived);
   const chosen = () => accountId() || selectable()[0]?.id || "";
   const account = () => selectable().find((item) => item.id === chosen());
-  // Only a currency the account holds: its own, or one of a multi-currency
-  // account's.
+  // An account of one currency can change it while it holds nothing; the
+  // others keep to the currencies they have.
+  const canChangeCurrency = () => {
+    const target = account();
+    return target !== undefined && !target.multiCurrency && target.balances.every((balance) => balance.amountMinor === 0);
+  };
   const chosenCurrency = () =>
-    (account()?.currencies.includes(currency()) ? currency() : "") || account()?.primaryCurrency || shown().baseCurrency;
+    (canChangeCurrency() || account()?.currencies.includes(currency()) ? currency() : "") ||
+    account()?.primaryCurrency ||
+    shown().baseCurrency;
   const chosenScale = () =>
     shown().currencies.find((item) => item.code === chosenCurrency())?.scale ??
     shown().baseScale;
 
   return (
     <Card class="gap-3">
-      <View class="gap-1">
-        <Text class="text-base font-semibold text-foreground">{t("overview.opening.title")}</Text>
-      </View>
       <View class="gap-1.5">
         <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.account")}</Text>
         <View class="flex-row flex-wrap gap-2">
@@ -203,7 +208,11 @@ export function OpeningForm() {
               <View
                 role="button"
                 testID={`opening-account-${item().id}`}
-                onPress={() => accountId.set(item().id)}
+                onPress={() => {
+                  accountId.set(item().id);
+                  currency.set("");
+                  formError.set(null);
+                }}
                 class="flex-row items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-3 active:opacity-70"
                 classList={{
                   "border-primary bg-muted": chosen() === item().id,
@@ -212,16 +221,34 @@ export function OpeningForm() {
               >
                 <AccountBadge size="sm" account={item()} />
                 <Text class="text-sm text-foreground">{item().name}</Text>
+                <If when={item().balances.some((balance) => balance.amountMinor !== 0)}>
+                  <Text class="text-sm text-muted-foreground">{accountTotalText(item())}</Text>
+                </If>
               </View>
             )}
           </Each>
+          <View
+            role="button"
+            testID="opening-add-account"
+            onPress={props.onAddAccount}
+            class="justify-center rounded-full border border-dashed border-input px-3 py-1 active:opacity-70"
+          >
+            <Text class="py-0.5 text-sm text-foreground">{`+ ${t("overview.accountForm.title")}`}</Text>
+          </View>
         </View>
       </View>
       <View class="gap-1.5">
         <Text class="text-xs font-medium text-muted-foreground">{t("overview.common.currency")}</Text>
         <If
-          when={(account()?.currencies.length ?? 0) > 1}
-          else={<Text testID="opening-currency" class="text-sm font-semibold text-foreground">{chosenCurrency()}</Text>}
+          when={account()?.multiCurrency}
+          else={
+            <CurrencyPicker
+              testID="opening-currency"
+              value={chosenCurrency()}
+              choices={canChangeCurrency() ? undefined : [chosenCurrency()]}
+              onPick={(code) => currency.set(code)}
+            />
+          }
         >
           <View class="flex-row flex-wrap gap-2">
             <Each of={account()?.currencies ?? []} key={(code) => code}>
@@ -283,6 +310,23 @@ export function OpeningForm() {
             formError.set(t("overview.common.error.invalidDate"));
             return;
           }
+          const code = chosenCurrency();
+          if (!target.currencies.includes(code)) {
+            const changed = setupPayload(
+              { ...setupOf(target), primary: code, currencies: [code] },
+              target.kind,
+              target.subtype,
+              target.institution,
+            );
+            if ("error" in changed) {
+              formError.set(changed.error);
+              return;
+            }
+            if (!applyPayload({ type: "update_account", account_id: target.id, currency_settings: changed.settings })) {
+              formError.set(ledgerError());
+              return;
+            }
+          }
           const ok = apply(
             JSON.stringify({
               command_id: nextCommandId(),
@@ -294,7 +338,7 @@ export function OpeningForm() {
                 type: "post_opening",
                 account_id: target.id,
                 amount_minor: minor,
-                currency: chosenCurrency(),
+                currency: code,
                 occurred_on: date(),
                 description: t("overview.defaults.opening"),
               },

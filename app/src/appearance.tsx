@@ -5,7 +5,7 @@
 // (bars, sheets, menus): the native material on iOS/macOS 26, a saturated
 // blur elsewhere.
 
-import { colorScheme, setColorScheme, setTheme, signal, Text, token, View } from "nsh";
+import { colorScheme, platform, setColorScheme, setTheme, signal, Text, token, View } from "nsh";
 import { Storage } from "./storage";
 import type { Theme } from "nsh";
 import { t } from "nsh/i18n";
@@ -17,7 +17,10 @@ export type SchemeChoice = "system" | "light" | "dark";
 const THEME_KEY = "wealth.appearance.theme";
 const SCHEME_KEY = "wealth.appearance.scheme";
 
-export const themeId = signal<ThemeId>("classic");
+/** Until one is chosen: Liquid Glass where it is the system's own look. */
+const DEFAULT_THEME: ThemeId = platform.os === "macos" || platform.os === "ios" ? "glass" : "classic";
+
+export const themeId = signal<ThemeId>(DEFAULT_THEME);
 export const schemeChoice = signal<SchemeChoice>("system");
 
 const GLASS: Theme = {

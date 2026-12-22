@@ -44,9 +44,6 @@ overview:
       en: "Hidden"
       zh: "已隐藏"
   opening:
-    title:
-      en: "Record opening balance"
-      zh: "记录期初余额"
     amountLabel:
       en: "Amount (%{currency})"
       zh: "金额（%{currency}）"
