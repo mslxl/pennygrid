@@ -6892,6 +6892,14 @@ fn verify_acl_signature(public_key: &str, payload: &Value, signature: &str) -> R
         .map_err(|_| "the ACL signature is invalid".into())
 }
 
+fn merge_doc(into: &LoroDoc, from: &LoroDoc) -> Result<(), String> {
+    let update = from
+        .export(ExportMode::Snapshot)
+        .map_err(|error| error.to_string())?;
+    into.import(&update).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn profile_root_secret(profile: &LoroDoc) -> Option<Vec<u8>> {
     let value = profile.get_deep_value();
     value
@@ -7465,6 +7473,43 @@ impl Ledger {
         active.profile = profile_doc;
         self.active = active;
         self.shelved = shelved;
+        Ok(())
+    }
+
+    /// Merges a snapshot another window stored into the open documents, so
+    /// neither side's changes are lost. It is rebuilt and verified on its own
+    /// first. One of another identity (the profile was replaced) takes over.
+    fn merge(&mut self, raw: &str) -> Result<(), String> {
+        let mut incoming = Ledger::new();
+        incoming.import(raw)?;
+        let root = profile_root_secret(&self.active.profile);
+        if root.is_none() || root != profile_root_secret(&incoming.active.profile) {
+            *self = incoming;
+            return Ok(());
+        }
+        merge_doc(&self.active.profile, &incoming.active.profile)?;
+        let active = ShelvedBook {
+            book: incoming.active.book,
+            acl: incoming.active.acl,
+            quotes: incoming.active.quotes,
+            pair_quotes: incoming.active.pair_quotes,
+        };
+        for (book_id, theirs) in incoming
+            .shelved
+            .into_iter()
+            .chain([(incoming.active.book_id, active)])
+        {
+            let (book, acl) = if book_id == self.active.book_id {
+                (&self.active.book, &self.active.acl)
+            } else if let Some(ours) = self.shelved.get(&book_id) {
+                (&ours.book, &ours.acl)
+            } else {
+                self.shelved.insert(book_id, theirs);
+                continue;
+            };
+            merge_doc(acl, &theirs.acl)?;
+            merge_doc(book, &theirs.book)?;
+        }
         Ok(())
     }
 
@@ -8134,7 +8179,7 @@ pub(crate) fn export_update() -> Result<String, String> {
 
 pub(crate) fn import_update(raw: &str) -> Result<Snapshot, String> {
     let mut store = store();
-    store.import(raw)?;
+    store.merge(raw)?;
     store.ensure_default_categories()?;
     store.ensure_clearing_account()?;
     store.ensure_identity()?;
@@ -24019,6 +24064,34 @@ mod tests {
         assert_eq!(transfer.to_account_name, "银行卡");
         assert!(transfer.category_id.is_empty());
         assert_eq!(transfer.description, "转账");
+    }
+
+    #[test]
+    fn merging_a_stored_snapshot_keeps_changes_from_both_sides() {
+        let account = |id: &str| {
+            command(
+                id,
+                json!({
+                    "type": "create_account", "name": id, "kind": "bank", "subtype": "bank",
+                    "currency": "CNY",
+                }),
+            )
+        };
+        let mut ours = Ledger::new();
+        ours.seed_for_test().unwrap();
+        let stored = ours.export().unwrap();
+        let mut theirs = Ledger::new();
+        theirs.import(&stored).unwrap();
+        ours.dispatch(&account("cmd-ours")).unwrap();
+        theirs.dispatch(&account("cmd-theirs")).unwrap();
+
+        // An older copy of the same ledger takes nothing away.
+        ours.merge(&stored).unwrap();
+        assert!(ours.snapshot().unwrap().accounts.iter().any(|item| item.id == "acc-cmd-ours"));
+        ours.merge(&theirs.export().unwrap()).unwrap();
+        let accounts = ours.snapshot().unwrap().accounts;
+        assert!(accounts.iter().any(|item| item.id == "acc-cmd-ours"));
+        assert!(accounts.iter().any(|item| item.id == "acc-cmd-theirs"));
     }
 
     #[test]

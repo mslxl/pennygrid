@@ -49,7 +49,7 @@ let watching = false;
 let syncWatching = false;
 let lastReceived = 0;
 let nativeDay = "";
-// The bytes this instance last wrote; a change reporting them is its own, not
+// The bytes this instance last read or wrote; a change reporting them is its own, not
 // another window's.
 let lastSaved = "";
 
@@ -81,6 +81,7 @@ export async function refresh() {
     syncNativeDay();
     const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
     portfolio.set(Wealth.load(saved));
+    lastSaved = saved;
     preview.set(null);
     error.set(null);
     catchUpPlans();

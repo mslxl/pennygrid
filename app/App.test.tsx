@@ -2430,6 +2430,35 @@ test("syncs each supported public exchange directory from its investment account
   }
 });
 
+test("keeps the first change made after a launch", async () => {
+  const launch = async (storage: Record<string, string>) => {
+    const app = await open("./App.tsx", { width: 1280, height: 900, storage, locale: "zh-CN" });
+    await app.waitFor("净资产");
+    return app;
+  };
+  const pickAsset = async (app: AppHandle) => {
+    await openAccount(app, "券商", "holdings");
+    await app.press("id:account-transfer");
+    await app.press("id:transfer-to-currency");
+  };
+  const first = await launch({ ...ONBOARDED });
+  await createAccount(first, "券商", "investment", "USD");
+  // A second change, so the account is stored whatever the first one's fate.
+  await createAccount(first, "其他", "bank");
+  await first.wait(300);
+
+  // The stored ledger is older than this change: saving must not bring it back.
+  const second = await launch(first.storage());
+  await pickAsset(second);
+  await second.press("id:asset-window-item-AAPL");
+  await second.waitUntil(() => !second.shows("id:asset-window"));
+  await second.wait(300);
+
+  const third = await launch(second.storage());
+  await pickAsset(third);
+  await third.waitFor("id:asset-window-existing-AAPL");
+});
+
 test("offers only what the account's institution trades", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
