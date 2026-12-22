@@ -573,7 +573,7 @@ function CurrencyRow(props: {
 
 /** Every currency with a search, each with a switch that makes it common.
  * With `onPick`, a press on a row picks it (the currency window); without,
- * the list only sets the common ones (settings, the first run). */
+ * the list only sets the common ones (settings). */
 export function CurrencyList(props: { value?: string; onPick?: (code: string) => void; testID: string }) {
   const query = signal("");
   // In the list's own order, so a row stays where it is when it is switched.
@@ -619,7 +619,7 @@ export function CurrencyList(props: { value?: string; onPick?: (code: string) =>
 const currencyWindow = signal<{ value: string; onPick: (code: string) => void } | null>(null);
 
 /** Every currency in a window over the app (`AppWindow`). Mounted once, by
- * the shell. */
+ * the shell or the first-run guide, whichever shows. */
 export function CurrencyWindow() {
   const close = () => currencyWindow.set(null);
   return (
@@ -742,7 +742,55 @@ export function CurrencyPicker(props: {
   );
 }
 
-/** The common currencies to choose, in settings and on the first run. */
+/** A currency of a short list, with a × that takes it out (without
+ * `onRemove`, it stays). */
+export function CurrencyChip(props: { code: string; testID: string; onRemove?: () => void }) {
+  return (
+    <View testID={props.testID} class="flex-row items-center gap-1.5 rounded-full border border-input py-1 pl-1 pr-2">
+      <CurrencyBadge size="sm" code={props.code} />
+      <Text class="text-sm font-semibold text-foreground">{props.code}</Text>
+      <If when={props.onRemove !== undefined}>
+        <View
+          role="button"
+          testID={`${props.testID}-remove`}
+          accessibilityLabel={t("accounts.remove", { code: props.code })}
+          hitSlop={8}
+          onPress={() => props.onRemove?.()}
+          class="pl-0.5 active:opacity-70"
+        >
+          <Text class="text-sm text-muted-foreground">×</Text>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** The common currencies alone, as chips: the first run's short form of
+ * `CommonCurrencyChoices`. Adding one opens every currency in the window. */
+export function CommonCurrencyChips() {
+  const add = (code: string) => {
+    if (!commonCurrencies().includes(code)) toggleCommonCurrency(code);
+  };
+  return (
+    <View class="flex-row flex-wrap items-center gap-2">
+      <Each of={commonCurrencies()} key={(code) => code}>
+        {(code) => (
+          <CurrencyChip testID={`common-currency-${code()}`} code={code()} onRemove={() => toggleCommonCurrency(code())} />
+        )}
+      </Each>
+      <View
+        role="button"
+        testID="common-currency-add"
+        onPress={() => currencyWindow.set({ value: "", onPick: add })}
+        class="rounded-full border border-dashed border-input px-3 py-1 active:opacity-70"
+      >
+        <Text class="py-0.5 text-sm text-foreground">{`+ ${t("accounts.add")}`}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Every currency with its common switch, in settings. */
 export function CommonCurrencyChoices() {
   return (
     <View class="gap-3">

@@ -474,14 +474,29 @@ export function AppWindow(props: {
   width: number;
   height: number;
   fill?: boolean;
+  /** Its content is past its first page: the title bar shows a ‹ back. */
+  canBack?: boolean;
+  onBack?: () => void;
   header?: () => JSX.Element;
   content: () => JSX.Element;
 }) {
   const compact = () => layout() === "compact";
   // The title bar carries `testID`: the sheet and the dialog do not.
   const titleBar = () => (
-    <View testID={props.testID} class="flex-row items-center justify-between border-b border-border px-5 py-3">
-      <Text class="text-base font-semibold text-foreground">{props.title}</Text>
+    <View testID={props.testID} class="flex-row items-center gap-2 border-b border-border px-5 py-3">
+      <If when={props.canBack}>
+        <View
+          role="button"
+          testID={`${props.testID}-back`}
+          accessibilityLabel={t("app.sheet.back")}
+          hitSlop={12}
+          onPress={() => props.onBack?.()}
+          class="-ml-1 pr-1 active:opacity-70"
+        >
+          <Icon name="back" color={token("foreground")} />
+        </View>
+      </If>
+      <Text class="flex-1 text-base font-semibold text-foreground">{props.title}</Text>
       <View role="button" testID={props.closeTestID} onPress={props.onClose} class="active:opacity-70">
         <Text class="text-sm text-muted-foreground">{t("app.sheet.close")}</Text>
       </View>

@@ -13,10 +13,10 @@ import { AppearancePicker } from "./appearance";
 import { Icon, IconBadge } from "./icons";
 import { LanguageChoices } from "./language";
 import { openSetting, tab } from "./links";
-import { OpeningForm } from "./overview";
-import { CommonCurrencyChoices } from "./pickers";
+import { AccountForm, accountFormBack, accountFormCanBack, accountFormTitle, OpeningForm } from "./overview";
+import { CommonCurrencyChips, CurrencyWindow } from "./pickers";
 import { shown } from "./state";
-import { Action, layout } from "./ui";
+import { Action, AppWindow, layout } from "./ui";
 
 const DONE_KEY = "wealth.onboarding";
 const STEPS = 3;
@@ -25,6 +25,11 @@ const STEPS = 3;
 export const onboardingDone = signal<boolean | null>(null);
 const step = signal(1);
 const start = signal<"fresh" | "import">("fresh");
+/** Past the first step: an opening balance saved in the guide puts entries in
+ * the book, and must not end it. */
+const underway = signal(false);
+/** The new account's form is open over the guide. */
+const addingAccount = signal(false);
 
 export async function startOnboarding(): Promise<void> {
   if (onboardingDone() !== null) return;
@@ -38,7 +43,7 @@ export async function startOnboarding(): Promise<void> {
 /** The guide shows on a fresh install only: once finished, or once the book
  * has entries (an upgrade, a restored backup), it stays away. */
 export function showOnboarding(): boolean {
-  return onboardingDone() === false && shown().transactions.length === 0;
+  return onboardingDone() === false && (underway() || shown().transactions.length === 0);
 }
 
 function finish() {
@@ -141,12 +146,13 @@ function StepPreferences() {
         </View>
         <View class="gap-2">
           <Text class="text-sm font-semibold text-foreground">{t("onboarding.preferences.currencies")}</Text>
-          <DefaultDisplayCurrency />
-          <CommonCurrencyChoices />
+          <Text class="text-xs text-muted-foreground">{t("onboarding.preferences.currenciesHint")}</Text>
+          <CommonCurrencyChips />
         </View>
+        <DefaultDisplayCurrency />
         <View class="gap-2">
           <Text class="text-sm font-semibold text-foreground">{t("onboarding.preferences.opening")}</Text>
-          <OpeningForm />
+          <OpeningForm onAddAccount={() => addingAccount.set(true)} />
         </View>
       </View>
     </StepFrame>
@@ -185,11 +191,32 @@ export function Onboarding() {
         </View>
         <If
           when={step() === STEPS}
-          else={<Action primary testID="onboarding-next" label={t("onboarding.next")} onPress={() => step.set(step() + 1)} />}
+          else={<Action primary testID="onboarding-next" label={t("onboarding.next")} onPress={() => {
+            underway.set(true);
+            step.set(step() + 1);
+          }} />}
         >
           <Action primary testID="onboarding-finish" icon="check" label={t("onboarding.finish")} onPress={finish} />
         </If>
       </View>
+      <AppWindow
+        testID="onboarding-account"
+        closeTestID="onboarding-account-close"
+        title={accountFormTitle()}
+        open={addingAccount()}
+        onClose={() => addingAccount.set(false)}
+        width={480}
+        height={640}
+        fill
+        canBack={accountFormCanBack()}
+        onBack={accountFormBack}
+        content={() => (
+          <View class="p-4">
+            <AccountForm onCreated={() => addingAccount.set(false)} />
+          </View>
+        )}
+      />
+      <CurrencyWindow />
     </View>
   );
 }

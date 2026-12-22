@@ -76,6 +76,9 @@ onboarding:
     currencies:
       en: Common currencies
       zh: 常用货币
+    currenciesHint:
+      en: These come first when you pick a currency.
+      zh: 选择货币时，这些排在最前。
     opening:
       en: Opening balance (optional)
       zh: 期初余额（可选）
