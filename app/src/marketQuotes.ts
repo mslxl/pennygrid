@@ -6,6 +6,7 @@ import { signal } from "nsh";
 import type { Instrument } from "wealth-native";
 import { convertCode } from "./accountCurrencies";
 import { cryptoQuotesBusy, refreshCryptoQuotes } from "./cryptoQuotes";
+import { inferInstrumentCurrency } from "./institutions";
 import { Storage } from "./storage";
 import { cacheQuotes, shown, today } from "./state";
 
@@ -43,7 +44,7 @@ function isCnOpenFund(item: Instrument): boolean {
 }
 
 /** Maps a Wealth instrument to a Yahoo Finance v8 chart symbol, or null when
- * unsupported (options/bonds/custom). */
+ * unsupported (options, bonds, an exchange not known here). */
 export function yahooSymbol(item: Instrument): string | null {
   const ticker = item.ticker.trim().toUpperCase();
   if (!ticker) return null;
@@ -67,10 +68,16 @@ export function yahooSymbol(item: Instrument): string | null {
     XTSE: ".TO",
     XASX: ".AX",
     XETR: ".DE",
+    XPAR: ".PA",
+    XAMS: ".AS",
+    XMIL: ".MI",
     XSES: ".SI",
   };
   if (mic in suffixes) return `${ticker}${suffixes[mic]}`;
-  return ticker.replace(".", "-");
+  // A bare symbol is a US listing to Yahoo. On an exchange not known here it
+  // would bring another company's price: that one is left to a manual price.
+  const currency = mic ? inferInstrumentCurrency(mic, item.instrumentType, "") : item.currency;
+  return currency === "USD" ? ticker.replace(".", "-") : null;
 }
 
 async function fetchCnFund(code: string): Promise<StoredMarketQuote | null> {
