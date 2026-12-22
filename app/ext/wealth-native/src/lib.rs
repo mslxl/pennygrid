@@ -134,6 +134,22 @@ impl Wealth {
         dev::set(development);
     }
 
+    /// Starts this run on its own development data (`empty` or `demo`), apart
+    /// from what development runs normally keep. True when the process has
+    /// just started and earlier data of that profile must go.
+    pub fn dev_start_profile(name: String) -> Result<bool, String> {
+        dev::start_profile(&name)
+    }
+
+    /// Signs and applies a JSON array of `{ id, payload }` commands at once,
+    /// for the demo data of development builds.
+    pub fn dev_seed(commands_json: String, issued_at: String) -> Result<Snapshot, String> {
+        if !dev::on() {
+            return Err("only a development build has demo data".into());
+        }
+        ledger::seed_commands(&commands_json, &issued_at)
+    }
+
     /// The folder a run that `nsh run` or `nsh dev` launched keeps its data in
     /// (the app's `.dev-data/`); "" when the app uses the system's.
     pub fn dev_data_dir() -> String {

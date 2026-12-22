@@ -86,6 +86,10 @@ task test         # headless tests on the real documents
 task check        # cargo check + TypeScript
 ```
 
+Add `-- --empty` or `-- --demo` to a `dev-*` task to start every launch from an
+empty ledger or from made-up data (`src/dev/`), apart from the data that
+development runs keep. In a browser, reloading the page is a new launch.
+
 The tasks run in the flake dev shell, which direnv loads from `.envrc`. The
 same commands inside the dev shell:
 

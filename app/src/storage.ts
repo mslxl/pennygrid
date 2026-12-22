@@ -2,12 +2,14 @@
 // `nsh test`) syncs only with other development builds. One that `nsh run` or
 // `nsh dev` launched on this machine also keeps everything, Storage and files
 // alike, in the app's `.dev-data/` folder instead of the system's directory.
+// A run started with `--empty` or `--demo` has data of its own (`dev/profile.ts`).
 
 import { appInfo, Storage as SystemStorage } from "nsh";
 import type { StorageModule } from "nsh";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import process from "process";
 import { Wealth } from "wealth-native";
+import { devProfile, devProfileFresh } from "./dev/profile";
 
 Wealth.setDevelopment(appInfo().development);
 
@@ -44,8 +46,45 @@ function folderStorage(): StorageModule {
   };
 }
 
+/** The system's `Storage` under a prefix: a development profile where the app
+ * has no `.dev-data/` (phones, the web), emptied first on a new launch. */
+function profileStorage(prefix: string, fresh: boolean): StorageModule {
+  const ownKeys = async () => (await SystemStorage.keys()).filter((key) => key.startsWith(prefix));
+  const clear = async () => {
+    for (const key of await ownKeys()) await SystemStorage.removeItem(key);
+  };
+  const ready = fresh ? clear() : Promise.resolve();
+  return {
+    getItem: async (key) => {
+      await ready;
+      return SystemStorage.getItem(prefix + key);
+    },
+    setItem: async (key, value) => {
+      await ready;
+      await SystemStorage.setItem(prefix + key, value);
+    },
+    removeItem: async (key) => {
+      await ready;
+      await SystemStorage.removeItem(prefix + key);
+    },
+    keys: async () => {
+      await ready;
+      return (await ownKeys()).map((key) => key.slice(prefix.length));
+    },
+    clear: async () => {
+      await ready;
+      await clear();
+    },
+    on: () => () => {},
+  };
+}
+
 /** The app's key-value storage, as `nsh`'s `Storage`. */
-export const Storage: StorageModule = devDataDir ? folderStorage() : SystemStorage;
+export const Storage: StorageModule = devDataDir
+  ? folderStorage()
+  : devProfile
+    ? profileStorage(`dev-${devProfile}:`, devProfileFresh)
+    : SystemStorage;
 
 /** A file under `dataDir` (`attachments/…`). */
 export async function readDataFile(path: string): Promise<Uint8Array> {

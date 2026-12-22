@@ -5665,8 +5665,7 @@ impl Store {
     /// so they exercise the same dispatch path as the UI. Security tests call
     /// `execute_signed` directly with forged or replayed envelopes.
     /// Like `dispatch`, but without deriving a snapshot after every command.
-    /// It exists for the 1000-operation convergence test.
-    #[cfg(test)]
+    /// For the demo data and the 1000-operation convergence test.
     fn dispatch_quiet(&mut self, raw: &str) -> Result<(), String> {
         let mut value: Value =
             serde_json::from_str(raw).map_err(|error| format!("invalid command: {error}"))?;
@@ -8249,6 +8248,33 @@ pub(crate) fn sign(raw: &str) -> Result<String, String> {
 pub(crate) fn dispatch(raw: &str) -> Result<Snapshot, String> {
     let mut store = store();
     store.execute_signed_inner(raw, false)?;
+    store.snapshot()
+}
+
+/// Signs and applies many commands, building the snapshot once at the end.
+pub(crate) fn seed_commands(commands_json: &str, issued_at: &str) -> Result<Snapshot, String> {
+    #[derive(Deserialize)]
+    struct SeedCommand {
+        id: String,
+        payload: Value,
+    }
+    let commands: Vec<SeedCommand> = serde_json::from_str(commands_json)
+        .map_err(|error| format!("invalid demo data: {error}"))?;
+    let mut store = store();
+    let book_id = store.active.book_id.clone();
+    for command in commands {
+        let raw = json!({
+            "command_id": command.id,
+            "book_id": book_id,
+            "device_id": "",
+            "acl_rev": 0,
+            "issued_at": issued_at,
+            "payload": command.payload,
+        });
+        store
+            .dispatch_quiet(&raw.to_string())
+            .map_err(|error| format!("{}: {error}", command.id))?;
+    }
     store.snapshot()
 }
 

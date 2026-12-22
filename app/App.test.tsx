@@ -3753,3 +3753,12 @@ test("asks the picker for files of any type to attach", async () => {
   expect(pick.multiple).toBe(true);
   expect(pick.filters).toEqual([]);
 });
+
+test("opens the demo data of development runs, apart from the kept data", async () => {
+  const kept = { "wealth.onboarding": "kept" };
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: kept, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  await app.waitUntil(() => Object.keys(app.storage()).length > 1);
+  expect(Object.keys(app.storage()).filter((key) => !key.startsWith("dev-demo:"))).toEqual(["wealth.onboarding"]);
+  expect(app.storage()["wealth.onboarding"]).toBe("kept");
+});

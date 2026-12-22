@@ -83,13 +83,23 @@ export async function start() {
   watchOtherWindows();
 }
 
+let fillNewLedger: (() => Promise<Snapshot>) | null = null;
+
+/** Has `fill` post into every ledger that opens with nothing kept (demo data). */
+export function onNewLedger(fill: () => Promise<Snapshot>): void {
+  fillNewLedger = fill;
+}
+
 /** Reads the ledger into the screen, from what `Storage` kept. */
 export async function refresh() {
   try {
     syncNativeDay();
     const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
-    portfolio.set(Wealth.load(saved));
+    const opened = Wealth.load(saved);
+    const fill = saved ? null : fillNewLedger;
+    portfolio.set(fill ? await fill() : opened);
     lastSaved = saved;
+    if (fill) void save();
     preview.set(null);
     error.set(null);
     openError.set(null);
