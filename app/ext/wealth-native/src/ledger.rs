@@ -17514,22 +17514,17 @@ fn update_transaction(
         return Err("a reversed transaction cannot be edited".into());
     }
 
-    let postings = book
-        .get("postings")
-        .and_then(ValueExt::map)
-        .ok_or("the book has no postings")?;
+    // The first of each kind: a dividend's withheld tax follows with its own.
     let mut account_posting: Option<LoroMap> = None;
     let mut category_posting: Option<LoroMap> = None;
-    for value in postings.values() {
-        let Some(posting) = ValueExt::map(value) else {
-            continue;
-        };
-        if map_string(&posting, "transaction_id").as_deref() != Some(transaction_id) {
-            continue;
-        }
+    for (_, posting) in transaction_postings(book, transaction_id)? {
         match map_string(&posting, "target_type").as_deref() {
-            Some("account") => account_posting = Some(posting),
-            Some("category") => category_posting = Some(posting),
+            Some("account") => {
+                account_posting.get_or_insert(posting);
+            }
+            Some("category") => {
+                category_posting.get_or_insert(posting);
+            }
             _ => {}
         }
     }
@@ -17946,9 +17941,9 @@ fn read_transactions(
 
     // Index postings once so deriving 50k rows stays linear in the number of
     // postings instead of scanning every posting for every transaction.
-    let mut postings_by_tx: BTreeMap<&str, Vec<&LoroMapValue>> = BTreeMap::new();
+    let mut postings_by_tx: BTreeMap<&str, Vec<(&str, &LoroMapValue)>> = BTreeMap::new();
     if let Some(postings) = postings {
-        for posting in postings.values() {
+        for (key, posting) in postings.iter() {
             let Some(posting) = posting.as_map() else {
                 continue;
             };
@@ -17962,8 +17957,13 @@ fn read_transactions(
             postings_by_tx
                 .entry(transaction_id)
                 .or_default()
-                .push(posting);
+                .push((key.as_str(), posting));
         }
+    }
+    // The map has no order of its own. By key, a transaction's main postings
+    // come before its tax and fee, as in `transaction_postings`.
+    for postings in postings_by_tx.values_mut() {
+        postings.sort_unstable_by_key(|(key, _)| *key);
     }
 
     let mut recovery_targets: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
@@ -17989,7 +17989,7 @@ fn read_transactions(
     let mut recovery_totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
     for (transaction_id, (kind, recovers)) in recovery_targets {
         let mut amount = 0i64;
-        for posting in postings_by_tx
+        for (_, posting) in postings_by_tx
             .get(transaction_id)
             .map(Vec::as_slice)
             .unwrap_or(&[])
@@ -18023,7 +18023,7 @@ fn read_transactions(
             let mut instrument_id = string_of(map, "instrument_id").unwrap_or_default();
             let mut security_quantity = 0;
             if let Some(tx_postings) = postings_by_tx.get(id.as_str()) {
-                for posting in tx_postings {
+                for (_, posting) in tx_postings {
                     match string_of(Some(posting), "target_type").as_deref() {
                         Some("account") => {
                             if let (Some(account_id), Some(currency)) = (
@@ -18071,7 +18071,10 @@ fn read_transactions(
                                     CAT_INVESTMENT_TAX => tax_minor += amount,
                                     _ => {}
                                 }
-                                if category_id.is_empty() {
+                                // A sale is named by its result, not by its fee.
+                                let gain =
+                                    matches!(id.as_str(), CAT_INVESTMENT_GAIN | CAT_INVESTMENT_LOSS);
+                                if category_id.is_empty() || gain {
                                     let category = categories
                                         .and_then(|map| map.get(&id))
                                         .and_then(LoroValue::as_map);
@@ -29017,6 +29020,71 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         let transaction = transaction_of(&snapshot, "tx-cmd-dividend-1");
         assert_eq!(transaction.primitive, "income");
         assert_eq!(transaction.category_id, CAT_DIVIDEND_INCOME);
+    }
+
+    /// Map order depends on the ids, so one id proves nothing: several do.
+    #[test]
+    fn extra_postings_do_not_stand_in_for_the_main_ones() {
+        let mut store = investment_store();
+        let instrument_id = only_instrument(&store).id;
+        buy_for_income(&mut store, &instrument_id);
+        for index in 0..8 {
+            store
+                .dispatch(&command(
+                    &format!("cmd-taxed-{index}"),
+                    json!({
+                        "type": "record_investment_income",
+                        "account_id": "acc-cmd-inv-account",
+                        "instrument_id": instrument_id,
+                        "kind": "dividend",
+                        "gross_minor": 5_000,
+                        "tax_minor": 1_000,
+                        "currency": "CNY",
+                        "occurred_on": "2026-01-02",
+                    }),
+                ))
+                .unwrap();
+            store
+                .dispatch(&command(
+                    &format!("cmd-moved-{index}"),
+                    json!({
+                        "type": "post_transfer",
+                        "from_account_id": "acc-cash",
+                        "to_account_id": "acc-cmd-inv-account",
+                        "amount_minor": 2_000,
+                        "currency": "CNY",
+                        "fee_minor": 100,
+                        "occurred_on": "2026-01-02",
+                    }),
+                ))
+                .unwrap();
+        }
+        let snapshot = store.snapshot().unwrap();
+        for index in 0..8 {
+            let dividend = transaction_of(&snapshot, &format!("tx-cmd-taxed-{index}"));
+            assert_eq!(dividend.category_id, CAT_DIVIDEND_INCOME);
+            assert_eq!(dividend.category_kind, "income");
+            let transfer = transaction_of(&snapshot, &format!("tx-cmd-moved-{index}"));
+            assert_eq!(transfer.amount_minor, 2_000);
+        }
+
+        // Editing changes the dividend and leaves its tax alone.
+        for index in 0..8 {
+            store
+                .dispatch(&command(
+                    &format!("cmd-edit-taxed-{index}"),
+                    json!({
+                        "type": "update_transaction",
+                        "transaction_id": format!("tx-cmd-taxed-{index}"),
+                        "amount_minor": 6_000,
+                        "category_id": CAT_DIVIDEND_INCOME,
+                    }),
+                ))
+                .unwrap();
+        }
+        let snapshot = store.snapshot().unwrap();
+        assert_eq!(category_total(&snapshot, CAT_DIVIDEND_INCOME), 48_000);
+        assert_eq!(category_total(&snapshot, CAT_INVESTMENT_TAX), 8_000);
     }
 
     #[test]
