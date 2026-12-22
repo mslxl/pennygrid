@@ -8,6 +8,7 @@ import { DatePicker, Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Arc, Bar, Cell, Grid, Line, Plot, PlotAxis, Sankey, Treemap } from "nsh/base/plot";
 import { secureGet, secureSet } from "./security";
+import { ComparePanel, MonthlyReturnsPanel, RealizedPanel, TargetsPanel } from "./investmentCharts";
 import { HoldingsPnlChart, Positions } from "./positions";
 import type { Budget, NetWorthReport } from "wealth-native";
 import {
@@ -62,6 +63,7 @@ const PERIODS_KEY = "wealth.analytics.periods";
 export const page = signal<AnalyticsPage>("consumption");
 export const period = signal<ConsumptionPeriod>("all");
 const investmentPeriod = signal<ConsumptionPeriod>("all");
+const realizedPeriod = signal<ConsumptionPeriod>("all");
 const nwPeriod = signal<"6m" | "1y" | "all">("1y");
 const nwReport = signal<NetWorthReport | null>(null);
 const nwError = signal<string | null>(null);
@@ -1866,6 +1868,31 @@ export function InvestmentPanel(props: { id: string }) {
       return (
         <Panel page="investment" id={props.id}>
           <PerformancePanel />
+        </Panel>
+      );
+    case "compare":
+      return (
+        <Panel page="investment" id={props.id}>
+          <ComparePanel />
+        </Panel>
+      );
+    case "monthly":
+      return (
+        <Panel page="investment" id={props.id}>
+          <MonthlyReturnsPanel />
+        </Panel>
+      );
+    case "realized":
+      return (
+        <Panel page="investment" id={props.id}>
+          <PeriodChooser value={realizedPeriod()} onChange={(next) => realizedPeriod.set(next)} testPrefix="analytics-realized-period" />
+          <RealizedPanel period={realizedPeriod()} />
+        </Panel>
+      );
+    case "targets":
+      return (
+        <Panel page="investment" id={props.id}>
+          <TargetsPanel />
         </Panel>
       );
     case "income":

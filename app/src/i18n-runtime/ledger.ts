@@ -1,5 +1,11 @@
 // English text for strings produced by wealth-native/src/ledger.rs.
 export const exact: Record<string, string> = {
+  "目标配置的维度只能是 type 或 instrument": "The allocation dimension must be type or instrument",
+  "允许偏离必须在 0% 到 50% 之间": "Allowed drift must be between 0% and 50%",
+  "目标权重必须大于 0% 且不超过 100%": "Target weights must be above 0% and at most 100%",
+  "目标配置里有重复的项目": "The target allocation repeats an item",
+  "目标配置里有未知的资产类型": "The target allocation has an unknown asset type",
+  "目标权重合计必须是 100%": "Target weights must add up to 100%",
   "ACL 修订链无法通过校验": "ACL revision chain failed validation",
   "ACL 没有所有者成员": "ACL has no owner member",
   "JSON 导入不需要列映射模板": "JSON imports do not need a column mapping template",

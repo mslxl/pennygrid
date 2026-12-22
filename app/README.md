@@ -44,6 +44,9 @@ src/
   import.tsx             file import, mapping and reconciliation
   analytics.tsx          dashboards, reports and share templates
   reports.ts               report derivation
+  investmentCharts.tsx   price history, return comparison, monthly returns,
+                         realized gains and target weights
+  priceHistory.ts        five years of daily closes, for the charts only
   brokerSync.tsx         read-only broker sync: session, import, positions, card
   alpaca.tsx, ibkr.tsx     one broker each: fetches it, as rows and positions
   capture.tsx            accessibility/OCR candidates awaiting confirmation

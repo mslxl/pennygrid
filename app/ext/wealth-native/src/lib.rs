@@ -326,6 +326,24 @@ impl Wealth {
         ledger::cache_quotes(&quotes_json)
     }
 
+    /// Caches daily closes as JSON array of `{ instrumentId, currency, days,
+    /// pricesScaled }`, adjusted for splits as market sources give them. They
+    /// feed the return and price charts only, never the current valuation.
+    pub fn cache_price_history(history_json: String) -> Result<Snapshot, String> {
+        ledger::cache_price_history(&history_json)
+    }
+
+    /// Every known price of one instrument, in today's units.
+    pub fn price_history(instrument_id: String) -> Result<PriceHistory, String> {
+        ledger::price_history(&instrument_id)
+    }
+
+    /// The daily return path of one investment account, or of all of them as
+    /// one portfolio when `account_id` is empty.
+    pub fn return_history(account_id: String) -> Result<Vec<PerformancePoint>, String> {
+        ledger::return_history(&account_id)
+    }
+
     /// Caches one public exchange trading-pair quote (`base/quote`) on this
     /// install only. Never enters the shared Book; manual pair prices win on
     /// the same day.
@@ -1532,6 +1550,46 @@ pub struct PerformancePoint {
     pub has_benchmark: bool,
 }
 
+/// The prices one instrument had over time.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PriceHistory {
+    /// The currency of every point.
+    pub currency: String,
+    /// Oldest first; days without a price are absent.
+    pub points: Vec<PriceHistoryPoint>,
+}
+
+/// One day's price, adjusted for the splits recorded after it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PriceHistoryPoint {
+    /// Local calendar day, `YYYY-MM-DD`.
+    pub day: String,
+    /// Unit price scaled by 1e8.
+    pub price_scaled: i64,
+    /// `manual`, `local`, `trade` or `history` (a cached daily close).
+    pub source: String,
+}
+
+/// The target weights of the whole investment portfolio, cash included.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AllocationTargets {
+    /// `type` (instrument types) or `instrument`.
+    pub dimension: String,
+    /// How far a weight may drift before it is out of range, in basis points.
+    pub tolerance_bps: i64,
+    /// The weights, adding up to 10000; empty when no target is set.
+    pub targets: Vec<AllocationTarget>,
+}
+
+/// One target weight.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AllocationTarget {
+    /// An instrument type or instrument id, or `cash`.
+    pub id: String,
+    /// The weight in basis points.
+    pub weight_bps: i64,
+}
+
 /// One day's closing balance-sheet totals in the book's base currency.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct NetWorthPoint {
@@ -2146,6 +2204,8 @@ pub struct Snapshot {
     pub performance: Vec<AccountPerformance>,
     /// The instrument compared against, or empty.
     pub benchmark_instrument_id: String,
+    /// The investment portfolio's target weights.
+    pub allocation_targets: AllocationTargets,
     /// Totals in the base currency.
     pub totals: Totals,
     /// The local profile and its device keys.

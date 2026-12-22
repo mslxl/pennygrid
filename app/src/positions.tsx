@@ -7,7 +7,8 @@ import { accountTotal, convertCode } from "./accountCurrencies";
 import { compactMoney, Donut, percentText, TooltipCard, type DonutSlice } from "./charts";
 import { defaultPairPrice } from "./cryptoQuotes";
 import { anyQuotesBusy, refreshAllQuotes } from "./marketQuotes";
-import { instrumentName } from "./reports";
+import { PriceChart } from "./investmentCharts";
+import { instrumentName, realizedOf } from "./reports";
 import { applyPayload, decimalText, money, parseMinor, shown, today, validDate } from "./state";
 import { amountsMasked, secureGet, secureSet } from "./security";
 import { addBookCurrency, AppSwitch, CurrencyPicker } from "./pickers";
@@ -78,8 +79,7 @@ function position(item: Instrument, holdings: Holding[], trades: Transaction[]) 
   const fees = trades.reduce((total, tx) => total + tx.tradeFeeMinor, 0);
   const income = trades.reduce((total, tx) => total + tx.incomeMinor, 0);
   const taxes = trades.reduce((total, tx) => total + tx.taxMinor, 0);
-  const realized = trades.reduce((total, tx) =>
-    total + tx.realizedMinor - (tx.tradeSide === "sell" ? tx.tradeFeeMinor : 0), 0);
+  const realized = trades.reduce((total, tx) => total + realizedOf(tx), 0);
   const totalReturn = unrealized === null ? null : unrealized + realized + income - taxes;
   const invested = trades.reduce((total, tx) => total + (tx.tradeSide === "buy" ? tx.amountMinor : 0), 0);
 
@@ -466,6 +466,8 @@ function PositionDetails(props: { row: Position; weight: number | null; merged: 
           (row().holdings[0]?.priceSource || item().priceSource) ? t(`portfolio.${row().holdings[0]?.priceSource || item().priceSource}`) : "",
           item().multiplier > 1 ? `× ${item().multiplier}` : ""].filter(Boolean).join(" · ")}
       </Text>
+      <PriceChart item={item()} trades={row().trades}
+        averageCost={row().units ? Math.abs(row().cost / 10 ** item().scale / (row().units / 1e8) / item().multiplier) : null} />
       <If when={quoteTarget() !== ""}>
         <View class="gap-1 py-1">
           <View class="flex-row items-center gap-2">

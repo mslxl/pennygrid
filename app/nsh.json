@@ -31,7 +31,8 @@
         "api.kraken.com",
         "api.bybit.com",
         "query1.finance.yahoo.com",
-        "fundgz.1234567.com.cn"
+        "fundgz.1234567.com.cn",
+        "fund.eastmoney.com"
       ],
       "http": [
         {

@@ -14,6 +14,7 @@ import type {
   Account,
   Budget,
   FxRate,
+  PerformancePoint,
   Snapshot,
   Transaction,
 } from "wealth-native";
@@ -153,6 +154,26 @@ export const PANELS: Record<AnalyticsPage, PanelDefinition[]> = {
       id: "performance",
       title: "reports.panel.investment.performance.title",
       note: "analytics.panels.investment.performance.note",
+    },
+    {
+      id: "compare",
+      title: "reports.panel.investment.compare.title",
+      note: "analytics.panels.investment.compare.note",
+    },
+    {
+      id: "monthly",
+      title: "reports.panel.investment.monthly.title",
+      note: "analytics.panels.investment.monthly.note",
+    },
+    {
+      id: "realized",
+      title: "reports.panel.investment.realized.title",
+      note: "analytics.panels.investment.realized.note",
+    },
+    {
+      id: "targets",
+      title: "reports.panel.investment.targets.title",
+      note: "analytics.panels.investment.targets.note",
     },
     {
       id: "income",
@@ -813,6 +834,158 @@ export function investmentIncomeReport(
     missingFx,
   };
 }
+
+/** What a closing trade gained after its own fee, in the currency its
+ * instrument is valued in. */
+export function realizedOf(transaction: Transaction): number {
+  return transaction.realizedMinor - (transaction.tradeSide === "sell" ? transaction.tradeFeeMinor : 0);
+}
+
+export interface RealizedReport {
+  totalMinor: number;
+  gainMinor: number;
+  lossMinor: number;
+  /** Every month from the first to the last with a closed trade. */
+  months: MonthIncome[];
+  instruments: { id: string; name: string; minor: number }[];
+  missingFx: boolean;
+}
+
+/** Realized gains and losses in `[start, end)`, in the base currency at the
+ * book's current rates, as the investment income report converts. */
+export function realizedReport(snapshot: Snapshot, start: string, end: string): RealizedReport {
+  const instruments = new Map(snapshot.instruments.map((item) => [item.id, item]));
+  const byInstrument = new Map<string, number>();
+  const byMonth = new Map<string, number>();
+  const report: RealizedReport = {
+    totalMinor: 0, gainMinor: 0, lossMinor: 0, months: [], instruments: [], missingFx: false,
+  };
+  for (const transaction of snapshot.transactions) {
+    if (!active(transaction) || transaction.occurredOn < start || transaction.occurredOn >= end) continue;
+    if (transaction.tradeSide !== "sell" && transaction.realizedMinor === 0) continue;
+    const item = instruments.get(transaction.instrumentId);
+    if (!item) continue;
+    const currency = item.instrumentType === "crypto" ? snapshot.baseCurrency : item.currency;
+    const converted = convertMinor(realizedOf(transaction), currency, snapshot.baseCurrency, snapshot.fxRates);
+    if (converted.missing) {
+      report.missingFx = true;
+      continue;
+    }
+    report.totalMinor += converted.minor;
+    if (converted.minor > 0) report.gainMinor += converted.minor;
+    else report.lossMinor += converted.minor;
+    byInstrument.set(item.id, (byInstrument.get(item.id) ?? 0) + converted.minor);
+    const month = transaction.occurredOn.slice(0, 7);
+    byMonth.set(month, (byMonth.get(month) ?? 0) + converted.minor);
+  }
+  const traded = [...byMonth.keys()].sort();
+  for (let month = traded[0]; month && month <= traded[traded.length - 1]; month = addMonths(`${month}-01`, 1).slice(0, 7)) {
+    report.months.push({ month, minor: byMonth.get(month) ?? 0 });
+  }
+  report.instruments = [...byInstrument]
+    .map(([id, minor]) => ({ id, name: instruments.get(id)?.ticker ?? id, minor }))
+    .sort((left, right) => Math.abs(right.minor) - Math.abs(left.minor));
+  return report;
+}
+
+export interface YearReturns {
+  year: string;
+  /** January to December; `null` where nothing was valued. */
+  months: (number | null)[];
+  total: number;
+}
+
+/** Calendar-month returns out of a daily return path, newest year first. */
+export function monthlyReturns(points: PerformancePoint[]): YearReturns[] {
+  const years = new Map<string, YearReturns>();
+  let base: number | null = null;
+  let last = 0;
+  let month = "";
+  const close = () => {
+    if (base === null || base <= 0) return;
+    const change = last / base;
+    const year = month.slice(0, 4);
+    const row = years.get(year) ?? { year, months: Array<number | null>(12).fill(null), total: 0 };
+    row.months[Number(month.slice(5)) - 1] = change - 1;
+    row.total = (1 + row.total) * change - 1;
+    years.set(year, row);
+  };
+  for (const point of points) {
+    if (!point.priced) continue;
+    const index = 1 + point.twr;
+    if (base === null) base = index;
+    else if (point.day.slice(0, 7) !== month) {
+      close();
+      base = last;
+    }
+    month = point.day.slice(0, 7);
+    last = index;
+  }
+  close();
+  return [...years.values()].reverse();
+}
+
+export interface AllocationRow {
+  id: string;
+  name: string;
+  minor: number;
+  /** Shares of the whole portfolio, 0 to 1. */
+  weight: number;
+  target: number;
+  /** What to add (positive) or take away to reach the target. */
+  tradeMinor: number;
+  outOfRange: boolean;
+}
+
+export interface AllocationReport {
+  rows: AllocationRow[];
+  totalMinor: number;
+  missing: boolean;
+}
+
+/** The investment portfolio by `dimension` against the book's targets. */
+export function allocationReport(snapshot: Snapshot, dimension: string): AllocationReport {
+  const saved = snapshot.allocationTargets;
+  const targets = new Map(
+    saved.dimension === dimension ? saved.targets.map((target) => [target.id, target.weightBps / 10_000]) : [],
+  );
+  const values = new Map<string, number>([...targets.keys()].map((id) => [id, 0]));
+  const add = (id: string, minor: number) => values.set(id, (values.get(id) ?? 0) + minor);
+  let missing = false;
+  for (const holding of snapshot.holdings) {
+    if (holding.missingPrice || holding.missingFx) missing = true;
+    else add(dimension === "type" ? holding.instrumentType : holding.instrumentId, holding.marketValueBaseMinor);
+  }
+  for (const value of accountValues(snapshot)) {
+    if (value.account.kind !== "investment") continue;
+    if (value.missingFx) missing = true;
+    if (value.minor !== 0) add("cash", value.minor);
+  }
+  const totalMinor = [...values.values()].reduce((sum, minor) => sum + minor, 0);
+  const rows = [...values].map(([id, minor]): AllocationRow => {
+    const weight = totalMinor > 0 ? minor / totalMinor : 0;
+    const target = targets.get(id) ?? 0;
+    return {
+      id,
+      name: allocationName(snapshot, dimension, id),
+      minor,
+      weight,
+      target,
+      tradeMinor: Math.round(target * totalMinor) - minor,
+      outOfRange: targets.size > 0 && Math.abs(weight - target) > saved.toleranceBps / 10_000 + 1e-9,
+    };
+  });
+  rows.sort((left, right) => right.target - left.target || right.minor - left.minor);
+  return { rows, totalMinor, missing };
+}
+
+export function allocationName(snapshot: Snapshot, dimension: string, id: string): string {
+  if (id === "cash") return t("portfolio.cash");
+  if (dimension === "type") return instrumentName(id);
+  return snapshot.instruments.find((item) => item.id === id)?.ticker ?? id;
+}
+
+export const INSTRUMENT_TYPES = ["stock", "etf", "fund", "bond", "crypto", "metal_g", "metal_oz", "option"];
 
 const INSTRUMENT_LABELS: Record<string, string> = {
   stock: "reports.instrument.stock",
