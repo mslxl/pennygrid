@@ -8,9 +8,6 @@ state:
     bulkReverse:
       en: Couldn't reverse the transactions
       zh: 批量冲正失败
-    save:
-      en: "The ledger could not be saved: %{reason}"
-      zh: "账本保存失败：%{reason}"
   kind:
     cash:
       en: Cash

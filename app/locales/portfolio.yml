@@ -463,6 +463,9 @@ portfolio:
   assetDirectory:
     en: "Directory"
     zh: "资产目录"
+  assetNotAdded:
+    en: "This asset couldn't be added."
+    zh: "无法添加这个资产。"
   noAssetMatches:
     en: "No matching assets."
     zh: "没有匹配的资产。"

@@ -2492,6 +2492,58 @@ test("syncs each supported public exchange directory from its investment account
   }
 });
 
+test("shows a refused change in its form, not as a broken ledger", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await createAccount(app, "转出券商", "investment", "USD");
+  await createAccount(app, "转入券商", "investment", "USD");
+  await openRecord(app);
+  await app.press("id:record-kind-transfer");
+  await app.press("id:transfer-from");
+  await app.press("label:从 转出券商");
+  await app.press("id:transfer-to");
+  await app.press("label:到 转入券商");
+  await app.press("id:transfer-currency");
+  await app.press("id:asset-window-item-AAPL");
+  await app.waitUntil(() => !app.shows("id:asset-window"));
+  // The account holds none to move.
+  await app.type("id:record-amount", "5");
+  await app.press("id:save-record");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("持仓不足")));
+  expect(app.texts()).not.toContain("账本读取失败");
+  expect(app.shows("id:save-record")).toBe(true);
+  expect(app.value("id:record-amount")).toBe("5");
+});
+
+test("keeps changes that could not be stored and saves them again", async () => {
+  let full = false;
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 900,
+    storage: { ...ONBOARDED },
+    locale: "zh-CN",
+    modules: {
+      nsh: {
+        "Storage.setItem": () => {
+          if (full) throw new Error("disk full");
+        },
+      },
+    },
+  });
+  await app.waitFor("净资产");
+  full = true;
+  await createAccount(app, "旅行卡", "bank");
+  await app.waitFor("id:save-failure");
+  expect(app.texts()).not.toContain("账本读取失败");
+  await app.press("id:save-retry");
+  await app.wait(300);
+  expect(app.shows("id:save-failure")).toBe(true);
+  full = false;
+  await app.press("id:save-retry");
+  await app.waitUntil(() => !app.shows("id:save-failure"));
+  expect(app.texts()).toContain("旅行卡");
+});
+
 test("keeps the first change made after a launch", async () => {
   const launch = async (storage: Record<string, string>) => {
     const app = await open("./App.tsx", { width: 1280, height: 900, storage, locale: "zh-CN" });

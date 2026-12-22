@@ -4052,7 +4052,26 @@ impl Store {
 
     /// Applies one command without rebuilding the UI snapshot. Sync applies
     /// many commands in a batch and only the final state is read.
+    /// Applies one signed command, or leaves the Book as it was: a command can
+    /// be refused after it wrote some of its rows, and Loro has no rollback.
     fn execute_signed_inner(&mut self, raw: &str, allow_old_acl: bool) -> Result<(), String> {
+        self.book.commit();
+        let before = self.book.state_frontiers();
+        let applied = self.apply_signed(raw, allow_old_acl);
+        if applied.is_err() {
+            self.book.commit();
+            if self.book.state_frontiers() != before {
+                commit_message(&self.book, "Undo a rejected command");
+                self.book
+                    .revert_to(&before)
+                    .map_err(|error| error.to_string())?;
+                self.book.commit();
+            }
+        }
+        applied
+    }
+
+    fn apply_signed(&mut self, raw: &str, allow_old_acl: bool) -> Result<(), String> {
         let command: CommandEnvelope =
             serde_json::from_str(raw).map_err(|error| format!("invalid command: {error}"))?;
         if command.command_id.trim().is_empty() {
@@ -24092,6 +24111,44 @@ mod tests {
         let accounts = ours.snapshot().unwrap().accounts;
         assert!(accounts.iter().any(|item| item.id == "acc-cmd-ours"));
         assert!(accounts.iter().any(|item| item.id == "acc-cmd-theirs"));
+    }
+
+    #[test]
+    fn a_rejected_command_leaves_nothing_behind() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        store
+            .dispatch(&command(
+                "cmd-bank-r",
+                json!({ "type": "create_account", "name": "Bank", "kind": "bank", "subtype": "bank", "currency": "CNY" }),
+            ))
+            .unwrap();
+        let transfer = |fee: i64| {
+            command(
+                "cmd-rejected",
+                json!({
+                    "type": "post_transfer",
+                    "from_account_id": "acc-cash",
+                    "to_account_id": "acc-cmd-bank-r",
+                    "amount_minor": 1_000,
+                    "currency": "CNY",
+                    "fee_minor": fee,
+                    "occurred_on": "2026-12-07",
+                }),
+            )
+        };
+        // The fee is refused after the transfer's own legs are written.
+        assert!(store.dispatch(&transfer(-1)).is_err());
+        let snapshot = store.snapshot().unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), 0);
+        assert!(snapshot.transactions.is_empty());
+        // The same command can be applied once it is right (a peer's retry).
+        let snapshot = store.dispatch(&transfer(0)).unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), -1_000);
+        assert_eq!(snapshot.transactions.len(), 1);
+        let mut restored = Store::new();
+        restored.import(&store.export().unwrap()).unwrap();
+        assert_eq!(account_balance(&restored.snapshot().unwrap(), "acc-cash"), -1_000);
     }
 
     #[test]

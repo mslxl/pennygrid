@@ -22,7 +22,7 @@ import { inferInstrumentCurrency, institutionTrades } from "./institutions";
 import { Icon } from "./icons";
 import { CurrencyBadge, currencyName } from "./pickers";
 import { instrumentName } from "./reports";
-import { decimalText, shown } from "./state";
+import { decimalText, error as ledgerError, shown } from "./state";
 import { AppWindow } from "./ui";
 
 function exchangeLabel(id: string): string {
@@ -75,12 +75,14 @@ const query = signal("");
 const online = signal<CatalogAsset[]>([]);
 const onlineBusy = signal(false);
 const syncStatus = signal("");
+const pickError = signal("");
 
 export function openAssetWindow(request: AssetRequest): void {
   void loadExchangeCatalog();
   query.set("");
   online.set([]);
   syncStatus.set("");
+  pickError.set("");
   assetWindow.set(request);
 }
 
@@ -172,6 +174,9 @@ function AssetSearch(props: { account: Account }) {
         }}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
+      <If when={pickError() !== ""}>
+        <Text class="text-xs text-down">{pickError()}</Text>
+      </If>
       <If when={allowed().length === 1 && allowed()[0] === "crypto"}>
         <View class="flex-row items-center justify-between gap-3">
           <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{syncStatus()}</Text>
@@ -242,7 +247,10 @@ function AssetList(props: { request: AssetRequest }) {
     ![...bookMatches(), excluded()].some((item) => item?.ticker.toUpperCase() === text().toUpperCase());
 
   const pick = (instrument: Instrument | null) => {
-    if (!instrument) return;
+    if (!instrument) {
+      pickError.set(ledgerError() ?? t("portfolio.assetNotAdded"));
+      return;
+    }
     const request = props.request;
     assetWindow.set(null);
     request.onPickInstrument(instrument);
