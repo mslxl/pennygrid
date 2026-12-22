@@ -1,4 +1,4 @@
-// The screens of the app: 概览 (home), 分析, 规划 and 资产 with the account
+// The screens of the app: Overview (home), Analytics, Plans and Assets with the account
 // detail. Each follows the same rules: one hero number, segmented sub-views,
 // forms and details on demand in a side sheet (full screen on phones), rare
 // actions behind ⋮. The ledger screen lives in `activity.tsx`.
@@ -286,7 +286,7 @@ function StatusHints() {
   );
 }
 
-// ---------- 05 首页 ----------
+// ---------- 05 Home ----------
 
 const homeRange = signal("1y");
 const RANGES = [
@@ -399,7 +399,7 @@ export function HomePage(props: { navigate: Navigate }) {
   );
 }
 
-// ---------- 08 分析 ----------
+// ---------- 08 Analytics ----------
 
 /** Every category's all-time total, income and expense alike (adjustments left out). */
 function CategoryTotals() {
@@ -528,7 +528,7 @@ export function AnalyticsPage() {
   );
 }
 
-// ---------- 09 规划 ----------
+// ---------- 09 Plans ----------
 
 const plansTab = signal("budgets");
 const newKind = signal<string | null>(null);
@@ -640,7 +640,7 @@ export function PlansPage() {
   );
 }
 
-// ---------- 10 资产 + 账户详情 ----------
+// ---------- 10 Assets + account detail ----------
 
 const assetsSheet = signal<string | null>(null);
 const ASSET_SHEETS: Record<

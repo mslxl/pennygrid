@@ -36,7 +36,7 @@ function exchangeLabel(id: string): string {
   }
 }
 
-/** Context-aware noun for assets in an investment account (币种/证券/基金/贵金属/合约). */
+/** Context-aware noun for assets in an investment account (coin, security, fund, metal, contract). */
 export function accountAssetNoun(subtype: string): string {
   switch (subtype) {
     case "crypto":

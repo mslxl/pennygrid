@@ -258,7 +258,7 @@ export function More(props: {
 }
 
 /** How a sheet comes onto a phone: `up` from the bottom for a task (record,
- * add, edit: it closes with 关闭), `side` from the right for a detail one goes
+ * add, edit: it closes with Close), `side` from the right for a detail one goes
  * into (it goes back with ‹ and a swipe from the left edge). */
 export type SheetEntrance = "up" | "side";
 

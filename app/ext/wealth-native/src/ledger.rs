@@ -10605,7 +10605,7 @@ enum CommandPayload {
     },
     /// Moves an account's balance in one currency by `amount_minor`, outside
     /// income and spending: its opening balance when the account has no
-    /// entries yet, a correction (余额校正) after.
+    /// entries yet, a balance correction after.
     AdjustBalance {
         account_id: String,
         amount_minor: i64,
@@ -12160,7 +12160,7 @@ fn account_bucket_balances(book: &LoroMap, account_id: &str) -> BTreeMap<String,
 }
 
 /// Rewrites a manually valued account (property, vehicle, collectible) to a new
-/// value. The difference becomes an adjustment against 估值变动, so the
+/// value. The difference becomes an adjustment against Valuation change, so the
 /// account balance always equals the last valuation and net worth follows.
 fn post_valuation(
     book: &LoroMap,
@@ -12661,7 +12661,7 @@ fn post_entry(
     Ok(())
 }
 
-/// Posts an opening balance: the account leg and 期初余额's category leg.
+/// Posts an opening balance: the account leg and the opening balance's category leg.
 fn post_opening(
     book: &LoroMap,
     command_id: &str,
@@ -16419,7 +16419,7 @@ fn is_liability_kind(kind: &str) -> bool {
 /// Moves value between two accounts. A same-currency transfer touches accounts
 /// only, so it never reaches a category. A cross-currency transfer credits the
 /// destination in its own currency; the difference between the two legs,
-/// converted to the base currency, is posted to 汇兑损失 / 汇兑收益, so a
+/// converted to the base currency, is posted to FX loss / FX gain, so a
 /// purchase of foreign currency at an off-market rate shows up as a real loss
 /// or gain instead of silently changing net worth.
 fn post_transfer(
@@ -16597,7 +16597,7 @@ fn post_transfer(
 }
 
 /// The fee a transfer's source account paid on top: out of the account, into
-/// 手续费, in the transfer's own transaction.
+/// Fees, in the transfer's own transaction.
 fn post_transfer_fee(book: &LoroMap, tx_id: &str, account_id: &str, fee_minor: i64, currency: &str) -> Result<(), String> {
     if fee_minor == 0 {
         return Ok(());
@@ -16703,7 +16703,7 @@ fn post_cross_book_leg(
 /// Records a refund or reimbursement. Linked to an expense, it credits the
 /// account and debits the expense's own category, so spending falls and the
 /// money never appears as income. Unlinked, the category leg goes to the
-/// adjustment category `cat-suspense` (待解释), which reports hide; it is still
+/// adjustment category `cat-suspense` (unexplained), which reports hide; it is still
 /// not income.
 fn post_recovery(
     book: &LoroMap,
@@ -31530,7 +31530,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             .unwrap();
         let usdt = snap.instruments.iter().find(|i| i.ticker == "USDT").unwrap().id.clone();
 
-        // Direct cross-account buy: 招行 CNY -7200 -> Binance USDT +1000.
+        // Direct cross-account buy: bank CNY -7200 -> Binance USDT +1000.
         let snap = ledger
             .dispatch(&command(
                 "x-buy-u",

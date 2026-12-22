@@ -411,7 +411,7 @@ export function AccountForm(props: { onCreated?: () => void } = {}) {
     formType.set(next.id);
     created.set(null);
     formError.set(null);
-    // Named after its type (微信, 话费) until the user names it.
+    // Named after its type (WeChat, phone credit) until the user names it.
     if (!nameEdited()) name.set(next.institution ? "" : typeName(next.id));
     goStep(next.institution ? "institution" : "details", "forward");
   };

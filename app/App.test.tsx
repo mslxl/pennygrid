@@ -13,8 +13,8 @@ const ONBOARDED = { "wealth.onboarding": "done", "wealth.entry.keypad": "off" };
 type AppHandle = Awaited<ReturnType<typeof open>>;
 
 // ---------------------------------------------------------------- navigation
-// The shell keeps account actions in 资产 (forms in a side sheet, rare ones
-// behind ⋮), settings as rows of 设置, and the record form as a panel.
+// The shell keeps account actions in Assets (forms in a side sheet, rare ones
+// behind ⋮), preferences as rows of Settings, and the record form as a panel.
 
 /** Presses a sidebar item, `tab-<id>`. The desktop sidebar drops its testIDs
  * (shell.tsx `SideItem`), so fall back to its accessibility label. */
@@ -32,21 +32,21 @@ async function tab(app: AppHandle, id: keyof typeof TAB_LABELS) {
   await app.press(app.shows(`id:tab-${id}`) ? `id:tab-${id}` : `label:${TAB_LABELS[id]}`);
 }
 
-/** The 资产 account list, leaving any open account detail. */
+/** The Assets account list, leaving any open account detail. */
 async function assetsList(app: AppHandle) {
   await tab(app, "assets");
   if (app.shows("id:account-back")) await app.press("id:account-back");
 }
 
-/** Opens a sheet from the 资产 ⋮ menu. */
+/** Opens a sheet from the Assets ⋮ menu. */
 async function assetsMenu(app: AppHandle, item: "cross") {
   await assetsList(app);
   await app.press("id:assets-more");
   await app.press(`id:menu-${item}`);
 }
 
-/** Sets 现金's balance from its detail (编辑余额, set directly: its opening
- * balance on a new account), then goes back to 资产. */
+/** Sets the cash account's balance from its detail (Edit balance, set directly: its opening
+ * balance on a new account), then goes back to Assets. */
 async function postOpening(app: AppHandle, amount: string, options: { date?: string; currency?: string } = {}) {
   await openAccount(app, "现金");
   await app.press("id:account-edit-balance");
@@ -60,7 +60,7 @@ async function postOpening(app: AppHandle, amount: string, options: { date?: str
   await app.waitFor("id:account-back", { state: "gone" });
 }
 
-/** Creates an account from 资产 › 新建账户 (kind, no bank, name, and a
+/** Creates an account from Assets › New account (kind, no bank, name, and a
  * currency when given), then closes the sheet. */
 async function createAccount(app: AppHandle, name: string, kind: string, currency?: string, institution?: string) {
   await assetsList(app);
@@ -83,7 +83,7 @@ async function createAccount(app: AppHandle, name: string, kind: string, currenc
   await app.waitFor(`text:${name}`);
 }
 
-/** Opens an account's detail in 资产, on one of its segments when given. */
+/** Opens an account's detail in Assets, on one of its segments when given. */
 async function openAccount(
   app: AppHandle,
   name: string,
@@ -101,7 +101,7 @@ async function openAccount(
 }
 
 /** Makes an account hold `codes` besides its own currency, paying as `mode`
- * says, from its 设置. */
+ * says, from its Settings. */
 async function makeMultiCurrency(app: AppHandle, name: string, codes: string[], mode: "fixed" | "spend") {
   await openAccount(app, name, "settings");
   await app.press("id:account-multi");
@@ -123,7 +123,7 @@ async function openInvestment(app: AppHandle, name: string) {
   await app.waitFor("id:position-display");
 }
 
-/** Opens one row of 设置. */
+/** Opens one row of Settings. */
 async function goSetting(app: AppHandle, id: string) {
   await tab(app, "settings");
   await app.press(`id:setting-${id}`);
@@ -157,7 +157,7 @@ async function openRecord(app: AppHandle) {
   await app.waitFor("id:record-amount");
 }
 
-/** Opens a 规划 form (`plan`, `installment`, `loan`, `saving`, `budget`,
+/** Opens a Plans form (`plan`, `installment`, `loan`, `saving`, `budget`,
  * `goal`) in the sheet, on the sub-view that lists what it creates. */
 async function planForm(
   app: AppHandle,
@@ -170,7 +170,7 @@ async function planForm(
   await app.press(`id:plans-new-${kind}`);
 }
 
-/** Opens an expense's detail in 流水 and starts a linked refund or
+/** Opens an expense's detail in Activity and starts a linked refund or
  * reimbursement from it in the record panel. */
 async function startRecovery(app: AppHandle, description: string, kind: "refund" | "reimbursement") {
   await tab(app, "activity");
@@ -436,7 +436,7 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
   await app.press("label:到 美元账户");
   await app.press("id:transfer-currency");
   await app.press("id:transfer-currency-CNY");
-  // 美元账户 holds only USD: what it takes in is USD.
+  // The USD account holds only USD: what it takes in is USD.
   await app.type("id:record-amount", "72");
   await app.type("id:record-to-amount", "10");
   await app.press("id:save-record");
@@ -1253,7 +1253,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await tab(app, "analytics");
   await app.waitFor("id:panel-consumption-summary");
 
-  // Income/expense convention: 100 - 20 + 50. The 30 flagged 不计收支 and the
+  // Income/expense convention: 100 - 20 + 50. The 30 kept out of income and spending and the
   // 200 transfer stay out; the refund reduces its own category.
   await app.waitFor("text:¥130.00");
   await app.waitFor("text:¥20.00");
@@ -1261,8 +1261,8 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await app.waitFor("text:¥80.00");
   expect(app.shows("id:panel-consumption-trend")).toBe(true);
 
-  // Budget convention: 100 + 30 - 20. The 30 flagged 不计收支 still counts
-  // in the budget, while the 50 flagged 不计预算 stays out. This is why the
+  // Budget convention: 100 + 30 - 20. The 30 kept out of income and spending still counts
+  // in the budget, while the 50 kept out of the budget does not. This is why the
   // budget actual (110) differs from consumption spending (130).
   await planForm(app, "budget");
   await app.waitFor("id:budget-save");
@@ -1278,7 +1278,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await app.waitFor("text:¥110.00 / ¥200.00");
 
   // Panels can be removed, added back and reordered. The order is visible in
-  // the rendered text order. Hidden panels are added back from 编辑面板.
+  // the rendered text order. Hidden panels are added back from Edit panels.
   await app.press("id:analytics-more");
   await app.press("id:menu-panels");
   await app.press("id:panel-remove-consumption-top");
@@ -2304,7 +2304,7 @@ test("unifies investment buy, crypto swap, holding withdrawal and Binance catalo
   await createAccount(app, "币安", "crypto", undefined, "Binance");
   await createAccount(app, "冷钱包", "crypto", undefined, "Ledger");
 
-  // Open Binance and tap primary Trade / Transfer button -> direct buy 现金 CNY 7200 -> 币安 USDT 1000 via catalog.
+  // Open Binance and tap primary Trade / Transfer button -> buy directly, cash CNY 7200 -> Binance USDT 1000, via the catalog.
   await openAccount(app, "币安", "holdings");
   await app.press("id:account-transfer");
   await app.waitFor("id:transfer-operation-summary");
@@ -2334,7 +2334,7 @@ test("unifies investment buy, crypto swap, holding withdrawal and Binance catalo
   await app.press("id:save-record");
   await app.waitFor("id:account-transfer");
 
-  // Withdraw 0.01 BTC from 币安 to 冷钱包 with 0.0005 BTC fee -> 0.0095 BTC arrives with cost basis preserved.
+  // Withdraw 0.01 BTC from the Binance account to the cold wallet with 0.0005 BTC fee -> 0.0095 BTC arrives with cost basis preserved.
   await app.press("id:account-transfer");
   await app.waitFor("id:transfer-operation-summary");
   await app.press("id:transfer-to");
@@ -2347,7 +2347,7 @@ test("unifies investment buy, crypto swap, holding withdrawal and Binance catalo
   await app.waitFor("id:account-transfer");
 
   await app.waitFor("200 USDT");
-  // Zero fiat cash row is hidden in crypto accounts; 现金 lost 7200 -> 2800 left.
+  // Zero fiat cash row is hidden in crypto accounts; the cash account lost 7200 -> 2800 left.
   await openAccount(app, "冷钱包", "holdings");
   await app.waitFor("0.0095 BTC");
   await openAccount(app, "现金");
@@ -3238,7 +3238,7 @@ test("corrects a balance by recording the difference as spending", async () => {
   await app.press("id:balance-save");
   await app.waitFor("id:balance-editor", { state: "gone" });
   expect(app.texts()).toContain("¥960.00");
-  // It counts as spending on 餐饮.
+  // It counts as spending on Food.
   await tab(app, "analytics");
   await app.waitFor("id:analytics-category-cat-food");
   expect(app.texts()).toContain("¥40.00");
@@ -3379,7 +3379,7 @@ test("opens subcategories under their category's row and manages categories on t
   expect(app.layout("id:record-category-cat-entertainment")!.y).toBe(firstRow.y);
   expect(children.y).toBeGreaterThan(firstRow.y);
   expect(children.y).toBeLessThan(app.layout("id:record-category-cat-health")!.y);
-  // 管理 opens the manager in its own window, not in the record panel.
+  // Manage opens the manager in its own window, not in the record panel.
   await app.press("id:record-category-manage");
   await app.waitFor("id:category-window");
   expect(app.shows("id:record-amount")).toBe(true);
@@ -3411,7 +3411,7 @@ test("opens subcategories under their category's row and manages categories on t
   await app.waitFor("旅行");
   await app.press("id:category-window-close");
   await app.waitUntil(() => !app.shows("id:category-window"));
-  // Back in the form, the new subcategory is offered under 餐饮.
+  // Back in the form, the new subcategory is offered under Food.
   await app.press("id:record-category-cat-food");
   await app.waitFor("茶歇");
   await app.press("label:茶歇");
@@ -3426,7 +3426,7 @@ test("opens subcategories under their category's row and manages categories on t
   await app.press("id:category-window-close");
   await app.waitUntil(() => !app.shows("id:category-window"));
   await app.press("id:record-category-cat-food");
-  // Only the saved entry still says 茶歇; the picker no longer offers it.
+  // Only the saved entry still says the old name; the picker no longer offers it.
   expect(app.texts().filter((text) => text === "茶歇")).toHaveLength(1);
 });
 

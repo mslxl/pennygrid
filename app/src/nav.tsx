@@ -47,7 +47,7 @@ export function goBack(): boolean {
  * the app). Once, at start. */
 export function startBack(): void {
   BackHandler.on("press", () => goBack());
-  // Computers: Escape (while no text field takes it) and Mod+[ choose 返回
+  // Computers: Escape (while no text field takes it) and Mod+[ choose Back
   // in the application menu, beside the standard ones.
   effect(() => {
     const back = (shortcut: string) => ({
