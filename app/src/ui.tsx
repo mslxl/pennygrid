@@ -158,11 +158,12 @@ export function Segmented(props: { items: { id: string; label: string }[]; value
             role="button"
             testID={`seg-${item().id}`}
             onPress={() => props.onChange(item().id)}
-            class="min-w-0 flex-1 rounded-full px-2.5 py-1.5 active:opacity-70"
+            // As wide as its label at least, so a label never breaks.
+            class="min-w-0 grow rounded-full px-3 py-1.5 active:opacity-70"
             classList={{ "bg-card": props.value === item().id }}
           >
             <Text
-              class="text-center text-sm"
+              class="line-clamp-1 text-center text-sm"
               classList={{ "text-foreground": props.value === item().id, "text-muted-foreground": props.value !== item().id }}
               style={{ fontWeight: props.value === item().id ? "600" : "500" }}
             >

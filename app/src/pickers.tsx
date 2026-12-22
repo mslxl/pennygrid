@@ -939,8 +939,12 @@ function momentLabel(date: string, time: string): string {
   return time ? `${day} ${time}` : day;
 }
 
+/** The look of a calendar's items, drawn by `calendarItem`. */
+export const CALENDAR_ITEM_CLASS =
+  "group h-9 w-10 items-center justify-center rounded-(--radius) hover:bg-muted selected:bg-primary disabled:opacity-40";
+
 /** What each item of the calendar shows; a day is `${testID}-YYYY-MM-DD`. */
-function calendarItem(item: CalendarEntry, testID: string) {
+export function calendarItem(item: CalendarEntry, testID: string) {
   const label = () => {
     switch (item.kind) {
       case "previous":
@@ -1149,7 +1153,7 @@ export function DateTimeField(props: {
       nextAccessibilityLabel={t("categories.dateTime.next")}
       headerClass="flex-row items-center justify-between pb-1"
       rowClass="flex-row"
-      itemClass="group h-9 w-10 items-center justify-center rounded-(--radius) hover:bg-muted selected:bg-primary disabled:opacity-40"
+      itemClass={CALENDAR_ITEM_CLASS}
       renderItem={(item) => calendarItem(item, id("day"))}
     />
   );

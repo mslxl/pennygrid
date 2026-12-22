@@ -52,8 +52,9 @@ import {
   type PanelLayout,
 } from "./reports";
 import { kindLabel, money, netWorthReport, shown, today } from "./state";
+import { Icon } from "./icons";
 import { Button, Card, Chip, SectionLabel } from "./ui";
-import { categoryPath } from "./pickers";
+import { CALENDAR_ITEM_CLASS, calendarItem, categoryPath } from "./pickers";
 
 const LAYOUT_KEY = "wealth.analytics.panels";
 const PERIODS_KEY = "wealth.analytics.periods";
@@ -1175,7 +1176,7 @@ export function PeriodChooser(props: {
     return custom() ? [parts[1], parts[2]] : null;
   };
   return (
-    <View class="flex-row flex-wrap items-center gap-2">
+    <View class="max-w-full flex-row flex-wrap items-center gap-2">
       <Each of={periodList()} key={(id) => id}>
         {(id) => (
           <Chip
@@ -1188,17 +1189,35 @@ export function PeriodChooser(props: {
       </Each>
       <DatePicker
         range
-        testID={`${props.testPrefix}-custom`}
         accessibilityLabel={t("analytics.period.custom")}
+        previousAccessibilityLabel={t("categories.dateTime.previous")}
+        nextAccessibilityLabel={t("categories.dateTime.next")}
         value={range()}
+        offset={6}
+        margin={8}
+        trigger={
+          <View
+            role="button"
+            testID={`${props.testPrefix}-custom`}
+            class="flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 active:opacity-70"
+            classList={{ "border-primary bg-muted": custom(), "border-input": !custom() }}
+          >
+            <Icon size="sm" name="calendar" color={token(custom() ? "primary" : "muted-foreground")} />
+            <Text class="text-xs text-foreground">{custom() ? periodLabel(props.value) : t("analytics.period.custom")}</Text>
+          </View>
+        }
         onChange={(event) => {
           const value = event.value;
           if (!Array.isArray(value) || !value[0] || !value[1]) return;
           const next = customPeriod(value[0].slice(0, 10), value[1].slice(0, 10));
           if (next) props.onChange(next);
         }}
-        class="rounded-full border px-3 py-1.5"
-        classList={{ "border-primary bg-muted": custom(), "border-input": !custom() }}
+        popupClass="rounded-(--radius) border border-border bg-card p-4 shadow-lg"
+        backdropClass="bg-black/40"
+        headerClass="flex-row items-center justify-between pb-1"
+        rowClass="flex-row"
+        itemClass={CALENDAR_ITEM_CLASS}
+        renderItem={(item) => calendarItem(item, `${props.testPrefix}-custom-day`)}
       />
     </View>
   );
