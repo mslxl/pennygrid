@@ -41,9 +41,6 @@ broker:
     connecting:
       en: "Connecting to the brokerage…"
       zh: 正在连接券商…
-    readSummary:
-      en: "Read %{activities} activities and %{positions} positions"
-      zh: 已读取 %{activities} 笔流水、%{positions} 个持仓
     syncComplete:
       en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped; brokerage cash %{cash}"
       zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔；券商现金 %{cash}
@@ -90,6 +87,12 @@ broker:
     positionMissingAtBroker:
       en: "Position difference: brokerage has none of %{symbol}; the ledger has %{qty}"
       zh: 持仓差异：%{symbol} 券商没有，账本 %{qty}
+    positionsEmpty:
+      en: "The brokerage returned no open positions, so the ledger's holdings were left as they are. If you sold everything, record it by hand."
+      zh: 券商没有返回任何持仓，账本持仓保持不变；如果确实已全部卖出，请手动记录
+    positionUnsupported:
+      en: "%{symbol} couldn't be added automatically (options and bonds need manual entry)"
+      zh: "%{symbol} 无法自动添加（期权和债券需手动录入）"
     rowIssue:
       en: "Row %{row}: %{message}"
       zh: 第 %{row} 行：%{message}

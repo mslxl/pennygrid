@@ -315,7 +315,7 @@ export function liveCategories(categories: Category[], selected = ""): Category[
 /** Picks a category in two steps: a top-level one, then (optionally) one of
  * its subcategories, which open on the row under it, on the same columns,
  * pointed at it. Each option's test id is `${testID}-${category id}`;
- * `onManage` adds 管理, which opens the category manager. */
+ * `onManage` adds Manage, which opens the category manager. */
 export function CategoryPicker(props: {
   categories: Category[];
   selected: string;
@@ -927,7 +927,7 @@ const QUICK_DAYS = [
   { id: "dayBefore", offset: -2 },
 ] as const;
 
-/** How a moment reads on its button: 今天 19:10, 昨天 08:05, 12-11 08:05,
+/** How a moment reads on its button: Today 19:10, Yesterday 08:05, 12-11 08:05,
  * the year only when it is not this one. */
 function momentLabel(date: string, time: string): string {
   const quick = QUICK_DAYS.find((day) => dayFromToday(day.offset) === date);
@@ -939,8 +939,12 @@ function momentLabel(date: string, time: string): string {
   return time ? `${day} ${time}` : day;
 }
 
+/** The look of a calendar's items, drawn by `calendarItem`. */
+export const CALENDAR_ITEM_CLASS =
+  "group h-9 w-10 items-center justify-center rounded-(--radius) hover:bg-muted selected:bg-primary disabled:opacity-40";
+
 /** What each item of the calendar shows; a day is `${testID}-YYYY-MM-DD`. */
-function calendarItem(item: CalendarEntry, testID: string) {
+export function calendarItem(item: CalendarEntry, testID: string) {
   const label = () => {
     switch (item.kind) {
       case "previous":
@@ -1149,7 +1153,7 @@ export function DateTimeField(props: {
       nextAccessibilityLabel={t("categories.dateTime.next")}
       headerClass="flex-row items-center justify-between pb-1"
       rowClass="flex-row"
-      itemClass="group h-9 w-10 items-center justify-center rounded-(--radius) hover:bg-muted selected:bg-primary disabled:opacity-40"
+      itemClass={CALENDAR_ITEM_CLASS}
       renderItem={(item) => calendarItem(item, id("day"))}
     />
   );

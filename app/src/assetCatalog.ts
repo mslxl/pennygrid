@@ -388,6 +388,13 @@ const YAHOO_EXCHANGE_MIC: Record<string, { mic: string; currency: string }> = {
   TOR: { mic: "XTSE", currency: "CAD" },
   ASX: { mic: "XASX", currency: "AUD" },
   SES: { mic: "XSES", currency: "SGD" },
+  PNK: { mic: "OTCM", currency: "USD" },
+  OQB: { mic: "OTCM", currency: "USD" },
+  OQX: { mic: "OTCM", currency: "USD" },
+  GER: { mic: "XETR", currency: "EUR" },
+  PAR: { mic: "XPAR", currency: "EUR" },
+  AMS: { mic: "XAMS", currency: "EUR" },
+  MIL: { mic: "XMIL", currency: "EUR" },
 };
 
 /** Online public search for stocks/ETFs (Yahoo Finance) and 6-digit CN funds (Tiantian). */
@@ -443,15 +450,17 @@ export async function searchOnlineCatalog(
           if (!item.symbol) continue;
           const qType = item.quoteType === "ETF" ? "etf" : item.quoteType === "EQUITY" ? "stock" : "";
           if (!qType || !allowedTypes.includes(qType)) continue;
+          // Without its exchange the quote currency would be a guess.
           const mapped = item.exchange ? YAHOO_EXCHANGE_MIC[item.exchange] : undefined;
+          if (!mapped) continue;
           const rawSym = item.symbol.toUpperCase();
-          const ticker = rawSym.replace(/\.(SS|SZ|HK|L|T|TO|AX|DE|SI)$/, "");
+          const ticker = rawSym.replace(/\.(SS|SZ|HK|L|T|TO|AX|DE|SI|PA|AS|MI)$/, "");
           results.push({
             ticker,
             name: item.shortname || item.longname || ticker,
             instrumentType: qType,
-            mic: mapped?.mic ?? "",
-            currency: mapped?.currency ?? "USD",
+            mic: mapped.mic,
+            currency: mapped.currency,
             source: "yahoo",
           });
         }

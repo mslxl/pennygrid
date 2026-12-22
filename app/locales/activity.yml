@@ -61,6 +61,12 @@ activity:
     paid:
       en: "Paid"
       zh: "实付"
+    receivedLabel:
+      en: "Received"
+      zh: "实收"
+    originalAmount:
+      en: "Original amount"
+      zh: "原币金额"
     reimbursable:
       en: "To reimburse"
       zh: "待报销"

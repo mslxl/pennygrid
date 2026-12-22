@@ -371,7 +371,7 @@ export function CurrencySetupFields(props: { kind: string; subtype: string; inst
   );
 }
 
-/** The currency settings of an account that exists, in its 设置. */
+/** The currency settings of an account that exists, in its Settings. */
 export function AccountCurrencyCard(props: { account: Account }) {
   const account = () => shown().accounts.find((item) => item.id === props.account.id) ?? props.account;
   const draft = signal<CurrencySetup>(setupOf(account()));

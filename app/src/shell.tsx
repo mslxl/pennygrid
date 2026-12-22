@@ -8,6 +8,7 @@ import { t } from "nsh/i18n";
 import { Activity } from "./activity";
 import { PeriodSettings } from "./analytics";
 import { CategoryManager, CategoryWindow } from "./categories";
+import { AssetWindow } from "./assetPicker";
 import { CommonCurrencyChoices, CurrencyWindow } from "./pickers";
 import { BookCryptoRates } from "./positions";
 import { BackupCard } from "./backup";
@@ -110,7 +111,7 @@ function SettingBody(props: { id: string }) {
   );
 }
 
-/** Mobile-style grouped list ("我的"). */
+/** Mobile-style grouped list ("Me"). */
 function SettingsList() {
   return (
     <If when={settingOpen()} else={
@@ -269,7 +270,7 @@ export function Shell() {
     { id: "plans", icon: "plans", label: "app.nav.plans" },
     { id: "assets", icon: "assets", label: "app.nav.assets" },
   ];
-  // On phones 规划 / 资产 / 设置 sit behind 更多.
+  // On phones Plans / Assets / Settings sit behind More.
   const moreItems = [
     { id: "plans", icon: "plans", label: "app.nav.plans" },
     { id: "assets", icon: "assets", label: "app.nav.assets" },
@@ -393,6 +394,7 @@ export function Shell() {
       </View>
       <CategoryWindow />
       <CurrencyWindow />
+      <AssetWindow />
     </View>
   );
 }

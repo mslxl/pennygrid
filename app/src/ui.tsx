@@ -158,11 +158,12 @@ export function Segmented(props: { items: { id: string; label: string }[]; value
             role="button"
             testID={`seg-${item().id}`}
             onPress={() => props.onChange(item().id)}
-            class="min-w-0 flex-1 rounded-full px-2.5 py-1.5 active:opacity-70"
+            // As wide as its label at least, so a label never breaks.
+            class="min-w-0 grow rounded-full px-3 py-1.5 active:opacity-70"
             classList={{ "bg-card": props.value === item().id }}
           >
             <Text
-              class="text-center text-sm"
+              class="line-clamp-1 text-center text-sm"
               classList={{ "text-foreground": props.value === item().id, "text-muted-foreground": props.value !== item().id }}
               style={{ fontWeight: props.value === item().id ? "600" : "500" }}
             >
@@ -257,7 +258,7 @@ export function More(props: {
 }
 
 /** How a sheet comes onto a phone: `up` from the bottom for a task (record,
- * add, edit: it closes with 关闭), `side` from the right for a detail one goes
+ * add, edit: it closes with Close), `side` from the right for a detail one goes
  * into (it goes back with ‹ and a swipe from the left edge). */
 export type SheetEntrance = "up" | "side";
 
@@ -462,7 +463,8 @@ export function WithSheet(props: {
  * computers, a sheet from the bottom on phones that stops below the status
  * bar (so its close button stays reachable) and closes on a swipe down.
  * `fill`: on phones as tall as it may be (a long list), else as tall as its
- * content. `content` is made on each opening. */
+ * content. `header` stays in place over the scrolling `content`; both are made
+ * on each opening. */
 export function AppWindow(props: {
   testID: string;
   closeTestID: string;
@@ -472,6 +474,7 @@ export function AppWindow(props: {
   width: number;
   height: number;
   fill?: boolean;
+  header?: () => JSX.Element;
   content: () => JSX.Element;
 }) {
   const compact = () => layout() === "compact";
@@ -503,6 +506,7 @@ export function AppWindow(props: {
         popupStyle={props.fill ? { height: sheetHeight() } : { maxHeight: sheetHeight() }}
       >
         {titleBar()}
+        {props.header?.()}
         <Scroll class={props.fill ? "flex-1" : ""} style={props.fill ? undefined : { flexGrow: 0, flexShrink: 1 }}>
           <View style={{ paddingBottom: safeArea().bottom }}>{props.content()}</View>
         </Scroll>
@@ -528,6 +532,7 @@ export function AppWindow(props: {
         })()}
       >
         {titleBar()}
+        {props.header?.()}
         <Scroll class="flex-1">{props.content()}</Scroll>
       </Dialog>
     </>

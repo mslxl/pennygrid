@@ -1,4 +1,4 @@
-// The screens of the app: 概览 (home), 分析, 规划 and 资产 with the account
+// The screens of the app: Overview (home), Analytics, Plans and Assets with the account
 // detail. Each follows the same rules: one hero number, segmented sub-views,
 // forms and details on demand in a side sheet (full screen on phones), rare
 // actions behind ⋮. The ledger screen lives in `activity.tsx`.
@@ -62,8 +62,9 @@ import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, toda
 import { Action, Chip, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "./ui";
 import { allowedAssetTypes } from "./assetCatalog";
 import { accountAssetNoun } from "./assetPicker";
-import { BrokerSyncCard } from "./broker";
-import { IbkrSyncCard } from "./ibkr";
+import { ALPACA } from "./alpaca";
+import { BrokerSyncCard } from "./brokerSync";
+import { IBKR } from "./ibkr";
 import { institutionAccountSyncKind, TaxTreatment } from "./institutions";
 import { AccountAllocationCard, CryptoValuationCard, HoldingsCalibrator, HoldingsPnlChart, PortfolioSummary } from "./positions";
 import { BalanceEditor } from "./balanceEdit";
@@ -286,7 +287,7 @@ function StatusHints() {
   );
 }
 
-// ---------- 05 首页 ----------
+// ---------- 05 Home ----------
 
 const homeRange = signal("1y");
 const RANGES = [
@@ -399,7 +400,7 @@ export function HomePage(props: { navigate: Navigate }) {
   );
 }
 
-// ---------- 08 分析 ----------
+// ---------- 08 Analytics ----------
 
 /** Every category's all-time total, income and expense alike (adjustments left out). */
 function CategoryTotals() {
@@ -528,7 +529,7 @@ export function AnalyticsPage() {
   );
 }
 
-// ---------- 09 规划 ----------
+// ---------- 09 Plans ----------
 
 const plansTab = signal("budgets");
 const newKind = signal<string | null>(null);
@@ -640,7 +641,7 @@ export function PlansPage() {
   );
 }
 
-// ---------- 10 资产 + 账户详情 ----------
+// ---------- 10 Assets + account detail ----------
 
 const assetsSheet = signal<string | null>(null);
 const ASSET_SHEETS: Record<
@@ -947,10 +948,10 @@ function AccountPage(props: { account: Account }) {
           </If>
           <If when={detailTab() === "settings"}>
             <If when={institutionAccountSyncKind(props.account.institution) === "alpaca" && investment() && !props.account.archived}>
-              <BrokerSyncCard accountId={props.account.id} />
+              <BrokerSyncCard provider={ALPACA} accountId={props.account.id} />
             </If>
             <If when={institutionAccountSyncKind(props.account.institution) === "ibkr-flex" && investment() && !props.account.archived}>
-              <IbkrSyncCard accountId={props.account.id} />
+              <BrokerSyncCard provider={IBKR} accountId={props.account.id} />
             </If>
             <If when={investment() && !props.account.archived && institutionAccountSyncKind(props.account.institution) === "manual"}>
               <View testID="account-sync-manual" class="gap-1.5 rounded-(--radius) border border-border bg-card p-4">

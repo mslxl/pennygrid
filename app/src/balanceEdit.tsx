@@ -1,7 +1,7 @@
 // Changing what an account holds from its detail: type the balance it really
 // has, then either record the difference as an entry (it counts as spending
 // or income, for the one that was missed) or set the balance (a correction
-// outside the statistics: 期初余额 on a new account, 余额校正 after).
+// outside the statistics: opening balance on a new account, balance correction after).
 
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";

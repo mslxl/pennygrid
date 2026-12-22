@@ -39,7 +39,13 @@ export const portfolio = signal<Snapshot>(null as unknown as Snapshot);
 // A version the user is looking at, without changing the document.
 export const preview = signal<Snapshot | null>(null);
 export const loading = signal(true);
+/** Why the ledger could not be opened: there is nothing to show but this. */
+export const openError = signal<string | null>(null);
+/** Why the last change was refused. The ledger is as it was; the form that
+ * sent the change shows it. */
 export const error = signal<string | null>(null);
+/** Why the last save failed. The changes are still open, but not stored. */
+export const saveError = signal<string | null>(null);
 export const syncStatus = signal<SyncStatus | null>(null);
 // What the invitation in the input is for, after the user asks to see it.
 export const invitePreview = signal<InvitePreview | null>(null);
@@ -49,7 +55,7 @@ let watching = false;
 let syncWatching = false;
 let lastReceived = 0;
 let nativeDay = "";
-// The bytes this instance last wrote; a change reporting them is its own, not
+// The bytes this instance last read or wrote; a change reporting them is its own, not
 // another window's.
 let lastSaved = "";
 
@@ -81,11 +87,13 @@ export async function refresh() {
     syncNativeDay();
     const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
     portfolio.set(Wealth.load(saved));
+    lastSaved = saved;
     preview.set(null);
     error.set(null);
+    openError.set(null);
     catchUpPlans();
   } catch (reason) {
-    error.set(errorText(reason));
+    openError.set(errorText(reason));
   } finally {
     loading.set(false);
   }
@@ -862,7 +870,7 @@ function watchOtherWindows() {
 // Saves run one after another: two at once could import the stored copy the
 // other has not replaced yet, and lose what was just written.
 let saving: Promise<void> = Promise.resolve();
-function save(): Promise<void> {
+export function save(): Promise<void> {
   saving = saving.then(saveNow);
   return saving;
 }
@@ -874,8 +882,9 @@ async function saveNow() {
     const snapshot = Wealth.exportUpdate();
     lastSaved = snapshot;
     await secureSet(SNAPSHOT_KEY, snapshot);
+    saveError.set(null);
   } catch (reason) {
-    error.set(t("state.error.save", { reason }));
+    saveError.set(errorText(reason));
   }
 }
 

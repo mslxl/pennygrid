@@ -27,13 +27,12 @@ import {
   securityReady,
   startSecurity,
 } from "./src/security";
-import { clearBrokerSessions } from "./src/broker";
-import { clearIbkrSessions } from "./src/ibkr";
+import { clearBrokerSessions } from "./src/brokerSync";
 import { LockScreen } from "./src/security-view";
 import { startAppearance } from "./src/appearance";
 import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/onboarding";
 import { Shell } from "./src/shell";
-import { error, loading, portfolio, refresh, start } from "./src/state";
+import { loading, openError, portfolio, refresh, save, saveError, start } from "./src/state";
 import { loadWidgetConfigs, scheduleWidgetRefresh } from "./src/widgets";
 import { ReminderActionSheet } from "./src/widgets-view";
 
@@ -50,13 +49,29 @@ function Failure() {
   return (
     <View class="flex-1 items-center justify-center gap-3 p-8">
       <Text class="text-base font-medium text-foreground">{t("app.failure.title")}</Text>
-      <Text class="text-sm text-muted-foreground">{error() ?? ""}</Text>
+      <Text class="text-sm text-muted-foreground">{openError() ?? ""}</Text>
       <View
         role="button"
         onPress={() => void refresh()}
         class="rounded-(--radius) bg-primary px-4 py-2.5 active:opacity-80"
       >
         <Text class="text-sm font-medium text-primary-foreground">{t("app.failure.retry")}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** The changes are only in memory: opening the ledger again would lose them,
+ * so what there is to do is to save again. */
+function SaveFailure() {
+  return (
+    <View testID="save-failure" class="flex-row items-center gap-3 border-b border-border bg-card px-4 py-2.5">
+      <View class="min-w-0 flex-1">
+        <Text class="text-sm font-medium text-down">{t("app.saveFailure.title")}</Text>
+        <Text class="text-xs text-muted-foreground">{saveError() ?? ""}</Text>
+      </View>
+      <View role="button" testID="save-retry" hitSlop={8} onPress={() => void save()} class="active:opacity-70">
+        <Text class="text-sm font-medium text-primary">{t("app.saveFailure.retry")}</Text>
       </View>
     </View>
   );
@@ -69,7 +84,6 @@ function App() {
   effect(() => {
     if (locked() || !localEncryption()) {
       clearBrokerSessions();
-      clearIbkrSessions();
     }
   });
   void startAppearance();
@@ -144,10 +158,13 @@ function App() {
       <If when={securityReady() && i18nReady() && !locked()}>
         <View class="flex-1">
           <ReminderActionSheet />
+          <If when={saveError() !== null}>
+            <SaveFailure />
+          </If>
           <If
             when={loading() || onboardingDone() === null}
             else={
-              <If when={error() !== null} else={<If when={showOnboarding()} else={<Shell />}><Onboarding /></If>}>
+              <If when={openError() !== null} else={<If when={showOnboarding()} else={<Shell />}><Onboarding /></If>}>
                 <Failure />
               </If>
             }

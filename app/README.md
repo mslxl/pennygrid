@@ -44,7 +44,8 @@ src/
   import.tsx             file import, mapping and reconciliation
   analytics.tsx          dashboards, reports and share templates
   reports.ts               report derivation
-  broker.tsx             Alpaca read-only sync
+  brokerSync.tsx         read-only broker sync: session, import, positions, card
+  alpaca.tsx, ibkr.tsx     one broker each: fetches it, as rows and positions
   capture.tsx            accessibility/OCR candidates awaiting confirmation
   backup.tsx             encrypted backup, deletion and ownership transfer
   security-view.tsx      PIN, biometrics and local encryption

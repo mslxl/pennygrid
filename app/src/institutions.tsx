@@ -37,6 +37,9 @@ export interface InstitutionCapability {
   currencies?: string[];
   multiCurrency: MultiCurrencyAvailability;
   assetTypes?: string[];
+  /** What the assets it trades are quoted in, when that is more than the
+   * currencies the account holds. */
+  assetCurrencies?: string[];
   accountSync: AccountSyncKind;
   publicCatalog?: string;
 }
@@ -110,7 +113,7 @@ const INSTITUTION_CAPABILITIES: Record<string, InstitutionCapability> = {
   "401(k)": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
   IRA: { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
   "Roth IRA": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
-  ISA: { primary: "GBP", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
+  ISA: { primary: "GBP", assetCurrencies: ["GBP", "USD", "EUR"], multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
   AIA: { primary: "HKD", multiCurrency: "none", assetTypes: ["fund", "bond"], accountSync: "manual" },
   "个人养老金": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"], accountSync: "manual" },
   "支付宝": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"], accountSync: "manual" },
@@ -154,6 +157,19 @@ function fallbackCapability(subtype: string, baseCurrency: string): InstitutionC
 export function allowedAssetTypes(subtype: string, institution = ""): string[] {
   const capability = subtype === "investment" ? institutionCapability(institution) : null;
   return [...(capability?.assetTypes ?? fallbackCapability(subtype, "USD").assetTypes ?? [])];
+}
+
+/** Whether the institution trades assets quoted in `currency`: a US broker has
+ * no mainland or Hong Kong listings. Anything goes at one the app does not know. */
+export function institutionTrades(
+  institution: string,
+  asset: { instrumentType: string; currency: string },
+): boolean {
+  const capability = institutionCapability(institution);
+  if (!capability || asset.instrumentType === "crypto" || !asset.currency) return true;
+  // Mainland funds are sold only by mainland institutions, whatever else holds CNY.
+  if (asset.instrumentType === "fund" && asset.currency === "CNY") return capability.primary === "CNY";
+  return (capability.assetCurrencies ?? capability.currencies ?? [capability.primary]).includes(asset.currency);
 }
 
 /** Default currency setup for a newly created account based on subtype and institution. */

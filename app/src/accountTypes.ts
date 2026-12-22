@@ -61,7 +61,7 @@ export interface AccountType {
   institution?: boolean;
 }
 
-/** Section by section, the most used first and 其他 last in each. */
+/** Section by section, the most used first and Other last in each. */
 export const ACCOUNT_TYPE_SECTIONS: { id: string; types: AccountType[] }[] = [
   {
     id: "funds",

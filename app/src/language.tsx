@@ -12,7 +12,7 @@ const CHOICES: { id: LocaleChoice; label: string }[] = [
   { id: "en", label: "language.en" },
 ];
 
-/** The three language chips: follow the system, 中文, English. */
+/** The three language chips: follow the system, Chinese, English. */
 export function LanguageChoices() {
   return (
     <View class="flex-row flex-wrap gap-2">

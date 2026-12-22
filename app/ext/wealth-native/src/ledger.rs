@@ -4052,7 +4052,26 @@ impl Store {
 
     /// Applies one command without rebuilding the UI snapshot. Sync applies
     /// many commands in a batch and only the final state is read.
+    /// Applies one signed command, or leaves the Book as it was: a command can
+    /// be refused after it wrote some of its rows, and Loro has no rollback.
     fn execute_signed_inner(&mut self, raw: &str, allow_old_acl: bool) -> Result<(), String> {
+        self.book.commit();
+        let before = self.book.state_frontiers();
+        let applied = self.apply_signed(raw, allow_old_acl);
+        if applied.is_err() {
+            self.book.commit();
+            if self.book.state_frontiers() != before {
+                commit_message(&self.book, "Undo a rejected command");
+                self.book
+                    .revert_to(&before)
+                    .map_err(|error| error.to_string())?;
+                self.book.commit();
+            }
+        }
+        applied
+    }
+
+    fn apply_signed(&mut self, raw: &str, allow_old_acl: bool) -> Result<(), String> {
         let command: CommandEnvelope =
             serde_json::from_str(raw).map_err(|error| format!("invalid command: {error}"))?;
         if command.command_id.trim().is_empty() {
@@ -4280,8 +4299,14 @@ impl Store {
                 description,
                 fee_minor,
                 fee_currency,
+                extras,
                 ..
             } => {
+                // Before anything is written: a failed command leaves no legs.
+                extras.validate(&book, "transfer", currency)?;
+                if extras.discount_minor > 0 && extras.discount_minor >= *amount_minor {
+                    return Err("the discount must be less than the amount".into());
+                }
                 post_transfer(
                     &book,
                     &command.command_id,
@@ -4296,7 +4321,10 @@ impl Store {
                     description,
                 )?;
                 let fee_currency = if fee_currency.trim().is_empty() { currency.as_str() } else { fee_currency.trim() };
-                post_transfer_fee(&book, &format!("tx-{}", command.command_id), from_account_id, *fee_minor, fee_currency)?;
+                let tx_id = format!("tx-{}", command.command_id);
+                post_transfer_fee(&book, &tx_id, from_account_id, *fee_minor, fee_currency)?;
+                post_transfer_discount(&book, &tx_id, *amount_minor, currency, extras.discount_minor)?;
+                extras.write(&transaction_map(&book, &tx_id)?)?;
             }
             CommandPayload::PostRefund {
                 account_id,
@@ -4863,7 +4891,11 @@ impl Store {
                 cash_amount_minor,
                 occurred_on,
                 description,
-            } => record_trade(
+                extras,
+            } => {
+                let purchase = side == "buy" && settlement.is_none();
+                extras.validate(&book, if purchase { "purchase" } else { "trade" }, "")?;
+                record_trade(
                 &book,
                 &command.command_id,
                 &command.issued_at,
@@ -4883,7 +4915,9 @@ impl Store {
                 *cash_amount_minor,
                 occurred_on,
                 description,
-            )?,
+                )?;
+                extras.write(&transaction_map(&book, &format!("tx-{}", command.command_id))?)?;
+            }
             CommandPayload::TransferHolding {
                 from_account_id,
                 to_account_id,
@@ -4892,7 +4926,10 @@ impl Store {
                 fee_quantity_scaled,
                 occurred_on,
                 description,
-            } => transfer_holding(
+                extras,
+            } => {
+                extras.validate(&book, "holding", "")?;
+                transfer_holding(
                 &book,
                 &command.command_id,
                 &command.issued_at,
@@ -4903,7 +4940,9 @@ impl Store {
                 *fee_quantity_scaled,
                 occurred_on,
                 description,
-            )?,
+                )?;
+                extras.write(&transaction_map(&book, &format!("tx-{}", command.command_id))?)?;
+            }
             CommandPayload::SetManualPrice {
                 instrument_id,
                 price_scaled,
@@ -6872,6 +6911,14 @@ fn verify_acl_signature(public_key: &str, payload: &Value, signature: &str) -> R
         .map_err(|_| "the ACL signature is invalid".into())
 }
 
+fn merge_doc(into: &LoroDoc, from: &LoroDoc) -> Result<(), String> {
+    let update = from
+        .export(ExportMode::Snapshot)
+        .map_err(|error| error.to_string())?;
+    into.import(&update).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn profile_root_secret(profile: &LoroDoc) -> Option<Vec<u8>> {
     let value = profile.get_deep_value();
     value
@@ -7445,6 +7492,43 @@ impl Ledger {
         active.profile = profile_doc;
         self.active = active;
         self.shelved = shelved;
+        Ok(())
+    }
+
+    /// Merges a snapshot another window stored into the open documents, so
+    /// neither side's changes are lost. It is rebuilt and verified on its own
+    /// first. One of another identity (the profile was replaced) takes over.
+    fn merge(&mut self, raw: &str) -> Result<(), String> {
+        let mut incoming = Ledger::new();
+        incoming.import(raw)?;
+        let root = profile_root_secret(&self.active.profile);
+        if root.is_none() || root != profile_root_secret(&incoming.active.profile) {
+            *self = incoming;
+            return Ok(());
+        }
+        merge_doc(&self.active.profile, &incoming.active.profile)?;
+        let active = ShelvedBook {
+            book: incoming.active.book,
+            acl: incoming.active.acl,
+            quotes: incoming.active.quotes,
+            pair_quotes: incoming.active.pair_quotes,
+        };
+        for (book_id, theirs) in incoming
+            .shelved
+            .into_iter()
+            .chain([(incoming.active.book_id, active)])
+        {
+            let (book, acl) = if book_id == self.active.book_id {
+                (&self.active.book, &self.active.acl)
+            } else if let Some(ours) = self.shelved.get(&book_id) {
+                (&ours.book, &ours.acl)
+            } else {
+                self.shelved.insert(book_id, theirs);
+                continue;
+            };
+            merge_doc(acl, &theirs.acl)?;
+            merge_doc(book, &theirs.book)?;
+        }
         Ok(())
     }
 
@@ -8114,7 +8198,7 @@ pub(crate) fn export_update() -> Result<String, String> {
 
 pub(crate) fn import_update(raw: &str) -> Result<Snapshot, String> {
     let mut store = store();
-    store.import(raw)?;
+    store.merge(raw)?;
     store.ensure_default_categories()?;
     store.ensure_clearing_account()?;
     store.ensure_identity()?;
@@ -10605,7 +10689,7 @@ enum CommandPayload {
     },
     /// Moves an account's balance in one currency by `amount_minor`, outside
     /// income and spending: its opening balance when the account has no
-    /// entries yet, a correction (余额校正) after.
+    /// entries yet, a balance correction after.
     AdjustBalance {
         account_id: String,
         amount_minor: i64,
@@ -10700,6 +10784,10 @@ enum CommandPayload {
         fee_minor: i64,
         #[serde(default)]
         fee_currency: String,
+        /// A discount lowers what the source pays; the target still gets
+        /// `amount_minor`.
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     PostRefund {
         account_id: String,
@@ -11060,6 +11148,9 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        /// A discount is already off the amounts paid.
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     /// Transfers units of an investment asset between two investment accounts
     /// (crypto withdrawal or broker transfer), carrying over cost basis with no realized P/L.
@@ -11075,6 +11166,8 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     /// Writes a manual price into the shared Book. Automatic quotes use the
     /// local cache instead and never enter this document.
@@ -12160,7 +12253,7 @@ fn account_bucket_balances(book: &LoroMap, account_id: &str) -> BTreeMap<String,
 }
 
 /// Rewrites a manually valued account (property, vehicle, collectible) to a new
-/// value. The difference becomes an adjustment against 估值变动, so the
+/// value. The difference becomes an adjustment against Valuation change, so the
 /// account balance always equals the last valuation and net worth follows.
 fn post_valuation(
     book: &LoroMap,
@@ -12265,7 +12358,7 @@ fn post_valuation(
     Ok(())
 }
 
-/// What an expense or income may carry besides its legs.
+/// What an entry may carry besides its legs.
 #[derive(Debug, Default, Deserialize)]
 struct EntryExtras {
     /// What a discount took off the price, in `discount_currency`;
@@ -12305,8 +12398,17 @@ impl EntryExtras {
         if self.discount_minor < 0 {
             return Err("a discount cannot be negative".into());
         }
-        if primitive != "expense" && (self.discount_minor != 0 || self.reimbursable) {
-            return Err("only an expense has a discount or is reimbursable".into());
+        if primitive != "expense" && self.reimbursable {
+            return Err("only an expense is reimbursable".into());
+        }
+        if !matches!(primitive, "expense" | "transfer" | "purchase") && self.discount_minor != 0 {
+            return Err("only an expense, a transfer or a purchase has a discount".into());
+        }
+        // Their discount is always in the currency they pay in.
+        if !matches!(primitive, "expense" | "income")
+            && (self.price_minor != 0 || !self.price_currency.is_empty() || !self.discount_currency.is_empty())
+        {
+            return Err("only an expense or income has a price in another currency".into());
         }
         let price_currency = self.price_currency.trim();
         if price_currency.is_empty() {
@@ -12661,7 +12763,7 @@ fn post_entry(
     Ok(())
 }
 
-/// Posts an opening balance: the account leg and 期初余额's category leg.
+/// Posts an opening balance: the account leg and the opening balance's category leg.
 fn post_opening(
     book: &LoroMap,
     command_id: &str,
@@ -16419,7 +16521,7 @@ fn is_liability_kind(kind: &str) -> bool {
 /// Moves value between two accounts. A same-currency transfer touches accounts
 /// only, so it never reaches a category. A cross-currency transfer credits the
 /// destination in its own currency; the difference between the two legs,
-/// converted to the base currency, is posted to 汇兑损失 / 汇兑收益, so a
+/// converted to the base currency, is posted to FX loss / FX gain, so a
 /// purchase of foreign currency at an off-market rate shows up as a real loss
 /// or gain instead of silently changing net worth.
 fn post_transfer(
@@ -16597,7 +16699,7 @@ fn post_transfer(
 }
 
 /// The fee a transfer's source account paid on top: out of the account, into
-/// 手续费, in the transfer's own transaction.
+/// Fees, in the transfer's own transaction.
 fn post_transfer_fee(book: &LoroMap, tx_id: &str, account_id: &str, fee_minor: i64, currency: &str) -> Result<(), String> {
     if fee_minor == 0 {
         return Ok(());
@@ -16629,6 +16731,32 @@ fn post_transfer_fee(book: &LoroMap, tx_id: &str, account_id: &str, fee_minor: i
         }
     }
     Ok(())
+}
+
+/// Takes a discount off what a transfer's source pays. The target still gets
+/// the full amount, so the difference is income (a coupon on a card repayment).
+fn post_transfer_discount(
+    book: &LoroMap,
+    tx_id: &str,
+    amount_minor: i64,
+    currency: &str,
+    discount_minor: i64,
+) -> Result<(), String> {
+    if discount_minor == 0 {
+        return Ok(());
+    }
+    let postings = book
+        .ensure_mergeable_map("postings")
+        .map_err(|error| error.to_string())?;
+    let source = postings
+        .ensure_mergeable_map(&format!("{tx_id}-1"))
+        .map_err(|error| error.to_string())?;
+    for key in ["amount_minor", "book_value_minor"] {
+        source
+            .insert(key, json!(discount_minor - amount_minor))
+            .map_err(|error| error.to_string())?;
+    }
+    insert_posting(&postings, tx_id, "-discount", "category", "cat-other-income", currency, -discount_minor)
 }
 
 /// Posts one leg of a cross-book transfer against the internal clearing
@@ -16703,7 +16831,7 @@ fn post_cross_book_leg(
 /// Records a refund or reimbursement. Linked to an expense, it credits the
 /// account and debits the expense's own category, so spending falls and the
 /// money never appears as income. Unlinked, the category leg goes to the
-/// adjustment category `cat-suspense` (待解释), which reports hide; it is still
+/// adjustment category `cat-suspense` (unexplained), which reports hide; it is still
 /// not income.
 fn post_recovery(
     book: &LoroMap,
@@ -23955,6 +24083,116 @@ mod tests {
         assert_eq!(transfer.to_account_name, "银行卡");
         assert!(transfer.category_id.is_empty());
         assert_eq!(transfer.description, "转账");
+    }
+
+    #[test]
+    fn merging_a_stored_snapshot_keeps_changes_from_both_sides() {
+        let account = |id: &str| {
+            command(
+                id,
+                json!({
+                    "type": "create_account", "name": id, "kind": "bank", "subtype": "bank",
+                    "currency": "CNY",
+                }),
+            )
+        };
+        let mut ours = Ledger::new();
+        ours.seed_for_test().unwrap();
+        let stored = ours.export().unwrap();
+        let mut theirs = Ledger::new();
+        theirs.import(&stored).unwrap();
+        ours.dispatch(&account("cmd-ours")).unwrap();
+        theirs.dispatch(&account("cmd-theirs")).unwrap();
+
+        // An older copy of the same ledger takes nothing away.
+        ours.merge(&stored).unwrap();
+        assert!(ours.snapshot().unwrap().accounts.iter().any(|item| item.id == "acc-cmd-ours"));
+        ours.merge(&theirs.export().unwrap()).unwrap();
+        let accounts = ours.snapshot().unwrap().accounts;
+        assert!(accounts.iter().any(|item| item.id == "acc-cmd-ours"));
+        assert!(accounts.iter().any(|item| item.id == "acc-cmd-theirs"));
+    }
+
+    #[test]
+    fn a_rejected_command_leaves_nothing_behind() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        store
+            .dispatch(&command(
+                "cmd-bank-r",
+                json!({ "type": "create_account", "name": "Bank", "kind": "bank", "subtype": "bank", "currency": "CNY" }),
+            ))
+            .unwrap();
+        let transfer = |fee: i64| {
+            command(
+                "cmd-rejected",
+                json!({
+                    "type": "post_transfer",
+                    "from_account_id": "acc-cash",
+                    "to_account_id": "acc-cmd-bank-r",
+                    "amount_minor": 1_000,
+                    "currency": "CNY",
+                    "fee_minor": fee,
+                    "occurred_on": "2026-12-07",
+                }),
+            )
+        };
+        // The fee is refused after the transfer's own legs are written.
+        assert!(store.dispatch(&transfer(-1)).is_err());
+        let snapshot = store.snapshot().unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), 0);
+        assert!(snapshot.transactions.is_empty());
+        // The same command can be applied once it is right (a peer's retry).
+        let snapshot = store.dispatch(&transfer(0)).unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), -1_000);
+        assert_eq!(snapshot.transactions.len(), 1);
+        let mut restored = Store::new();
+        restored.import(&store.export().unwrap()).unwrap();
+        assert_eq!(account_balance(&restored.snapshot().unwrap(), "acc-cash"), -1_000);
+    }
+
+    #[test]
+    fn transfer_discount_lowers_what_the_source_pays_and_keeps_attachments() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        store
+            .dispatch(&command(
+                "cmd-card-d",
+                json!({ "type": "create_account", "name": "Card", "kind": "credit", "subtype": "credit", "currency": "CNY" }),
+            ))
+            .unwrap();
+        let transfer = |id: &str, discount: i64| {
+            command(
+                id,
+                json!({
+                    "type": "post_transfer",
+                    "from_account_id": "acc-cash",
+                    "to_account_id": "acc-cmd-card-d",
+                    "amount_minor": 100_000,
+                    "currency": "CNY",
+                    "fee_minor": 200,
+                    "discount_minor": discount,
+                    "attachments": [{ "name": "receipt.pdf", "file": "attachments/a-0.pdf" }],
+                    "occurred_on": "2026-12-07",
+                }),
+            )
+        };
+        assert!(store.dispatch(&transfer("cmd-too-much", 100_000)).is_err());
+        let snapshot = store.dispatch(&transfer("cmd-discount", 500)).unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), -99_700);
+        assert_eq!(account_balance(&snapshot, "acc-cmd-card-d"), 100_000);
+        assert_eq!(snapshot.totals.net_worth_minor, 300);
+        let row = transaction_of(&snapshot, "tx-cmd-discount");
+        assert_eq!((row.amount_minor, row.to_amount_minor, row.discount_minor), (99_500, 100_000, 500));
+        assert_eq!(row.attachments.len(), 1);
+        let snapshot = store
+            .dispatch(&command(
+                "cmd-undo-d",
+                json!({ "type": "reverse_transaction", "transaction_id": "tx-cmd-discount", "occurred_on": "2026-12-08" }),
+            ))
+            .unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), 0);
+        assert_eq!(snapshot.totals.net_worth_minor, 0);
     }
 
     #[test]
@@ -31530,7 +31768,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             .unwrap();
         let usdt = snap.instruments.iter().find(|i| i.ticker == "USDT").unwrap().id.clone();
 
-        // Direct cross-account buy: 招行 CNY -7200 -> Binance USDT +1000.
+        // Direct cross-account buy: bank CNY -7200 -> Binance USDT +1000.
         let snap = ledger
             .dispatch(&command(
                 "x-buy-u",
