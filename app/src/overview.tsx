@@ -6,7 +6,13 @@ import { createMotion, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Account, AccountPerformance, AclMember, Balance, Currency, Holding } from "wealth-native";
+import type { Account, AccountPerformance, AclMember, Balance, Currency } from "wealth-native";
+import { allowedAssetTypes, bookCryptoCurrency } from "./assetCatalog";
+import { accountAssetNoun, CatalogAssetPicker } from "./assetPicker";
+import { defaultAccountCurrency, inferInstrumentCurrency, institutionSupportsMultiCurrency, InvestmentInstitutions, TaxTreatment } from "./institutions";
+import { hasInstitutionIcon } from "./institutionIcons";
+import { Positions } from "./positions";
+import { defaultPairPrice, refreshCryptoQuotes } from "./cryptoQuotes";
 import { ReturnChart } from "./charts";
 import { lt } from "./i18n-runtime";
 import { instrumentName as instrumentTypeLabel } from "./reports";
@@ -19,6 +25,7 @@ import {
   confirmRecovery,
   createBook,
   decimalText,
+  error as ledgerError,
   inviteMemberSync,
   invitePreview,
   joinSync,
@@ -50,7 +57,7 @@ import { HealthCard } from "./health";
 import { LanguageCard } from "./language";
 import { SecurityCard } from "./security-view";
 import { accountColor, Icon, IconBadge } from "./icons";
-import { AccountBadge, AccountTypeBadge, CurrencyBadge, FaviconBadge, findBank, searchBanks, websiteHost } from "./pickers";
+import { AccountBadge, AccountTypeBadge, addBookCurrency, CurrencyBadge, CurrencyPicker, FaviconBadge, findBank, searchBanks, websiteHost } from "./pickers";
 import { openedAccount } from "./links";
 import { AppWindow, Button, Card, Chip, ConfirmDialog, layout, Pill } from "./ui";
 import { WidgetsCard } from "./widgets-view";
@@ -104,6 +111,8 @@ const INSTRUMENT_TYPES = [
   { value: "etf" },
   { value: "fund" },
   { value: "crypto" },
+  { value: "metal_g" },
+  { value: "metal_oz" },
   { value: "option" },
   { value: "bond" },
 ];
@@ -129,33 +138,6 @@ const CORPORATE_ACTION_KINDS = [
 ];
 
 const QUANTITY_SCALE = 8;
-
-function holdingUnit(holding: Holding): string {
-  switch (holding.instrumentType) {
-    case "crypto": return holding.ticker;
-    case "etf":
-    case "fund": return t("overview.investment.unit.fund");
-    case "option": return t("overview.investment.unit.contract");
-    case "bond": return t("overview.investment.unit.bond");
-    default: return t("overview.investment.unit.share");
-  }
-}
-
-function averageCost(holding: Holding): string {
-  let scaled = holding.wacScaled;
-  let decimals = holding.priceScale;
-  while (decimals > holding.scale && scaled % 10 === 0) {
-    scaled /= 10;
-    decimals--;
-  }
-  return money(scaled, decimals, holding.currency);
-}
-
-/** Formats a scaled quantity without trailing decimal zeros. */
-function quantityText(minor: number): string {
-  const text = decimalText(minor, QUANTITY_SCALE);
-  return text.includes(".") ? text.replace(/0+$/, "").replace(/\.$/, "") : text;
-}
 
 /** Formats a return ratio as a percentage without inventing precision. */
 function percent(value: number): string {
@@ -335,6 +317,7 @@ const stepDirection = signal<"forward" | "back">("forward");
 /** The type picked on the first page (`ACCOUNT_TYPE_SECTIONS`). */
 const formType = signal("bank");
 const formKind = () => accountType(formType())?.kind ?? "other";
+const investmentForm = () => formKind() === "investment" || formType() === "saving";
 const withInstitution = () => accountType(formType())?.institution === true;
 
 function goStep(step: FormStep, direction: "forward" | "back") {
@@ -346,6 +329,7 @@ function goStep(step: FormStep, direction: "forward" | "back") {
 export function accountFormTitle(): string {
   const step = formStep();
   if (step === "kind") return t("overview.accountForm.stepKind");
+  if (step === "institution" && investmentForm()) return t("portfolio.institution");
   if (step === "institution") return t(formKind() === "credit" ? "overview.accountForm.stepIssuer" : "overview.accountForm.stepBank");
   return t("overview.accountForm.stepDetails");
 }
@@ -372,25 +356,49 @@ function StepPage(props: { testID: string; children: JSX.Element }) {
 /** Adding an account, one page per step: what kind it is, then (for a bank
  * account or a card) the bank, then its name, currencies and balances. The
  * sheet's back arrow goes up a step (`accountFormBack`). */
-export function AccountForm() {
+export function AccountForm(props: { onCreated?: () => void } = {}) {
   goStep("kind", "forward");
   const name = signal("");
   const kind = formKind;
   const setup = signal<CurrencySetup>(newSetup(shown().baseCurrency));
+  const currencyEdited = signal(false);
   const openings = signal<Record<string, string>>({});
   const institution = signal("");
+  const tax = signal("deferred");
+  const insurance = signal(false);
+  const subtype = () => insurance() ? "insurance" : formType();
   const bankQuery = signal("");
   const website = signal("");
   const nameEdited = signal(false);
   const hasInstitution = withInstitution;
-  // A bank from the app's list has its icon; only one typed in asks for a site.
-  const customInstitution = () => institution() !== "" && !findBank(institution());
+  // A known bank or investment institution has its built-in icon; a custom one asks for an optional site.
+  const customInstitution = () => institution() !== "" && !findBank(institution()) && !hasInstitutionIcon(institution());
   const host = () => (customInstitution() ? websiteHost(website()) : null);
   const debt = () => LIABILITY_KINDS.includes(kind());
   const formError = signal<string | null>(null);
   const created = signal<string | null>(null);
+  const applyDefaultCurrencies = (sub: string, inst: string, nextKind: string) => {
+    if (currencyEdited()) return;
+    const def = defaultAccountCurrency(sub, inst, shown().baseCurrency);
+    const codes = def.currencies && def.currencies.length > 1 && canHoldCurrencies(nextKind, sub) &&
+      (nextKind !== "investment" || institutionSupportsMultiCurrency(inst))
+      ? def.currencies
+      : [def.primary];
+    for (const code of codes) addBookCurrency(code);
+    const nextSetup: CurrencySetup = codes.length > 1
+      ? { primary: def.primary, multi: true, currencies: codes, mode: "spend", display: "", limit: "" }
+      : newSetup(def.primary);
+    setup.set(nextSetup);
+    const kept: Record<string, string> = {};
+    for (const code of codes) {
+      if (openings()[code]) kept[code] = openings()[code];
+    }
+    openings.set(kept);
+  };
   const pickType = (next: AccountType) => {
     if (formType() !== next.id) {
+      insurance.set(false);
+      tax.set("deferred");
       institution.set("");
       website.set("");
       bankQuery.set("");
@@ -398,6 +406,7 @@ export function AccountForm() {
         setup.set(newSetup(setup().primary));
         openings.set({ [setup().primary]: openings()[setup().primary] ?? "" });
       }
+      applyDefaultCurrencies(next.id, "", next.kind);
     }
     formType.set(next.id);
     created.set(null);
@@ -406,11 +415,15 @@ export function AccountForm() {
     if (!nameEdited()) name.set(next.institution ? "" : typeName(next.id));
     goStep(next.institution ? "institution" : "details", "forward");
   };
-  const pickInstitution = (next: string) => {
+  const pickInstitution = (next: string, group = "") => {
+    const isInsurance = group === "insurance";
+    insurance.set(isInsurance);
+    if (formType() === "retirement") tax.set(["Roth IRA", "ISA"].includes(next) ? "exempt" : "deferred");
     institution.set(next);
     bankQuery.set("");
+    applyDefaultCurrencies(isInsurance ? "insurance" : formType(), next, formKind());
     if (!nameEdited() || !name().trim()) {
-      name.set(next);
+      name.set(next || typeName(formType()));
       nameEdited.set(false);
     }
     goStep("details", "forward");
@@ -418,15 +431,18 @@ export function AccountForm() {
   const reset = () => {
     name.set("");
     nameEdited.set(false);
+    currencyEdited.set(false);
     institution.set("");
     website.set("");
     bankQuery.set("");
     openings.set({});
+    insurance.set(false);
+    tax.set("deferred");
     setup.set(newSetup(shown().baseCurrency));
     formError.set(null);
     goStep("kind", "back");
   };
-  const held = () => (setup().multi ? setup().currencies : [setup().primary]);
+  const held = () => (setup().multi && !insurance() ? setup().currencies : [setup().primary]);
   const scaleOf = (code: string) => shown().currencies.find((item) => item.code === code)?.scale ?? shown().baseScale;
   const submit = () => {
     created.set(null);
@@ -439,7 +455,7 @@ export function AccountForm() {
       formError.set(t("overview.accountForm.error.website"));
       return;
     }
-    const currencies = setupPayload(setup(), kind(), formType());
+    const currencies = setupPayload(setup(), kind(), subtype(), institution());
     if ("error" in currencies) {
       formError.set(currencies.error);
       return;
@@ -477,7 +493,8 @@ export function AccountForm() {
       type: "create_account",
       name: trimmed,
       kind: kind(),
-      subtype: formType(),
+      subtype: subtype(),
+      tax_treatment: formType() === "retirement" ? tax() : "",
       currency: setup().primary,
       institution: hasInstitution() ? institution() : "",
       website: host() ?? "",
@@ -499,6 +516,7 @@ export function AccountForm() {
     }
     reset();
     created.set(trimmed);
+    props.onCreated?.();
   };
 
   const stepNumber = () => (formStep() === "kind" ? 1 : formStep() === "institution" || !hasInstitution() ? 2 : 3);
@@ -558,10 +576,12 @@ export function AccountForm() {
           <Input
             testID="account-bank-search"
             value={bankQuery()}
-            placeholder={t("overview.accountForm.bankSearch")}
+            placeholder={t(investmentForm() ? "portfolio.search" : "overview.accountForm.bankSearch")}
             onChange={(event) => bankQuery.set(event.value)}
             class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
           />
+          <If when={investmentForm()} else={
+          <>
           <Text class="text-xs font-medium text-muted-foreground">
             {bankQuery().trim() ? t("overview.accountForm.results") : t("overview.accountForm.popular")}
           </Text>
@@ -593,16 +613,19 @@ export function AccountForm() {
               </View>
             </If>
           </View>
+          </>
+          }>
+            <InvestmentInstitutions subtype={formType()} query={bankQuery()} onPick={pickInstitution} />
+          </If>
           <View
             role="button"
             testID="account-bank-skip"
             onPress={() => {
-              institution.set("");
-              goStep("details", "forward");
+              pickInstitution("");
             }}
             class="self-center py-1 active:opacity-70"
           >
-            <Text class="text-sm text-primary">{t("overview.accountForm.skipBank")}</Text>
+            <Text class="text-sm text-primary">{t(investmentForm() ? "portfolio.skip" : "overview.accountForm.skipBank")}</Text>
           </View>
         </StepPage>
       </If>
@@ -610,11 +633,11 @@ export function AccountForm() {
       <If when={formStep() === "details"}>
         <StepPage testID="account-step-details">
           <View testID="account-bank-chosen" class="flex-row items-center gap-3 rounded-(--radius) bg-muted px-3 py-2.5">
-            <AccountBadge account={{ kind: kind(), subtype: formType(), institution: institution(), website: host() ?? "" }} />
+            <AccountBadge account={{ kind: kind(), subtype: subtype(), institution: institution(), website: host() ?? "" }} />
             <View class="flex-1">
-              <Text class="text-sm font-medium text-foreground">{institution() || typeName(formType())}</Text>
+              <Text class="text-sm font-medium text-foreground">{institution() || typeName(subtype())}</Text>
               <If when={institution()}>
-                <Text class="text-xs text-muted-foreground">{typeName(formType())}</Text>
+                <Text class="text-xs text-muted-foreground">{typeName(subtype())}</Text>
               </If>
             </View>
           </View>
@@ -655,10 +678,22 @@ export function AccountForm() {
             </View>
           </If>
           <View class="h-px bg-border" />
-          <CurrencySetupFields kind={kind()} subtype={formType()} value={setup()} onChange={(next) => setup.set(next)} />
+          <If when={formType() === "retirement"}>
+            <TaxTreatment value={tax()} onChange={value => tax.set(value)} />
+          </If>
+          <If when={formType() === "invest-other"}>
+              <View class="flex-col gap-2 sm:flex-row">
+              <Chip testID="invest-other" label={typeName("invest-other")} selected={!insurance()} onPress={() => insurance.set(false)} />
+              <Chip testID="insurance" label={typeName("insurance")} selected={insurance()} onPress={() => {
+                insurance.set(true);
+                setup.set(newSetup(setup().primary));
+              }} />
+            </View>
+          </If>
+          <CurrencySetupFields kind={kind()} subtype={subtype()} institution={institution()} value={setup()} onChange={(next) => { setup.set(next); currencyEdited.set(true); }} />
           <View class="gap-1.5">
             <Text class="text-xs font-medium text-muted-foreground">
-              {t(debt() ? "overview.accountForm.owedNow" : "overview.accountForm.balanceNow")}
+              {t(insurance() ? "portfolio.cashValue" : debt() ? "overview.accountForm.owedNow" : "overview.accountForm.balanceNow")}
             </Text>
             <View class="overflow-hidden rounded-(--radius) border border-border bg-card">
               <Each of={held()} key={(code) => code}>
@@ -845,11 +880,39 @@ export type InvestmentSection =
   | "income"
   | "price";
 
-export function InvestmentCard(props: { account: Account; section: InvestmentSection }) {
+export function InvestmentCard(props: { account: Account; section: InvestmentSection; onSaved?: () => void }) {
   const ticker = signal("");
   const mic = signal("");
   const instrumentName = signal("");
-  const instrumentType = signal("stock");
+  const allowedTypes = () => allowedAssetTypes(props.account.subtype, props.account.institution);
+  const instrumentTypePick = signal<{ accountId: string; kind: string } | null>(null);
+  const instrumentType = () => {
+    const allowed = allowedTypes();
+    const picked = instrumentTypePick()?.accountId === props.account.id ? instrumentTypePick()!.kind : "";
+    return picked && allowed.includes(picked) ? picked : (allowed[0] ?? "stock");
+  };
+  const setInstrumentType = (kind: string) => instrumentTypePick.set({ accountId: props.account.id, kind });
+  const instrumentCurrencyPick = signal<{ accountId: string; code: string } | null>(null);
+  const instrumentCurrency = () => {
+    if (instrumentType() === "crypto") return "";
+    return (
+      (instrumentCurrencyPick()?.accountId === props.account.id ? instrumentCurrencyPick()!.code : "") ||
+      inferInstrumentCurrency(mic(), instrumentType(), props.account.primaryCurrency)
+    );
+  };
+  const quickInstrumentCurrencies = () =>
+    [...new Set([...props.account.currencies, shown().baseCurrency, "USD"])];
+  const instrumentScale = () => shown().currencies.find(c => c.code === instrumentCurrency())?.scale ?? props.account.primaryScale;
+  const tradePaid = signal("");
+  const tradePaidCustom = signal(false);
+  const tradeNote = signal("");
+  const tradeMoreOpen = signal(false);
+  const showAllTradeInstruments = signal(false);
+  const sellAllFilled = signal<{ key: string; qty: string } | null>(null);
+  const settlementId = signal("");
+  const settlementAmount = signal("");
+  const tradePairPrice = signal("");
+  const priceQuoteTicker = signal("");
   const instrumentMessage = signal<string | null>(null);
   const tradeInstrument = signal("");
   const tradeSide = signal("buy");
@@ -860,9 +923,15 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
   const tradeMessage = signal<string | null>(null);
   const incomeKind = signal("dividend");
   const incomeInstrument = signal("");
+  const incomeCurrencyPick = signal<{ accountId: string; code: string } | null>(null);
   const incomeGross = signal("");
   const incomeTax = signal("");
+  const incomeNet = signal("");
+  const incomeLastTyped = signal<"gross" | "net">("gross");
   const incomePrice = signal("");
+  const incomeUnits = signal("");
+  const incomeNote = signal("");
+  const incomeMoreOpen = signal(false);
   const incomeDate = signal(today());
   const incomeMessage = signal<string | null>(null);
   const priceInstrument = signal("");
@@ -876,6 +945,9 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
   const actionTarget = signal("");
   const actionRatioNum = signal("2");
   const actionRatioDen = signal("1");
+  const actionConvertMode = signal<"amount" | "ratio">("ratio");
+  const actionOutQty = signal("");
+  const actionInQty = signal("");
   const actionQuantity = signal("");
   const actionPrice = signal("");
   const actionDate = signal(today());
@@ -892,6 +964,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
   const instrumentConversion = signal("");
   const instrumentConversionNum = signal("1");
   const instrumentConversionDen = signal("1");
+  const manualEntryOpen = signal(false);
   const optionActionKind = signal("expire");
   const optionActionInstrument = signal("");
   const optionActionDate = signal(today());
@@ -903,8 +976,264 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
 
   const holdings = () =>
     shown().holdings.filter((holding) => holding.accountId === props.account.id);
+  const heldSet = () => new Set(holdings().map((holding) => holding.instrumentId));
+  const sortedInstruments = (filter?: (item: typeof shown extends () => infer S ? S extends { instruments: (infer I)[] } ? I : never : never) => boolean) => {
+    const held = heldSet();
+    const items = filter ? shown().instruments.filter(filter) : [...shown().instruments];
+    return items.sort((a, b) => {
+      const ah = held.has(a.id) ? 0 : 1;
+      const bh = held.has(b.id) ? 0 : 1;
+      if (ah !== bh) return ah - bh;
+      return a.ticker.localeCompare(b.ticker);
+    });
+  };
+  const instrumentChipLabel = (item: { ticker: string; currency: string }) =>
+    item.currency && item.currency !== props.account.primaryCurrency
+      ? `${item.ticker} · ${item.currency}`
+      : item.ticker;
+  const valueCurrencyOf = (item: { instrumentType: string; currency: string }) =>
+    item.instrumentType === "crypto" ? shown().baseCurrency : item.currency;
   const selectedTrade = () =>
     shown().instruments.find((instrument) => instrument.id === tradeInstrument()) ?? null;
+  const tradeHoldingQuantity = () => {
+    const id = selectedTrade()?.id;
+    if (!id) return 0;
+    return holdings().find((h) => h.instrumentId === id)?.quantityScaled ?? 0;
+  };
+  const clearStaleSellAll = (nextKey: string) => {
+    const filled = sellAllFilled();
+    if (!filled) return;
+    if (filled.key !== nextKey) {
+      if (tradeQuantity() === filled.qty) tradeQuantity.set("");
+      sellAllFilled.set(null);
+    }
+  };
+  const chooseTrade = (id: string) => {
+    tradeMessage.set(null);
+    clearStaleSellAll(`${props.account.id}:${id}:${tradeSide()}`);
+    tradeInstrument.set(id);
+    tradePaid.set("");
+    tradePaidCustom.set(false);
+    settlementId.set("");
+    settlementAmount.set("");
+    tradePairPrice.set("");
+  };
+  const fundPurchase = () => selectedTrade()?.instrumentType === "fund" && tradeSide() === "buy";
+  const tokens = () =>
+    selectedTrade()?.instrumentType === "crypto"
+      ? shown().instruments.filter(
+          item => item.instrumentType === "crypto" && item.id !== tradeInstrument(),
+        )
+      : [];
+  const settlement = () => tokens().find(item => item.id === settlementId());
+  const calculatedTradeTotalMinor = (): number | null => {
+    const inst = selectedTrade();
+    if (!inst || settlement()) return null;
+    const qty = parseMinor(tradeQuantity(), QUANTITY_SCALE);
+    const priceText = tradePrice().trim();
+    if (qty === null || qty <= 0 || !priceText) return null;
+    const price = parseMinor(priceText, inst.priceScale);
+    if (price === null || price < 0) return null;
+    const fee = tradeFee().trim() === "" ? 0 : parseMinor(tradeFee(), inst.scale);
+    if (fee === null || fee < 0) return null;
+    const gross = Math.round((qty / 1e8) * Math.max(1, inst.multiplier) * (price / 10 ** (inst.priceScale - inst.scale)));
+    if (!Number.isFinite(gross) || gross < 0) return null;
+    return tradeSide() === "buy" ? gross + fee : Math.max(0, gross - fee);
+  };
+  const calculatedTokenUnits = (): number | null => {
+    if (!settlement()) return null;
+    const qty = parseMinor(tradeQuantity(), QUANTITY_SCALE);
+    const pair = tradePairPrice().trim() ? parseMinor(tradePairPrice(), QUANTITY_SCALE) : null;
+    if (qty === null || qty <= 0 || pair === null || pair <= 0) return null;
+    return Math.round((qty * pair) / 1e8);
+  };
+  const tradeTotalDisplay = () => {
+    if (tradePaidCustom()) return tradePaid();
+    const calc = calculatedTradeTotalMinor();
+    const inst = selectedTrade();
+    return calc !== null && inst ? decimalText(calc, inst.scale) : tradePaid();
+  };
+  const tradeSubmitLabel = () => {
+    const inst = selectedTrade();
+    if (!inst) return t("overview.investment.trade.submit");
+    const qty = tradeQuantity().trim();
+    const parts: string[] = [];
+    if (qty) parts.push(`${qty} ${inst.ticker}`);
+    else parts.push(inst.ticker);
+    if (!settlement()) {
+      const total = tradePaidCustom()
+        ? parseMinor(tradePaid(), inst.scale)
+        : calculatedTradeTotalMinor();
+      if (total !== null && total > 0) parts.push(money(total, inst.scale, valueCurrencyOf(inst)));
+    } else {
+      const units = settlementAmount().trim() || (calculatedTokenUnits() !== null ? formatScaledTrim(calculatedTokenUnits()! / 1e8) : "");
+      if (units) parts.push(`${units} ${settlement()!.ticker}`);
+    }
+    const summary = parts.join(" · ");
+    return t(tradeSide() === "buy" ? "portfolio.buyAction" : "portfolio.sellAction", { summary });
+  };
+  const overselling = () => {
+    if (tradeSide() !== "sell" || !selectedTrade()) return null;
+    const qty = parseMinor(tradeQuantity(), QUANTITY_SCALE);
+    const avail = tradeHoldingQuantity();
+    if (qty === null || qty <= 0 || qty <= avail) return null;
+    return {
+      selling: formatScaledTrim(qty / 1e8),
+      available: formatScaledTrim(avail / 1e8),
+    };
+  };
+  const allTradeInstruments = () => sortedInstruments();
+  const isAccountMatchedInstrument = (item: { id: string; instrumentType: string }) => {
+    if (heldSet().has(item.id) || item.id === tradeInstrument()) return true;
+    if (props.account.subtype === "crypto") return item.instrumentType === "crypto";
+    return item.instrumentType !== "crypto";
+  };
+  const matchedTradeInstruments = () => allTradeInstruments().filter(isAccountMatchedInstrument);
+  const canFilterTradeInstruments = () => {
+    const all = allTradeInstruments();
+    const matched = matchedTradeInstruments();
+    return matched.length > 0 && matched.length < all.length;
+  };
+  const visibleTradeInstruments = () =>
+    !canFilterTradeInstruments() || showAllTradeInstruments()
+      ? allTradeInstruments()
+      : matchedTradeInstruments();
+  const availableCashMinor = () => {
+    const inst = selectedTrade();
+    if (!inst) return 0;
+    const latestAccount = shown().accounts.find((a) => a.id === props.account.id) ?? props.account;
+    const cashCurrency = inst.instrumentType === "crypto" ? shown().baseCurrency : inst.currency;
+    return latestAccount.balances.find((b) => b.currency === cashCurrency)?.amountMinor ?? 0;
+  };
+  const cashShortInfo = () => {
+    const inst = selectedTrade();
+    if (tradeSide() !== "buy" || !inst || settlement()) return null;
+    const need = tradePaidCustom()
+      ? parseMinor(tradePaid(), inst.scale)
+      : calculatedTradeTotalMinor();
+    if (need === null || need <= 0) return null;
+    const avail = availableCashMinor();
+    if (need <= avail) return null;
+    return {
+      need: money(need, inst.scale, inst.instrumentType === "crypto" ? shown().baseCurrency : inst.currency),
+      available: money(avail, inst.scale, inst.instrumentType === "crypto" ? shown().baseCurrency : inst.currency),
+      currency: inst.instrumentType === "crypto" ? shown().baseCurrency : inst.currency,
+    };
+  };
+  const settlementHoldingQuantity = () => {
+    const token = settlement();
+    if (!token) return 0;
+    return holdings().find((h) => h.instrumentId === token.id)?.quantityScaled ?? 0;
+  };
+  const tokenShortInfo = () => {
+    const token = settlement();
+    if (tradeSide() !== "buy" || !token) return null;
+    const typed = settlementAmount().trim() ? parseMinor(settlementAmount(), QUANTITY_SCALE) : null;
+    const need = typed !== null ? typed : calculatedTokenUnits();
+    if (need === null || need <= 0) return null;
+    const avail = settlementHoldingQuantity();
+    if (need <= avail) return null;
+    return {
+      need: formatScaledTrim(need / 1e8),
+      available: formatScaledTrim(avail / 1e8),
+      ticker: token.ticker,
+    };
+  };
+  const tradePricePlaceholder = () => {
+    const inst = selectedTrade();
+    if (!inst || inst.missingPrice || inst.priceScaled <= 0) return "0";
+    const text = decimalText(inst.priceScaled, inst.priceScale).replace(/\.?0+$/, "");
+    return t("portfolio.refPrice", { price: text });
+  };
+  const cashIncomeCurrency = () => {
+    const picked = incomeCurrencyPick()?.accountId === props.account.id ? incomeCurrencyPick()!.code : "";
+    return picked && props.account.currencies.includes(picked) ? picked : props.account.primaryCurrency;
+  };
+  const incomeCurrencyCode = () => {
+    const kind = incomeKind();
+    if (kind === "fee" || kind === "interest") return cashIncomeCurrency();
+    return selectedIncomeInstrument()?.currency ?? props.account.primaryCurrency;
+  };
+  const incomeScale = () =>
+    shown().currencies.find((c) => c.code === incomeCurrencyCode())?.scale ?? props.account.primaryScale;
+  const formatAmountTrim = (minor: number, scale: number) => decimalText(minor, scale);
+  const onIncomeGrossChange = (raw: string) => {
+    incomeGross.set(raw);
+    incomeLastTyped.set("gross");
+    incomeMessage.set(null);
+    const s = incomeScale();
+    const g = raw.trim() ? parseMinor(raw, s) : null;
+    const tx = incomeTax().trim() ? (parseMinor(incomeTax(), s) ?? 0) : 0;
+    if (g !== null && g >= 0) {
+      incomeNet.set(formatAmountTrim(Math.max(0, g - tx), s));
+    } else if (!raw.trim()) {
+      incomeNet.set("");
+    }
+  };
+  const onIncomeNetChange = (raw: string) => {
+    incomeNet.set(raw);
+    incomeLastTyped.set("net");
+    incomeMessage.set(null);
+    const s = incomeScale();
+    const n = raw.trim() ? parseMinor(raw, s) : null;
+    const tx = incomeTax().trim() ? (parseMinor(incomeTax(), s) ?? 0) : 0;
+    if (n !== null && n >= 0) {
+      incomeGross.set(formatAmountTrim(n + tx, s));
+    } else if (!raw.trim()) {
+      incomeGross.set("");
+    }
+  };
+  const onIncomeTaxChange = (raw: string) => {
+    incomeTax.set(raw);
+    incomeMessage.set(null);
+    const s = incomeScale();
+    const tx = raw.trim() ? parseMinor(raw, s) : 0;
+    if (tx === null || tx < 0) return;
+    if (incomeLastTyped() === "net") {
+      const n = incomeNet().trim() ? parseMinor(incomeNet(), s) : null;
+      if (n !== null && n >= 0) incomeGross.set(formatAmountTrim(n + tx, s));
+    } else {
+      const g = incomeGross().trim() ? parseMinor(incomeGross(), s) : null;
+      if (g !== null && g >= 0) incomeNet.set(formatAmountTrim(Math.max(0, g - tx), s));
+    }
+  };
+  const reinvestNetMinor = () => {
+    const s = incomeScale();
+    const g = incomeGross().trim() ? parseMinor(incomeGross(), s) : null;
+    const tx = incomeTax().trim() ? (parseMinor(incomeTax(), s) ?? 0) : 0;
+    if (g === null || g <= 0 || tx < 0 || tx > g) return null;
+    return g - tx;
+  };
+  const reinvestPreviewUnits = () => {
+    if (incomeKind() !== "reinvest") return null;
+    const inst = selectedIncomeInstrument();
+    const net = reinvestNetMinor();
+    if (!inst || net === null || net <= 0) return null;
+    const p = incomePrice().trim() ? parseMinor(incomePrice(), inst.priceScale) : null;
+    if (p !== null && p > 0) {
+      const units = (net / 10 ** inst.scale) / (p / 10 ** inst.priceScale);
+      return Number.isFinite(units) && units > 0 ? formatScaledTrim(units) : null;
+    }
+    return null;
+  };
+  const onReinvestUnitsChange = (raw: string) => {
+    incomeUnits.set(raw);
+    incomeMessage.set(null);
+    const inst = selectedIncomeInstrument();
+    const net = reinvestNetMinor();
+    const units = raw.trim() ? parseMinor(raw, QUANTITY_SCALE) : null;
+    if (inst && net !== null && net > 0 && units !== null && units > 0) {
+      const derivedPrice = (net / 10 ** inst.scale) / (units / 1e8);
+      if (Number.isFinite(derivedPrice) && derivedPrice > 0) {
+        incomePrice.set(formatScaledTrim(derivedPrice));
+      }
+    }
+  };
+  const pairQuoteOptions = () =>
+    selectedPrice()?.instrumentType === "crypto"
+      ? shown().instruments.filter(item => item.instrumentType === "crypto" && item.ticker !== selectedPrice()?.ticker)
+      : [];
+  const formatScaledTrim = (value: number) => decimalText(Math.round(value * 1e8), QUANTITY_SCALE).replace(/\.?0+$/, "");
   const selectedPrice = () => {
     const explicit = shown().instruments.find(
       (instrument) => instrument.id === priceInstrument(),
@@ -932,17 +1261,6 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
   const selectedActionInstrument = () => pickOrHolding(actionInstrument());
   const selectedOptionActionInstrument = () => pickOrHolding(optionActionInstrument(), "option");
   const selectedBondActionInstrument = () => pickOrHolding(bondActionInstrument(), "bond");
-  const lotsOf = (instrumentId: string) =>
-    shown().lots.filter(
-      (lot) => lot.accountId === props.account.id && lot.instrumentId === instrumentId,
-    );
-  const holdingsValue = () =>
-    holdings().reduce(
-      (sum, holding) =>
-        holding.missingPrice || holding.missingFx ? sum : sum + holding.marketValueBaseMinor,
-      0,
-    );
-
   const createInstrument = () => {
     const code = ticker().trim().toUpperCase();
     const market = mic().trim().toUpperCase();
@@ -961,7 +1279,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     let strike = 0;
     if (kind === "option") {
       const parsedMultiplier = Number(instrumentMultiplier());
-      strike = parseMinor(instrumentStrike(), props.account.primaryScale) ?? 0;
+      strike = parseMinor(instrumentStrike(), instrumentScale()) ?? 0;
       if (!underlying) {
         instrumentMessage.set(t("overview.investment.error.underlyingRequired"));
         return;
@@ -987,7 +1305,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     let conversionDen = 0;
     const conversionTarget = kind === "bond" ? instrumentConversion() : "";
     if (kind === "bond") {
-      faceValue = parseMinor(instrumentFaceValue(), props.account.primaryScale) ?? 0;
+      faceValue = parseMinor(instrumentFaceValue(), instrumentScale()) ?? 0;
       couponRate = parseMinor(instrumentCouponRate(), 2) ?? 0;
       couponFrequency = Number(instrumentCouponFrequency());
       conversionNum = Number(instrumentConversionNum());
@@ -1019,7 +1337,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
         return;
       }
     }
-    const ok = apply(
+    const ok = (kind === "crypto" || addBookCurrency(instrumentCurrency())) && apply(
       JSON.stringify({
         command_id: nextCommandId(),
         book_id: shown().bookId,
@@ -1032,7 +1350,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           mic: market,
           name: instrumentName().trim(),
           instrument_type: kind,
-          currency: props.account.primaryCurrency,
+          currency: instrumentCurrency(),
           multiplier,
           underlying_instrument_id: underlying,
           option_kind: kind === "option" ? instrumentOptionKind() : "",
@@ -1059,7 +1377,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
         instrument.instrumentType === kind,
     );
     if (created) {
-      tradeInstrument.set(created.id);
+      chooseTrade(created.id);
       incomeInstrument.set(created.id);
       priceInstrument.set(created.id);
       actionInstrument.set(created.id);
@@ -1070,7 +1388,18 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     mic.set("");
     instrumentName.set("");
     instrumentMessage.set(t("overview.investment.instrumentAdded"));
+    props.onSaved?.();
   };
+
+  const tradeInput = (field: string, value: typeof tradeQuantity, label: () => string, placeholder?: () => string) => (
+    <View class="flex-row items-center gap-2 border-b border-border py-1.5 last:border-b-0">
+      <Text class="text-sm text-muted-foreground">{label()}</Text>
+      <Input testID={`trade-${field}`} value={value()} placeholder={placeholder ? placeholder() : (field === "date" ? "YYYY-MM-DD" : "0")}
+        keyboardType={field === "date" ? "default" : "decimal-pad"}
+        onChange={event => { value.set(event.value); tradeMessage.set(null); }}
+        class="min-w-24 flex-1 py-2 text-right text-base text-foreground" />
+    </View>
+  );
 
   const saveTrade = () => {
     const instrument = selectedTrade();
@@ -1079,10 +1408,25 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       return;
     }
     const quantity = parseMinor(tradeQuantity(), QUANTITY_SCALE);
-    const price = parseMinor(tradePrice(), instrument.priceScale);
+    const activeSettlement = settlement();
+    const customTotal = !activeSettlement && tradePaidCustom() && tradePaid().trim() !== "";
+    const paid = customTotal ? parseMinor(tradePaid(), instrument.scale) : null;
+    const pairPrice =
+      activeSettlement && tradePairPrice().trim() !== ""
+        ? parseMinor(tradePairPrice(), QUANTITY_SCALE)
+        : null;
+    const priceText = tradePrice().trim();
+    const price =
+      priceText === "" && (customTotal || (activeSettlement && pairPrice !== null && pairPrice > 0))
+        ? 0
+        : parseMinor(priceText, instrument.priceScale);
     const fee = tradeFee().trim() === "" ? 0 : parseMinor(tradeFee(), instrument.scale);
     if (quantity === null || quantity <= 0) {
       tradeMessage.set(t("overview.investment.error.invalidQuantity"));
+      return;
+    }
+    if (activeSettlement && tradePairPrice().trim() !== "" && (pairPrice === null || pairPrice <= 0)) {
+      tradeMessage.set(t("overview.investment.error.invalidPrice"));
       return;
     }
     if (price === null || price < 0) {
@@ -1091,6 +1435,27 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     }
     if (fee === null || fee < 0) {
       tradeMessage.set(t("overview.investment.error.invalidFee"));
+      return;
+    }
+    if (customTotal) {
+      if (paid === null || paid < 0 || (tradeSide() === "buy" && paid < fee)) {
+        tradeMessage.set(t("portfolio.paidError"));
+        return;
+      }
+      if (fundPurchase() && paid <= fee) {
+        tradeMessage.set(t("portfolio.paidError"));
+        return;
+      }
+    }
+    const typedUnits = settlementAmount().trim() ? parseMinor(settlementAmount(), QUANTITY_SCALE) : null;
+    const units =
+      typedUnits !== null
+        ? typedUnits
+        : activeSettlement && pairPrice !== null && pairPrice > 0
+          ? Math.round((quantity * pairPrice) / 1e8)
+          : null;
+    if (activeSettlement && (units === null || units <= 0)) {
+      tradeMessage.set(t("overview.investment.error.invalidQuantity"));
       return;
     }
     if (!validDate(tradeDate())) {
@@ -1112,7 +1477,11 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           quantity_scaled: quantity,
           price_scaled: price,
           fee_minor: fee,
+          paid_minor: paid,
+          settlement: activeSettlement ? { instrument_id: settlementId(), quantity_scaled: units } : null,
+          pair_price_scaled: pairPrice,
           occurred_on: tradeDate(),
+          description: tradeNote().trim(),
         },
       }),
     );
@@ -1120,9 +1489,16 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       tradeQuantity.set("");
       tradePrice.set("");
       tradeFee.set("");
+      tradePaid.set("");
+      tradePaidCustom.set(false);
+      tradeNote.set("");
+      sellAllFilled.set(null);
+      settlementAmount.set("");
+      tradePairPrice.set("");
       tradeMessage.set(tradeSide() === "buy" ? t("overview.investment.tradeBuyRecorded") : t("overview.investment.tradeSellRecorded"));
+      props.onSaved?.();
     } else {
-      tradeMessage.set(t("overview.investment.error.tradeSaveFailed"));
+      tradeMessage.set(ledgerError() ?? t("overview.investment.error.tradeSaveFailed"));
     }
   };
 
@@ -1134,7 +1510,9 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       return;
     }
     if (kind === "fee") {
-      const amount = parseMinor(incomeGross(), props.account.primaryScale);
+      const currency = cashIncomeCurrency();
+      const scale = incomeScale();
+      const amount = parseMinor(incomeGross(), scale);
       if (amount === null || amount <= 0) {
         incomeMessage.set(t("overview.investment.error.invalidFee"));
         return;
@@ -1150,14 +1528,18 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
             type: "record_investment_fee",
             account_id: props.account.id,
             amount_minor: amount,
-            currency: props.account.primaryCurrency,
+            currency,
             occurred_on: date,
+            description: incomeNote().trim(),
           },
         }),
       );
       if (ok) {
         incomeGross.set("");
+        incomeNet.set("");
+        incomeNote.set("");
         incomeMessage.set(t("overview.investment.feeRecorded"));
+        props.onSaved?.();
       } else {
         incomeMessage.set(t("overview.investment.error.feeSaveFailed"));
       }
@@ -1168,8 +1550,8 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       incomeMessage.set(t("overview.investment.error.selectInstrument"));
       return;
     }
-    const scale = instrument?.scale ?? props.account.primaryScale;
-    const currency = instrument?.currency ?? props.account.primaryCurrency;
+    const currency = incomeCurrencyCode();
+    const scale = incomeScale();
     const gross = parseMinor(incomeGross(), scale);
     const tax = incomeTax().trim() === "" ? 0 : parseMinor(incomeTax(), scale);
     if (gross === null || gross <= 0) {
@@ -1205,14 +1587,20 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           price_scaled: price ?? 0,
           currency,
           occurred_on: date,
+          description: incomeNote().trim(),
         },
       }),
     );
     if (ok) {
       incomeGross.set("");
       incomeTax.set("");
+      incomeNet.set("");
       incomePrice.set("");
+      incomeUnits.set("");
+      incomeNote.set("");
+      incomeLastTyped.set("gross");
       incomeMessage.set(t("overview.investment.incomeRecorded"));
+      props.onSaved?.();
     } else {
       incomeMessage.set(t("overview.investment.error.incomeSaveFailed"));
     }
@@ -1248,9 +1636,37 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     if (ok) {
       costBasisPending.set(null);
       costBasisMessage.set(t("overview.investment.costBasisChanged"));
+      props.onSaved?.();
     } else {
       costBasisMessage.set(t("overview.investment.error.costBasisFailed"));
     }
+  };
+
+  const gcd = (a: number, b: number): number => {
+    let x = Math.abs(Math.round(a));
+    let y = Math.abs(Math.round(b));
+    while (y !== 0) {
+      const t = x % y;
+      x = y;
+      y = t;
+    }
+    return x || 1;
+  };
+
+  const actionHoldingQuantity = () => {
+    const id = selectedActionInstrument()?.id;
+    if (!id) return 0;
+    return holdings().find((h) => h.instrumentId === id)?.quantityScaled ?? 0;
+  };
+  const overConverting = () => {
+    if (actionKind() !== "conversion" || actionConvertMode() !== "amount") return null;
+    const out = parseMinor(actionOutQty(), QUANTITY_SCALE);
+    const avail = actionHoldingQuantity();
+    if (out === null || out <= 0 || out <= avail) return null;
+    return {
+      converting: formatScaledTrim(out / 1e8),
+      available: formatScaledTrim(avail / 1e8),
+    };
   };
 
   const saveCorporateAction = () => {
@@ -1264,9 +1680,20 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       actionMessage.set(t("overview.common.error.invalidDate"));
       return;
     }
-    const ratioNum = Number(actionRatioNum());
-    const ratioDen = Number(actionRatioDen());
+    let ratioNum = Number(actionRatioNum());
+    let ratioDen = Number(actionRatioDen());
     const needsRatio = kind === "split" || kind === "conversion";
+    if (kind === "conversion" && actionConvertMode() === "amount") {
+      const out = parseMinor(actionOutQty(), QUANTITY_SCALE);
+      const incoming = parseMinor(actionInQty(), QUANTITY_SCALE);
+      if (out === null || out <= 0 || incoming === null || incoming <= 0) {
+        actionMessage.set(t("overview.investment.error.invalidQuantity"));
+        return;
+      }
+      const g = gcd(incoming, out);
+      ratioNum = Math.round(incoming / g);
+      ratioDen = Math.round(out / g);
+    }
     if (
       needsRatio &&
       (!Number.isInteger(ratioNum) || ratioNum <= 0 || !Number.isInteger(ratioDen) || ratioDen <= 0)
@@ -1331,6 +1758,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       actionQuantity.set("");
       actionPrice.set("");
       actionMessage.set(t("overview.investment.actionRecorded"));
+      props.onSaved?.();
     } else {
       actionMessage.set(t("overview.investment.error.actionSaveFailed"));
     }
@@ -1364,6 +1792,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     );
     if (ok) {
       optionActionMessage.set(t("overview.investment.optionActionRecorded"));
+      props.onSaved?.();
     } else {
       optionActionMessage.set(t("overview.investment.error.optionActionSaveFailed"));
     }
@@ -1397,6 +1826,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
     );
     if (ok) {
       bondActionMessage.set(t("overview.investment.bondActionRecorded"));
+      props.onSaved?.();
     } else {
       bondActionMessage.set(t("overview.investment.error.bondActionSaveFailed"));
     }
@@ -1408,8 +1838,9 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       priceMessage.set(t("overview.investment.error.selectInstrument"));
       return;
     }
-    const amount = parseMinor(priceAmount(), instrument.priceScale);
-    if (amount === null || amount < 0) {
+    const quoteTicker = instrument.instrumentType === "crypto" ? priceQuoteTicker() : "";
+    const amount = parseMinor(priceAmount(), quoteTicker ? QUANTITY_SCALE : instrument.priceScale);
+    if (amount === null || (quoteTicker ? amount <= 0 : amount < 0)) {
       priceMessage.set(t("overview.investment.error.invalidPrice"));
       return;
     }
@@ -1424,162 +1855,36 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
         device_id: shown().deviceId,
         acl_rev: shown().acl.rev,
         issued_at: new Date().toISOString(),
-        payload: {
-          type: "set_manual_price",
-          instrument_id: instrument.id,
-          price_scaled: amount,
-          currency: instrument.currency,
-          occurred_on: priceDate(),
-        },
+        payload: quoteTicker
+          ? {
+              type: "set_pair_price",
+              base_ticker: instrument.ticker,
+              quote_ticker: quoteTicker,
+              price_scaled: amount,
+              occurred_on: priceDate(),
+            }
+          : {
+              type: "set_manual_price",
+              instrument_id: instrument.id,
+              price_scaled: amount,
+              currency: valueCurrencyOf(instrument),
+              occurred_on: priceDate(),
+            },
       }),
     );
     if (ok) {
       priceAmount.set("");
       priceMessage.set(t("overview.investment.priceSaved"));
+      props.onSaved?.();
     } else {
-      priceMessage.set(t("overview.investment.error.priceSaveFailed"));
+      priceMessage.set(ledgerError() ?? t("overview.investment.error.priceSaveFailed"));
     }
   };
 
   return (
     <View class="gap-4">
       <If when={props.section === "holdings"}>
-        <View class="gap-1">
-          <Text class="text-base font-semibold text-foreground">{t("overview.investment.title")}</Text>
-          <Text testID="investment-holdings" class="text-xs text-muted-foreground">
-            {t("overview.investment.detail", {
-              value: money(holdingsValue(), shown().baseScale, shown().baseCurrency),
-            })}
-          </Text>
-        </View>
-
-        <If when={holdings().length === 0}>
-          <Text class="text-xs text-muted-foreground">{t("overview.investment.empty")}</Text>
-        </If>
-
-        <Each of={holdings()} key={(holding) => `${holding.accountId}-${holding.instrumentId}`}>
-          {(holding) => (
-            <View class="gap-1.5 rounded-(--radius) border border-border px-3 py-2.5">
-              <View class="flex-row items-center justify-between gap-3">
-                <Text class="text-sm font-medium text-foreground">
-                  {`${holding().ticker} · ${holding().name}`}
-                </Text>
-                <Text
-                  testID={`holding-value-${holding().instrumentId}`}
-                  class="text-sm font-semibold text-foreground"
-                >
-                  {holding().missingPrice
-                    ? t("overview.investment.missingPrice")
-                    : money(holding().marketValueMinor, holding().scale, holding().currency)}
-                </Text>
-              </View>
-              <Text
-                testID={`holding-quantity-${holding().instrumentId}`}
-                class="text-xs text-muted-foreground"
-              >
-                {holding().short
-                  ? t(
-                      holding().multiplier > 1
-                        ? "overview.investment.holding.shortMultiplier"
-                        : "overview.investment.holding.short",
-                      {
-                        quantity: quantityText(Math.abs(holding().quantityScaled)),
-                        unit: holdingUnit(holding()),
-                        price: averageCost(holding()),
-                        proceeds: money(
-                          Math.abs(holding().costMinor),
-                          holding().scale,
-                          holding().currency,
-                        ),
-                        multiplier: holding().multiplier,
-                      },
-                    )
-                  : t(
-                      holding().multiplier > 1
-                        ? "overview.investment.holding.longMultiplier"
-                        : "overview.investment.holding.long",
-                      {
-                        quantity: quantityText(holding().quantityScaled),
-                        unit: holdingUnit(holding()),
-                        price: averageCost(holding()),
-                        total: money(holding().costMinor, holding().scale, holding().currency),
-                        multiplier: holding().multiplier,
-                      },
-                    )}
-              </Text>
-              <Each
-                of={lotsOf(holding().instrumentId)}
-                key={(lot) => `${lot.instrumentId}-${lot.transactionId}-${lot.acquiredOn}`}
-              >
-                {(lot) => (
-                  <Text
-                    testID={`lot-${lot().instrumentId}-${lot().transactionId}`}
-                    class="text-xs text-muted-foreground"
-                  >
-                    {t(
-                      lot().remainingScaled < 0
-                        ? "overview.investment.lot.short"
-                        : "overview.investment.lot.long",
-                      {
-                        date: lot().acquiredOn,
-                        quantity: quantityText(Math.abs(lot().remainingScaled)),
-                        unit: holdingUnit(holding()),
-                        amount: money(
-                          Math.abs(lot().remainingCostMinor),
-                          holding().scale,
-                          holding().currency,
-                        ),
-                        source: lot().transactionId,
-                      },
-                    )}
-                  </Text>
-                )}
-              </Each>
-              <If when={!holding().missingPrice}>
-                <Text
-                  testID={`holding-price-${holding().instrumentId}`}
-                  class="text-xs"
-                  classList={{
-                    "text-muted-foreground": holding().priceSource !== "trade",
-                    "text-down": holding().priceSource === "trade",
-                  }}
-                >
-                  {t(
-                    holding().priceSource === "manual"
-                      ? "overview.investment.holding.manualPrice"
-                      : holding().priceSource === "trade"
-                        ? "overview.investment.holding.tradePrice"
-                        : "overview.investment.holding.marketPrice",
-                    {
-                      date: holding().priceOn,
-                      amount: money(
-                        holding().unrealizedMinor,
-                        holding().scale,
-                        holding().currency,
-                      ),
-                    },
-                  )}
-                </Text>
-              </If>
-              <If when={holding().missingPrice}>
-                <Text
-                  testID={`holding-missing-price-${holding().instrumentId}`}
-                  class="text-xs text-down"
-                >
-                  {t("overview.investment.holding.missingPriceNote")}
-                </Text>
-              </If>
-              <If when={holding().missingFx}>
-                <Text
-                  testID={`holding-missing-fx-${holding().instrumentId}`}
-                  class="text-xs text-down"
-                >
-                  {t("overview.investment.holding.missingFxNote")}
-                </Text>
-              </If>
-            </View>
-          )}
-        </Each>
+        <Positions account={props.account} />
       </If>
       <If when={props.section === "costBasis"}>
         <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
@@ -1630,10 +1935,38 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
         </View>
       </If>
       <If when={props.section === "instrument"}>
-
-        <View class="gap-2">
-          <Text class="text-sm font-semibold text-foreground">{t("overview.investment.instrument.title")}</Text>
-          <View class="flex-col gap-2 sm:flex-row">
+        <View class="gap-3">
+          <Text class="text-sm font-semibold text-foreground">
+            {t("portfolio.addNoun", { noun: accountAssetNoun(props.account.subtype) })}
+          </Text>
+          <CatalogAssetPicker
+            account={props.account}
+            onSelect={(picked) => {
+              chooseTrade(picked.id);
+              incomeInstrument.set(picked.id);
+              priceInstrument.set(picked.id);
+              actionInstrument.set(picked.id);
+              if (picked.instrumentType === "option") optionActionInstrument.set(picked.id);
+              if (picked.instrumentType === "bond") bondActionInstrument.set(picked.id);
+              instrumentMessage.set(t("overview.investment.instrumentAdded"));
+              props.onSaved?.();
+            }}
+          />
+          <View
+            role="button"
+            testID="instrument-manual-toggle"
+            onPress={() => manualEntryOpen.set(!manualEntryOpen())}
+            class="flex-row items-center justify-between rounded-(--radius) border border-dashed border-input px-3 py-2.5 active:opacity-70"
+          >
+            <View class="min-w-0 flex-1">
+              <Text class="text-sm font-medium text-foreground">{t("portfolio.manualEntry")}</Text>
+              <Text class="text-xs text-muted-foreground">{t("portfolio.manualEntryHint")}</Text>
+            </View>
+            <Text class="pl-3 text-sm text-primary">{manualEntryOpen() ? "⌃" : "⌄"}</Text>
+          </View>
+          <If when={manualEntryOpen()}>
+          <View class="gap-3 rounded-(--radius) border border-border bg-muted/30 p-3">
+          <View class="gap-2">
             <Input
               testID="instrument-ticker"
               value={ticker()}
@@ -1642,45 +1975,50 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                 ticker.set(event.value);
                 instrumentMessage.set(null);
               }}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
+            <If when={!(["crypto", "metal_oz", "metal_g"].includes(instrumentType()))}>
             <Input
               testID="instrument-mic"
               value={mic()}
               placeholder={t("overview.investment.instrument.micPlaceholder")}
               onChange={(event) => mic.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
+            </If>
             <Input
               testID="instrument-name"
               value={instrumentName()}
               placeholder={t("overview.investment.instrument.namePlaceholder")}
               onChange={(event) => instrumentName.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
           </View>
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={INSTRUMENT_TYPES} key={(item) => item.value}>
-              {(item) => (
-                <View
-                  role="button"
-                  testID={`instrument-type-${item().value}`}
-                  onPress={() => {
-                    instrumentType.set(item().value);
-                    instrumentMultiplier.set(item().value === "option" ? "100" : "1");
-                    instrumentMessage.set(null);
-                  }}
-                  class="rounded-full border px-3 py-1.5 active:opacity-70"
-                  classList={{
-                    "border-primary bg-muted": instrumentType() === item().value,
-                    "border-input": instrumentType() !== item().value,
-                  }}
-                >
-                  <Text class="text-sm text-foreground">{instrumentTypeLabel(item().value)}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
+          <If when={allowedTypes().length > 1}>
+            <View class="flex-row flex-wrap gap-2">
+              <Each of={INSTRUMENT_TYPES.filter((item) => allowedTypes().includes(item.value))} key={(item) => item.value}>
+                {(item) => (
+                  <View
+                    role="button"
+                    testID={`instrument-type-${item().value}`}
+                    onPress={() => {
+                      setInstrumentType(item().value);
+                      if (["crypto", "metal_oz", "metal_g"].includes(item().value)) mic.set("");
+                      instrumentMultiplier.set(item().value === "option" ? "100" : "1");
+                      instrumentMessage.set(null);
+                    }}
+                    class="rounded-full border px-3 py-1.5 active:opacity-70"
+                    classList={{
+                      "border-primary bg-muted": instrumentType() === item().value,
+                      "border-input": instrumentType() !== item().value,
+                    }}
+                  >
+                    <Text class="text-sm text-foreground">{instrumentTypeLabel(item().value)}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
           <If when={instrumentType() === "option"}>
             <View class="gap-2 rounded-(--radius) border border-border px-3 py-2.5">
               <Text class="text-xs text-muted-foreground">{t("overview.investment.instrument.underlying")}</Text>
@@ -1818,7 +2156,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                 </Each>
               </View>
               <If when={instrumentConversion() !== ""}>
-                <View class="flex-row gap-2">
+                <View class="flex-col gap-2 sm:flex-row">
                   <Input
                     testID="instrument-conversion-num"
                     value={instrumentConversionNum()}
@@ -1839,12 +2177,39 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
               </If>
             </View>
           </If>
-          <Text class="text-xs text-muted-foreground">
-            {t("overview.investment.instrument.currencyNote", {
-              currency: props.account.primaryCurrency,
-            })}
-          </Text>
-          <Button label={t("overview.investment.instrument.submit")} testID="instrument-create" onPress={createInstrument} />
+          <If when={instrumentType() !== "crypto"}>
+            <View class="gap-2">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-sm text-foreground">{t("portfolio.quote")}</Text>
+                <CurrencyPicker
+                  testID="instrument-currency"
+                  value={instrumentCurrency()}
+                  onPick={(code) => instrumentCurrencyPick.set({ accountId: props.account.id, code })}
+                />
+              </View>
+              <If when={quickInstrumentCurrencies().length > 1}>
+                <View class="flex-row flex-wrap gap-1.5">
+                  <Each of={quickInstrumentCurrencies()} key={(code) => code}>
+                    {(code) => (
+                      <Chip
+                        testID={`instrument-currency-quick-${code()}`}
+                        label={code()}
+                        selected={instrumentCurrency() === code()}
+                        onPress={() => {
+                          if (addBookCurrency(code())) {
+                            instrumentCurrencyPick.set({ accountId: props.account.id, code: code() });
+                          }
+                        }}
+                      />
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </View>
+          </If>
+          <Button label={t("portfolio.addNoun", { noun: accountAssetNoun(props.account.subtype) })} testID="instrument-create" onPress={createInstrument} />
+          </View>
+          </If>
           <If when={instrumentMessage() !== null}>
             <Text testID="instrument-message" class="text-xs text-muted-foreground">
               {instrumentMessage() ?? ""}
@@ -1854,17 +2219,16 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
       </If>
       <If when={props.section === "trade"}>
 
-        <View class="gap-2">
+        <View class="gap-2.5">
           <Text class="text-sm font-semibold text-foreground">{t("overview.investment.trade.title")}</Text>
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={shown().instruments} key={(instrument) => instrument.id}>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Each of={visibleTradeInstruments()} key={(instrument) => instrument.id}>
               {(instrument) => (
                 <View
                   role="button"
                   testID={`trade-instrument-${instrument().id}`}
                   onPress={() => {
-                    tradeInstrument.set(instrument().id);
-                    tradeMessage.set(null);
+                    chooseTrade(instrument().id);
                   }}
                   class="rounded-full border px-3 py-1.5 active:opacity-70"
                   classList={{
@@ -1872,76 +2236,241 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                     "border-input": tradeInstrument() !== instrument().id,
                   }}
                 >
-                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                  <Text class="text-sm text-foreground">{instrumentChipLabel(instrument())}</Text>
                 </View>
               )}
             </Each>
+            <If when={canFilterTradeInstruments()}>
+              <View
+                role="button"
+                testID="trade-show-all-instruments"
+                onPress={() => showAllTradeInstruments.set(!showAllTradeInstruments())}
+                class="rounded-full border border-dashed border-input px-2.5 py-1.5 active:opacity-70"
+              >
+                <Text class="text-xs text-primary">
+                  {showAllTradeInstruments()
+                    ? t("portfolio.showAccountInstruments")
+                    : t("portfolio.showAllInstruments", { count: allTradeInstruments().length })}
+                </Text>
+              </View>
+            </If>
           </View>
-          <View class="flex-row gap-2">
-            <View
-              role="button"
-              testID="trade-side-buy"
-              onPress={() => tradeSide.set("buy")}
-              class="rounded-full border px-3 py-1.5 active:opacity-70"
-              classList={{
-                "border-primary bg-muted": tradeSide() === "buy",
-                "border-input": tradeSide() !== "buy",
-              }}
-            >
-              <Text class="text-sm text-foreground">{t("overview.investment.trade.buy")}</Text>
+          <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <View class="flex-row gap-2">
+              <View
+                role="button"
+                testID="trade-side-buy"
+                onPress={() => {
+                  clearStaleSellAll(`${props.account.id}:${tradeInstrument()}:buy`);
+                  tradeSide.set("buy");
+                  settlementAmount.set("");
+                  tradeMessage.set(null);
+                }}
+                class="rounded-full border px-3 py-1.5 active:opacity-70"
+                classList={{
+                  "border-primary bg-muted": tradeSide() === "buy",
+                  "border-input": tradeSide() !== "buy",
+                }}
+              >
+                <Text class="text-sm text-foreground">{t("overview.investment.trade.buy")}</Text>
+              </View>
+              <View
+                role="button"
+                testID="trade-side-sell"
+                onPress={() => {
+                  clearStaleSellAll(`${props.account.id}:${tradeInstrument()}:sell`);
+                  tradeSide.set("sell");
+                  settlementAmount.set("");
+                  tradeMessage.set(null);
+                }}
+                class="rounded-full border px-3 py-1.5 active:opacity-70"
+                classList={{
+                  "border-primary bg-muted": tradeSide() === "sell",
+                  "border-input": tradeSide() !== "sell",
+                }}
+              >
+                <Text class="text-sm text-foreground">{t("overview.investment.trade.sell")}</Text>
+              </View>
             </View>
-            <View
-              role="button"
-              testID="trade-side-sell"
-              onPress={() => tradeSide.set("sell")}
-              class="rounded-full border px-3 py-1.5 active:opacity-70"
-              classList={{
-                "border-primary bg-muted": tradeSide() === "sell",
-                "border-input": tradeSide() !== "sell",
-              }}
-            >
-              <Text class="text-sm text-foreground">{t("overview.investment.trade.sell")}</Text>
-            </View>
+            <If when={tradeSide() === "buy" && selectedTrade() !== null && !settlement()}>
+              <Text testID="trade-available-cash" class="text-xs text-muted-foreground">
+                {t("portfolio.availableCash", {
+                  amount: money(availableCashMinor(), selectedTrade()!.scale, selectedTrade()!.currency),
+                })}
+              </Text>
+            </If>
+            <If when={tradeSide() === "buy" && settlement() !== undefined}>
+              <Text testID="trade-available-token" class="text-xs text-muted-foreground">
+                {t("portfolio.availableToken", {
+                  ticker: settlement()!.ticker,
+                  qty: formatScaledTrim(settlementHoldingQuantity() / 1e8),
+                })}
+              </Text>
+            </If>
+            <If when={tradeSide() === "sell" && selectedTrade() !== null && tradeHoldingQuantity() > 0}>
+              <View class="flex-row items-center gap-2">
+                <Text testID="trade-available" class="text-xs text-muted-foreground">
+                  {t("portfolio.availableQty", { qty: formatScaledTrim(tradeHoldingQuantity() / 1e8) })}
+                </Text>
+                <View
+                  role="button"
+                  testID="trade-sell-all"
+                  onPress={() => {
+                    const qty = formatScaledTrim(tradeHoldingQuantity() / 1e8);
+                    tradeQuantity.set(qty);
+                    sellAllFilled.set({ key: `${props.account.id}:${tradeInstrument()}:sell`, qty });
+                    tradeMessage.set(null);
+                  }}
+                  class="rounded-full border border-primary/50 bg-muted px-2.5 py-1 active:opacity-70"
+                >
+                  <Text class="text-xs font-medium text-primary">{t("portfolio.sellAll")}</Text>
+                </View>
+              </View>
+            </If>
           </View>
-          <View class="flex-col gap-2 sm:flex-row">
-            <Input
-              testID="trade-quantity"
-              value={tradeQuantity()}
-              placeholder={t("overview.investment.trade.quantity")}
-              keyboardType="decimal-pad"
-              onChange={(event) => tradeQuantity.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="trade-price"
-              value={tradePrice()}
-              placeholder={
-                selectedTrade() === null
-                  ? t("overview.investment.trade.price")
-                  : t("overview.investment.trade.priceWithCurrency", {
-                      currency: selectedTrade()?.currency ?? "",
-                    })
+          <If when={selectedTrade()?.instrumentType === "crypto"}>
+            <If
+              when={tokens().length > 0}
+              else={
+                <Text class="text-xs text-muted-foreground">{t("portfolio.noOtherCryptoHint")}</Text>
               }
-              keyboardType="decimal-pad"
-              onChange={(event) => tradePrice.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="trade-fee"
-              value={tradeFee()}
-              placeholder={t("overview.investment.trade.fee")}
-              keyboardType="decimal-pad"
-              onChange={(event) => tradeFee.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="trade-date"
-              value={tradeDate()}
-              onChange={(event) => tradeDate.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
+            >
+              <View class="gap-1.5">
+                <Text class="text-xs font-medium text-muted-foreground">{t("portfolio.settle")}</Text>
+                <View class="flex-row flex-wrap gap-1.5">
+                  <Chip testID="settle-cash" label={valueCurrencyOf(selectedTrade()!) } selected={!settlement()} onPress={() => { settlementId.set(""); tradePairPrice.set(""); }} />
+                  <Each of={tokens()} key={item => item.id}>
+                    {item => <Chip testID={`settle-${item().ticker}`} label={item().ticker} selected={settlementId() === item().id}
+                      onPress={() => {
+                        settlementId.set(item().id);
+                        settlementAmount.set("");
+                        const base = selectedTrade()?.ticker ?? "";
+                        const live = defaultPairPrice(base, item().ticker);
+                        tradePairPrice.set(live !== null ? formatScaledTrim(live) : "");
+                        if (live === null) void refreshCryptoQuotes();
+                      }} />}
+                  </Each>
+                </View>
+              </View>
+            </If>
+          </If>
+          <View class="rounded-(--radius) border border-border bg-card px-3">
+            {tradeInput("quantity", tradeQuantity,
+              () => t(fundPurchase() ? "portfolio.units" : "overview.investment.trade.quantity"))}
+            <If when={settlement()}>
+              {tradeInput("pair-price", tradePairPrice,
+                () => t("portfolio.pairPrice", { pair: `${selectedTrade()?.ticker ?? ""}/${settlement()?.ticker ?? ""}` }))}
+              <View class="flex-row items-center gap-2 border-b border-border py-1.5">
+                <Text class="text-sm text-muted-foreground">
+                  {t(tradeSide() === "buy" ? "portfolio.tokenPaid" : "portfolio.tokenReceived", { ticker: settlement()?.ticker ?? "" })}
+                </Text>
+                <Input
+                  testID="trade-token-amount"
+                  value={settlementAmount()}
+                  placeholder={calculatedTokenUnits() !== null ? formatScaledTrim(calculatedTokenUnits()! / 1e8) : "0"}
+                  keyboardType="decimal-pad"
+                  onChange={(event) => {
+                    settlementAmount.set(event.value);
+                    tradeMessage.set(null);
+                  }}
+                  class="min-w-24 flex-1 py-2 text-right text-base text-foreground"
+                />
+              </View>
+            </If>
+            <If when={!(settlement() && (shown().cryptoFiatRates.some(r => r.ticker === settlement()!.ticker) || (!settlement()!.missingPrice && settlement()!.priceScaled > 0)))}>
+              {tradeInput(
+                "price",
+                tradePrice,
+                () => selectedTrade()
+                  ? t("overview.investment.trade.priceWithCurrency", { currency: valueCurrencyOf(selectedTrade()!) })
+                  : t("overview.investment.trade.price"),
+                tradePricePlaceholder,
+              )}
+            </If>
+            {tradeInput("fee", tradeFee, () => t("portfolio.fees"))}
+            <If when={!settlement()}>
+              <View class="gap-1 border-b border-border py-1.5">
+                <View class="flex-row items-center gap-2">
+                  <Text class="text-sm text-muted-foreground">
+                    {fundPurchase()
+                      ? t("portfolio.paid")
+                      : t(tradeSide() === "buy" ? "portfolio.totalDebit" : "portfolio.totalCredit", {
+                          currency: selectedTrade() ? valueCurrencyOf(selectedTrade()!) : props.account.primaryCurrency,
+                        })}
+                  </Text>
+                  <Input
+                    testID="trade-paid"
+                    value={tradeTotalDisplay()}
+                    placeholder="0"
+                    keyboardType="decimal-pad"
+                    onChange={(event) => {
+                      tradePaid.set(event.value);
+                      tradePaidCustom.set(event.value.trim() !== "");
+                      tradeMessage.set(null);
+                    }}
+                    class="min-w-24 flex-1 py-2 text-right text-base text-foreground"
+                  />
+                </View>
+                <If when={tradePaidCustom() && calculatedTradeTotalMinor() !== null && selectedTrade() !== null}>
+                  <View
+                    role="button"
+                    testID="trade-use-calculated"
+                    onPress={() => {
+                      tradePaidCustom.set(false);
+                      tradePaid.set("");
+                    }}
+                    class="self-end pb-1 active:opacity-70"
+                  >
+                    <Text class="text-xs text-primary">
+                      {t("portfolio.useCalculated", {
+                        amount: money(
+                          calculatedTradeTotalMinor() ?? 0,
+                          selectedTrade()?.scale ?? props.account.primaryScale,
+                          selectedTrade() ? valueCurrencyOf(selectedTrade()!) : props.account.primaryCurrency,
+                        ),
+                      })}
+                    </Text>
+                  </View>
+                </If>
+              </View>
+            </If>
+            {tradeInput("date", tradeDate, () => t("portfolio.date"))}
           </View>
-          <Button label={t("overview.investment.trade.submit")} testID="trade-save" onPress={saveTrade} />
+          <If when={cashShortInfo() !== null}>
+            <Text testID="trade-cash-short-warn" class="rounded-(--radius) border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
+              {t("portfolio.cashShortWarn", cashShortInfo()!)}
+            </Text>
+          </If>
+          <If when={tokenShortInfo() !== null}>
+            <Text testID="trade-token-short-warn" class="rounded-(--radius) border border-down/30 bg-muted px-3 py-2 text-xs text-down">
+              {t("portfolio.tokenShortWarn", tokenShortInfo()!)}
+            </Text>
+          </If>
+          <If when={overselling() !== null}>
+            <Text testID="trade-oversell-warn" class="rounded-(--radius) border border-down/30 bg-muted px-3 py-2 text-xs text-down">
+              {t("portfolio.oversellWarn", overselling()!)}
+            </Text>
+          </If>
+          <View
+            role="button"
+            testID="trade-more-toggle"
+            onPress={() => tradeMoreOpen.set(!tradeMoreOpen())}
+            class="self-start py-1 active:opacity-70"
+          >
+            <Text class="text-xs text-primary">
+              {`${tradeMoreOpen() ? "− " : "+ "}${t("portfolio.moreOptions")}`}
+            </Text>
+          </View>
+          <If when={tradeMoreOpen()}>
+            <Input
+              testID="trade-note"
+              value={tradeNote()}
+              placeholder={t("portfolio.noteOptional")}
+              onChange={(event) => tradeNote.set(event.value)}
+              class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+          </If>
+          <Button label={tradeSubmitLabel()} testID="trade-save" onPress={saveTrade} />
           <If when={tradeMessage() !== null}>
             <Text testID="trade-message" class="text-xs text-muted-foreground">
               {tradeMessage() ?? ""}
@@ -1975,7 +2504,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
             </Each>
           </View>
           <View class="flex-row flex-wrap gap-2">
-            <Each of={shown().instruments} key={(instrument) => instrument.id}>
+            <Each of={sortedInstruments()} key={(instrument) => instrument.id}>
               {(instrument) => (
                 <View
                   role="button"
@@ -1991,7 +2520,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                     "border-input": selectedActionInstrument()?.id !== instrument().id,
                   }}
                 >
-                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                  <Text class="text-sm text-foreground">{instrumentChipLabel(instrument())}</Text>
                 </View>
               )}
             </Each>
@@ -1999,7 +2528,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           <If when={actionKind() === "conversion"}>
             <Text class="text-xs text-muted-foreground">{t("overview.investment.action.conversionTarget")}</Text>
             <View class="flex-row flex-wrap gap-2">
-              <Each of={shown().instruments} key={(instrument) => instrument.id}>
+              <Each of={sortedInstruments()} key={(instrument) => instrument.id}>
                 {(instrument) => (
                   <View
                     role="button"
@@ -2014,14 +2543,33 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                       "border-input": actionTarget() !== instrument().id,
                     }}
                   >
-                    <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                    <Text class="text-sm text-foreground">{instrumentChipLabel(instrument())}</Text>
                   </View>
                 )}
               </Each>
             </View>
+            <View class="flex-row gap-2">
+              <Chip
+                testID="action-mode-ratio"
+                label={t("portfolio.convertByRatio")}
+                selected={actionConvertMode() === "ratio"}
+                onPress={() => actionConvertMode.set("ratio")}
+              />
+              <Chip
+                testID="action-mode-amount"
+                label={t("portfolio.convertByAmount")}
+                selected={actionConvertMode() === "amount"}
+                onPress={() => {
+                  actionConvertMode.set("amount");
+                  if (!actionOutQty() && actionHoldingQuantity() > 0) {
+                    actionOutQty.set(formatScaledTrim(actionHoldingQuantity() / 1e8));
+                  }
+                }}
+              />
+            </View>
           </If>
           <View class="flex-col gap-2 sm:flex-row">
-            <If when={actionKind() === "split" || actionKind() === "conversion"}>
+            <If when={actionKind() === "split" || (actionKind() === "conversion" && actionConvertMode() === "ratio")}>
               <Input
                 testID="action-ratio-num"
                 value={actionRatioNum()}
@@ -2036,6 +2584,26 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                 placeholder={t("overview.investment.action.ratioDen")}
                 keyboardType="number-pad"
                 onChange={(event) => actionRatioDen.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </If>
+            <If when={actionKind() === "conversion" && actionConvertMode() === "amount"}>
+              <Input
+                testID="action-out-qty"
+                value={actionOutQty()}
+                placeholder={t("portfolio.convertOutQty", { ticker: selectedActionInstrument()?.ticker ?? "" })}
+                keyboardType="decimal-pad"
+                onChange={(event) => actionOutQty.set(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+              <Input
+                testID="action-in-qty"
+                value={actionInQty()}
+                placeholder={t("portfolio.convertInQty", {
+                  ticker: shown().instruments.find((i) => i.id === actionTarget())?.ticker ?? "",
+                })}
+                keyboardType="decimal-pad"
+                onChange={(event) => actionInQty.set(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
               />
             </If>
@@ -2066,6 +2634,11 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
           </View>
+          <If when={overConverting() !== null}>
+            <Text testID="action-overconvert-warn" class="rounded-(--radius) border border-down/30 bg-muted px-3 py-2 text-xs text-down">
+              {t("portfolio.overConvertWarn", overConverting()!)}
+            </Text>
+          </If>
           <Button label={t("overview.investment.action.submit")} testID="action-save" onPress={saveCorporateAction} />
           <If when={actionMessage() !== null}>
             <Text testID="action-message" class="text-xs text-muted-foreground">
@@ -2237,7 +2810,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           </View>
           <If when={incomeKind() === "dividend" || incomeKind() === "reinvest"}>
             <View class="flex-row flex-wrap gap-2">
-              <Each of={shown().instruments} key={(instrument) => instrument.id}>
+              <Each of={sortedInstruments()} key={(instrument) => instrument.id}>
                 {(instrument) => (
                   <View
                     role="button"
@@ -2252,8 +2825,23 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                       "border-input": selectedIncomeInstrument()?.id !== instrument().id,
                     }}
                   >
-                    <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                    <Text class="text-sm text-foreground">{instrumentChipLabel(instrument())}</Text>
                   </View>
+                )}
+              </Each>
+            </View>
+          </If>
+          <If when={(incomeKind() === "interest" || incomeKind() === "fee") && props.account.currencies.length > 1}>
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Text class="text-xs text-muted-foreground">{t("portfolio.currency")}</Text>
+              <Each of={props.account.currencies} key={(code) => code}>
+                {(code) => (
+                  <Chip
+                    testID={`income-currency-${code()}`}
+                    label={code()}
+                    selected={cashIncomeCurrency() === code()}
+                    onPress={() => incomeCurrencyPick.set({ accountId: props.account.id, code: code() })}
+                  />
                 )}
               </Each>
             </View>
@@ -2264,7 +2852,7 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
               value={incomeGross()}
               placeholder={incomeKind() === "fee" ? t("overview.investment.income.feeAmount") : t("overview.investment.income.gross")}
               keyboardType="decimal-pad"
-              onChange={(event) => incomeGross.set(event.value)}
+              onChange={(event) => onIncomeGrossChange(event.value)}
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
             <If when={incomeKind() !== "fee"}>
@@ -2273,7 +2861,17 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                 value={incomeTax()}
                 placeholder={t("overview.investment.income.tax")}
                 keyboardType="decimal-pad"
-                onChange={(event) => incomeTax.set(event.value)}
+                onChange={(event) => onIncomeTaxChange(event.value)}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </If>
+            <If when={incomeKind() === "dividend" || incomeKind() === "interest"}>
+              <Input
+                testID="income-net"
+                value={incomeNet()}
+                placeholder={t("portfolio.netReceived", { currency: incomeCurrencyCode() })}
+                keyboardType="decimal-pad"
+                onChange={(event) => onIncomeNetChange(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
               />
             </If>
@@ -2283,7 +2881,19 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                 value={incomePrice()}
                 placeholder={t("overview.investment.income.reinvestPrice")}
                 keyboardType="decimal-pad"
-                onChange={(event) => incomePrice.set(event.value)}
+                onChange={(event) => {
+                  incomePrice.set(event.value);
+                  incomeUnits.set("");
+                  incomeMessage.set(null);
+                }}
+                class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+              <Input
+                testID="income-units"
+                value={incomeUnits()}
+                placeholder={t("portfolio.reinvestUnits")}
+                keyboardType="decimal-pad"
+                onChange={(event) => onReinvestUnitsChange(event.value)}
                 class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
               />
             </If>
@@ -2294,6 +2904,30 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
               class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
             />
           </View>
+          <If when={reinvestPreviewUnits() !== null}>
+            <Text testID="income-reinvest-preview" class="text-xs text-muted-foreground">
+              {t("portfolio.reinvestPreview", { units: reinvestPreviewUnits()! })}
+            </Text>
+          </If>
+          <View
+            role="button"
+            testID="income-more-toggle"
+            onPress={() => incomeMoreOpen.set(!incomeMoreOpen())}
+            class="self-start py-1 active:opacity-70"
+          >
+            <Text class="text-xs text-primary">
+              {`${incomeMoreOpen() ? "− " : "+ "}${t("portfolio.moreOptions")}`}
+            </Text>
+          </View>
+          <If when={incomeMoreOpen()}>
+            <Input
+              testID="income-note"
+              value={incomeNote()}
+              placeholder={t("portfolio.noteOptional")}
+              onChange={(event) => incomeNote.set(event.value)}
+              class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+            />
+          </If>
           <Button label={t("overview.investment.income.submit")} testID="income-save" onPress={saveIncome} />
           <If when={incomeMessage() !== null}>
             <Text testID="income-message" class="text-xs text-muted-foreground">
@@ -2307,13 +2941,14 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
         <View class="gap-2">
           <Text class="text-sm font-semibold text-foreground">{t("overview.investment.price.title")}</Text>
           <View class="flex-row flex-wrap gap-2">
-            <Each of={shown().instruments} key={(instrument) => instrument.id}>
+            <Each of={sortedInstruments()} key={(instrument) => instrument.id}>
               {(instrument) => (
                 <View
                   role="button"
                   testID={`price-instrument-${instrument().id}`}
                   onPress={() => {
                     priceInstrument.set(instrument().id);
+                    priceQuoteTicker.set("");
                     priceMessage.set(null);
                   }}
                   class="rounded-full border px-3 py-1.5 active:opacity-70"
@@ -2322,21 +2957,39 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
                     "border-input": selectedPrice()?.id !== instrument().id,
                   }}
                 >
-                  <Text class="text-sm text-foreground">{instrument().ticker}</Text>
+                  <Text class="text-sm text-foreground">{instrumentChipLabel(instrument())}</Text>
                 </View>
               )}
             </Each>
           </View>
+          <If when={pairQuoteOptions().length > 0}>
+            <Text class="text-xs text-muted-foreground">{t("portfolio.priceMode")}</Text>
+            <View class="flex-row flex-wrap gap-2">
+              <Chip testID="price-quote-fiat" label={selectedPrice()?.currency ?? ""} selected={!priceQuoteTicker()}
+                onPress={() => { priceQuoteTicker.set(""); priceMessage.set(null); }} />
+              <Each of={pairQuoteOptions()} key={item => item.id}>
+                {item => <Chip testID={`price-quote-${item().ticker}`} label={item().ticker} selected={priceQuoteTicker() === item().ticker}
+                  onPress={() => {
+                    priceQuoteTicker.set(item().ticker);
+                    const live = defaultPairPrice(selectedPrice()?.ticker ?? "", item().ticker);
+                    if (live !== null) priceAmount.set(formatScaledTrim(live));
+                    priceMessage.set(null);
+                  }} />}
+              </Each>
+            </View>
+          </If>
           <View class="flex-col gap-2 sm:flex-row">
             <Input
               testID="price-amount"
               value={priceAmount()}
               placeholder={
-                selectedPrice() === null
-                  ? t("overview.investment.price.price")
-                  : t("overview.investment.price.priceWithCurrency", {
-                      currency: selectedPrice()?.currency ?? "",
-                    })
+                priceQuoteTicker()
+                  ? t("portfolio.pairPrice", { pair: `${selectedPrice()?.ticker ?? ""}/${priceQuoteTicker()}` })
+                  : selectedPrice() === null
+                    ? t("overview.investment.price.price")
+                    : t("overview.investment.price.priceWithCurrency", {
+                        currency: selectedPrice()?.currency ?? "",
+                      })
               }
               keyboardType="decimal-pad"
               onChange={(event) => priceAmount.set(event.value)}
@@ -2466,7 +3119,7 @@ export function PerformanceCard(props: { account: Account }) {
         <If when={(perf()?.benchmarkName ?? "") !== ""}>
           <Text class="text-xs text-muted-foreground">{perf()?.benchmarkName ?? ""}</Text>
         </If>
-        <If when={perf()?.partial ?? false}>
+        <If when={perf()?.partial && !perf()?.missingPrices && !perf()?.missingFx}>
           <Text testID="performance-warning" class="text-xs text-down">
             {t("overview.performance.warningPartial")}
           </Text>
@@ -2686,9 +3339,9 @@ export function AccountSettings(props: { account: Account }) {
         />
         </Card>
 
-        <If when={VALUED_KINDS.includes(account().kind) && !account().archived}>
+        <If when={(VALUED_KINDS.includes(account().kind) || account().subtype === "insurance") && !account().archived}>
           <Card class="gap-3">
-            <Text class="text-base font-semibold text-foreground">{t("overview.accountDetail.valuationTitle")}</Text>
+            <Text class="text-base font-semibold text-foreground">{t(account().subtype === "insurance" ? "portfolio.cashValue" : "overview.accountDetail.valuationTitle")}</Text>
             <View class="flex-col gap-3 sm:flex-row">
               <View class="flex-1 gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">
@@ -3757,7 +4410,8 @@ export function AccountBalances(props: { account: Account }) {
                 <Text class="text-sm text-muted-foreground">{balance().currency}</Text>
                 <Text
                   testID={`account-balance-${balance().currency}`}
-                  class="text-xl font-semibold text-foreground"
+                  class="text-xl font-semibold"
+                  classList={{ "text-down": balance().amountMinor < 0, "text-foreground": balance().amountMinor >= 0 }}
                 >
                   {money(balance().amountMinor, balance().scale, balance().currency)}
                 </Text>

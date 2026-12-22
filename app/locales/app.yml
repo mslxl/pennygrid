@@ -92,9 +92,6 @@ app:
     import:
       en: Import bills
       zh: 导入账单
-    broker:
-      en: Broker sync
-      zh: 券商同步
     sync:
       en: Device sync
       zh: 设备同步

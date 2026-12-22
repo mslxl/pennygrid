@@ -278,23 +278,20 @@ accounts:
       en: "Other"
       zh: "其他充值卡"
     investment:
-      en: "Stocks"
-      zh: "股票"
+      en: Brokerage
+      zh: 证券账户
     fund:
-      en: "Funds"
-      zh: "基金"
+      en: Funds
+      zh: 基金平台
     gold:
-      en: "Gold"
-      zh: "黄金"
-    forex:
-      en: "Forex"
-      zh: "外汇"
+      en: Metals
+      zh: 贵金属
+    retirement:
+      en: Retirement
+      zh: 退休账户
     futures:
-      en: "Futures"
-      zh: "期货"
-    bond:
-      en: "Bonds"
-      zh: "债券"
+      en: Futures
+      zh: 期货账户
     saving:
       en: "Term"
       zh: "定期 · 固收"
@@ -310,9 +307,9 @@ accounts:
     pension:
       en: "Pension"
       zh: "养老保险"
-    personal-pension:
-      en: "Private"
-      zh: "个人养老金"
+    insurance:
+      en: Savings insurance
+      zh: 储蓄型保险
     medical:
       en: "Medical"
       zh: "医保"

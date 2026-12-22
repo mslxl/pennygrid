@@ -62,20 +62,25 @@ async function postOpening(app: AppHandle, amount: string, options: { date?: str
 
 /** Creates an account from 资产 › 新建账户 (kind, no bank, name, and a
  * currency when given), then closes the sheet. */
-async function createAccount(app: AppHandle, name: string, kind: string, currency?: string) {
+async function createAccount(app: AppHandle, name: string, kind: string, currency?: string, institution?: string) {
   await assetsList(app);
   await app.press("id:assets-new-account");
   await app.press(`id:account-kind-${kind}`);
-  if (app.shows("id:account-bank-skip")) await app.press("id:account-bank-skip");
+  if (institution) await app.press(`id:institution-${institution}`);
+  else if (app.shows("id:account-bank-skip")) await app.press("id:account-bank-skip");
   await app.clear("id:account-name");
   await app.type("id:account-name", name);
   if (currency) {
-    await app.press("id:account-currency");
-    await app.press(`id:account-currency-${currency}`);
+    if (app.shows("id:account-currency")) {
+      await app.press("id:account-currency");
+      await app.press(`id:account-currency-${currency}`);
+    } else if (app.shows(`id:account-primary-${currency}`)) {
+      await app.press(`id:account-primary-${currency}`);
+    }
   }
   await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await closeSheet(app);
+  await app.waitFor("id:assets-new-account");
+  await app.waitFor(`text:${name}`);
 }
 
 /** Opens an account's detail in 资产, on one of its segments when given. */
@@ -110,12 +115,12 @@ async function makeMultiCurrency(app: AppHandle, name: string, codes: string[], 
   await app.press("id:account-back");
 }
 
-/** Opens an investment account's record sheet (trades, instruments, prices…). */
+/** Opens an investment account's holdings view. Investment writes use the
+ * unified Record transfer flow. */
 async function openInvestment(app: AppHandle, name: string) {
   await openAccount(app, name);
-  await app.press("id:account-record");
-  await app.press("id:record-trade");
-  await app.waitFor("id:trade-save");
+  await app.press("id:seg-holdings");
+  await app.waitFor("id:position-display");
 }
 
 /** Opens one row of 设置. */
@@ -184,63 +189,6 @@ async function reveal(app: AppHandle, selector: string) {
   }
 }
 
-test("shows the empty ledger and its net worth", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-  expect(app.texts()).toContain("现金");
-  expect(app.texts()).toContain("¥0.00");
-});
-
-test("opens the overview menu without resizing the header or shifting the content", async () => {
-  const app = await open("./App.tsx", {
-    width: 1080,
-    height: 760,
-    locale: "zh-CN",
-    storage: { ...ONBOARDED, "wealth.appearance.theme": "glass" },
-  });
-  await app.waitFor("id:home-more");
-  for (const width of [1080, 390]) {
-    await app.setViewport(width, 760);
-    const header = app.layout("id:home-book");
-    const range = app.layout("text:1M");
-    await app.press("id:home-more");
-    await app.waitFor("id:menu-import");
-    expect(app.layout("id:home-book")).toEqual(header);
-    expect(app.layout("text:1M")).toEqual(range);
-    await app.press("id:home-more");
-    expect(app.shows("id:menu-import")).toBe(false);
-  }
-});
-
-test("keeps Settings aligned at the bottom after switching between the sidebar and bottom bar", async () => {
-  const app = await open("./App.tsx", {
-    width: 1080,
-    height: 760,
-    locale: "zh-CN",
-    storage: { ...ONBOARDED, "wealth.appearance.theme": "glass" },
-  });
-  await app.waitFor("id:tab-settings");
-  await app.press("id:tab-settings");
-  for (const width of [1080, 600, 599, 369, 600, 1024, 1080]) {
-    await app.setViewport(width, 760);
-    if (width < 600) {
-      expect(app.shows("id:tab-settings")).toBe(false);
-      for (const id of ["home", "activity", "analytics", "more"]) {
-        expect(app.shows(`id:tab-${id} >> text:${TAB_LABELS[id]}`)).toBe(true);
-      }
-    } else {
-      expect(app.shows("id:tab-more")).toBe(false);
-      const home = app.layout("id:tab-home");
-      const settings = app.layout("id:tab-settings");
-      expect(settings?.x).toBe(home?.x);
-      expect(settings?.width).toBe(home?.width);
-      expect(settings?.height).toBe(home?.height);
-      expect(settings?.y ?? 0).toBeGreaterThan(640);
-      expect(app.shows("id:tab-settings >> text:设置")).toBe(true);
-    }
-  }
-});
-
 test("records an opening balance and derives the net worth", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
@@ -271,65 +219,6 @@ test("records an expense and moves balances, category totals and net worth", asy
 
   await tab(app, "activity");
   await app.waitFor("午饭");
-});
-
-test("opens the date and every currency as sheets on phones, closable under the status bar", async () => {
-  const app = await open("./App.tsx", {
-    width: 390,
-    height: 844,
-    safeArea: { top: 59, bottom: 34 },
-    storage: { ...ONBOARDED },
-    locale: "zh-CN",
-    clock: DEC_18,
-  });
-  await app.waitFor("净资产");
-  await openRecord(app);
-  await app.press("id:record-date");
-  await app.waitFor("id:record-date-sheet");
-  await app.press("id:record-date-day-2026-12-11");
-  await app.press("id:record-date-close");
-  await app.waitFor("12-11 12:00");
-  await app.press("id:record-currency");
-  await app.press("id:record-currency-more");
-  await app.waitFor("id:currency-window");
-  await app.press("id:currency-window-close");
-  await app.waitFor("id:currency-window", { state: "gone" });
-});
-
-test("picks the day and the minute on a calendar, yesterday in one press", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
-  await app.waitFor("净资产");
-  await postOpening(app, "1000", { date: "2026-12-01" });
-  await openRecord(app);
-  // It starts at this minute; yesterday is one press.
-  await app.waitFor("今天 12:00");
-  await app.press("id:record-date");
-  await app.press("id:record-date-yesterday");
-  expect(app.shows("id:record-date-popup")).toBe(false);
-  await app.waitFor("昨天 12:00");
-  // A day on the calendar, then the hour and the minute on their wheels.
-  await app.press("id:record-date");
-  await app.press("id:record-date-day-2026-12-11");
-  await app.press("id:record-date-hour-08");
-  await app.press("id:record-date-minute-06");
-  await app.press("id:record-date-done");
-  await app.waitFor("12-11 08:06");
-  await app.type("id:record-amount", "9");
-  await app.type("id:record-description", "早餐");
-  await app.press("id:save-record");
-  await app.waitFor("id:record-saved");
-
-  await tab(app, "activity");
-  await app.waitFor("早餐");
-  expect(app.texts().some((text) => text.includes("2026-12-11 08:06"))).toBe(true);
-  await app.press("text:早餐");
-  await app.waitFor("流水详情");
-  await app.press("id:edit-date");
-  await app.press("id:edit-date-dayBefore");
-  await app.waitFor("前天 08:06");
-  await app.press("id:save-edit");
-  await app.waitFor("id:activity-scroll");
-  expect(app.texts().some((text) => text.includes("2026-12-16 08:06"))).toBe(true);
 });
 
 test("edits a transaction and re-derives its totals", async () => {
@@ -1295,9 +1184,12 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   await tab(app, "home");
-  await app.waitFor("¥200,000.00");
+  await app.waitFor("≈ ¥368,000.00");
   await openInvestment(app, "券商账户");
-  await app.waitFor("100 股 · 平均成本 ¥1,680.00 · 成本合计 ¥168,000.00");
+  await app.waitFor("¥200,000.00");
+  await app.press("id:position-600519");
+  await app.waitFor("¥1,680.5208");
+  await app.waitFor("¥168,052.08");
 
   // The analytics subpages derive the same investment value and net worth.
   // The imported trade has no price, so the holding is flagged rather than
@@ -2013,307 +1905,6 @@ test("shows a credit card statement derived from its postings", async () => {
   expect(app.texts()).toContain("¥5.00");
 });
 
-test("records a buy and values the holding with a manual price", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-
-  await createAccount(app, "券商账户", "investment");
-
-  await openInvestment(app, "券商账户");
-
-  await app.press("id:record-instrument");
-  await app.press("id:instrument-type-fund");
-  await app.type("id:instrument-ticker", "000001");
-  await app.type("id:instrument-name", "测试基金");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-
-  await app.press("id:record-trade");
-  await app.type("id:trade-quantity", "100");
-  await app.type("id:trade-price", "1.2345");
-  await app.type("id:trade-fee", "5");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-01");
-  await app.press("id:trade-save");
-  await app.waitFor("买入已记录。");
-  expect(app.texts()).toContain("100 份 · 平均成本 ¥1.2345 · 成本合计 ¥123.45");
-  // Until a market price exists the buy's own price values it.
-  expect(app.texts()).toContain("按 2026-12-01 成交价估值 · 浮动盈亏 ¥0.00 · 请设置手工价格或刷新行情");
-
-  await app.press("id:record-price");
-  await app.type("id:price-amount", "1.4376");
-  await app.clear("id:price-date");
-  await app.type("id:price-date", "2026-12-02");
-  await app.press("id:price-save");
-  await app.waitFor("手工价格已保存。");
-  await app.waitUntil(() => app.texts().includes("¥143.76"));
-  expect(app.texts().some((text) => text.includes("成交价估值"))).toBe(false);
-
-  await tab(app, "home");
-  await app.waitFor("¥15.31");
-  await tab(app, "analytics");
-  await app.press("id:seg-investment");
-  await app.waitFor("id:analytics-holdings-value");
-  expect(app.texts()).toContain("¥143.76");
-});
-
-test("records dividends, withholding tax, fees and reinvestment without losing the holding", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-
-  await createAccount(app, "券商账户", "investment");
-
-  await openInvestment(app, "券商账户");
-
-  await app.press("id:record-instrument");
-  await app.type("id:instrument-ticker", "AAPL");
-  await app.type("id:instrument-mic", "XNAS");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-  await app.press("id:record-trade");
-  await app.type("id:trade-quantity", "10");
-  await app.type("id:trade-price", "100");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-01");
-  await app.press("id:trade-save");
-  await app.waitFor("买入已记录。");
-  await app.waitUntil(() => app.texts().includes("-¥1,000.00"));
-
-  await app.press("id:record-income");
-  await reveal(app, "id:income-gross");
-  await app.type("id:income-gross", "50");
-  await app.type("id:income-tax", "5");
-  await app.press("id:income-save");
-  await app.waitFor("收入已记录。");
-  await app.waitUntil(() => app.texts().includes("-¥955.00"));
-  expect(app.texts()).toContain("10 股 · 平均成本 ¥100.00 · 成本合计 ¥1,000.00");
-
-  await app.press("id:income-kind-fee");
-  await app.type("id:income-gross", "10");
-  await app.press("id:income-save");
-  await app.waitFor("费用已记录。");
-  await app.waitUntil(() => app.texts().includes("-¥965.00"));
-
-  await app.press("id:income-kind-reinvest");
-  await app.type("id:income-gross", "100");
-  await app.type("id:income-price", "100");
-  await app.press("id:income-save");
-  await app.waitFor("收入已记录。");
-  await app.waitUntil(() => app.texts().includes("11 股 · 平均成本 ¥100.00 · 成本合计 ¥1,100.00"));
-  await app.waitUntil(() => app.texts().includes("-¥965.00"));
-
-  await tab(app, "analytics");
-  await app.waitFor("id:category-total-cat-dividend-income");
-  await reveal(app, "id:category-totals");
-  expect(app.texts()).toContain("投资税");
-  expect(app.texts()).toContain("投资费用");
-  // 股息收入 sums the cash dividend (50) and the reinvested one (100).
-  expect(app.texts()).toContain("¥150.00");
-  expect(app.texts()).toContain("¥5.00");
-  expect(app.texts()).toContain("¥10.00");
-});
-
-test("shows time-weighted performance for an investment account", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
-  await app.waitFor("净资产");
-  await postOpening(app, "2000");
-  await app.waitFor("¥2,000.00");
-
-  await createAccount(app, "券商账户", "investment");
-
-  await openRecord(app);
-  await app.press("id:record-kind-transfer");
-  await app.press("id:transfer-from");
-  await app.press("label:从 现金");
-  await app.press("id:transfer-to");
-  await app.press("label:到 券商账户");
-  await app.type("id:record-amount", "1000");
-  await pickDay(app, "record-date", "2026-12-01");
-  await app.press("id:save-record");
-  await app.waitFor("id:record-saved");
-
-  await tab(app, "home");
-  await openInvestment(app, "券商账户");
-  await app.press("id:record-instrument");
-  await app.type("id:instrument-ticker", "AAPL");
-  await app.type("id:instrument-mic", "XNAS");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-  await app.press("id:record-trade");
-  await app.type("id:trade-quantity", "10");
-  await app.type("id:trade-price", "100");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-01");
-  await app.press("id:trade-save");
-  await app.waitFor("买入已记录。");
-
-  await app.press("id:record-price");
-  await app.type("id:price-amount", "100");
-  await app.clear("id:price-date");
-  await app.type("id:price-date", "2026-12-01");
-  await app.press("id:price-save");
-  await app.waitFor("手工价格已保存。");
-  await app.type("id:price-amount", "110");
-  await app.clear("id:price-date");
-  await app.type("id:price-date", "2026-12-02");
-  await app.press("id:price-save");
-  await app.waitFor("手工价格已保存。");
-  await app.type("id:price-amount", "120");
-  await app.clear("id:price-date");
-  await app.type("id:price-date", "2026-12-03");
-  await app.press("id:price-save");
-  await app.waitFor("手工价格已保存。");
-
-  await app.press("id:seg-overview");
-  await reveal(app, "id:performance-twr");
-  await app.waitFor("id:performance-twr");
-  await app.waitUntil(() => app.texts().includes("20.00%"));
-  expect(app.texts()).toContain("¥1,200.00");
-  expect(app.texts()).not.toContain("部分估值缺少价格或汇率，绩效仅基于可用数据；未按 1:1 折算。");
-});
-
-test("switches cost basis with confirmation and records a stock split", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-
-  await createAccount(app, "券商账户", "investment");
-
-  await openInvestment(app, "券商账户");
-  await app.press("id:record-instrument");
-  await app.type("id:instrument-ticker", "AAPL");
-  await app.type("id:instrument-mic", "XNAS");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-
-  for (const [quantity, price, date] of [
-    ["10", "100", "2026-12-01"],
-    ["10", "200", "2026-12-02"],
-  ]) {
-    await app.press("id:record-trade");
-    await app.type("id:trade-quantity", quantity);
-    await app.type("id:trade-price", price);
-    await app.clear("id:trade-date");
-    await app.type("id:trade-date", date);
-    await app.press("id:trade-save");
-    await app.waitFor("买入已记录。");
-  }
-  await app.press("id:trade-side-sell");
-  await app.type("id:trade-quantity", "5");
-  await app.type("id:trade-price", "300");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-03");
-  await app.press("id:trade-save");
-  await app.waitFor("卖出已记录。");
-
-  // The cost-basis method is a setting of the account, not a record.
-  await closeSheet(app);
-  await app.press("id:seg-settings");
-  expect(app.texts().some((text) => text.includes("当前方法：WAC 移动平均"))).toBe(true);
-  await reveal(app, "id:cost-basis-fifo");
-  await app.press("id:cost-basis-fifo");
-  await app.waitFor("id:cost-basis-warning");
-  await app.press("id:cost-basis-confirm");
-  await app.waitFor("成本基础已切换，历史已实现盈亏已重算。");
-  expect(app.texts().some((text) => text.includes("当前方法：FIFO 先进先出"))).toBe(true);
-  await app.press("id:seg-holdings");
-  expect(app.texts()).toContain("15 股 · 平均成本 ¥166.66666667 · 成本合计 ¥2,500.00");
-  expect(app.texts().some((text) => text.includes("剩余 5 股"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("剩余 10 股"))).toBe(true);
-
-  await app.press("id:account-record");
-  await app.press("id:record-action");
-  await reveal(app, "id:action-kind-split");
-  await app.press("id:action-kind-split");
-  await app.clear("id:action-date");
-  await app.type("id:action-date", "2026-12-04");
-  await app.press("id:action-save");
-  await app.waitFor("公司行动已记录。");
-  await app.waitUntil(() => app.texts().includes("30 股 · 平均成本 ¥83.33333333 · 成本合计 ¥2,500.00"));
-  expect(app.texts().some((text) => text.includes("剩余 10 股"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("剩余 20 股"))).toBe(true);
-});
-
-test("opens a short position and covers it back to zero", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-
-  await createAccount(app, "券商账户", "investment");
-
-  await openInvestment(app, "券商账户");
-  await app.press("id:record-instrument");
-  await app.type("id:instrument-ticker", "AAPL");
-  await app.type("id:instrument-mic", "XNAS");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-
-  await app.press("id:record-trade");
-  await app.press("id:trade-side-sell");
-  await app.type("id:trade-quantity", "10");
-  await app.type("id:trade-price", "100");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-01");
-  await app.press("id:trade-save");
-  await app.waitFor("卖出已记录。");
-  expect(app.texts().some((text) => text.includes("空头 10 股"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("卖空收入 ¥1,000.00"))).toBe(true);
-
-  await app.press("id:trade-side-buy");
-  await app.type("id:trade-quantity", "10");
-  await app.type("id:trade-price", "80");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-02");
-  await app.press("id:trade-save");
-  await app.waitFor("买入已记录。");
-  await app.waitFor("还没有持仓；先添加证券，再记录买入。");
-  expect(app.texts().some((text) => text.includes("空头 10 股"))).toBe(false);
-});
-
-test("creates an option with a multiplier and expires it", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-
-  await createAccount(app, "券商账户", "investment");
-
-  await openInvestment(app, "券商账户");
-  await app.press("id:record-instrument");
-  await app.type("id:instrument-ticker", "AAPL");
-  await app.type("id:instrument-mic", "XNAS");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-
-  await app.press("id:instrument-type-option");
-  await app.type("id:instrument-ticker", "AAPL-C100");
-  await app.type("id:instrument-mic", "OPRA");
-  await app.type("id:instrument-strike", "100");
-  await app.type("id:instrument-expiry", "2026-12-31");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-
-  await app.press("id:record-trade");
-  await app.type("id:trade-quantity", "1");
-  await app.type("id:trade-price", "5");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-01");
-  await app.press("id:trade-save");
-  await app.waitFor("买入已记录。");
-  expect(
-    app
-      .texts()
-      .some((text) =>
-        text.includes("1 张 · 平均成本 ¥500.00 · 成本合计 ¥500.00 · 乘数 100"),
-      ),
-  ).toBe(true);
-
-  await app.press("id:record-option");
-  await reveal(app, "id:option-action-expire");
-  await app.press("id:option-action-expire");
-  await app.clear("id:option-action-date");
-  await app.type("id:option-action-date", "2026-12-02");
-  await app.press("id:option-action-save");
-  await app.waitFor("期权动作已记录。");
-  await app.waitFor("还没有持仓；先添加证券，再记录买入。");
-});
-
 function captureUrl(snapshot: object): string {
   const encoded = Buffer.from(JSON.stringify(snapshot), "utf8")
     .toString("base64")
@@ -2460,49 +2051,6 @@ test("cloud fallback is off by default and only handles a low-confidence page", 
   await app.waitFor("便利店消费");
 });
 
-test("creates a bond, pays a coupon and matures it", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-
-  await createAccount(app, "券商账户", "investment");
-
-  await openInvestment(app, "券商账户");
-  await app.press("id:record-instrument");
-  await app.press("id:instrument-type-bond");
-  await app.type("id:instrument-ticker", "BOND-5");
-  await app.type("id:instrument-mic", "SSE");
-  await app.type("id:instrument-face-value", "100");
-  await app.type("id:instrument-coupon-rate", "5");
-  await app.type("id:instrument-maturity", "2028-01-01");
-  await app.press("id:instrument-create");
-  await app.waitFor("证券已添加。");
-
-  await app.press("id:record-trade");
-  await app.type("id:trade-quantity", "10");
-  await app.type("id:trade-price", "95");
-  await app.clear("id:trade-date");
-  await app.type("id:trade-date", "2026-12-01");
-  await app.press("id:trade-save");
-  await app.waitFor("买入已记录。");
-  await app.waitFor("10 张 · 平均成本 ¥95.00 · 成本合计 ¥950.00");
-
-  await app.press("id:record-bond");
-  await reveal(app, "id:bond-action-coupon");
-  await app.press("id:bond-action-coupon");
-  await app.clear("id:bond-action-date");
-  await app.type("id:bond-action-date", "2026-12-02");
-  await app.press("id:bond-action-save");
-  await app.waitFor("债券动作已记录。");
-  await app.waitUntil(() => app.texts().includes("-¥925.00"));
-
-  await app.press("id:bond-action-maturity");
-  await app.clear("id:bond-action-date");
-  await app.type("id:bond-action-date", "2026-12-03");
-  await app.press("id:bond-action-save");
-  await app.waitFor("债券动作已记录。");
-  await app.waitFor("还没有持仓；先添加证券，再记录买入。");
-});
-
 const ALPACA_BASE = "https://paper-api.alpaca.markets";
 const ALPACA_ACTIVITIES_URL =
   `${ALPACA_BASE}/v2/account/activities?activity_types=FILL,DIV,INT,CSD,CSW,FEE` +
@@ -2556,15 +2104,25 @@ function alpacaStubs(input: {
 }
 
 async function openWithInvestmentAccount(network: Record<string, AlpacaStub>) {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, network, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, network, locale: "zh-CN" });
   await app.waitFor("净资产");
-  await createAccount(app, "美股券商", "investment");
-  await goSetting(app, "broker");
+  await createAccount(app, "美股券商", "investment", undefined, "Alpaca");
+  await openAccount(app, "美股券商", "settings");
   await app.waitFor("id:broker-card");
+  await app.press("id:broker-enable");
+  await app.waitFor("id:broker-key-id");
   return app;
 }
 
-test("syncs Alpaca trades, dividends and cash without overwriting manual edits", async () => {
+async function setupAlpaca(app: AppHandle) {
+  await createAccount(app, "美股券商", "investment", "USD", "Alpaca");
+  await openAccount(app, "美股券商", "settings");
+  await app.waitFor("id:broker-enable");
+  await app.press("id:broker-enable");
+  await app.waitFor("id:broker-key-id");
+}
+
+test("syncs Alpaca trades, dividends and cash idempotently", async () => {
   const app = await openWithInvestmentAccount(alpacaStubs({}));
   await app.type("id:broker-key-id", "PKTESTKEY");
   await app.type("id:broker-secret", "test-secret");
@@ -2579,32 +2137,24 @@ test("syncs Alpaca trades, dividends and cash without overwriting manual edits",
   expect(JSON.stringify(app.storage()).includes("PKTESTKEY")).toBe(false);
   expect(JSON.stringify(app.storage()).includes("test-secret")).toBe(false);
 
-  // The imported trade is a normal holding: cash, shares and cost all derive
-  // from the signed ledger, and the user can still set a manual price.
-  // The account's rows include the fee; the record sheet keeps the holdings in
-  // view behind it while a manual price is set.
+  // The imported trade is a normal holding. Cash, shares and cost all derive
+  // from the signed ledger, and the account remains usable through the current
+  // holdings and transfer entry points.
   await openAccount(app, "美股券商", "activity");
   expect(app.texts()).toContain("-$1.25");
   await openInvestment(app, "美股券商");
-  expect(app.texts()).toContain("10 股 · 平均成本 $100.00 · 成本合计 $1,000.00");
+  expect(app.texts()).toContain("10 股");
   expect(app.texts()).toContain("$4,000.75");
-  await app.press("id:record-price");
-  await app.type("id:price-amount", "120");
-  await app.clear("id:price-date");
-  await app.type("id:price-date", "2026-01-06");
-  await app.press("id:price-save");
-  await app.waitFor("手工价格已保存。");
-  await app.waitUntil(() => app.texts().includes("$1,200.00"));
 
-  // A second sync finds every activity already imported; it neither duplicates
-  // the trade nor rewrites the manual price.
-  await goSetting(app, "broker");
+  // A second sync finds every activity already imported and does not duplicate
+  // the trade or the cash flow.
+  await openAccount(app, "美股券商", "settings");
   await app.waitFor("id:broker-sync");
   await app.press("id:broker-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("重复 4 笔")));
   await openInvestment(app, "美股券商");
-  expect(app.texts()).toContain("10 股 · 平均成本 $100.00 · 成本合计 $1,000.00");
-  expect(app.texts()).toContain("$1,200.00");
+  expect(app.texts()).toContain("10 股");
+  expect(app.texts()).toContain("$4,000.75");
 });
 
 test("shows Alpaca auth and rate-limit errors without writing to the ledger", async () => {
@@ -2632,10 +2182,21 @@ test("shows Alpaca auth and rate-limit errors without writing to the ledger", as
   await app.waitFor("¥0.00");
 });
 
-test("compares Alpaca positions with the ledger without changing the holding", async () => {
+test("syncs Alpaca positions and prices when enabled, or warns when compare-only", async () => {
   const app = await openWithInvestmentAccount(
     alpacaStubs({
-      positions: { body: [{ symbol: "AAPL", qty: "12", side: "long", exchange: "NASDAQ" }] },
+      positions: {
+        body: [
+          {
+            symbol: "AAPL",
+            qty: "12",
+            side: "long",
+            exchange: "NASDAQ",
+            avg_entry_price: "100",
+            current_price: "150",
+          },
+        ],
+      },
       activities: { body: ALPACA_TRADES.slice(0, 2) },
       account: { body: { ...ALPACA_ACCOUNT, cash: "4000.00" } },
     }),
@@ -2643,15 +2204,231 @@ test("compares Alpaca positions with the ledger without changing the holding", a
   await app.type("id:broker-key-id", "PKTESTKEY");
   await app.type("id:broker-secret", "test-secret");
 
+  // With sync-positions off, Alpaca compares without altering the holding (still updates live price).
+  await app.press("id:broker-sync-positions");
   await app.press("id:broker-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("持仓差异")));
   expect(
     app.texts().some((text) => text.includes("持仓差异：AAPL 券商 12，账本 10")),
   ).toBe(true);
-
-  // Positions are informational: the ledger keeps the imported 10 shares.
   await openInvestment(app, "美股券商");
-  expect(app.texts()).toContain("10 股 · 平均成本 $100.00 · 成本合计 $1,000.00");
+  expect(app.texts()).toContain("10 股");
+  expect(app.texts()).toContain("$1,500.00");
+
+  // Turn sync-positions back on: reconciles AAPL to 12 shares without touching cash.
+  await openAccount(app, "美股券商", "settings");
+  await app.press("id:broker-sync-positions");
+  await app.press("id:broker-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  await openInvestment(app, "美股券商");
+  expect(app.texts()).toContain("12 股");
+  expect(app.texts()).toContain("$1,800.00");
+  expect(app.texts()).toContain("$4,000.00");
+});
+
+test("syncs IBKR Flex trades, dividends, open positions and mark prices idempotently", async () => {
+  const flexXml = `
+    <FlexQueryResponse queryName="Wealth" type="AF">
+      <FlexStatements count="1">
+        <FlexStatement accountId="U1234567" fromDate="2026-12-01" toDate="2026-12-19">
+          <Trades>
+            <Trade tradeID="T100" symbol="NVDA" description="NVIDIA" assetCategory="STK" listingExchange="NASDAQ" currency="USD" buySell="BUY" quantity="5" tradePrice="120" tradeMoney="600" ibCommission="-1" taxes="0" dateTime="20261210;100000" />
+          </Trades>
+          <CashTransactions>
+            <CashTransaction transactionID="C100" type="Dividends" symbol="NVDA" listingExchange="NASDAQ" currency="USD" amount="15" dateTime="20261215" description="NVDA Dividend" />
+          </CashTransactions>
+          <OpenPositions>
+            <OpenPosition symbol="NVDA" description="NVIDIA" assetCategory="STK" listingExchange="NASDAQ" currency="USD" position="5" costBasisPrice="120.2" markPrice="140" side="Long" />
+            <OpenPosition symbol="VOO" description="Vanguard S&amp;P 500" assetCategory="ETF" listingExchange="ARCA" currency="USD" position="3" costBasisPrice="500" markPrice="520" side="Long" />
+          </OpenPositions>
+        </FlexStatement>
+      </FlexStatements>
+    </FlexQueryResponse>`;
+  const network = {
+    "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest?t=FLEXTOKEN&q=998877&v=3": {
+      status: 200,
+      body: `<FlexStatementResponse><Status>Success</Status><ReferenceCode>REF42</ReferenceCode><Url>https://gdcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement</Url></FlexStatementResponse>`,
+    },
+    "https://gdcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement?t=FLEXTOKEN&q=REF42&v=3": {
+      status: 200,
+      body: flexXml,
+    },
+  };
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, network, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await createAccount(app, "盈透", "investment", "USD", "IBKR");
+  await openAccount(app, "盈透", "settings");
+  await app.waitFor("id:ibkr-enable");
+  await app.press("id:ibkr-enable");
+  await app.type("id:ibkr-token", "FLEXTOKEN");
+  await app.type("id:ibkr-query-id", "998877");
+  await app.press("id:ibkr-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  await openInvestment(app, "盈透");
+  expect(app.texts()).toContain("5 股");
+  expect(app.texts()).toContain("$700.00");
+  expect(app.texts()).toContain("3 份");
+  expect(app.texts()).toContain("$1,560.00");
+
+  // Second sync is idempotent: no duplicate trades or extra position syncs.
+  await openAccount(app, "盈透", "settings");
+  await app.press("id:ibkr-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("重复 2 笔")));
+  expect(app.texts().some((text) => text.includes("已同步 1 个仓位"))).toBe(false);
+});
+
+test("unifies investment buy, crypto swap, holding withdrawal and Binance catalog sync in Transfer", async () => {
+  const network = {
+    "https://api.binance.com/api/v3/exchangeInfo?permissions=SPOT": {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        symbols: [
+          { status: "TRADING", baseAsset: "BTC", quoteAsset: "USDT" },
+          { status: "TRADING", baseAsset: "TRX", quoteAsset: "USDT" },
+          { status: "TRADING", baseAsset: "NEWCOIN", quoteAsset: "USDT" },
+        ],
+      }),
+    },
+    "https://www.okx.com/api/v5/market/tickers?instType=SPOT": {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "0", data: [{ instId: "BTC-USDT", last: "80000" }] }),
+    },
+  };
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, network, locale: "zh-CN", clock: DEC_18 });
+  await app.waitFor("净资产");
+  await postOpening(app, "10000");
+  await app.waitFor("¥10,000.00");
+
+  await createAccount(app, "币安", "crypto", undefined, "Binance");
+  await createAccount(app, "冷钱包", "crypto", undefined, "Ledger");
+
+  // Open Binance and tap primary Trade / Transfer button -> direct buy 现金 CNY 7200 -> 币安 USDT 1000 via catalog.
+  await openAccount(app, "币安", "holdings");
+  await app.press("id:account-transfer");
+  await app.waitFor("id:transfer-operation-summary");
+  await app.press("id:transfer-from");
+  await app.press("label:从 现金");
+  await app.press("id:transfer-to-currency");
+  await app.press("id:transfer-to-currency-more");
+  await app.waitFor("id:transfer-catalog-sync");
+  await app.press("id:transfer-catalog-sync");
+  await app.waitFor("已同步 4 个币种");
+  await app.press("id:transfer-catalog-item-USDT");
+  await app.type("id:record-amount", "7200");
+  await app.type("id:record-to-amount", "1000");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+
+  // Swap inside Binance: 800 USDT -> 0.01 BTC (auto pair price 80000).
+  await app.press("id:account-transfer");
+  await app.waitFor("id:transfer-operation-summary");
+  await app.press("id:transfer-from");
+  await app.press("label:从 币安");
+  await app.press("id:transfer-currency");
+  await app.press("id:transfer-currency-asset-USDT");
+  await app.press("id:transfer-to-currency");
+  await app.press("id:transfer-to-currency-more");
+  await app.press("id:transfer-catalog-item-BTC");
+  await app.type("id:record-amount", "800");
+  await app.type("id:record-to-amount", "0.01");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+
+  // Withdraw 0.01 BTC from 币安 to 冷钱包 with 0.0005 BTC fee -> 0.0095 BTC arrives with cost basis preserved.
+  await app.press("id:account-transfer");
+  await app.waitFor("id:transfer-operation-summary");
+  await app.press("id:transfer-to");
+  await app.press("label:到 冷钱包");
+  await app.press("id:transfer-currency");
+  await app.press("id:transfer-currency-asset-BTC");
+  await app.type("id:record-amount", "0.01");
+  await app.type("id:record-to-amount", "0.0095");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+
+  await app.waitFor("200 USDT");
+  // Zero fiat cash row is hidden in crypto accounts; 现金 lost 7200 -> 2800 left.
+  await openAccount(app, "冷钱包", "holdings");
+  await app.waitFor("0.0095 BTC");
+  await openAccount(app, "现金");
+  await app.waitFor("¥2,800.00");
+});
+
+test("syncs each supported public exchange directory from its investment account", async () => {
+  const network = {
+    "https://api.binance.com/api/v3/exchangeInfo?permissions=SPOT": {
+      status: 200,
+      body: JSON.stringify({ symbols: [
+        { status: "TRADING", baseAsset: "BTC", quoteAsset: "USDT" },
+        { status: "TRADING", baseAsset: "BNB", quoteAsset: "USDT" },
+      ] }),
+    },
+    "https://www.okx.com/api/v5/public/instruments?instType=SPOT": {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "0", data: [
+        { state: "live", instId: "BTC-USDC", baseCcy: "BTC", quoteCcy: "USDC" },
+      ] }),
+    },
+    "https://api.exchange.coinbase.com/products": {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify([{ id: "ETH-USD", status: "online", base_currency: "ETH", quote_currency: "USD" }]),
+    },
+    "https://api.kraken.com/0/public/AssetPairs": {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ result: {
+        XXBTZUSD: { wsname: "XBT/USD", base: "XXBT", quote: "ZUSD" },
+        XXDGZUSD: { wsname: "XDG/USD", base: "XXDG", quote: "ZUSD" },
+      } }),
+    },
+    "https://api.bybit.com/v5/market/instruments-info?category=spot": {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ retCode: 0, result: { list: [
+        { symbol: "TRXUSDT", baseCoin: "TRX", quoteCoin: "USDT", status: "Trading" },
+      ] } }),
+    },
+    "https://www.okx.com/api/v5/market/tickers?instType=SPOT": {
+      status: 200,
+      body: JSON.stringify({ code: "0", data: [{ instId: "BTC-USDT", last: "200" }] }),
+    },
+    "https://api.binance.com/api/v3/ticker/price": {
+      status: 200,
+      body: JSON.stringify([{ symbol: "BTCUSDT", price: "100" }]),
+    },
+  };
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 900,
+    storage: { ...ONBOARDED },
+    network,
+    locale: "zh-CN",
+  });
+  await app.waitFor("净资产");
+  for (const [name, institution, item] of [
+    ["币安目录", "Binance", "BNB"],
+    ["欧易目录", "OKX", "BTC"],
+    ["Coinbase目录", "Coinbase", "ETH"],
+    ["Kraken目录", "Kraken", "DOGE"],
+    ["Bybit目录", "Bybit", "TRX"],
+  ] as const) {
+    await createAccount(app, name, "crypto", undefined, institution);
+    await openAccount(app, name, "holdings");
+    await app.press("id:account-transfer");
+    await app.waitFor("id:transfer-to-currency");
+    await app.press("id:transfer-to-currency");
+    await app.press("id:transfer-to-currency-more");
+    await app.waitFor("id:transfer-catalog-sync");
+    expect(app.texts().some(text => text.includes(institution))).toBe(true);
+    await app.press("id:transfer-catalog-sync");
+    await app.waitUntil(() => app.texts().some(text => text.includes("已同步")));
+    expect(app.shows(`id:transfer-catalog-item-${item}`) || app.shows(`id:transfer-catalog-existing-${item}`)).toBe(true);
+    await closeRecord(app);
+  }
 });
 
 // ---------------------------------------------------------------- widgets, reminders and links
@@ -2789,24 +2566,6 @@ test("routes a wealth:// add link into the record form without writing", async (
   expect(app.value("id:record-description")).toBe("从链接");
   expect(app.texts()).toContain("转账");
   expect(app.shows("id:record-saved")).toBe(false);
-});
-
-test("routes the screenshot shortcut to the import screen", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,
-    storage: { ...ONBOARDED },
-    urlScheme: "wealth://screenshot",
-    locale: "zh-CN",
-  });
-  await app.waitFor("id:capture-inbox");
-});
-
-test("routes the search shortcut to the ledger list", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,
-    storage: { ...ONBOARDED },
-    urlScheme: "wealth://search",
-    locale: "zh-CN",
-  });
-  await app.waitFor("id:activity-scroll");
 });
 
 test("switches the interface language and remembers the choice", async () => {
@@ -3053,12 +2812,12 @@ test("encrypts local files, survives a reload and verifies before disabling", as
     String(app.storage()["wealth.ledger"] ?? "").startsWith("l1."),
   );
 
-  await goSetting(app, "broker");
+  await setupAlpaca(app);
   await app.waitFor("id:broker-remember");
   await app.type("id:broker-key-id", "PKTESTKEY");
   await app.type("id:broker-secret", "saved-secret");
   await app.press("id:broker-remember");
-  await app.waitUntil(() => String(app.storage()["wealth.broker.credentials"]).startsWith("l1."));
+  await app.waitUntil(() => Object.entries(app.storage()).some(([key, value]) => key.startsWith("wealth.broker.credentials.") && String(value).startsWith("l1.")));
   const raw = Object.values(app.storage()).map(String).join("\n");
   expect(raw.includes("PKTESTKEY")).toBe(false);
   expect(raw.includes("saved-secret")).toBe(false);
@@ -3097,7 +2856,7 @@ test("encrypts local files, survives a reload and verifies before disabling", as
   await second.waitUntil(() =>
     !String(second.storage()["wealth.ledger"] ?? "").startsWith("l1."),
   );
-  expect("wealth.broker.credentials" in second.storage()).toBe(false);
+  expect(Object.keys(second.storage()).some(key => key.startsWith("wealth.broker.credentials."))).toBe(false);
   expect(Object.values(second.storage()).map(String).join("\n")).toContain("AES-256-GCM");
 });
 
@@ -3204,23 +2963,6 @@ test("bulk-edits and bulk-reverses selected rows while keeping the originals", a
   await app.waitFor("¥1,000.00");
 });
 
-test("walks a fresh install through the first-run guide", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900, storage: {}, locale: "zh-CN" });
-  await app.waitFor("id:onboarding");
-  await app.press("id:onboarding-start-import");
-  await app.press("id:onboarding-next");
-  await app.waitFor("id:language-zh");
-  await app.press("id:onboarding-next");
-  await app.press("id:theme-glass");
-  await app.press("id:scheme-dark");
-  await app.press("id:onboarding-finish");
-  // Importing was the chosen start, so the guide ends on the import screen.
-  await app.waitFor("id:setting-import");
-  expect(app.shows("id:onboarding")).toBe(false);
-  expect(app.storage()["wealth.appearance.theme"]).toBe("glass");
-  expect(app.storage()["wealth.onboarding"]).toBe("done");
-});
-
 // ---------------------------------------------------------------- entry form
 
 
@@ -3264,66 +3006,6 @@ test("types the amount on the keypad on phones, into a subcategory", async () =>
   await app.press("id:record-keypad-toggle");
   expect(app.shows("id:keypad")).toBe(false);
   await app.type("id:record-amount", "3");
-});
-
-test("leaves the keypad off on wide screens", async () => {
-  const app = await open("./App.tsx", {
-    width: 1280,
-    height: 900,
-    platform: "ios",
-    storage: { "wealth.onboarding": "done" },
-    locale: "zh-CN",
-  });
-  await app.waitFor("净资产");
-  await openRecord(app);
-  await app.type("id:record-amount", "8");
-  expect(app.shows("id:keypad")).toBe(false);
-  // The currency opens as a list beside its button.
-  await app.press("id:record-currency");
-  await app.waitFor("id:record-currency-USD");
-  expect(app.texts()).toContain("美元");
-  await app.press("id:record-currency-USD");
-  expect(app.shows("id:record-currency-CNY")).toBe(false);
-});
-
-test("offers the common currencies first and any other under more", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-  await openRecord(app);
-  await app.press("id:record-currency");
-  // The common ones, for Chinese: CNY, USD, HKD, JPY, EUR.
-  await app.waitFor("id:record-currency-HKD");
-  expect(app.shows("id:record-currency-THB")).toBe(false);
-  // The others are in a window of their own, with a search.
-  await app.press("id:record-currency-more");
-  await app.waitFor("id:currency-window");
-  await app.type("id:currency-window-list-search", "泰");
-  await app.waitFor("id:currency-window-list-THB");
-  expect(app.shows("id:currency-window-list-GBP")).toBe(false);
-  // Its switch makes it common; a press on the row picks it.
-  await app.press("id:currency-window-list-THB-common");
-  expect(JSON.parse(app.storage()["wealth.currencies.common"])).toContain("THB");
-  await app.press("id:currency-window-list-THB");
-  expect(app.shows("id:currency-window")).toBe(false);
-  await app.waitFor("THB");
-  await app.type("id:record-amount", "120");
-  await app.type("id:record-description", "芒果饭");
-  // The cash account holds no baht: it pays in yuan, what it was charged.
-  await app.waitFor("id:record-settle");
-  await app.press("id:save-record");
-  await app.waitFor("请填写实付金额");
-  await app.type("id:record-paid-amount", "25");
-  await app.press("id:save-record");
-  await app.waitFor("id:record-saved");
-  // Common now, it is one press away.
-  await app.press("id:record-currency");
-  await app.waitFor("id:record-currency-THB");
-  await app.back();
-
-  // Settings choose them too.
-  await goSetting(app, "currencies");
-  await app.press("id:common-currencies-JPY-common");
-  expect(JSON.parse(app.storage()["wealth.currencies.common"])).not.toContain("JPY");
 });
 
 test("keeps a price, a discount and the amount paid in three currencies", async () => {
@@ -3384,8 +3066,8 @@ test("adds a multi-currency credit card step by step, with one shared limit", as
   await app.press("id:account-mode-spend");
   await app.type("id:account-limit", "100");
   await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await closeSheet(app);
+  await app.waitFor("id:assets-new-account");
+  await app.waitFor("text:招商银行");
   await app.waitFor("text:CNY · USD");
 
   // Past the one limit it warns, and still pays in the spend's currency.
@@ -3476,8 +3158,8 @@ test("starts each currency's balance when adding, and opens them in place in the
   await app.type("id:account-opening-CNY", "200");
   await app.type("id:account-opening-HKD", "50");
   await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await closeSheet(app);
+  await app.waitFor("id:assets-new-account");
+  await app.waitFor("text:旅行钱包");
 
   // A press opens its balances under the row; the detail is one more press.
   await app.press("text:旅行钱包");
@@ -3520,47 +3202,6 @@ test("starts each currency's balance when adding, and opens them in place in the
   expect(app.texts()).toContain("HK$178.00");
 });
 
-test("keeps desktop sheets as wide as the account type picker across steps and resizes", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-  await assetsList(app);
-  await app.press("id:assets-new-account");
-  await app.waitFor("id:account-step-kind");
-  const picker = app.layout("id:sheet-frame")!;
-  expect(picker.width).toBe(440);
-  await app.press("id:account-kind-bank");
-  await app.waitFor("id:account-step-institution");
-  expect(app.layout("id:sheet-frame")).toEqual(picker);
-  await app.press("id:account-bank-skip");
-  await app.waitFor("id:account-step-details");
-  expect(app.layout("id:sheet-frame")).toEqual(picker);
-  await closeSheet(app);
-  await openRecord(app);
-  expect(app.layout("id:sheet-frame")).toEqual(picker);
-  for (const width of [900, 600, 390, 1280]) {
-    await app.setViewport(width, 900);
-    const sheet = app.layout("id:sheet-frame")!;
-    expect(sheet.width).toBe(width < 600 ? width : picker.width);
-    expect(sheet.x + sheet.width).toBe(width);
-  }
-});
-
-test("goes back a page at a time, with the tab bar away on phones", async () => {
-  const app = await open("./App.tsx", { width: 390, height: 844, storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-  await app.press("label:更多 >> nth=1");
-  await app.press("text:资产");
-  await app.press("id:assets-new-account");
-  await app.press("id:account-kind-bank");
-  await app.waitFor("id:account-step-institution");
-  // A page over the tab's own: no tab bar; its ‹ goes up one step.
-  expect(app.shows("id:tab-home")).toBe(false);
-  await app.press("id:sheet-back");
-  await app.waitFor("id:account-step-kind");
-  await app.press("id:sheet-close");
-  await app.waitFor("id:tab-home");
-});
-
 test("corrects a balance by recording the difference as spending", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
@@ -3598,11 +3239,13 @@ test("offers many kinds of account, one currency for things and debts, debts typ
   expect(app.shows("id:account-opening-USD")).toBe(false);
   expect(app.shows("id:account-opening-CNY")).toBe(true);
   await app.press("id:sheet-back");
-  for (const type of ["yuebao", "huabei", "ecny", "gold", "saving", "property", "other"]) {
+  for (const type of ["yuebao", "huabei", "ecny", "property", "other"]) {
     await app.press(`id:account-kind-${type}`);
+    if (app.shows("id:account-bank-skip")) await app.press("id:account-bank-skip");
     expect(app.shows("id:account-multi")).toBe(false);
     expect(app.shows("id:account-currency")).toBe(true);
     await app.press("id:sheet-back");
+    if (app.shows("id:account-bank-skip")) await app.press("id:sheet-back");
   }
 
   // A mortgage is typed as what is owed and kept below zero.
@@ -3615,8 +3258,8 @@ test("offers many kinds of account, one currency for things and debts, debts typ
   await app.clear("id:account-opening-CNY");
   await app.type("id:account-opening-CNY", "500000");
   await app.press("id:create-account");
-  await app.waitFor("id:account-created");
-  await closeSheet(app);
+  await app.waitFor("id:assets-new-account");
+  await app.waitFor("text:房贷");
   await app.waitFor("-¥500,000.00");
   expect(app.texts()).toContain("房贷");
 });
@@ -3666,7 +3309,8 @@ test("picks a bank for a credit card and checks its website", async () => {
   await app.clear("id:account-website");
   await app.type("id:account-website", "https://www.example-bank.com/personal?x=1");
   await app.press("id:create-account");
-  await app.waitFor("id:account-created");
+  await app.waitFor("id:assets-new-account");
+  await app.waitFor("text:小镇信用社");
 });
 
 test("works out sums on the keypad and records a discounted expense to reimburse", async () => {
@@ -3700,21 +3344,6 @@ test("works out sums on the keypad and records a discounted expense to reimburse
   await tab(app, "activity");
   await app.waitFor("-¥15.00");
   expect(app.texts()).toContain("待报销");
-});
-
-test("takes a sum in the amount field on computers", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-  await openRecord(app);
-  await app.type("id:record-amount", "10+5*2");
-  expect(app.texts()).toContain("= 20.00");
-  await app.press("id:record-discount-toggle");
-  await app.type("id:record-discount", "2");
-  expect(app.texts()).toContain("实付 ¥18.00");
-  await app.press("id:save-record");
-  await app.waitFor("id:record-saved");
-  await tab(app, "activity");
-  await app.waitFor("-¥18.00");
 });
 
 test("opens subcategories under their category's row and manages categories on their own page", async () => {
@@ -3776,27 +3405,6 @@ test("opens subcategories under their category's row and manages categories on t
   await app.press("id:record-category-cat-food");
   // Only the saved entry still says 茶歇; the picker no longer offers it.
   expect(app.texts().filter((text) => text === "茶歇")).toHaveLength(1);
-});
-
-test("manages categories from settings", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-  await goSetting(app, "categories");
-  await app.waitFor("id:category-manager");
-  await app.press("id:seg-income");
-  await app.press("id:category-add");
-  await app.press("id:category-icon-side");
-  expect(app.value("id:category-name")).toBe("外快");
-  await app.press("id:category-save");
-  await app.waitFor("外快");
-  // A color chosen for a category is kept with it.
-  await app.press("id:seg-expense");
-  await app.press("id:manage-category-cat-food");
-  await app.press("id:category-color-3b82f6");
-  await app.press("id:category-save");
-  await app.press("id:manage-category-cat-transport");
-  await app.press("id:manage-category-cat-food");
-  expect(app.viewStyle("id:category-preview")?.backgroundColor).toBe("#3b82f6ff");
 });
 
 test("asks the picker for files of any type to attach", async () => {

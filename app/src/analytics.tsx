@@ -8,7 +8,8 @@ import { DatePicker, Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Arc, Bar, Cell, Grid, Line, Plot, PlotAxis, Sankey, Treemap } from "nsh/base/plot";
 import { secureGet, secureSet } from "./security";
-import type { Budget, Holding, NetWorthReport } from "wealth-native";
+import { HoldingsPnlChart, Positions } from "./positions";
+import type { Budget, NetWorthReport } from "wealth-native";
 import {
   compactMoney,
   Donut,
@@ -39,6 +40,7 @@ import {
   investmentExposure,
   investmentIncomeReport,
   investmentSummary,
+  combinedHoldings,
   parseLayout,
   serializeLayout,
   periodBounds,
@@ -55,7 +57,6 @@ import { categoryPath } from "./pickers";
 
 const LAYOUT_KEY = "wealth.analytics.panels";
 const PERIODS_KEY = "wealth.analytics.periods";
-const QUANTITY_SCALE = 8;
 
 export const page = signal<AnalyticsPage>("consumption");
 export const period = signal<ConsumptionPeriod>("all");
@@ -107,13 +108,6 @@ function performanceStatusKey(
   if (missingFx) return "analytics.performance.incompleteFx";
   if (estimatedFx) return "analytics.performance.incompleteEstimated";
   return "analytics.performance.incomplete";
-}
-
-function holdingStatusKey(missingPrice: boolean, missingFx: boolean): string {
-  if (missingPrice && missingFx) return "analytics.holding.incompletePriceFx";
-  if (missingPrice) return "analytics.holding.incompletePrice";
-  if (missingFx) return "analytics.holding.incompleteFx";
-  return "analytics.holding.incomplete";
 }
 
 function accountLineKey(archived: boolean, missingFx: boolean): string {
@@ -190,15 +184,6 @@ function removePanel(target: AnalyticsPage, id: string) {
 
 function addPanel(target: AnalyticsPage, id: string) {
   saveLayout({ ...layout(), [target]: [...layout()[target], id] });
-}
-
-function quantityText(scaled: number): string {
-  const sign = scaled < 0 ? "-" : "";
-  const abs = Math.abs(scaled);
-  const whole = Math.floor(abs / 10 ** QUANTITY_SCALE);
-  const fraction = String(abs % 10 ** QUANTITY_SCALE).padStart(QUANTITY_SCALE, "0");
-  const trimmed = fraction.replace(/0+$/, "");
-  return trimmed ? `${sign}${whole}.${trimmed}` : `${sign}${whole}`;
 }
 
 function percent(value: number): string {
@@ -1472,6 +1457,7 @@ function InvestmentSummaryPanel() {
           value={String(summary().holdingCount)}
         />
       </View>
+      <Positions />
       <If when={summary().missingPrices}>
         <Text testID="analytics-investment-missing-prices" class="text-xs text-down">
           {t("analytics.investment.missingPrices")}
@@ -1616,12 +1602,11 @@ interface HoldingTile {
 function HoldingsMap() {
   const hover = signal<number | null>(null);
   const rows = (): HoldingTile[] =>
-    shown()
-      .holdings.filter((holding) => !holding.short && holding.marketValueBaseMinor > 0)
+    combinedHoldings(shown()).filter(holding => holding.marketValueBaseMinor > 0)
       .map((holding) => {
         const cost = holding.marketValueMinor - holding.unrealizedMinor;
         return {
-          id: `${holding.accountId}:${holding.instrumentId}`,
+          id: holding.instrumentId,
           name: holding.ticker || holding.name,
           minor: holding.marketValueBaseMinor,
           ret: cost > 0 ? holding.unrealizedMinor / cost : Number.NaN,
@@ -1850,58 +1835,6 @@ function PerformancePanel() {
   );
 }
 
-function HoldingRow(props: { holding: Holding }) {
-  const holding = () => props.holding;
-  return (
-    <View testID={`analytics-holding-${holding().instrumentId}`} class="gap-1 border-b border-border py-2 last:border-b-0">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-sm font-medium text-foreground">
-          {holding().short
-            ? t("analytics.holding.nameShort", { name: holding().ticker || holding().name })
-            : holding().ticker || holding().name}
-        </Text>
-        <Text class="text-sm font-medium text-foreground">
-          {money(holding().marketValueBaseMinor, shown().baseScale, shown().baseCurrency)}
-        </Text>
-      </View>
-      <Text class="text-xs text-muted-foreground">
-        {t("analytics.holding.detail", {
-          quantity: quantityText(holding().quantityScaled),
-          value: money(holding().marketValueMinor, holding().scale, holding().currency),
-          unrealized: money(holding().unrealizedMinor, holding().scale, holding().currency),
-        })}
-      </Text>
-      <If when={holding().priceSource === "trade" && !holding().missingFx}>
-        <Text testID={`analytics-holding-trade-price-${holding().instrumentId}`} class="text-xs text-down">
-          {t("analytics.holding.tradePrice", { date: holding().priceOn })}
-        </Text>
-      </If>
-      <If when={holding().missingPrice || holding().missingFx}>
-        <Text class="text-xs text-down">
-          {t(holdingStatusKey(holding().missingPrice, holding().missingFx))}
-        </Text>
-      </If>
-    </View>
-  );
-}
-
-function HoldingsPanel() {
-  const holdings = () => shown().holdings;
-  return (
-    <View class="gap-2">
-      <HoldingsMap />
-      <If
-        when={holdings().length > 0}
-        else={<Text class="text-sm text-muted-foreground">{t("analytics.holding.empty")}</Text>}
-      >
-        <Each of={holdings()} key={(holding) => `${holding.accountId}:${holding.instrumentId}`}>
-          {(holding) => <HoldingRow holding={holding()} />}
-        </Each>
-      </If>
-    </View>
-  );
-}
-
 export function InvestmentPanel(props: { id: string }) {
   switch (props.id) {
     case "overview":
@@ -1925,7 +1858,10 @@ export function InvestmentPanel(props: { id: string }) {
     case "holdings":
       return (
         <Panel page="investment" id={props.id}>
-          <HoldingsPanel />
+          <View class="gap-4">
+            <HoldingsMap />
+            <HoldingsPnlChart testID="analytics-holdings-pnl" />
+          </View>
         </Panel>
       );
     case "exposure":

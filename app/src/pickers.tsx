@@ -10,6 +10,7 @@ import { t } from "nsh/i18n";
 import { Wealth } from "wealth-native";
 import type { Account, Attachment, Category } from "wealth-native";
 import { BANKS } from "./banks";
+import { hasInstitutionIcon, InstitutionIconBadge } from "./institutionIcons";
 import { CURRENCY_FLAGS } from "./flags";
 import { syncBookRates } from "./rates";
 import { accountType } from "./accountTypes";
@@ -834,14 +835,18 @@ export function websiteHost(text: string): string | null {
 
 /** A website's icon (its `/favicon.ico`); `fallback` while it loads and when
  * the site has none. */
-export function FaviconBadge(props: { host: string; fallback: () => JSX.Element; testID?: string }) {
+export function FaviconBadge(props: { host: string; fallback: () => JSX.Element; size?: "sm" | "md"; testID?: string }) {
   const failed = signal<string | null>(null);
   return (
     <If when={failed() !== props.host} else={props.fallback()}>
-      <View testID={props.testID} class="h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-border bg-card">
+      <View
+        testID={props.testID}
+        class="shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-card"
+        classList={{ "h-6 w-6": props.size === "sm", "h-9 w-9": props.size !== "sm" }}
+      >
         <Image
           src={`https://${props.host}/favicon.ico`}
-          class="h-6 w-6"
+          classList={{ "h-4 w-4": props.size === "sm", "h-6 w-6": props.size !== "sm" }}
           onError={() => failed.set(props.host)}
         />
       </View>
@@ -868,16 +873,22 @@ export function AccountTypeBadge(props: { icon: AccountType["icon"]; size?: "sm"
   );
 }
 
-/** An explicit website or bank takes precedence over the account type. */
+/** An explicit website, bank, or built-in institution icon takes precedence over the account type. */
 export function AccountBadge(props: { account: Pick<Account, "kind" | "subtype" | "institution" | "website">; size?: "sm" | "md" }) {
   const icon = () => findBank(props.account.institution)?.icon ?? accountType(props.account.subtype)?.icon ?? {
     name: accountIcon(props.account.kind),
     color: accountColor(props.account.kind),
   };
-  const badge = () => <AccountTypeBadge size={props.size} icon={icon()} />;
+  const badge = () => {
+    const name = props.account.institution;
+    if (name && !findBank(name) && (hasInstitutionIcon(name) || props.account.kind === "investment")) {
+      return <InstitutionIconBadge name={name} size={props.size} />;
+    }
+    return <AccountTypeBadge size={props.size} icon={icon()} />;
+  };
   return (
     <If when={props.account.website} else={badge()}>
-      <FaviconBadge host={props.account.website} fallback={badge} />
+      <FaviconBadge size={props.size} host={props.account.website} fallback={badge} />
     </If>
   );
 }
@@ -1424,10 +1435,10 @@ export function AccountPicker(props: {
           role="button"
           testID={props.testID}
           accessibilityLabel={props.label}
-          class="flex-row items-center gap-1.5 rounded-full border border-input py-1 pl-1.5 pr-2.5 active:opacity-70"
+          class="max-w-full min-w-0 flex-row items-center gap-1.5 rounded-full border border-input py-1 pl-1.5 pr-2.5 active:opacity-70"
         >
           <If when={props.value}>{(account) => <AccountBadge size="sm" account={account()} />}</If>
-          <Text class="text-sm text-foreground">{props.value?.name ?? props.label ?? ""}</Text>
+          <Text class="min-w-0 max-w-40 truncate text-sm text-foreground">{props.value?.name ?? props.label ?? ""}</Text>
           <Text class="text-xs text-muted-foreground">▾</Text>
         </View>
       }

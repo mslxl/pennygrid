@@ -1,0 +1,462 @@
+_version: 2
+
+portfolio:
+  institution:
+    en: "Choose institution"
+    zh: "选择机构"
+  search:
+    en: "Search or enter an institution"
+    zh: "搜索或输入机构名称"
+  custom:
+    en: "Use “%{name}”"
+    zh: "使用「%{name}」"
+  skip:
+    en: "Skip and track manually"
+    zh: "跳过，手动记账"
+  brokers:
+    en: "Brokers"
+    zh: "证券公司"
+  exchanges:
+    en: "Exchanges"
+    zh: "交易所"
+  wallets:
+    en: "On-chain wallets"
+    zh: "链上钱包"
+  funds:
+    en: "Fund platforms"
+    zh: "基金平台"
+  banks:
+    en: "Banks"
+    zh: "银行"
+  pensions:
+    en: "Retirement plans"
+    zh: "退休计划"
+  futures:
+    en: "Futures brokers"
+    zh: "期货公司"
+  insurance:
+    en: "Insurers"
+    zh: "保险公司"
+  tax:
+    en: "Tax treatment"
+    zh: "税务属性"
+  taxable:
+    en: "Taxable"
+    zh: "应税"
+  deferred:
+    en: "Tax-deferred"
+    zh: "递延"
+  exempt:
+    en: "Tax-exempt"
+    zh: "免税"
+  cashValue:
+    en: "Cash value"
+    zh: "现金价值"
+  paid:
+    en: "Total paid including fees"
+    zh: "实付金额（含手续费）"
+  paidError:
+    en: "Total paid must exceed the fee"
+    zh: "实付金额须大于手续费"
+  units:
+    en: "Confirmed units"
+    zh: "确认份额"
+  quote:
+    en: "Price currency"
+    zh: "价格货币"
+  settle:
+    en: "Settle in"
+    zh: "结算币种"
+  tokenPaid:
+    en: "Total %{ticker} paid including fees"
+    zh: "实际支付的 %{ticker} 数量（含手续费）"
+  tokenReceived:
+    en: "Net %{ticker} received"
+    zh: "实际收到的 %{ticker} 数量（扣费后）"
+  cash:
+    en: "Cash"
+    zh: "现金余额"
+  value:
+    en: "Market value"
+    zh: "持仓市值"
+  daily:
+    en: "Today’s P&L"
+    zh: "今日盈亏"
+  unrealized:
+    en: "Unrealized P&L"
+    zh: "未实现盈亏"
+  realized:
+    en: "Realized P&L"
+    zh: "已实现盈亏"
+  totalReturn:
+    en: "Total P&L"
+    zh: "累计盈亏"
+  display:
+    en: "Display"
+    zh: "显示设置"
+  currency:
+    en: "Currency"
+    zh: "币种"
+  native:
+    en: "Original"
+    zh: "原币"
+  account:
+    en: "Account"
+    zh: "账户币种"
+  base:
+    en: "Book"
+    zh: "账本本位币"
+  metric:
+    en: "Performance"
+    zh: "盈亏指标"
+  format:
+    en: "Show P&L as"
+    zh: "盈亏显示"
+  both:
+    en: "Both"
+    zh: "金额和比例"
+  amount:
+    en: "Amount"
+    zh: "金额"
+  percent:
+    en: "Percentage"
+    zh: "百分比"
+  sort:
+    en: "Sort by"
+    zh: "排序"
+  return:
+    en: "Return"
+    zh: "收益率"
+  weight:
+    en: "Weight"
+    zh: "持仓占比"
+  name:
+    en: "Ticker"
+    zh: "代码"
+  group:
+    en: "Group by"
+    zh: "分组"
+  none:
+    en: "None"
+    zh: "不分组"
+  type:
+    en: "Asset class"
+    zh: "资产类型"
+  market:
+    en: "Market"
+    zh: "市场"
+  closed:
+    en: "Show closed positions"
+    zh: "显示已清仓品种"
+  average:
+    en: "Average cost"
+    zh: "平均成本"
+  cost:
+    en: "Cost basis"
+    zh: "持仓成本"
+  fees:
+    en: "Fees"
+    zh: "手续费"
+  income:
+    en: "Dividends and interest"
+    zh: "股息与利息"
+  taxes:
+    en: "Withholding tax"
+    zh: "预扣税"
+  trade:
+    en: "Trade price estimate"
+    zh: "成交价估算"
+  manual:
+    en: "Manual price"
+    zh: "手工价"
+  local:
+    en: "Market price"
+    zh: "市场价"
+  lots:
+    en: "Lots"
+    zh: "成本批次"
+  activity:
+    en: "Transactions"
+    zh: "交易记录"
+  editCash:
+    en: "Edit cash"
+    zh: "编辑现金"
+  date:
+    en: "Trade date"
+    zh: "成交日期"
+  reverse:
+    en: "Reverse trade and settlement"
+    zh: "同时冲正交易与结算"
+  noRate:
+    en: "Missing FX rate"
+    zh: "缺少汇率"
+  noPrice:
+    en: "Missing price"
+    zh: "缺少价格"
+  change:
+    en: "Price change"
+    zh: "价格涨跌幅"
+  cashSettled:
+    en: "Cash settlement"
+    zh: "现金结算"
+  displayCrypto:
+    en: "Display cryptocurrency"
+    zh: "显示基准加密货币"
+  fiatOnly:
+    en: "Fiat"
+    zh: "法币"
+  cryptoFiatRates:
+    en: "Crypto-to-fiat ratios (book-wide)"
+    zh: "加密货币兑法币比例（全账本共享）"
+  cryptoFiatRatio:
+    en: "1 %{ticker} ="
+    zh: "1 %{ticker} ="
+  addCryptoRate:
+    en: "Add ratio"
+    zh: "添加比例"
+  pairPrice:
+    en: "Pair price (%{pair})"
+    zh: "交易对价格（%{pair}）"
+  updatePairPrice:
+    en: "Update"
+    zh: "更新"
+  refreshQuotes:
+    en: "Refresh quotes"
+    zh: "刷新行情"
+  refreshingQuotes:
+    en: "Refreshing…"
+    zh: "刷新中…"
+  accountSyncManual:
+    en: "Account sync: manual records"
+    zh: "账户同步：手动记录"
+  accountSyncManualDetail:
+    en: "This institution has no connected account-feed integration. Asset directories and public market prices can still be refreshed, while cash, transactions and positions are recorded manually."
+    zh: "当前机构尚未接入账户流水同步。资产目录和公开市场价格仍可刷新，现金、交易记录和持仓需要手动记录。"
+  cryptoTotal:
+    en: "Crypto holdings (%{ticker})"
+    zh: "加密持仓（%{ticker}）"
+  priceMode:
+    en: "Quoted in"
+    zh: "报价单位"
+  saved:
+    en: "Saved"
+    zh: "已保存"
+  save:
+    en: "Save"
+    zh: "保存"
+  remove:
+    en: "Remove"
+    zh: "删除"
+  totalDebit:
+    en: "Total paid (%{currency})"
+    zh: "实付总额（%{currency}）"
+  totalCredit:
+    en: "Net proceeds (%{currency})"
+    zh: "实收总额（%{currency}）"
+  useCalculated:
+    en: "Use calculated (%{amount})"
+    zh: "使用计算值（%{amount}）"
+  sellAll:
+    en: "Sell all"
+    zh: "全部卖出"
+  availableQty:
+    en: "Available: %{qty}"
+    zh: "当前可卖：%{qty}"
+  oversellWarn:
+    en: "Selling %{selling} exceeds current holding (%{available}). Historical back-entry is still allowed."
+    zh: "卖出数量 %{selling} 大于当前持仓 %{available}（补录历史交易仍可保存）。"
+  overConvertWarn:
+    en: "Converting %{converting} exceeds current holding (%{available})."
+    zh: "转出数量 %{converting} 大于当前持仓 %{available}。"
+  moreOptions:
+    en: "More options"
+    zh: "更多选项"
+  noteOptional:
+    en: "Note (optional)"
+    zh: "备注（可选）"
+  buyAction:
+    en: "Buy %{summary}"
+    zh: "买入 %{summary}"
+  sellAction:
+    en: "Sell %{summary}"
+    zh: "卖出 %{summary}"
+  netReceived:
+    en: "Net received (%{currency})"
+    zh: "实际到账（%{currency}）"
+  reinvestUnits:
+    en: "Reinvested units"
+    zh: "收到份额"
+  reinvestPreview:
+    en: "Adds approx. %{units} units"
+    zh: "预计新增约 %{units} 份"
+  convertByAmount:
+    en: "By quantity"
+    zh: "按数量"
+  convertByRatio:
+    en: "By ratio"
+    zh: "按比例"
+  convertOutQty:
+    en: "Converted out (%{ticker})"
+    zh: "转出数量（%{ticker}）"
+  convertInQty:
+    en: "Received (%{ticker})"
+    zh: "转入数量（%{ticker}）"
+  calibrateTitle:
+    en: "Calibrate holdings"
+    zh: "校准持仓"
+  calibrateOpen:
+    en: "Calibrate"
+    zh: "校准持仓"
+  calibrateHint:
+    en: "Adjust target quantities and average or total cost as of a date. Offsets go to opening balance and do not affect cash or income/spending."
+    zh: "按日期直接校平持仓数量与成本（均价或总成本自动联动）。差额计入期初调整，不影响现金与收支统计。"
+  calibrateDate:
+    en: "Snapshot date"
+    zh: "校准日期"
+  calibrateShares:
+    en: "Quantity"
+    zh: "数量"
+  calibrateAvgCost:
+    en: "Avg cost"
+    zh: "成本均价"
+  calibrateTotalCost:
+    en: "Total cost"
+    zh: "总成本"
+  calibrateAdd:
+    en: "Add holding"
+    zh: "添加持仓"
+  calibrateSave:
+    en: "Save changes"
+    zh: "保存校准"
+  calibrateNoChanges:
+    en: "No changes to save."
+    zh: "没有需要保存的变动。"
+  calibrateSaved:
+    en: "Updated %{count} positions."
+    zh: "已校准 %{count} 项持仓。"
+  calibrateZeroHint:
+    en: "Set quantity to 0 to clear a holding."
+    zh: "将数量设为 0 可清零该持仓。"
+  transferCash:
+    en: "Deposit / Transfer"
+    zh: "出入金 / 换汇"
+  allocation:
+    en: "Allocation"
+    zh: "资产配置"
+  pnlByHolding:
+    en: "Unrealized P&L by holding"
+    zh: "各持仓未实现盈亏"
+  filterAll:
+    en: "All"
+    zh: "全部"
+  filterTrades:
+    en: "Trades"
+    zh: "买卖"
+  filterIncome:
+    en: "Income & fees"
+    zh: "分红利息"
+  filterCash:
+    en: "Cash & transfers"
+    zh: "出入金"
+  displayDone:
+    en: "Done"
+    zh: "完成"
+  displayReset:
+    en: "Reset"
+    zh: "恢复默认"
+  displayCryptoFiatOverrideHint:
+    en: "Currently converted to fiat. Switch Currency to Original to view holdings in %{ticker}."
+    zh: "当前已切换为法币折算；将下方「币种」切回「原币」即可按 %{ticker} 计价显示。"
+  bookCryptoEmpty:
+    en: "No crypto-to-fiat ratios yet. Add one below (for example 1 USDT = 1 USD)."
+    zh: "尚未设置加密货币兑法币比例，可在下方添加（例如 1 USDT = 1 USD）。"
+  availableCash:
+    en: "Cash available: %{amount}"
+    zh: "当前可用现金：%{amount}"
+  cashShortWarn:
+    en: "Needs %{need}, current %{currency} cash is %{available}. Recording will make %{currency} cash negative (you can deposit or edit cash anytime)."
+    zh: "本次需支付 %{need}，当前 %{currency} 现金为 %{available}。继续记录将使现金变为负值（可随时通过「出入金」或「编辑现金」补录）。"
+  availableToken:
+    en: "Available %{ticker}: %{qty}"
+    zh: "当前可用 %{ticker}：%{qty}"
+  tokenShortWarn:
+    en: "Needs %{need} %{ticker}, but only %{available} %{ticker} is held. Buy or calibrate %{ticker} first before settling with it."
+    zh: "本次需支付 %{need} %{ticker}，当前持仓仅 %{available} %{ticker}。请先买入或通过「校准持仓」录入足够的 %{ticker}。"
+  noOtherCryptoHint:
+    en: "To settle with another cryptocurrency (such as USDT), add that coin first."
+    zh: "如需用其他加密货币（如 USDT）进行币币兑换，请先添加对应币种。"
+  refPrice:
+    en: "Ref %{price}"
+    zh: "参考 %{price}"
+  showAllInstruments:
+    en: "All (%{count})"
+    zh: "显示全部资产（%{count}）"
+  showAccountInstruments:
+    en: "Matched only"
+    zh: "仅看本账户相关"
+  nounCrypto:
+    en: "coin"
+    zh: "币种"
+  nounSecurity:
+    en: "security"
+    zh: "证券"
+  nounFund:
+    en: "fund"
+    zh: "基金"
+  nounGold:
+    en: "metal"
+    zh: "贵金属"
+  nounFutures:
+    en: "contract"
+    zh: "合约"
+  nounAsset:
+    en: "asset"
+    zh: "资产"
+  addNoun:
+    en: "Add %{noun}"
+    zh: "添加%{noun}"
+  catalogSearch:
+    en: "Search symbol or name…"
+    zh: "搜索代码或名称…"
+  syncCatalog:
+    en: "Sync list"
+    zh: "同步列表"
+  syncExchangeCatalog:
+    en: "Sync %{exchange}"
+    zh: "同步 %{exchange}"
+  syncingCatalog:
+    en: "Syncing…"
+    zh: "同步中…"
+  syncedCount:
+    en: "Synced %{count} coins"
+    zh: "已同步 %{count} 个币种"
+  syncFailed:
+    en: "No exchange currencies were returned. Try again later."
+    zh: "交易所没有返回可用币种，请稍后重试。"
+  onlineSearch:
+    en: "Search online"
+    zh: "在线搜索"
+  searchingOnline:
+    en: "Searching…"
+    zh: "搜索中…"
+  addCustomAsset:
+    en: "Add custom \"%{code}\""
+    zh: "自定义添加「%{code}」"
+  manualEntry:
+    en: "Manual / advanced"
+    zh: "手动录入 / 期权债券"
+  manualEntryHint:
+    en: "For assets that are not in the directory, or for options and bonds."
+    zh: "用于目录中没有的资产，以及期权和债券。"
+  pickAsset:
+    en: "Choose asset"
+    zh: "选择资产"
+  cashTag:
+    en: "Cash"
+    zh: "现金"
+  holdingTag:
+    en: "Holding"
+    zh: "持仓"
+  costSettlement:
+    en: "Cost %{cost} · settlement %{settlement}"
+    zh: "成本 %{cost} · 结算 %{settlement}"

@@ -4,6 +4,8 @@
 import { startBack } from "./src/nav";
 import { startAccountDisplay } from "./src/accountCurrencies";
 import { refreshLiveRates, syncBookRates } from "./src/rates";
+import { refreshCryptoQuotes, syncCryptoPairQuotes } from "./src/cryptoQuotes";
+import { refreshMarketQuotes, syncMarketQuotes } from "./src/marketQuotes";
 import { effect, lifecycle, mount, Text, View } from "nsh";
 import { Window, type WindowProps } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -21,9 +23,12 @@ import {
   enteredBackground,
   enteredForeground,
   locked,
+  localEncryption,
   securityReady,
   startSecurity,
 } from "./src/security";
+import { clearBrokerSessions } from "./src/broker";
+import { clearIbkrSessions } from "./src/ibkr";
 import { LockScreen } from "./src/security-view";
 import { startAppearance } from "./src/appearance";
 import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/onboarding";
@@ -61,6 +66,12 @@ let idleTimer: ReturnType<typeof setInterval> | null = null;
 let lastLifecycle: ReturnType<typeof lifecycle> | null = null;
 
 function App() {
+  effect(() => {
+    if (locked() || !localEncryption()) {
+      clearBrokerSessions();
+      clearIbkrSessions();
+    }
+  });
   void startAppearance();
   void startSecurity();
   void startOnboarding();
@@ -87,6 +98,14 @@ function App() {
     scheduleWidgetRefresh();
     // The day's exchange rates, into the book once a day.
     void refreshLiveRates().then(() => syncBookRates());
+    if (book.instruments.some((item) => item.instrumentType === "crypto")) {
+      syncCryptoPairQuotes();
+      void refreshCryptoQuotes();
+    }
+    if (book.instruments.some((item) => item.instrumentType !== "crypto")) {
+      syncMarketQuotes();
+      void refreshMarketQuotes();
+    }
     if (reminderSettingsLoaded()) setTimeout(() => void evaluateReminders(), 0);
   });
   // Lock transitions follow the actual phase change, not every re-run of an

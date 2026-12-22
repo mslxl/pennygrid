@@ -43,6 +43,21 @@ charts:
     value:
       en: "Account value"
       zh: "账户市值"
+    modeReturn:
+      en: "Return %"
+      zh: "收益率"
+    modeValue:
+      en: "Portfolio value"
+      zh: "资产市值"
+    valueLabel:
+      en: "Account value history of %{account}"
+      zh: "%{account} 的资产市值走势"
+    pnlLabel:
+      en: "Unrealized P&L by holding"
+      zh: "各持仓未实现盈亏"
+    pnlAmount:
+      en: "Unrealized P&L"
+      zh: "未实现盈亏"
 
   cashflow:
     label:

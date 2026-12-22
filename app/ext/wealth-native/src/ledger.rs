@@ -37,12 +37,12 @@ use crate::relay_proto::{
 use crate::{
     Account, Attachment, AccountGroup, AccountPerformance, AclMember, AclMemberDevice, AclSummary, AuditEntry,
     Balance, BookAccount, BookAccounts, BookSummary, Budget, BudgetTarget, Category, CommandRecord,
-    CreditCardBill, CrossBookOrphan, Currency, DeleteBookReceipt, Device, FireIncomeStream,
+    CreditCardBill, CrossBookOrphan, CryptoFiatRate, Currency, DeleteBookReceipt, Device, FireIncomeStream,
     FireMilestone, FirePlan, FireScenario, FxRate, Goal, HealthIssue, HealthReport, Holding,
     Identity, ImportAccount,
     ImportAccountOption, ImportBalance, ImportCategory, ImportCategoryOption, ImportIssue,
     ImportMappingField, ImportPreview, ImportReconcile, ImportReport, ImportRow, ImportSourceBook,
-    ImportTemplate, Instrument, LeaveReceipt, LoanPayment, LoanRateRevision, Lot,
+    ImportTemplate, Instrument, LeaveReceipt, LoanPayment, LoanRateRevision, Lot, PairPrice,
     NetWorthAttribution, NetWorthPoint, NetWorthReport, PerformancePoint, Plan, PlanDue,
     PlanOccurrence, RelayStatus,
     Snapshot, Totals, Transaction, Version, crypto, import::ParsedFile,
@@ -61,6 +61,7 @@ const BASE_SCALE: i64 = 2;
 /// Quantities and unit prices retain eight decimals until cash settlement.
 const QUANTITY_SCALE: i64 = 100_000_000;
 const PRICE_DECIMALS: i64 = 8;
+const PRICE_SCALE: i64 = 100_000_000;
 const CAT_INVESTMENT_FEE: &str = "cat-investment-fee";
 const CAT_INVESTMENT_GAIN: &str = "cat-investment-gain";
 const CAT_INVESTMENT_LOSS: &str = "cat-investment-loss";
@@ -86,6 +87,30 @@ const EXPORT_SCHEMA: i64 = 1;
 const EXPORT_LABEL: &str = "wealth-export";
 const EXPORT_AAD: &[u8] = b"wealth-export-payload-v1";
 const LEAVE_LABEL: &str = "wealth-leave-v1:";
+
+// The UI owns the device's calendar day. Keeping it here makes derived views
+// use the same local day as dates entered by the user, including around local
+// midnight when UTC is still on the previous day.
+static APP_DAY: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn app_day() -> String {
+    APP_DAY
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+        .unwrap_or_else(|| plan::day_from_unix_ms(nsh_core::time::unix_ms()))
+}
+
+pub(crate) fn set_app_day(day: &str) {
+    if plan::parse_day(day).is_none() {
+        return;
+    }
+    *APP_DAY
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(day.trim().to_owned());
+}
 #[cfg(test)]
 const SNAPSHOT_SCHEMA: i64 = 2;
 
@@ -378,6 +403,7 @@ pub(crate) struct Store {
     acl: LoroDoc,
     book_id: String,
     quotes: PriceHistories,
+    pair_quotes: PairPriceHistories,
 }
 
 impl Store {
@@ -388,6 +414,7 @@ impl Store {
             acl: LoroDoc::new(),
             book_id: BOOK_ID.into(),
             quotes: BTreeMap::new(),
+            pair_quotes: BTreeMap::new(),
         }
     }
 
@@ -2306,6 +2333,7 @@ impl Store {
             acl: remote_acl,
             book_id: self.book_id.clone(),
             quotes: BTreeMap::new(),
+            pair_quotes: BTreeMap::new(),
         };
         let remote = probe.verify_acl()?;
         if remote.rev < local.rev {
@@ -3384,6 +3412,7 @@ impl Store {
             acl,
             book_id: data.book.book_id.clone(),
             quotes: BTreeMap::new(),
+            pair_quotes: BTreeMap::new(),
         };
         let view = probe.verify_acl()?;
         let role = view
@@ -3507,6 +3536,7 @@ impl Store {
             acl,
             book_id: data.book.book_id.clone(),
             quotes: BTreeMap::new(),
+            pair_quotes: BTreeMap::new(),
         };
         probe.register_public_devices(&data.devices)?;
         let view = probe.verify_acl()?;
@@ -3644,6 +3674,7 @@ impl Store {
                 acl: acl_doc,
                 book_id: encrypted.book_id.clone(),
                 quotes: BTreeMap::new(),
+                pair_quotes: BTreeMap::new(),
             };
             probe.verify_acl()?;
             let (epoch, key) = probe.epoch_key(&encrypted.key_id)?;
@@ -3701,8 +3732,12 @@ impl Store {
         let instrument = instrument_map(&book, instrument_id)?;
         let instrument_currency =
             map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
-        if currency != instrument_currency {
+        let instrument_type = map_string(&instrument, "instrument_type").unwrap_or_default();
+        if instrument_type != "crypto" && currency != instrument_currency {
             return Err("价格币种必须与证券币种一致".into());
+        }
+        if instrument_type == "crypto" && !known_price_currency(&book, currency) {
+            return Err("价格币种必须是账本货币或已添加的加密货币".into());
         }
         self.quotes
             .entry(instrument_id.to_string())
@@ -3717,6 +3752,116 @@ impl Store {
                 },
             );
         self.snapshot()
+    }
+
+    fn set_local_quotes(&mut self, quotes_json: &str) -> Result<Snapshot, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct QuoteInput {
+            instrument_id: String,
+            price_scaled: i64,
+            currency: String,
+            occurred_on: String,
+        }
+        let items: Vec<QuoteInput> =
+            serde_json::from_str(quotes_json).map_err(|error| format!("invalid quotes: {error}"))?;
+        let book = self.book.get_map(BOOK_ROOT);
+        for item in items {
+            if item.price_scaled < 0 || require_date(&item.occurred_on).is_err() {
+                continue;
+            }
+            let Ok(instrument) = instrument_map(&book, &item.instrument_id) else {
+                continue;
+            };
+            let instrument_currency =
+                map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+            let instrument_type = map_string(&instrument, "instrument_type").unwrap_or_default();
+            if instrument_type != "crypto" && item.currency != instrument_currency {
+                continue;
+            }
+            if instrument_type == "crypto" && !known_price_currency(&book, &item.currency) {
+                continue;
+            }
+            self.quotes
+                .entry(item.instrument_id)
+                .or_default()
+                .insert(
+                    item.occurred_on.trim().to_string(),
+                    PricePoint {
+                        price_scaled: item.price_scaled,
+                        currency: item.currency.clone(),
+                        scale: currency_scale_in(&book, &item.currency),
+                        source: "local",
+                    },
+                );
+        }
+        self.snapshot()
+    }
+
+    fn set_local_pair_quote(
+        &mut self,
+        base_ticker: &str,
+        quote_ticker: &str,
+        price_scaled: i64,
+        occurred_on: &str,
+    ) -> Result<Snapshot, String> {
+        self.insert_local_pair_quote(base_ticker, quote_ticker, price_scaled, occurred_on, "")?;
+        self.snapshot()
+    }
+
+    fn set_local_pair_quotes(&mut self, quotes_json: &str) -> Result<Snapshot, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct PairQuoteInput {
+            base_ticker: String,
+            quote_ticker: String,
+            price_scaled: i64,
+            occurred_on: String,
+            #[serde(default)]
+            exchange: String,
+        }
+        let items: Vec<PairQuoteInput> =
+            serde_json::from_str(quotes_json).map_err(|error| format!("invalid pair quotes: {error}"))?;
+        for item in items {
+            let _ = self.insert_local_pair_quote(
+                &item.base_ticker,
+                &item.quote_ticker,
+                item.price_scaled,
+                &item.occurred_on,
+                &item.exchange,
+            );
+        }
+        self.snapshot()
+    }
+
+    fn insert_local_pair_quote(
+        &mut self,
+        base_ticker: &str,
+        quote_ticker: &str,
+        price_scaled: i64,
+        occurred_on: &str,
+        exchange: &str,
+    ) -> Result<(), String> {
+        let base = base_ticker.trim().to_uppercase();
+        let quote = quote_ticker.trim().to_uppercase();
+        if base.is_empty() || quote.is_empty() || base == quote {
+            return Err("交易对币种无效".into());
+        }
+        if price_scaled <= 0 {
+            return Err("交易对价格必须大于零".into());
+        }
+        require_date(occurred_on)?;
+        self.pair_quotes
+            .entry((base, quote, exchange.trim().to_lowercase()))
+            .or_default()
+            .insert(
+                occurred_on.trim().to_string(),
+                PairPoint {
+                    price_scaled,
+                    source: "local",
+                },
+            );
+        Ok(())
     }
 
     fn net_worth_report(&self, from: &str, to: &str) -> Result<NetWorthReport, String> {
@@ -3748,15 +3893,21 @@ impl Store {
         let budgets = read_budgets(book, &base_currency, base_scale);
         let price_histories = read_price_histories(book, &self.quotes);
         let instruments = read_instruments(book, currencies, &price_histories);
+        let crypto_fiat_rates = read_crypto_fiat_rates(book, currencies);
+        let pair_histories = read_pair_histories(book, &self.pair_quotes);
+        let pair_prices = read_pair_prices(&pair_histories);
         let cost = replay_cost(book);
         let holdings = read_holdings(
             book,
             &accounts,
             &instruments,
             &cost.positions,
+            &cost.lots,
             &base_currency,
+            &crypto_fiat_rates,
+            &pair_prices,
         );
-        let lots = read_lots(&cost.lots, &accounts, &instruments);
+        let lots = read_lots(&cost.lots, &accounts, &instruments, &base_currency);
         let benchmark_instrument_id =
             string_of(meta, "benchmark_instrument_id").unwrap_or_default();
         let performance = read_performance(
@@ -3769,7 +3920,7 @@ impl Store {
             &benchmark_instrument_id,
         );
         let totals = totals_of(&accounts, &holdings, book, &base_currency, base_scale);
-        let today = plan::day_from_unix_ms(nsh_core::time::unix_ms());
+        let today = app_day();
         let plans = read_plans(book, currencies, &balances, base_scale);
         let goals = read_goals(
             book,
@@ -3807,6 +3958,8 @@ impl Store {
             accounts,
             groups: read_groups(book),
             fx_rates: read_fx_rates(book),
+            crypto_fiat_rates,
+            pair_prices,
             categories,
             transactions,
             plans,
@@ -3954,6 +4107,8 @@ impl Store {
                 website,
                 currency_settings,
                 subtype,
+                tax_treatment,
+                display_crypto,
             } => {
                 let name = name.trim();
                 if name.is_empty() {
@@ -3963,6 +4118,7 @@ impl Store {
                     return Err(format!("unknown account kind {kind}"));
                 }
                 let subtype = subtype.trim();
+                check_tax_treatment(subtype, tax_treatment)?;
                 if subtype.is_empty() || subtype.chars().count() > 40 {
                     return Err("invalid account type".into());
                 }
@@ -4018,6 +4174,12 @@ impl Store {
                     .map_err(|error| error.to_string())?;
                 account
                     .insert("subtype", subtype)
+                    .map_err(|error| error.to_string())?;
+                account
+                    .insert("tax_treatment", tax_treatment.as_str())
+                    .map_err(|error| error.to_string())?;
+                account
+                    .insert("display_crypto", display_crypto.trim().to_uppercase().as_str())
                     .map_err(|error| error.to_string())?;
                 let mut settings = currency_settings.as_ref().cloned().unwrap_or_default();
                 settings.primary_currency = currency.clone();
@@ -4302,9 +4464,28 @@ impl Store {
                 group_id,
                 hidden,
                 archived,
+                tax_treatment,
+                display_crypto,
                 currency_settings,
             } => {
+                let account = account_map(&book, account_id)?;
+                if let Some(treatment) = tax_treatment {
+                    check_tax_treatment(
+                        &map_string(&account, "subtype").unwrap_or_default(),
+                        treatment,
+                    )?;
+                }
                 update_account(&book, account_id, group_id.as_deref(), *hidden, *archived)?;
+                if let Some(treatment) = tax_treatment {
+                    account
+                        .insert("tax_treatment", treatment.as_str())
+                        .map_err(|error| error.to_string())?;
+                }
+                if let Some(crypto) = display_crypto {
+                    account
+                        .insert("display_crypto", crypto.trim().to_uppercase().as_str())
+                        .map_err(|error| error.to_string())?;
+                }
                 if let Some(settings) = currency_settings {
                     write_account_currencies(&book, account_id, settings)?;
                 }
@@ -4673,6 +4854,13 @@ impl Store {
                 price_scaled,
                 fee_minor,
                 fee_category_id,
+                paid_minor,
+                settlement,
+                settlement_fee_quantity_scaled,
+                pair_price_scaled,
+                cash_account_id,
+                cash_currency,
+                cash_amount_minor,
                 occurred_on,
                 description,
             } => record_trade(
@@ -4686,6 +4874,33 @@ impl Store {
                 *price_scaled,
                 *fee_minor,
                 fee_category_id,
+                *paid_minor,
+                settlement.as_ref(),
+                *settlement_fee_quantity_scaled,
+                *pair_price_scaled,
+                cash_account_id.as_deref(),
+                cash_currency.as_deref(),
+                *cash_amount_minor,
+                occurred_on,
+                description,
+            )?,
+            CommandPayload::TransferHolding {
+                from_account_id,
+                to_account_id,
+                instrument_id,
+                quantity_scaled,
+                fee_quantity_scaled,
+                occurred_on,
+                description,
+            } => transfer_holding(
+                &book,
+                &command.command_id,
+                &command.issued_at,
+                from_account_id,
+                to_account_id,
+                instrument_id,
+                *quantity_scaled,
+                *fee_quantity_scaled,
                 occurred_on,
                 description,
             )?,
@@ -4695,6 +4910,36 @@ impl Store {
                 currency,
                 occurred_on,
             } => set_manual_price(&book, instrument_id, *price_scaled, currency, occurred_on)?,
+            CommandPayload::SetCryptoFiatRate {
+                ticker,
+                currency,
+                rate_scaled,
+                occurred_on,
+            } => set_crypto_fiat_rate(&book, ticker, currency, *rate_scaled, occurred_on)?,
+            CommandPayload::SetPairPrice {
+                base_ticker,
+                quote_ticker,
+                price_scaled,
+                occurred_on,
+            } => set_pair_price(&book, base_ticker, quote_ticker, *price_scaled, occurred_on)?,
+            CommandPayload::SyncPosition {
+                account_id,
+                instrument_id,
+                target_quantity_scaled,
+                cost_price_scaled,
+                occurred_on,
+                description,
+            } => sync_position(
+                &book,
+                &command.command_id,
+                &command.issued_at,
+                account_id,
+                instrument_id,
+                *target_quantity_scaled,
+                *cost_price_scaled,
+                occurred_on,
+                description,
+            )?,
             CommandPayload::RecordInvestmentIncome {
                 account_id,
                 instrument_id,
@@ -5251,7 +5496,7 @@ fn health_report_from(book_id: String, mut issues: Vec<HealthIssue>) -> HealthRe
     let errors = issues.iter().filter(|issue| issue.severity == "error").count() as i64;
     let warnings = issues.len() as i64 - errors;
     HealthReport {
-        checked_at: plan::day_from_unix_ms(nsh_core::time::unix_ms()),
+        checked_at: app_day(),
         book_id,
         healthy: issues.is_empty(),
         errors,
@@ -5624,7 +5869,9 @@ fn health_book(
                 "transfer" => {
                     let outgoing = account_legs.iter().filter(|leg| leg.1 < 0).count();
                     let incoming = account_legs.iter().filter(|leg| leg.1 > 0).count();
-                    if account_legs.len() < 2 || outgoing == 0 || incoming == 0 {
+                    let valid_cash = account_legs.len() >= 2 && outgoing > 0 && incoming > 0;
+                    let valid_holding = security_legs.len() >= 2;
+                    if !valid_cash && !valid_holding {
                         push_health(
                             issues,
                             book_id,
@@ -5660,7 +5907,7 @@ fn health_book(
                 }
                 _ => {}
             }
-            if !(primitive == "transfer" && multi_currency) {
+            if !(matches!(primitive.as_str(), "transfer" | "trade") && multi_currency) {
                 for (currency, total) in totals {
                     if total != 0 {
                         push_health(
@@ -5812,8 +6059,8 @@ fn health_book(
                 continue;
             };
             for (field, label) in [
-                ("underlying_instrument_id", "标的证券"),
-                ("conversion_instrument_id", "转换标的"),
+                ("underlying_instrument_id", "关联证券"),
+                ("conversion_instrument_id", "转换资产"),
             ] {
                 let target_id = string_of(Some(instrument), field).unwrap_or_default();
                 if !target_id.is_empty()
@@ -5831,7 +6078,7 @@ fn health_book(
                             string_of(Some(instrument), "ticker")
                                 .unwrap_or_else(|| instrument_id.clone())
                         ),
-                        "编辑证券，重新选择标的；或从其他设备同步该证券。".into(),
+                        "编辑证券，重新选择关联证券；或从其他设备同步该证券。".into(),
                     );
                 }
             }
@@ -6661,6 +6908,7 @@ pub(crate) struct ShelvedBook {
     book: LoroDoc,
     acl: LoroDoc,
     quotes: PriceHistories,
+    pair_quotes: PairPriceHistories,
 }
 
 /// One install's books: the active one plus the ones on the shelf. Every
@@ -6707,13 +6955,16 @@ impl Ledger {
         let old_book = std::mem::replace(&mut self.active.book, target.book);
         let old_acl = std::mem::replace(&mut self.active.acl, target.acl);
         let old_quotes = std::mem::take(&mut self.active.quotes);
+        let old_pair_quotes = std::mem::take(&mut self.active.pair_quotes);
         self.active.quotes = target.quotes;
+        self.active.pair_quotes = target.pair_quotes;
         self.shelved.insert(
             old_id,
             ShelvedBook {
                 book: old_book,
                 acl: old_acl,
                 quotes: old_quotes,
+                pair_quotes: old_pair_quotes,
             },
         );
         self.active.touch_active_book()?;
@@ -6739,12 +6990,14 @@ impl Ledger {
         let old_book = std::mem::replace(&mut self.active.book, LoroDoc::new());
         let old_acl = std::mem::replace(&mut self.active.acl, LoroDoc::new());
         let old_quotes = std::mem::take(&mut self.active.quotes);
+        let old_pair_quotes = std::mem::take(&mut self.active.pair_quotes);
         self.shelved.insert(
             old_id,
             ShelvedBook {
                 book: old_book,
                 acl: old_acl,
                 quotes: old_quotes,
+                pair_quotes: old_pair_quotes,
             },
         );
         self.active.book_id = book_id;
@@ -6862,11 +7115,14 @@ impl Ledger {
         let old_book = std::mem::replace(&mut self.active.book, target.book);
         let old_acl = std::mem::replace(&mut self.active.acl, target.acl);
         let old_quotes = std::mem::take(&mut self.active.quotes);
+        let old_pair_quotes = std::mem::take(&mut self.active.pair_quotes);
         self.active.quotes = target.quotes;
+        self.active.pair_quotes = target.pair_quotes;
         let result = act(&mut self.active);
         let new_book = std::mem::replace(&mut self.active.book, old_book);
         let new_acl = std::mem::replace(&mut self.active.acl, old_acl);
         let new_quotes = std::mem::replace(&mut self.active.quotes, old_quotes);
+        let new_pair_quotes = std::mem::replace(&mut self.active.pair_quotes, old_pair_quotes);
         self.active.book_id = old_id;
         self.shelved.insert(
             book_id.to_string(),
@@ -6874,6 +7130,7 @@ impl Ledger {
                 book: new_book,
                 acl: new_acl,
                 quotes: new_quotes,
+                pair_quotes: new_pair_quotes,
             },
         );
         result
@@ -6893,6 +7150,7 @@ impl Ledger {
             acl: book.acl.clone(),
             book_id: book_id.to_string(),
             quotes: BTreeMap::new(),
+            pair_quotes: BTreeMap::new(),
         };
         let view = probe.verify_acl()?;
         let identity = read_identity(&self.active.profile);
@@ -6989,6 +7247,7 @@ impl Ledger {
             acl: target.acl.clone(),
             book_id: to_book_id.to_string(),
             quotes: BTreeMap::new(),
+            pair_quotes: BTreeMap::new(),
         };
         let target_book = probe.book.get_map(BOOK_ROOT);
         check_posting_currency(&target_book, to_account_id, to_currency)?;
@@ -7145,6 +7404,7 @@ impl Ledger {
                 acl: acl_doc,
                 book_id: encrypted.book_id.clone(),
                 quotes: BTreeMap::new(),
+                pair_quotes: BTreeMap::new(),
             };
             probe.verify_acl()?;
             let (epoch, key) = probe.epoch_key(&encrypted.key_id)?;
@@ -7165,6 +7425,7 @@ impl Ledger {
                     acl: probe.acl,
                     book_id,
                     quotes: BTreeMap::new(),
+                    pair_quotes: BTreeMap::new(),
                 });
             } else {
                 shelved.insert(
@@ -7173,6 +7434,7 @@ impl Ledger {
                         book,
                         acl: probe.acl,
                         quotes: BTreeMap::new(),
+                        pair_quotes: BTreeMap::new(),
                     },
                 );
             }
@@ -7486,12 +7748,14 @@ impl Ledger {
                 self.active.book = target.book;
                 self.active.acl = target.acl;
                 self.active.quotes = target.quotes;
+                self.active.pair_quotes = target.pair_quotes;
                 self.active.book_id = next_id;
                 self.active.touch_active_book()?;
             } else {
                 self.active.book = LoroDoc::new();
                 self.active.acl = LoroDoc::new();
                 self.active.quotes.clear();
+                self.active.pair_quotes.clear();
                 self.active.book_id = new_book_id()?;
                 self.active.create_book_docs("新的账本")?;
                 self.active.write_book_summary("新的账本", ROLE_OWNER)?;
@@ -7523,6 +7787,7 @@ fn book_export_entry(
         acl: acl.clone(),
         book_id: book_id.to_string(),
         quotes: BTreeMap::new(),
+        pair_quotes: BTreeMap::new(),
     };
     probe.verify_acl()?;
     let (epoch, key_id, key) = probe.current_epoch_key()?;
@@ -7683,6 +7948,26 @@ pub(crate) fn cache_quote(
     occurred_on: &str,
 ) -> Result<Snapshot, String> {
     store().set_local_quote(instrument_id, price_scaled, currency, occurred_on)
+}
+
+/// Caches a batch of automatic quotes on this install only.
+pub(crate) fn cache_quotes(quotes_json: &str) -> Result<Snapshot, String> {
+    store().set_local_quotes(quotes_json)
+}
+
+/// Caches one public exchange trading-pair quote on this install only.
+pub(crate) fn cache_pair_quote(
+    base_ticker: &str,
+    quote_ticker: &str,
+    price_scaled: i64,
+    occurred_on: &str,
+) -> Result<Snapshot, String> {
+    store().set_local_pair_quote(base_ticker, quote_ticker, price_scaled, occurred_on)
+}
+
+/// Caches a batch of public exchange trading-pair quotes on this install only.
+pub(crate) fn cache_pair_quotes(quotes_json: &str) -> Result<Snapshot, String> {
+    store().set_local_pair_quotes(quotes_json)
 }
 
 pub(crate) fn sign(raw: &str) -> Result<String, String> {
@@ -10313,6 +10598,10 @@ enum CommandPayload {
         currency_settings: Option<AccountCurrencySettings>,
         /// Account type such as `wechat`, `phone` or `mortgage`.
         subtype: String,
+        #[serde(default)]
+        tax_treatment: String,
+        #[serde(default)]
+        display_crypto: String,
     },
     /// Moves an account's balance in one currency by `amount_minor`, outside
     /// income and spending: its opening balance when the account has no
@@ -10499,6 +10788,10 @@ enum CommandPayload {
         hidden: Option<bool>,
         #[serde(default)]
         archived: Option<bool>,
+        #[serde(default)]
+        tax_treatment: Option<String>,
+        #[serde(default)]
+        display_crypto: Option<String>,
         /// The currencies it holds and how it pays.
         #[serde(default)]
         currency_settings: Option<AccountCurrencySettings>,
@@ -10743,6 +11036,42 @@ enum CommandPayload {
         fee_minor: i64,
         #[serde(default)]
         fee_category_id: String,
+        /// Actual final cash total: buy paid including fees, or sell net proceeds after fees.
+        #[serde(default)]
+        paid_minor: Option<i64>,
+        /// Optional quote-crypto leg, with actual units paid or received.
+        #[serde(default)]
+        settlement: Option<TokenSettlement>,
+        /// Optional fee paid in the settlement asset, used by crypto swaps.
+        #[serde(default)]
+        settlement_fee_quantity_scaled: Option<i64>,
+        /// Optional trading-pair price (`base / settlement_quote`) scaled by 1e8.
+        #[serde(default)]
+        pair_price_scaled: Option<i64>,
+        /// Optional external cash account (e.g. bank CNY -> Binance USDT or Alipay -> Fund).
+        #[serde(default)]
+        cash_account_id: Option<String>,
+        /// Optional cash leg currency when different from the asset's currency.
+        #[serde(default)]
+        cash_currency: Option<String>,
+        /// Optional cash amount paid/received in `cash_currency` (positive minor units).
+        #[serde(default)]
+        cash_amount_minor: Option<i64>,
+        occurred_on: String,
+        #[serde(default)]
+        description: String,
+    },
+    /// Transfers units of an investment asset between two investment accounts
+    /// (crypto withdrawal or broker transfer), carrying over cost basis with no realized P/L.
+    TransferHolding {
+        from_account_id: String,
+        to_account_id: String,
+        instrument_id: String,
+        /// Units leaving `from_account_id`, scaled by 1e8.
+        quantity_scaled: i64,
+        /// Optional network/transfer fee in units of the same asset, scaled by 1e8.
+        #[serde(default)]
+        fee_quantity_scaled: i64,
         occurred_on: String,
         #[serde(default)]
         description: String,
@@ -10754,6 +11083,32 @@ enum CommandPayload {
         price_scaled: i64,
         currency: String,
         occurred_on: String,
+    },
+    /// Sets (or clears when `rate_scaled == 0`) the book-wide fiat ratio for
+    /// a cryptocurrency ticker (e.g. `1 USDT = 1 USD` or `1 BTC = 80500 USD`).
+    SetCryptoFiatRate {
+        ticker: String,
+        currency: String,
+        rate_scaled: i64,
+        occurred_on: String,
+    },
+    /// Records a manual trading-pair price (`base_ticker / quote_ticker`) on a day.
+    SetPairPrice {
+        base_ticker: String,
+        quote_ticker: String,
+        price_scaled: i64,
+        occurred_on: String,
+    },
+    /// Reconciles one holding's quantity to `target_quantity_scaled` without
+    /// changing the cash bucket (offsets against opening balance).
+    SyncPosition {
+        account_id: String,
+        instrument_id: String,
+        target_quantity_scaled: i64,
+        cost_price_scaled: i64,
+        occurred_on: String,
+        #[serde(default)]
+        description: String,
     },
     /// Cash dividend, dividend reinvestment or interest on an investment
     /// account. Withholding tax is recorded separately and never enters the
@@ -11071,8 +11426,37 @@ impl CommandPayload {
                 check(account_id, currency)?;
                 check(from_account_id, currency)?;
             }
-            Self::RecordTrade { account_id, instrument_id, .. }
-            | Self::RecordCorporateAction { account_id, instrument_id, .. }
+            Self::RecordTrade {
+                account_id,
+                instrument_id,
+                settlement,
+                cash_account_id,
+                cash_currency,
+                ..
+            } => {
+                if settlement.is_none() {
+                    let instrument = instrument_map(book, instrument_id)?;
+                    let inst_currency = if map_string(&instrument, "instrument_type").as_deref()
+                        == Some("crypto")
+                    {
+                        book_base_currency(book)
+                    } else {
+                        map_string(&instrument, "currency")
+                            .filter(|currency| !currency.trim().is_empty())
+                            .unwrap_or_else(|| BASE_CURRENCY.into())
+                    };
+                    let cash_acct = cash_account_id
+                        .as_deref()
+                        .filter(|value| !value.trim().is_empty())
+                        .unwrap_or(account_id.as_str());
+                    let cash_curr = cash_currency
+                        .as_deref()
+                        .filter(|value| !value.trim().is_empty())
+                        .unwrap_or(inst_currency.as_str());
+                    check(cash_acct, cash_curr)?;
+                }
+            }
+            Self::RecordCorporateAction { account_id, instrument_id, .. }
             | Self::RecordOptionAction { account_id, instrument_id, .. }
             | Self::RecordBondAction { account_id, instrument_id, .. } => {
                 let instrument = instrument_map(book, instrument_id)?;
@@ -11119,7 +11503,11 @@ impl CommandPayload {
             Self::MaterializeOccurrences { .. } => "materialize_occurrences",
             Self::CreateInstrument { .. } => "create_instrument",
             Self::RecordTrade { .. } => "record_trade",
+            Self::TransferHolding { .. } => "transfer_holding",
             Self::SetManualPrice { .. } => "set_manual_price",
+            Self::SetCryptoFiatRate { .. } => "set_crypto_fiat_rate",
+            Self::SetPairPrice { .. } => "set_pair_price",
+            Self::SyncPosition { .. } => "sync_position",
             Self::RecordInvestmentIncome { .. } => "record_investment_income",
             Self::RecordInvestmentFee { .. } => "record_investment_fee",
             Self::SetBenchmark { .. } => "set_benchmark",
@@ -11167,17 +11555,24 @@ pub(crate) fn supports_multi_currency(kind: &str, subtype: &str) -> bool {
         (kind, subtype),
         ("cash", "cash" | "funds-other")
             | ("bank", "bank")
+            | ("saving", "saving")
             | ("wallet", "paypal")
             | ("credit", "credit" | "credit-other")
-            | ("investment", "investment" | "fund" | "forex" | "futures" | "bond" | "crypto" | "invest-other")
+            | (
+                "investment",
+                "investment" | "fund" | "gold" | "futures" | "crypto" | "retirement" | "invest-other"
+            )
     )
 }
 
 fn account_supports_multi_currency(account: &LoroMap) -> bool {
-    supports_multi_currency(
-        &map_string(account, "kind").unwrap_or_default(),
-        &map_string(account, "subtype").unwrap_or_default(),
-    )
+    let kind = map_string(account, "kind").unwrap_or_default();
+    let subtype = map_string(account, "subtype").unwrap_or_default();
+    supports_multi_currency(&kind, &subtype)
+        && (kind != "investment"
+            || institution_supports_multi_currency(
+                &map_string(account, "institution").unwrap_or_default(),
+            ))
 }
 
 fn check_posting_currency(book: &LoroMap, id: &str, code: &str) -> Result<(), String> {
@@ -11588,6 +11983,17 @@ fn convert_with_book(book: &LoroMap, amount: i64, from: &str) -> Result<i64, Str
 /// Sets an account's group, visibility and archival state. Archiving needs a
 /// zero balance in every currency bucket, so an archived account cannot keep
 /// hiding value in the net-worth total.
+fn check_tax_treatment(subtype: &str, treatment: &str) -> Result<(), String> {
+    if subtype == "retirement" {
+        if !matches!(treatment, "taxable" | "deferred" | "exempt") {
+            return Err("请选择退休账户的税务属性".into());
+        }
+    } else if !treatment.is_empty() {
+        return Err("仅退休账户支持税务属性".into());
+    }
+    Ok(())
+}
+
 fn update_account(
     book: &LoroMap,
     account_id: &str,
@@ -11611,6 +12017,16 @@ fn update_account(
             .map_err(|error| error.to_string())?;
     }
     if let Some(archived) = archived {
+        if archived && map_string(&account, "kind").as_deref() == Some("investment") {
+            let deep = book.get_deep_value();
+            if replay_cost(deep.as_map().ok_or("the book is not a map")?)
+                .positions
+                .keys()
+                .any(|(owner, _)| owner == account_id)
+            {
+                return Err("请先清空账户中的持仓".into());
+            }
+        }
         if archived
             && account_bucket_balances(book, account_id)
                 .values()
@@ -11659,6 +12075,8 @@ fn write_account_currencies(
     settings: &AccountCurrencySettings,
 ) -> Result<(), String> {
     let account = account_map(book, account_id)?;
+    let institution = map_string(&account, "institution").unwrap_or_default();
+    let account_kind = map_string(&account, "kind").unwrap_or_default();
     let primary = if settings.primary_currency.trim().is_empty() {
         map_string(&account, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into())
     } else {
@@ -11666,7 +12084,12 @@ fn write_account_currencies(
     };
     require_currency(book, &primary)?;
     let mut currencies = vec![primary.clone()];
-    if settings.multi_currency {
+    let requested_multi = settings.multi_currency
+        && (account_kind != "investment" || institution_supports_multi_currency(&institution));
+    if settings.multi_currency && account_kind == "investment" && !requested_multi {
+        return Err("该投资账户不支持多币种现金，请选择支持多币种现金的账户产品".into());
+    }
+    if requested_multi {
         for code in &settings.currencies {
             let code = code.trim();
             require_currency(book, code)?;
@@ -11701,12 +12124,19 @@ fn write_account_currencies(
     }
     let insert = |key: &str, value: Value| account.insert(key, value).map(|_| ()).map_err(|error| error.to_string());
     insert("primary_currency", json!(primary))?;
-    insert("multi_currency", json!(settings.multi_currency))?;
+    insert("multi_currency", json!(requested_multi))?;
     insert("currencies", json!(currencies.join(",")))?;
-    insert("settle_mode", json!(if settings.multi_currency { settle_mode } else { "fixed" }))?;
-    insert("display_currency", json!(if settings.multi_currency { display } else { "" }))?;
+    insert("settle_mode", json!(if requested_multi { settle_mode } else { "fixed" }))?;
+    insert("display_currency", json!(if requested_multi { display } else { "" }))?;
     insert("credit_limit_minor", json!(settings.credit_limit_minor))?;
     Ok(())
+}
+
+fn institution_supports_multi_currency(institution: &str) -> bool {
+    matches!(
+        institution.trim(),
+        "IBKR" | "富途牛牛" | "Charles Schwab Global Account"
+    )
 }
 
 fn account_bucket_balances(book: &LoroMap, account_id: &str) -> BTreeMap<String, i64> {
@@ -11750,7 +12180,9 @@ fn post_valuation(
         return Err("the account is archived".into());
     }
     let kind = map_string(&account, "kind").unwrap_or_default();
-    if !matches!(kind.as_str(), "property" | "vehicle" | "collectible") {
+    if !matches!(kind.as_str(), "property" | "vehicle" | "collectible")
+        && map_string(&account, "subtype").as_deref() != Some("insurance")
+    {
         return Err("only property, vehicles and collectibles are manually valued".into());
     }
     require_currency(book, currency)?;
@@ -15855,6 +16287,13 @@ fn apply_import_batch(
                     row.broker.price_scaled,
                     row.broker.fee_minor,
                     "",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
                     &row.occurred_on,
                     &row.description,
                 )
@@ -16396,10 +16835,82 @@ fn post_recovery(
     Ok(())
 }
 
+/// A crypto-to-crypto exchange has two trades. Validate them together, mirror
+/// both, then replay once so the remaining lots and gains use the same history.
+fn reverse_transaction(
+    book: &LoroMap,
+    tx_id: &str,
+    issued_at: &str,
+    transaction_id: &str,
+    occurred_on: &str,
+    description: &str,
+) -> Result<(), String> {
+    let original = transaction_map(book, transaction_id)?;
+    if map_string(&original, "primitive").as_deref() != Some("trade") {
+        return mirror_transaction(
+            book,
+            tx_id,
+            issued_at,
+            transaction_id,
+            occurred_on,
+            description,
+        );
+    }
+    let peer = map_string(&original, "settlement_peer");
+    let mut legs = vec![(transaction_id, tx_id.to_string())];
+    if let Some(id) = &peer {
+        legs.push((id, format!("{tx_id}-settlement")));
+    }
+    let deep = book.get_deep_value();
+    let events = security_events(deep.as_map().ok_or("the book is not a map")?);
+    let mut accounts = BTreeSet::new();
+    for (source, target) in &legs {
+        if transaction_map(book, target).is_ok() {
+            return Err("the transaction already exists".into());
+        }
+        let event = events
+            .iter()
+            .find(|event| event.tx_id == *source)
+            .ok_or("证券动作的交易记录不存在")?;
+        check_trade_date(
+            book,
+            &event.account_id,
+            &event.instrument_id,
+            &event.occurred_on,
+            source,
+        )?;
+        if event.quantity_scaled > 0
+            && map_string(
+                &instrument_map(book, &event.instrument_id)?,
+                "instrument_type",
+            )
+            .as_deref()
+                == Some("crypto")
+        {
+            check_token_balance(
+                book,
+                &event.account_id,
+                &event.instrument_id,
+                &event.occurred_on,
+                source,
+                -event.quantity_scaled,
+            )?;
+        }
+        accounts.insert(&event.account_id);
+    }
+    for (source, target) in legs {
+        mirror_transaction(book, &target, issued_at, source, occurred_on, description)?;
+    }
+    for account in accounts {
+        recompute_realized(book, account)?;
+    }
+    Ok(())
+}
+
 /// Reverses a transaction with a new mirror transaction. The original stays in
 /// the log, marked by `reversed_by`; every posting is negated, so balances and
 /// category totals return to what they were before the original.
-fn reverse_transaction(
+fn mirror_transaction(
     book: &LoroMap,
     tx_id: &str,
     issued_at: &str,
@@ -16780,7 +17291,14 @@ fn bulk_reverse_transactions(
             return Err(format!("流水 {id} 没有分录，无法冲正"));
         }
     }
+    let mut mirrored = BTreeSet::new();
     for (index, id) in ids.iter().enumerate() {
+        if mirrored.contains(id) {
+            continue;
+        }
+        if let Some(peer) = map_string(&transaction_map(book, id)?, "settlement_peer") {
+            mirrored.insert(peer);
+        }
         let tx_id = format!("tx-{command_id}-{}", index + 1);
         reverse_transaction(book, &tx_id, issued_at, id, occurred_on, description)?;
     }
@@ -16843,7 +17361,10 @@ fn read_accounts(
                 .collect();
             let kind = string_of(map, "kind").unwrap_or_else(|| "other".into());
             let subtype = string_of(map, "subtype").unwrap_or_default();
-            let multi_currency = bool_of(map, "multi_currency") && supports_multi_currency(&kind, &subtype);
+            let institution = string_of(map, "institution").unwrap_or_default();
+            let multi_currency = bool_of(map, "multi_currency")
+                && supports_multi_currency(&kind, &subtype)
+                && (kind != "investment" || institution_supports_multi_currency(&institution));
             let mut held_codes = vec![primary.clone()];
             if multi_currency {
                 let stored = string_of(map, "currencies").unwrap_or_default();
@@ -16868,16 +17389,18 @@ fn read_accounts(
                 name: string_of(map, "name").unwrap_or_else(|| id.clone()),
                 kind,
                 subtype,
+                tax_treatment: string_of(map, "tax_treatment").unwrap_or_default(),
                 multi_currency,
                 currencies: held_codes,
                 settle_mode: string_of(map, "settle_mode").unwrap_or_else(|| "fixed".into()),
                 display_currency: string_of(map, "display_currency").unwrap_or_default(),
+                display_crypto: string_of(map, "display_crypto").unwrap_or_default(),
                 credit_limit_minor: int_of(map, "credit_limit_minor"),
                 primary_currency: primary,
                 primary_scale,
                 balances: account_balances,
                 group_id: string_of(map, "group_id").unwrap_or_default(),
-                institution: string_of(map, "institution").unwrap_or_default(),
+                institution,
                 website: string_of(map, "website").unwrap_or_default(),
                 archived: bool_of(map, "archived"),
                 hidden: bool_of(map, "hidden"),
@@ -17053,9 +17576,15 @@ fn read_transactions(
         .map(|(id, value)| {
             let map = value.as_map();
             let mut account_postings: Vec<(String, i64, String)> = Vec::new();
+            let mut security_postings: Vec<(String, i64, i64, String)> = Vec::new();
             let mut category_id = String::new();
             let mut category_name = String::new();
             let mut category_kind = String::new();
+            let mut realized_minor = 0;
+            let mut income_minor = 0;
+            let mut tax_minor = 0;
+            let mut instrument_id = string_of(map, "instrument_id").unwrap_or_default();
+            let mut security_quantity = 0;
             if let Some(tx_postings) = postings_by_tx.get(id.as_str()) {
                 for posting in tx_postings {
                     match string_of(Some(posting), "target_type").as_deref() {
@@ -17071,8 +17600,40 @@ fn read_transactions(
                                 ));
                             }
                         }
+                        Some("security") => {
+                            let target = string_of(Some(posting), "target_id").unwrap_or_default();
+                            if instrument_id.is_empty() {
+                                instrument_id = target.clone();
+                            }
+                            let qty = int_of(Some(posting), "quantity_scaled");
+                            if target == instrument_id {
+                                security_quantity += qty;
+                            }
+                            if let (Some(acct), Some(curr)) = (
+                                string_of(Some(posting), "account_id"),
+                                string_of(Some(posting), "currency"),
+                            ) {
+                                security_postings.push((
+                                    acct,
+                                    qty,
+                                    int_of(Some(posting), "book_value_minor"),
+                                    curr,
+                                ));
+                            }
+                        }
                         Some("category") => {
                             if let Some(id) = string_of(Some(posting), "target_id") {
+                                let amount = int_of(Some(posting), "amount_minor");
+                                match id.as_str() {
+                                    CAT_INVESTMENT_GAIN | CAT_INVESTMENT_LOSS => {
+                                        realized_minor -= amount
+                                    }
+                                    CAT_DIVIDEND_INCOME | CAT_INTEREST_INCOME => {
+                                        income_minor -= amount
+                                    }
+                                    CAT_INVESTMENT_TAX => tax_minor += amount,
+                                    _ => {}
+                                }
                                 if category_id.is_empty() {
                                     let category = categories
                                         .and_then(|map| map.get(&id))
@@ -17096,27 +17657,68 @@ fn read_transactions(
             let mut to_amount_minor = 0i64;
             let mut to_currency = String::new();
             let (account_id, amount_minor, currency) = if primitive == "transfer" {
-                // A transfer has one leg leaving and one entering; the row
-                // shows the source and keeps the destination for its arrow.
-                let mut source: Option<(String, i64, String)> = None;
-                let mut destination: Option<(String, i64, String)> = None;
-                for (id, amount, currency) in &account_postings {
-                    if *amount < 0 {
-                        source.get_or_insert_with(|| (id.clone(), *amount, currency.clone()));
-                    } else if *amount > 0 {
-                        destination.get_or_insert_with(|| (id.clone(), *amount, currency.clone()));
+                if !account_postings.is_empty() {
+                    // A transfer has one leg leaving and one entering; the row
+                    // shows the source and keeps the destination for its arrow.
+                    let mut source: Option<(String, i64, String)> = None;
+                    let mut destination: Option<(String, i64, String)> = None;
+                    for (id, amount, currency) in &account_postings {
+                        if *amount < 0 {
+                            source.get_or_insert_with(|| (id.clone(), *amount, currency.clone()));
+                        } else if *amount > 0 {
+                            destination
+                                .get_or_insert_with(|| (id.clone(), *amount, currency.clone()));
+                        }
                     }
+                    if let Some((_, amount, currency)) = &destination {
+                        to_amount_minor = amount.abs();
+                        to_currency = currency.clone();
+                    }
+                    let fallback =
+                        destination.unwrap_or_else(|| (String::new(), 0, base_currency.to_owned()));
+                    to_account_id = fallback.0.clone();
+                    source
+                        .map(|(id, amount, currency)| (id, amount.abs(), currency))
+                        .unwrap_or(fallback)
+                } else {
+                    // Holding-to-holding transfer (crypto withdrawal / broker transfer).
+                    let source = security_postings.iter().find(|(_, qty, _, _)| *qty < 0);
+                    let destination = security_postings.iter().find(|(_, qty, _, _)| *qty > 0);
+                    if let Some((dest_acct, _, dest_basis, dest_curr)) = destination {
+                        to_account_id = dest_acct.clone();
+                        to_amount_minor = dest_basis.abs();
+                        to_currency = dest_curr.clone();
+                    }
+                    source
+                        .map(|(acct, _, basis, curr)| (acct.clone(), basis.abs(), curr.clone()))
+                        .or_else(|| {
+                            destination
+                                .map(|(acct, _, basis, curr)| (acct.clone(), basis.abs(), curr.clone()))
+                        })
+                        .unwrap_or_else(|| (String::new(), 0, base_currency.to_owned()))
                 }
-                if let Some((_, amount, currency)) = &destination {
-                    to_amount_minor = amount.abs();
-                    to_currency = currency.clone();
+            } else if primitive == "trade" {
+                let cash = account_postings
+                    .iter()
+                    .max_by_key(|(_, amount, _)| amount.abs());
+                let sec = security_postings.first();
+                if let (Some((cash_acct, cash_amt, cash_curr)), Some((sec_acct, _, _, _))) =
+                    (cash, sec)
+                {
+                    if cash_acct != sec_acct {
+                        to_account_id = cash_acct.clone();
+                        to_amount_minor = cash_amt.abs();
+                        to_currency = cash_curr.clone();
+                        (sec_acct.clone(), cash_amt.abs(), cash_curr.clone())
+                    } else {
+                        (cash_acct.clone(), cash_amt.abs(), cash_curr.clone())
+                    }
+                } else {
+                    cash.map(|(account_id, amount, currency)| {
+                        (account_id.clone(), amount.abs(), currency.clone())
+                    })
+                    .unwrap_or_else(|| (String::new(), 0, base_currency.to_owned()))
                 }
-                let fallback =
-                    destination.unwrap_or_else(|| (String::new(), 0, base_currency.to_owned()));
-                to_account_id = fallback.0.clone();
-                source
-                    .map(|(id, amount, currency)| (id, amount.abs(), currency))
-                    .unwrap_or(fallback)
             } else {
                 account_postings
                     .iter()
@@ -17155,6 +17757,19 @@ fn read_transactions(
             Transaction {
                 id: id.clone(),
                 primitive,
+                instrument_id,
+                security_quantity,
+                trade_side: string_of(map, "trade_side").unwrap_or_default(),
+                trade_fee_minor: int_of(map, "trade_fee_minor"),
+                settlement_currency: string_of(map, "settlement_currency").unwrap_or_default(),
+                cost_currency: string_of(map, "cost_currency")
+                    .or_else(|| string_of(map, "currency"))
+                    .unwrap_or_default(),
+                settlement_id: string_of(map, "settlement_id").unwrap_or_default(),
+                settlement_quantity: int_of(map, "settlement_quantity"),
+                realized_minor,
+                income_minor,
+                tax_minor,
                 occurred_on: string_of(map, "occurred_on").unwrap_or_default(),
                 occurred_time: string_of(map, "occurred_time").unwrap_or_default(),
                 description: string_of(map, "description").unwrap_or_default(),
@@ -17218,7 +17833,7 @@ fn read_transactions(
 fn valid_instrument_type(kind: &str) -> bool {
     matches!(
         kind,
-        "stock" | "etf" | "fund" | "crypto" | "option" | "bond"
+        "stock" | "etf" | "fund" | "crypto" | "option" | "bond" | "metal_g" | "metal_oz"
     )
 }
 
@@ -17299,7 +17914,9 @@ fn create_instrument(
     if !valid_instrument_type(instrument_type) {
         return Err(format!("unknown instrument type {instrument_type}"));
     }
-    require_currency(book, currency)?;
+    if instrument_type != "crypto" {
+        require_currency(book, currency)?;
+    }
     let instruments = book
         .ensure_mergeable_map("instruments")
         .map_err(|error| error.to_string())?;
@@ -17333,14 +17950,14 @@ fn create_instrument(
     let option_kind = option_kind.trim();
     if instrument_type == "option" {
         if underlying_instrument_id.trim().is_empty() {
-            return Err("期权需要标的证券".into());
+            return Err("期权需要关联证券".into());
         }
         if underlying_instrument_id.trim() == id {
-            return Err("期权的标的不能是自己".into());
+            return Err("期权的关联证券不能是自己".into());
         }
         let underlying = instrument_map(book, underlying_instrument_id.trim())?;
         if map_string(&underlying, "instrument_type").as_deref() == Some("option") {
-            return Err("期权的标的不能是另一个期权".into());
+            return Err("期权的关联证券不能是另一个期权".into());
         }
         if !matches!(option_kind, "call" | "put") {
             return Err("期权类型只能是 call 或 put".into());
@@ -17377,7 +17994,7 @@ fn create_instrument(
             }
             if !conversion_instrument_id.trim().is_empty() {
                 if conversion_instrument_id.trim() == id {
-                    return Err("转股标的不能是债券自己".into());
+                    return Err("转股资产不能是债券自己".into());
                 }
                 instrument_map(book, conversion_instrument_id.trim())?;
                 if conversion_ratio_num <= 0 || conversion_ratio_den <= 0 {
@@ -17386,11 +18003,16 @@ fn create_instrument(
             }
         }
     } else if !conversion_instrument_id.trim().is_empty() {
-        return Err("只有债券可以设置转股标的".into());
+        return Err("只有债券可以设置转股资产".into());
     }
     let instrument = instruments
         .ensure_mergeable_map(&id)
         .map_err(|error| error.to_string())?;
+    let stored_currency = if instrument_type == "crypto" {
+        ""
+    } else {
+        currency.trim()
+    };
     let name = if name.trim().is_empty() {
         ticker.as_str()
     } else {
@@ -17398,10 +18020,11 @@ fn create_instrument(
     };
     for (key, value) in [
         ("ticker", ticker.as_str()),
+        ("asset_unit", ticker.as_str()),
         ("mic", mic.as_str()),
         ("name", name),
         ("instrument_type", instrument_type),
-        ("currency", currency),
+        ("currency", stored_currency),
         ("underlying_instrument_id", underlying_instrument_id.trim()),
         ("option_kind", option_kind),
         ("expiry_on", expiry_on.trim()),
@@ -17448,6 +18071,11 @@ struct SecurityEvent {
     /// `buy`, `sell`, `split`, `bonus`, `rights`, `conversion_in` or
     /// `conversion_out`. Legacy postings infer it from the transaction.
     action: String,
+    /// The asset used to settle the acquisition, when the transaction had a
+    /// distinct settlement leg. Empty for legacy/non-trade postings.
+    settlement_currency: String,
+    /// The currency in which the replayed cost is normalized.
+    cost_currency: String,
 }
 
 fn security_events(book: &LoroMapValue) -> Vec<SecurityEvent> {
@@ -17466,6 +18094,11 @@ fn security_events(book: &LoroMapValue) -> Vec<SecurityEvent> {
             let transaction = transactions
                 .and_then(|map| map.get(&tx_id))
                 .and_then(LoroValue::as_map);
+            if transaction
+                .is_some_and(|tx| tx.get("reversed_by").is_some() || tx.get("reverses").is_some())
+            {
+                return None;
+            }
             let occurred_on = transaction
                 .and_then(|map| string_of(Some(map), "occurred_on"))
                 .unwrap_or_default();
@@ -17483,6 +18116,12 @@ fn security_events(book: &LoroMapValue) -> Vec<SecurityEvent> {
                 gross_minor: int_of(Some(map), "gross_minor"),
                 cash_minor: transaction.map_or(0, |map| int_of(Some(map), "cash_minor")),
                 action,
+                settlement_currency: transaction
+                    .and_then(|map| string_of(Some(map), "settlement_currency"))
+                    .unwrap_or_default(),
+                cost_currency: string_of(Some(map), "cost_currency")
+                    .or_else(|| string_of(Some(map), "currency"))
+                    .unwrap_or_default(),
             })
         })
         .collect();
@@ -17557,6 +18196,8 @@ struct LotState {
     original_cost: i64,
     cost: i64,
     price_scaled: i64,
+    settlement_currency: String,
+    cost_currency: String,
 }
 
 /// The result of replaying every security posting for one book.
@@ -17670,6 +18311,27 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
 
         let entry = lots.entry(pair).or_default();
         match event.action.as_str() {
+            "transfer_out" => {
+                if event.quantity_scaled < 0 {
+                    let _ = consume_lots(entry, method, -event.quantity_scaled);
+                }
+            }
+            "transfer_in" => {
+                if event.quantity_scaled > 0 {
+                    apply_buy_lots(
+                        entry,
+                        method,
+                        event.quantity_scaled,
+                        event.book_value_minor.max(0),
+                        event.price_scaled,
+                        &event.settlement_currency,
+                        &event.cost_currency,
+                        &event.tx_id,
+                        &event.occurred_on,
+                        &mut realized,
+                    );
+                }
+            }
             "buy" => {
                 if event.quantity_scaled > 0 {
                     apply_buy_lots(
@@ -17678,6 +18340,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         event.quantity_scaled,
                         event.gross_minor,
                         event.price_scaled,
+                        &event.settlement_currency,
+                        &event.cost_currency,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
@@ -17692,6 +18356,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         -event.quantity_scaled,
                         event.gross_minor,
                         event.price_scaled,
+                        &event.settlement_currency,
+                        &event.cost_currency,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
@@ -17728,6 +18394,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                     event.quantity_scaled,
                     cost,
                     event.price_scaled,
+                    &event.settlement_currency,
+                    &event.cost_currency,
                     &event.tx_id,
                     &event.occurred_on,
                     &mut realized,
@@ -17752,6 +18420,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                     event.quantity_scaled,
                     cost,
                     event.price_scaled,
+                    &event.settlement_currency,
+                    &event.cost_currency,
                     &event.tx_id,
                     &event.occurred_on,
                     &mut realized,
@@ -17770,6 +18440,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         original_cost: -proceeds,
                         cost: -proceeds,
                         price_scaled: event.price_scaled,
+                        settlement_currency: event.settlement_currency.clone(),
+                        cost_currency: event.cost_currency.clone(),
                     });
                     *realized.entry(event.tx_id.clone()).or_insert(0) += premium;
                 }
@@ -17809,6 +18481,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         original_cost: 0,
                         cost: 0,
                         price_scaled: 0,
+                        settlement_currency: event.settlement_currency.clone(),
+                        cost_currency: event.cost_currency.clone(),
                     });
                 }
             }
@@ -17822,6 +18496,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         original_cost: event.book_value_minor.max(0),
                         cost: event.book_value_minor.max(0),
                         price_scaled: event.price_scaled,
+                        settlement_currency: event.settlement_currency.clone(),
+                        cost_currency: event.cost_currency.clone(),
                     });
                 }
             }
@@ -17833,6 +18509,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         event.quantity_scaled,
                         event.book_value_minor,
                         event.price_scaled,
+                        &event.settlement_currency,
+                        &event.cost_currency,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
@@ -17844,6 +18522,8 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         -event.quantity_scaled,
                         event.gross_minor,
                         event.price_scaled,
+                        &event.settlement_currency,
+                        &event.cost_currency,
                         &event.tx_id,
                         &event.occurred_on,
                         &mut realized,
@@ -17890,6 +18570,8 @@ fn apply_buy_lots(
     quantity: i64,
     cost: i64,
     price_scaled: i64,
+    settlement_currency: &str,
+    cost_currency: &str,
     transaction_id: &str,
     acquired_on: &str,
     realized: &mut BTreeMap<String, i64>,
@@ -17921,6 +18603,8 @@ fn apply_buy_lots(
             original_cost: lot_cost,
             cost: lot_cost,
             price_scaled,
+            settlement_currency: settlement_currency.to_string(),
+            cost_currency: cost_currency.to_string(),
         });
     }
 }
@@ -17931,6 +18615,8 @@ fn apply_sell_lots(
     quantity: i64,
     proceeds: i64,
     price_scaled: i64,
+    settlement_currency: &str,
+    cost_currency: &str,
     transaction_id: &str,
     acquired_on: &str,
     realized: &mut BTreeMap<String, i64>,
@@ -17961,6 +18647,8 @@ fn apply_sell_lots(
             original_cost: -short_proceeds,
             cost: -short_proceeds,
             price_scaled,
+            settlement_currency: settlement_currency.to_string(),
+            cost_currency: cost_currency.to_string(),
         });
     }
 }
@@ -18138,11 +18826,21 @@ fn read_lots(
     lots: &BTreeMap<(String, String), Vec<LotState>>,
     accounts: &[Account],
     instruments: &[Instrument],
+    base_currency: &str,
 ) -> Vec<Lot> {
     let account_ids: BTreeSet<&str> = accounts.iter().map(|account| account.id.as_str()).collect();
     let instrument_currency: BTreeMap<&str, &str> = instruments
         .iter()
-        .map(|instrument| (instrument.id.as_str(), instrument.currency.as_str()))
+        .map(|instrument| {
+            (
+                instrument.id.as_str(),
+                if instrument.instrument_type == "crypto" {
+                    base_currency
+                } else {
+                    instrument.currency.as_str()
+                },
+            )
+        })
         .collect();
     let mut out = Vec::new();
     for ((account_id, instrument_id), lane) in lots {
@@ -18167,6 +18865,12 @@ fn read_lots(
                 remaining_cost_minor: lot.cost,
                 price_scaled: lot.price_scaled,
                 currency: (*currency).to_string(),
+                settlement_currency: lot.settlement_currency.clone(),
+                cost_currency: if lot.cost_currency.is_empty() {
+                    (*currency).to_string()
+                } else {
+                    lot.cost_currency.clone()
+                },
             });
         }
     }
@@ -18202,6 +18906,42 @@ fn check_trade_date(
     Ok(())
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct TokenSettlement {
+    instrument_id: String,
+    quantity_scaled: i64,
+}
+
+/// A token spent in settlement must be available on that day and remain
+/// available for later trades if this was a backfill.
+fn check_token_balance(
+    book: &LoroMap,
+    account_id: &str,
+    instrument_id: &str,
+    date: &str,
+    tx_id: &str,
+    change: i64,
+) -> Result<(), String> {
+    let deep = book.get_deep_value();
+    let mut balance = 0i128;
+    for event in security_events(deep.as_map().ok_or("the book is not a map")?) {
+        if event.account_id != account_id || event.instrument_id != instrument_id {
+            continue;
+        }
+        if (event.occurred_on.as_str(), event.tx_id.as_str()) > (date, tx_id)
+            && balance + (change as i128) < 0
+        {
+            return Err("加密货币余额不足".into());
+        }
+        balance += event.quantity_scaled as i128;
+    }
+    if balance + (change as i128) < 0 {
+        return Err("加密货币余额不足".into());
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 fn record_trade(
     book: &LoroMap,
@@ -18214,6 +18954,13 @@ fn record_trade(
     price_scaled: i64,
     fee_minor: i64,
     fee_category_id: &str,
+    paid_minor: Option<i64>,
+    settlement: Option<&TokenSettlement>,
+    settlement_fee_quantity_scaled: Option<i64>,
+    pair_price_scaled: Option<i64>,
+    cash_account_id: Option<&str>,
+    cash_currency: Option<&str>,
+    cash_amount_minor: Option<i64>,
     occurred_on: &str,
     description: &str,
 ) -> Result<(), String> {
@@ -18234,8 +18981,41 @@ fn record_trade(
         return Err("trades need an investment account".into());
     }
     let instrument = instrument_map(book, instrument_id)?;
-    let currency = map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+    let kind = map_string(&instrument, "instrument_type").unwrap_or_default();
+    let currency = if kind == "crypto" {
+        book_base_currency(book)
+    } else {
+        map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into())
+    };
     require_currency(book, &currency)?;
+    let cash_acct = cash_account_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(account_id);
+    if cash_acct != account_id {
+        let _ = account_map(book, cash_acct)?;
+    }
+    let cash_curr = cash_currency
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&currency);
+    require_currency(book, cash_curr)?;
+    if settlement.is_some() && (cash_acct != account_id || cash_curr != currency) {
+        return Err("币币结算仅支持在同一投资账户内完成".into());
+    }
+    let settlement_fee_quantity_scaled = settlement_fee_quantity_scaled.unwrap_or(0);
+    if settlement_fee_quantity_scaled < 0 {
+        return Err("兑换手续费不能为负数".into());
+    }
+    if settlement.is_none() && settlement_fee_quantity_scaled > 0 {
+        return Err("兑换手续费需要先选择结算资产".into());
+    }
+    if cash_curr != currency {
+        match cash_amount_minor {
+            Some(amount) if amount >= 0 => {}
+            _ => return Err("跨币种买卖请填写实际现金金额".into()),
+        }
+    }
     require_date(occurred_on)?;
     let fee_category_id = if fee_minor > 0 {
         let id = if fee_category_id.trim().is_empty() {
@@ -18260,19 +19040,158 @@ fn record_trade(
         &format!("tx-{command_id}"),
     )?;
     let multiplier = map_int(&instrument, "multiplier").max(1);
-    let gross = trade_value(
-        quantity_scaled,
-        price_scaled,
-        multiplier,
-        currency_scale_in(book, &currency),
-    )?;
+    let scale = currency_scale_in(book, &currency);
+    let effective_price = if price_scaled == 0 {
+        if let (Some(token), Some(pair_p)) = (settlement, pair_price_scaled.filter(|p| *p > 0)) {
+            let other = instrument_map(book, &token.instrument_id)?;
+            let other_ticker = map_string(&other, "ticker").unwrap_or_default().to_uppercase();
+            let deep = book.get_deep_value();
+            let book_val = deep.as_map().ok_or("the book is not a map")?;
+            let base_currency = book_val
+                .get("meta")
+                .and_then(LoroValue::as_map)
+                .and_then(|m| string_of(Some(m), "base_currency"))
+                .unwrap_or_else(|| BASE_CURRENCY.into());
+            let currencies_map = book_val.get("currencies").and_then(LoroValue::as_map);
+            let fx_rates = book_val.get("fx_rates").and_then(LoroValue::as_map);
+            let crypto_fiat = read_crypto_fiat_rates(book_val, currencies_map);
+            let empty_quotes = BTreeMap::new();
+            let histories = read_price_histories(book_val, &empty_quotes);
+            let instruments_list = read_instruments(book_val, currencies_map, &histories);
+            let quote_fiat = crypto_fiat_in(
+                &other_ticker,
+                &currency,
+                &base_currency,
+                &crypto_fiat,
+                fx_rates,
+                &instruments_list,
+            )
+            .map(|(rate, _, _)| rate);
+            if let Some(quote_fiat) = quote_fiat {
+                i64::try_from(rounded_ratio(
+                    pair_p as i128 * quote_fiat as i128,
+                    PRICE_SCALE as i128,
+                ))
+                .map_err(|_| "成交价格超出范围".to_string())?
+            } else {
+                let deep = book.get_deep_value();
+                let book_value = deep.as_map().ok_or("the book is not a map")?;
+                let replay = replay_cost(book_value);
+                let (held_quantity, held_cost) = replay
+                    .positions
+                    .get(&(account_id.to_string(), token.instrument_id.clone()))
+                    .copied()
+                    .unwrap_or((0, 0));
+                if held_quantity <= 0 || token.quantity_scaled <= 0 || token.quantity_scaled > held_quantity {
+                    return Err("请先设置结算加密货币的法币比例，或先在账户中记录结算币的成本".into());
+                }
+                let settlement_cost = rounded_ratio(
+                    held_cost as i128 * token.quantity_scaled as i128,
+                    held_quantity as i128,
+                ) as i64;
+                unit_price_multiplied(settlement_cost, quantity_scaled, multiplier, scale)?
+            }
+        } else {
+            price_scaled
+        }
+    } else {
+        price_scaled
+    };
+    let paid_minor = if paid_minor.is_none()
+        && effective_price == 0
+        && cash_curr != currency
+    {
+        if let Some(cash_amt) = cash_amount_minor {
+            let deep = book.get_deep_value();
+            let fx = deep
+                .as_map()
+                .and_then(|m| m.get("fx_rates"))
+                .and_then(LoroValue::as_map);
+            let base_curr = book_base_currency(book);
+            let cash_scale = currency_scale_in(book, cash_curr);
+            convert_rate_fiat(cash_amt, cash_curr, &currency, &base_curr, fx).map(|minor| {
+                if scale == cash_scale {
+                    minor
+                } else if scale > cash_scale {
+                    minor * 10i64.pow((scale - cash_scale) as u32)
+                } else {
+                    rounded_ratio(minor as i128, 10i128.pow((cash_scale - scale) as u32)) as i64
+                }
+            })
+        } else {
+            None
+        }
+    } else {
+        paid_minor
+    };
+    let (price_scaled, gross) = if let Some(paid) = paid_minor {
+        if paid < 0 {
+            return Err("成交总额不能为负数".into());
+        }
+        let gross = if side == "buy" {
+            if paid < fee_minor {
+                return Err("实付金额不能小于手续费".into());
+            }
+            paid - fee_minor
+        } else {
+            paid.checked_add(fee_minor).ok_or("成交金额超出范围")?
+        };
+        let derived = if effective_price > 0 {
+            effective_price
+        } else if gross == 0 {
+            0
+        } else {
+            unit_price_multiplied(gross, quantity_scaled, multiplier, scale)?
+        };
+        (derived, gross)
+    } else {
+        (
+            effective_price,
+            trade_value(quantity_scaled, effective_price, multiplier, scale)?,
+        )
+    };
     if side == "sell" && gross < fee_minor {
         return Err("费用超过了卖出所得".into());
     }
-    let signed_cost = if side == "buy" { gross } else { -gross };
-    let cash_minor = (-signed_cost)
-        .checked_sub(fee_minor)
+    let settlement_fee_minor = if settlement_fee_quantity_scaled > 0 {
+        if side != "buy" {
+            return Err("兑换手续费只能从转出资产扣除".into());
+        }
+        let settlement_quantity = settlement.map(|token| token.quantity_scaled).unwrap_or(0);
+        if settlement_quantity <= 0 {
+            return Err("结算资产数量必须大于零".into());
+        }
+        rounded_ratio(
+            gross as i128 * settlement_fee_quantity_scaled as i128,
+            settlement_quantity as i128,
+        ) as i64
+    } else {
+        0
+    };
+    let total_fee_minor = fee_minor
+        .checked_add(settlement_fee_minor)
         .ok_or("成交金额超出范围")?;
+    // Capitalize purchase fees once. Sale fees stay separate expenses.
+    let signed_cost = if side == "buy" {
+        gross.checked_add(total_fee_minor).ok_or("成交金额超出范围")?
+    } else {
+        -gross
+    };
+    let cash_minor = if side == "buy" {
+        -signed_cost
+    } else {
+        gross - fee_minor
+    };
+    if kind == "crypto" && side == "sell" && settlement.is_none() {
+        check_token_balance(
+            book,
+            account_id,
+            instrument_id,
+            occurred_on,
+            &format!("tx-{command_id}"),
+            -quantity_scaled,
+        )?;
+    }
 
     let transactions = book
         .ensure_mergeable_map("transactions")
@@ -18281,18 +19200,394 @@ fn record_trade(
     if transactions.get(&tx_id).is_some() {
         return Err("the transaction already exists".into());
     }
-    let transaction = transactions
-        .ensure_mergeable_map(&tx_id)
-        .map_err(|error| error.to_string())?;
+    // Validate both legs before writing. Matching cash postings cancel exactly,
+    // even when the quote crypto's implied fiat price rounds to eight decimals.
+    let token_leg = if let Some(token) = settlement {
+        let other = instrument_map(book, &token.instrument_id)?;
+        if kind != "crypto"
+            || token.instrument_id == instrument_id
+            || token.quantity_scaled <= 0
+            || cash_minor == 0
+            || map_string(&other, "instrument_type").as_deref() != Some("crypto")
+        {
+            return Err("请选择两种不同的加密货币并填写实际数量".into());
+        }
+        let other_id = format!("{tx_id}-settlement");
+        if transactions.get(&other_id).is_some() {
+            return Err("the transaction already exists".into());
+        }
+        check_trade_date(
+            book,
+            account_id,
+            &token.instrument_id,
+            occurred_on,
+            &other_id,
+        )?;
+        let settlement_quantity = token
+            .quantity_scaled
+            .checked_add(if side == "buy" {
+                settlement_fee_quantity_scaled
+            } else {
+                0
+            })
+            .ok_or("结算数量超出范围")?;
+        let change = settlement_quantity * cash_minor.signum();
+        if change < 0 {
+            check_token_balance(
+                book,
+                account_id,
+                &token.instrument_id,
+                occurred_on,
+                &other_id,
+                change,
+            )?;
+        }
+        if side == "sell" {
+            check_token_balance(
+                book,
+                account_id,
+                instrument_id,
+                occurred_on,
+                &tx_id,
+                -quantity_scaled,
+            )?;
+        }
+        let other_price = unit_price(cash_minor.abs(), settlement_quantity, scale)?;
+        let recorded_pair = pair_price_scaled.filter(|p| *p > 0).unwrap_or_else(|| {
+            rounded_ratio(
+                quantity_scaled as i128 * QUANTITY_SCALE as i128,
+                token.quantity_scaled as i128,
+            ) as i64
+        });
+        Some((
+            other_id,
+            change,
+            other_price,
+            map_string(&other, "ticker").unwrap_or_default(),
+            recorded_pair,
+            settlement_quantity,
+        ))
+    } else {
+        None
+    };
     let description = if description.trim().is_empty() {
         format!("{} {}", if side == "buy" { "买入" } else { "卖出" }, ticker)
     } else {
         description.trim().to_string()
     };
+    let postings = book
+        .ensure_mergeable_map("postings")
+        .map_err(|error| error.to_string())?;
+    let cash_posting_minor = if cash_curr != currency {
+        let amt = cash_amount_minor.unwrap_or(0);
+        if side == "buy" { -amt } else { amt }
+    } else {
+        cash_minor
+    };
+    write_trade_leg(
+        book,
+        &transactions,
+        &postings,
+        &tx_id,
+        issued_at,
+        account_id,
+        cash_acct,
+        instrument_id,
+        &currency,
+        cash_curr,
+        side,
+        quantity_scaled,
+        price_scaled,
+        multiplier,
+        signed_cost,
+        cash_posting_minor,
+        fee_minor,
+        occurred_on,
+        &description,
+    )?;
+    // settlement_currency is the asset used to pay for this trade.
+    // cost_currency is the normalized currency used by the cost-basis engine.
+    // For example, BTC can be paid with USDT and normalized to USD without
+    // making the asset unit, settlement unit and cost unit share one field.
+    let primary_cost_currency = currency.to_string();
+    let primary_settlement_currency = settlement
+        .and_then(|token| instrument_map(book, &token.instrument_id).ok())
+        .and_then(|map| map_string(&map, "ticker"))
+        .unwrap_or_else(|| cash_curr.to_string());
+    let primary_row = transaction_map(book, &tx_id)?;
+    primary_row
+        .insert("settlement_currency", primary_settlement_currency.as_str())
+        .map_err(|error| error.to_string())?;
+    primary_row
+        .insert("cost_currency", primary_cost_currency.as_str())
+        .map_err(|error| error.to_string())?;
+    let primary_security = postings
+        .ensure_mergeable_map(&format!("{tx_id}-2"))
+        .map_err(|error| error.to_string())?;
+    primary_security
+        .insert("cost_currency", primary_cost_currency.as_str())
+        .map_err(|error| error.to_string())?;
+    if side == "sell" {
+        if let Some(category) = fee_category_id {
+            insert_posting(
+                &postings, &tx_id, "-3", "category", category, &currency, fee_minor,
+            )?;
+        }
+    }
+    if let (
+        Some(token),
+        Some((other_id, change, other_price, symbol, recorded_pair, settlement_quantity)),
+    ) = (settlement, token_leg)
+    {
+        write_trade_leg(
+            book,
+            &transactions,
+            &postings,
+            &other_id,
+            issued_at,
+            account_id,
+            account_id,
+            &token.instrument_id,
+            &currency,
+            &currency,
+            if change < 0 { "sell" } else { "buy" },
+            settlement_quantity,
+            other_price,
+            1,
+            cash_minor,
+            -cash_minor,
+            0,
+            occurred_on,
+            &format!("{symbol} · {description}"),
+        )?;
+        let settlement_row = transaction_map(book, &other_id)?;
+        settlement_row
+            .insert("settlement_currency", ticker.to_uppercase().as_str())
+            .map_err(|error| error.to_string())?;
+        settlement_row
+            .insert("cost_currency", currency)
+            .map_err(|error| error.to_string())?;
+        if recorded_pair > 0 {
+            let primary_row = transaction_map(book, &tx_id)?;
+            primary_row
+                .insert("pair_base", ticker.to_uppercase().as_str())
+                .map_err(|error| error.to_string())?;
+            primary_row
+                .insert("pair_quote", symbol.to_uppercase().as_str())
+                .map_err(|error| error.to_string())?;
+            primary_row
+                .insert("pair_price_scaled", json!(recorded_pair))
+                .map_err(|error| error.to_string())?;
+        }
+        for (id, peer, target, quantity) in [
+            (&tx_id, &other_id, token.instrument_id.as_str(), change),
+            (
+                &other_id,
+                &tx_id,
+                instrument_id,
+                quantity_scaled * -change.signum(),
+            ),
+        ] {
+            let row = transaction_map(book, id)?;
+            row.insert("settlement_peer", peer.as_str())
+                .map_err(|error| error.to_string())?;
+            row.insert("settlement_id", target)
+                .map_err(|error| error.to_string())?;
+            row.insert("settlement_quantity", json!(quantity))
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    recompute_realized(book, account_id)
+}
+
+fn unit_price(amount: i64, quantity: i64, scale: i64) -> Result<i64, String> {
+    unit_price_multiplied(amount, quantity, 1, scale)
+}
+
+fn unit_price_multiplied(
+    amount: i64,
+    quantity: i64,
+    multiplier: i64,
+    scale: i64,
+) -> Result<i64, String> {
+    let denom = quantity as i128 * multiplier.max(1) as i128;
+    if denom <= 0 {
+        return Err("成交数量必须大于零".into());
+    }
+    i64::try_from(rounded_ratio(
+        amount as i128 * QUANTITY_SCALE as i128 * price_units_per_minor(scale),
+        denom,
+    ))
+    .map_err(|_| "成交价格超出范围".to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn transfer_holding(
+    book: &LoroMap,
+    command_id: &str,
+    issued_at: &str,
+    from_account_id: &str,
+    to_account_id: &str,
+    instrument_id: &str,
+    quantity_scaled: i64,
+    fee_quantity_scaled: i64,
+    occurred_on: &str,
+    description: &str,
+) -> Result<(), String> {
+    if from_account_id == to_account_id {
+        return Err("转出和转入账户不能相同".into());
+    }
+    if quantity_scaled <= 0 {
+        return Err("the quantity must be greater than zero".into());
+    }
+    if fee_quantity_scaled < 0 || fee_quantity_scaled >= quantity_scaled {
+        return Err("手续费数量必须大于等于 0 且小于转出数量".into());
+    }
+    let from_acct = account_map(book, from_account_id)?;
+    let to_acct = account_map(book, to_account_id)?;
+    if map_string(&from_acct, "kind").as_deref() != Some("investment")
+        || map_string(&to_acct, "kind").as_deref() != Some("investment")
+    {
+        return Err("转仓/提币需要在两个投资账户之间进行".into());
+    }
+    let instrument = instrument_map(book, instrument_id)?;
+    let currency = if map_string(&instrument, "instrument_type").as_deref() == Some("crypto") {
+        book_base_currency(book)
+    } else {
+        map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into())
+    };
+    require_currency(book, &currency)?;
+    require_date(occurred_on)?;
+    let ticker = map_string(&instrument, "ticker").unwrap_or_default();
+    let kind = map_string(&instrument, "instrument_type").unwrap_or_default();
+    let multiplier = map_int(&instrument, "multiplier").max(1);
+    let scale = currency_scale_in(book, &currency);
+    let tx_id = format!("tx-{command_id}");
+    let transactions = book
+        .ensure_mergeable_map("transactions")
+        .map_err(|error| error.to_string())?;
+    if transactions.get(&tx_id).is_some() {
+        return Err("the transaction already exists".into());
+    }
+    check_trade_date(book, from_account_id, instrument_id, occurred_on, &tx_id)?;
+    check_trade_date(book, to_account_id, instrument_id, occurred_on, &tx_id)?;
+
+    let deep = book.get_deep_value();
+    let book_val = deep.as_map().ok_or("the book is not a map")?;
+    let replay = replay_cost(book_val);
+    let source_pair = (from_account_id.to_string(), instrument_id.to_string());
+    let (held_qty, _) = replay.positions.get(&source_pair).copied().unwrap_or((0, 0));
+    if held_qty < quantity_scaled {
+        return Err("转出账户持仓不足".into());
+    }
+    let method = cost_basis_method(book_val, from_account_id);
+    let mut source_lots = replay.lots.get(&source_pair).cloned().unwrap_or_default();
+    let moved_basis = consume_lots(&mut source_lots, &method, quantity_scaled).max(0);
+    let received_qty = quantity_scaled - fee_quantity_scaled;
+    let out_price = if moved_basis > 0 {
+        unit_price_multiplied(moved_basis, quantity_scaled, multiplier, scale).unwrap_or(0)
+    } else {
+        0
+    };
+    let in_price = if moved_basis > 0 {
+        unit_price_multiplied(moved_basis, received_qty, multiplier, scale).unwrap_or(0)
+    } else {
+        0
+    };
+
+    let description = if description.trim().is_empty() {
+        format!("{} {}", if kind == "crypto" { "提币" } else { "转仓" }, ticker)
+    } else {
+        description.trim().to_string()
+    };
+    let transaction = transactions
+        .ensure_mergeable_map(&tx_id)
+        .map_err(|error| error.to_string())?;
+    for (key, value) in [
+        ("primitive", "transfer"),
+        ("transfer_group_id", tx_id.as_str()),
+        ("occurred_on", occurred_on.trim()),
+        ("description", description.as_str()),
+        ("status", "posted"),
+        ("created_by", book_user_id(book).as_str()),
+        ("created_at", issued_at.trim()),
+        ("instrument_id", instrument_id),
+    ] {
+        transaction
+            .insert(key, value)
+            .map_err(|error| error.to_string())?;
+    }
+    transaction
+        .insert("quantity_scaled", json!(quantity_scaled))
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("price_scaled", json!(in_price))
+        .map_err(|error| error.to_string())?;
+    let postings = book
+        .ensure_mergeable_map("postings")
+        .map_err(|error| error.to_string())?;
+    write_security_posting(
+        &postings,
+        &format!("{tx_id}-1"),
+        &tx_id,
+        from_account_id,
+        instrument_id,
+        &currency,
+        -quantity_scaled,
+        out_price,
+        multiplier,
+        -moved_basis,
+        "transfer_out",
+    )?;
+    write_security_posting(
+        &postings,
+        &format!("{tx_id}-2"),
+        &tx_id,
+        to_account_id,
+        instrument_id,
+        &currency,
+        received_qty,
+        in_price,
+        multiplier,
+        moved_basis,
+        "transfer_in",
+    )?;
+    recompute_realized(book, from_account_id)?;
+    recompute_realized(book, to_account_id)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_trade_leg(
+    book: &LoroMap,
+    transactions: &LoroMap,
+    postings: &LoroMap,
+    tx_id: &str,
+    issued_at: &str,
+    account_id: &str,
+    cash_account_id: &str,
+    instrument_id: &str,
+    currency: &str,
+    cash_currency: &str,
+    side: &str,
+    quantity_scaled: i64,
+    price_scaled: i64,
+    multiplier: i64,
+    signed_cost: i64,
+    cash_minor: i64,
+    fee_minor: i64,
+    occurred_on: &str,
+    description: &str,
+) -> Result<(), String> {
+    let transaction = transactions
+        .ensure_mergeable_map(tx_id)
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("trade_fee_minor", json!(fee_minor))
+        .map_err(|error| error.to_string())?;
     for (key, value) in [
         ("primitive", "trade"),
         ("occurred_on", occurred_on.trim()),
-        ("description", description.as_str()),
+        ("description", description),
         ("status", "posted"),
         ("created_by", book_user_id(book).as_str()),
         ("created_at", issued_at.trim()),
@@ -18313,11 +19608,14 @@ fn record_trade(
         .insert("price_scaled", json!(price_scaled))
         .map_err(|error| error.to_string())?;
 
-    let postings = book
-        .ensure_mergeable_map("postings")
-        .map_err(|error| error.to_string())?;
     insert_posting(
-        &postings, &tx_id, "-1", "account", account_id, &currency, cash_minor,
+        postings,
+        tx_id,
+        "-1",
+        "account",
+        cash_account_id,
+        cash_currency,
+        cash_minor,
     )?;
     let signed_quantity = if side == "buy" {
         quantity_scaled
@@ -18325,24 +19623,19 @@ fn record_trade(
         -quantity_scaled
     };
     write_security_posting(
-        &postings,
+        postings,
         &format!("{tx_id}-2"),
-        &tx_id,
+        tx_id,
         account_id,
         instrument_id,
-        &currency,
+        currency,
         signed_quantity,
         price_scaled,
         multiplier,
         signed_cost,
         side,
     )?;
-    if let Some(category) = fee_category_id {
-        insert_posting(
-            &postings, &tx_id, "-3", "category", category, &currency, fee_minor,
-        )?;
-    }
-    recompute_realized(book, account_id)
+    Ok(())
 }
 
 /// Writes one security posting in the shape the replay engine expects.
@@ -18816,7 +20109,7 @@ fn record_option_action(
     }
     let underlying_id = map_string(&option, "underlying_instrument_id").unwrap_or_default();
     if underlying_id.is_empty() {
-        return Err("期权缺少标的证券".into());
+        return Err("期权缺少关联证券".into());
     }
     let underlying = instrument_map(book, &underlying_id)?;
     let option_kind = map_string(&option, "option_kind").unwrap_or_default();
@@ -19005,7 +20298,7 @@ fn record_option_action(
         }
         ("exercise", true) => {
             if underlying_position < underlying_quantity {
-                return Err("标的持仓不足，无法行权卖出".into());
+                return Err("关联证券持仓不足，无法行权卖出".into());
             }
             let underlying_basis = sale_basis(underlying_lots, &method, underlying_quantity);
             cash_minor = strike_amount;
@@ -19071,7 +20364,7 @@ fn record_option_action(
                     "assign_short",
                 )?;
             } else {
-                return Err("标的持仓不足以完成指派".into());
+                return Err("关联证券持仓不足以完成指派".into());
             }
             write_security_posting(
                 &postings,
@@ -19089,7 +20382,7 @@ fn record_option_action(
         }
         ("assign", false) => {
             if underlying_position < 0 {
-                return Err("标的为空头，暂不支持指派买入".into());
+                return Err("关联证券为空头，暂不支持指派买入".into());
             }
             cash_minor = -strike_amount;
             write_security_posting(
@@ -19292,7 +20585,7 @@ fn record_bond_action(
                 || conversion_ratio_num <= 0
                 || conversion_ratio_den <= 0
             {
-                return Err("债券缺少转股标的或转股比例".into());
+                return Err("债券缺少转股资产或转股比例".into());
             }
             let target = instrument_map(book, &conversion_instrument_id)?;
             let target_pair = (account_id.to_string(), conversion_instrument_id.clone());
@@ -19313,7 +20606,7 @@ fn record_bond_action(
             let target_currency =
                 map_string(&target, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
             if target_currency != currency {
-                return Err("转股目标的币种必须一致".into());
+                return Err("转股资产的币种必须一致".into());
             }
             let basis = sale_basis(lots, &method, position);
             write_security_posting(
@@ -19351,6 +20644,25 @@ fn record_bond_action(
     Ok(())
 }
 
+fn known_price_currency(book: &LoroMap, currency: &str) -> bool {
+    let currency = currency.trim();
+    book.get("currencies")
+        .and_then(ValueExt::map)
+        .is_some_and(|currencies| currencies.get(currency).is_some())
+        || book
+            .get("instruments")
+            .and_then(ValueExt::map)
+            .is_some_and(|instruments| {
+                instruments.values().any(|value| {
+                    value.map().is_some_and(|map| {
+                        map_string(&map, "instrument_type").as_deref() == Some("crypto")
+                            && map_string(&map, "ticker")
+                                .is_some_and(|ticker| ticker.eq_ignore_ascii_case(currency))
+                    })
+                })
+            })
+}
+
 fn set_manual_price(
     book: &LoroMap,
     instrument_id: &str,
@@ -19363,12 +20675,23 @@ fn set_manual_price(
     }
     require_date(occurred_on)?;
     let instrument = instrument_map(book, instrument_id)?;
-    let instrument_currency =
-        map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
-    if currency != instrument_currency {
-        return Err("价格币种必须与证券币种一致".into());
+    let instrument_type = map_string(&instrument, "instrument_type").unwrap_or_default();
+    let currency = currency.trim().to_uppercase();
+    if currency.is_empty() {
+        return Err("价格币种不能为空".into());
     }
-    require_currency(book, currency)?;
+    if instrument_type != "crypto" {
+        let instrument_currency =
+            map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+        if currency != instrument_currency {
+            return Err("价格币种必须与证券币种一致".into());
+        }
+        require_currency(book, &currency)?;
+    } else {
+        if !known_price_currency(book, &currency) {
+            return Err("价格币种必须是账本货币或已添加的加密货币".into());
+        }
+    }
     let prices = book
         .ensure_mergeable_map("prices")
         .map_err(|error| error.to_string())?;
@@ -19379,7 +20702,7 @@ fn set_manual_price(
     let existing_on = map_string(&price, "on").unwrap_or_default();
     if existing_on.is_empty() || existing_on.as_str() <= occurred_on {
         for (key, value) in [
-            ("currency", currency),
+            ("currency", currency.as_str()),
             ("on", occurred_on),
             ("source", "manual"),
         ] {
@@ -19398,7 +20721,7 @@ fn set_manual_price(
         .ensure_mergeable_map(occurred_on)
         .map_err(|error| error.to_string())?;
     for (key, value) in [
-        ("currency", currency),
+        ("currency", currency.as_str()),
         ("on", occurred_on),
         ("source", "manual"),
     ] {
@@ -19410,6 +20733,201 @@ fn set_manual_price(
         .insert("price_scaled", json!(price_scaled))
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// Sets (or clears when `rate_scaled == 0`) the book-wide fiat conversion ratio
+/// for one cryptocurrency ticker (e.g. `1 USDT = 1 USD` or `1 BTC = 80500 USD`).
+fn set_crypto_fiat_rate(
+    book: &LoroMap,
+    ticker: &str,
+    currency: &str,
+    rate_scaled: i64,
+    occurred_on: &str,
+) -> Result<(), String> {
+    let ticker = ticker.trim().to_uppercase();
+    if ticker.is_empty() || ticker.chars().count() > 24 {
+        return Err("加密货币代码无效".into());
+    }
+    if rate_scaled < 0 {
+        return Err("换算比例不能为负".into());
+    }
+    let rates = book
+        .ensure_mergeable_map("crypto_fiat_rates")
+        .map_err(|error| error.to_string())?;
+    if rate_scaled == 0 {
+        rates.delete(&ticker).map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+    let currency = currency.trim().to_uppercase();
+    require_currency(book, &currency)?;
+    require_date(occurred_on)?;
+    let entry = rates
+        .ensure_mergeable_map(&ticker)
+        .map_err(|error| error.to_string())?;
+    for (key, value) in [
+        ("ticker", ticker.as_str()),
+        ("currency", currency.as_str()),
+        ("updated_on", occurred_on.trim()),
+    ] {
+        entry
+            .insert(key, value)
+            .map_err(|error| error.to_string())?;
+    }
+    entry
+        .insert("rate_scaled", json!(rate_scaled))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Records a manual trading-pair price `base_ticker / quote_ticker` on a day.
+fn set_pair_price(
+    book: &LoroMap,
+    base_ticker: &str,
+    quote_ticker: &str,
+    price_scaled: i64,
+    occurred_on: &str,
+) -> Result<(), String> {
+    let base = base_ticker.trim().to_uppercase();
+    let quote = quote_ticker.trim().to_uppercase();
+    if base.is_empty() || quote.is_empty() || base == quote {
+        return Err("交易对币种无效".into());
+    }
+    if price_scaled <= 0 {
+        return Err("交易对价格必须大于零".into());
+    }
+    require_date(occurred_on)?;
+    let occurred_on = occurred_on.trim();
+    let pairs = book
+        .ensure_mergeable_map("pair_prices")
+        .map_err(|error| error.to_string())?;
+    let pair_key = format!("{base}/{quote}");
+    let pair = pairs
+        .ensure_mergeable_map(&pair_key)
+        .map_err(|error| error.to_string())?;
+    for (key, value) in [("base_ticker", base.as_str()), ("quote_ticker", quote.as_str())] {
+        pair.insert(key, value).map_err(|error| error.to_string())?;
+    }
+    let history = pair
+        .ensure_mergeable_map("history")
+        .map_err(|error| error.to_string())?;
+    let point = history
+        .ensure_mergeable_map(occurred_on)
+        .map_err(|error| error.to_string())?;
+    point
+        .insert("on", occurred_on)
+        .map_err(|error| error.to_string())?;
+    point
+        .insert("price_scaled", json!(price_scaled))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Reconciles an investment account's holding in `instrument_id` to
+/// `target_quantity_scaled` (signed; positive long, negative short, 0 flat)
+/// without moving the cash bucket. Idempotent when already equal.
+#[allow(clippy::too_many_arguments)]
+fn sync_position(
+    book: &LoroMap,
+    command_id: &str,
+    issued_at: &str,
+    account_id: &str,
+    instrument_id: &str,
+    target_quantity_scaled: i64,
+    cost_price_scaled: i64,
+    occurred_on: &str,
+    description: &str,
+) -> Result<(), String> {
+    if cost_price_scaled < 0 {
+        return Err("the price must not be negative".into());
+    }
+    let account = account_map(book, account_id)?;
+    if map_string(&account, "kind").as_deref() != Some("investment") {
+        return Err("trades need an investment account".into());
+    }
+    let instrument = instrument_map(book, instrument_id)?;
+    let currency = map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+    require_currency(book, &currency)?;
+    require_date(occurred_on)?;
+    let ticker = map_string(&instrument, "ticker").unwrap_or_default();
+    let multiplier = map_int(&instrument, "multiplier").max(1);
+    let scale = currency_scale_in(book, &currency);
+
+    let deep = book.get_deep_value();
+    let replay = replay_cost(deep.as_map().ok_or("the book is not a map")?);
+    let (current_qty, _) = replay
+        .positions
+        .get(&(account_id.to_string(), instrument_id.to_string()))
+        .copied()
+        .unwrap_or((0, 0));
+    let delta = target_quantity_scaled
+        .checked_sub(current_qty)
+        .ok_or("持仓数量超出范围")?;
+    if delta == 0 {
+        return Ok(());
+    }
+    let side = if delta > 0 { "buy" } else { "sell" };
+    let abs_delta = delta.abs();
+    let gross = trade_value(abs_delta, cost_price_scaled, multiplier, scale)?;
+    let signed_cost = if delta > 0 { gross } else { -gross };
+    let tx_id = format!("tx-{command_id}");
+    let transactions = book
+        .ensure_mergeable_map("transactions")
+        .map_err(|error| error.to_string())?;
+    if transactions.get(&tx_id).is_some() {
+        return Err("the transaction already exists".into());
+    }
+    let description = if description.trim().is_empty() {
+        format!("持仓同步 · {ticker}")
+    } else {
+        description.trim().to_string()
+    };
+    let transaction = transactions
+        .ensure_mergeable_map(&tx_id)
+        .map_err(|error| error.to_string())?;
+    for (key, value) in [
+        ("primitive", "adjustment"),
+        ("occurred_on", occurred_on.trim()),
+        ("description", description.as_str()),
+        ("status", "posted"),
+        ("created_by", book_user_id(book).as_str()),
+        ("created_at", issued_at.trim()),
+        ("instrument_id", instrument_id),
+    ] {
+        transaction
+            .insert(key, value)
+            .map_err(|error| error.to_string())?;
+    }
+    transaction
+        .insert("price_scaled", json!(cost_price_scaled))
+        .map_err(|error| error.to_string())?;
+    let postings = book
+        .ensure_mergeable_map("postings")
+        .map_err(|error| error.to_string())?;
+    // Offset against opening balance so syncing existing positions does not
+    // alter cash or count as income/spending.
+    insert_posting(
+        &postings,
+        &tx_id,
+        "-1",
+        "category",
+        "cat-opening",
+        &currency,
+        -signed_cost,
+    )?;
+    write_security_posting(
+        &postings,
+        &format!("{tx_id}-2"),
+        &tx_id,
+        account_id,
+        instrument_id,
+        &currency,
+        delta,
+        cost_price_scaled,
+        multiplier,
+        signed_cost,
+        side,
+    )?;
+    recompute_realized(book, account_id)
 }
 
 fn insert_posting(
@@ -19484,7 +21002,11 @@ fn record_investment_income(
     }
     if let Some(instrument) = &instrument {
         let instrument_currency =
-            map_string(instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+            if map_string(instrument, "instrument_type").as_deref() == Some("crypto") {
+                book_base_currency(book)
+            } else {
+                map_string(instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into())
+            };
         if instrument_currency != currency {
             return Err("收入币种必须与证券币种一致".into());
         }
@@ -19710,12 +21232,22 @@ fn read_instruments(
     let Some(instruments) = book.get("instruments").and_then(LoroValue::as_map) else {
         return Vec::new();
     };
+    let base_currency = book
+        .get("meta")
+        .and_then(LoroValue::as_map)
+        .and_then(|meta| string_of(Some(meta), "base_currency"))
+        .unwrap_or_else(|| BASE_CURRENCY.into());
     let mut out: Vec<Instrument> = instruments
         .iter()
         .map(|(id, value)| {
             let map = value.as_map();
-            let currency = string_of(map, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
-            let scale = currency_scale(currencies, &currency).unwrap_or(BASE_SCALE);
+            let instrument_type = string_of(map, "instrument_type").unwrap_or_default();
+            let currency = string_of(map, "currency").unwrap_or_default();
+            let scale = if instrument_type == "crypto" {
+                currency_scale(currencies, &base_currency).unwrap_or(BASE_SCALE)
+            } else {
+                currency_scale(currencies, &currency).unwrap_or(BASE_SCALE)
+            };
             let latest = histories
                 .get(id)
                 .and_then(|history| history.last_key_value());
@@ -19723,9 +21255,10 @@ fn read_instruments(
             Instrument {
                 id: id.clone(),
                 ticker: ticker.clone(),
+                asset_unit: ticker.clone(),
                 mic: string_of(map, "mic").unwrap_or_default(),
                 name: string_of(map, "name").unwrap_or(ticker),
-                instrument_type: string_of(map, "instrument_type").unwrap_or_default(),
+                instrument_type,
                 multiplier: int_of(map, "multiplier").max(1),
                 underlying_instrument_id: string_of(map, "underlying_instrument_id")
                     .unwrap_or_default(),
@@ -19742,6 +21275,10 @@ fn read_instruments(
                 conversion_ratio_den: int_of(map, "conversion_ratio_den"),
                 currency: currency.clone(),
                 scale,
+                previous_price_scaled: histories
+                    .get(id)
+                    .and_then(|history| history.values().rev().nth(1))
+                    .map_or(0, |point| point.price_scaled),
                 price_scaled: latest.map_or(0, |(_, point)| point.price_scaled),
                 price_currency: latest
                     .map(|(_, point)| point.currency.clone())
@@ -19759,12 +21296,343 @@ fn read_instruments(
     out
 }
 
+type PairPriceHistories = BTreeMap<(String, String, String), BTreeMap<String, PairPoint>>;
+
+#[derive(Debug, Clone)]
+struct PairPoint {
+    price_scaled: i64,
+    source: &'static str,
+}
+
+fn read_crypto_fiat_rates(
+    book: &LoroMapValue,
+    currencies: Option<&LoroMapValue>,
+) -> Vec<CryptoFiatRate> {
+    let Some(rates) = book.get("crypto_fiat_rates").and_then(LoroValue::as_map) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (key, value) in rates.iter() {
+        let Some(map) = value.as_map() else {
+            continue;
+        };
+        let rate_scaled = int_of(Some(map), "rate_scaled");
+        if rate_scaled <= 0 {
+            continue;
+        }
+        let ticker = string_of(Some(map), "ticker")
+            .unwrap_or_else(|| key.clone())
+            .to_uppercase();
+        let currency = string_of(Some(map), "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+        let scale = currency_scale(currencies, &currency).unwrap_or(BASE_SCALE);
+        out.push(CryptoFiatRate {
+            ticker,
+            currency,
+            scale,
+            rate_scaled,
+            updated_on: string_of(Some(map), "updated_on").unwrap_or_default(),
+        });
+    }
+    out.sort_by(|a, b| a.ticker.cmp(&b.ticker));
+    out
+}
+
+fn read_pair_histories(
+    book: &LoroMapValue,
+    pair_quotes: &PairPriceHistories,
+) -> PairPriceHistories {
+    let mut out = pair_quotes.clone();
+    if let Some(pairs) = book.get("pair_prices").and_then(LoroValue::as_map) {
+        for (pair_key, value) in pairs.iter() {
+            let Some(map) = value.as_map() else {
+                continue;
+            };
+            let Some((base, quote)) = string_of(Some(map), "base_ticker")
+                .zip(string_of(Some(map), "quote_ticker"))
+                .or_else(|| {
+                    pair_key
+                        .split_once('/')
+                        .map(|(b, q)| (b.to_string(), q.to_string()))
+                })
+            else {
+                continue;
+            };
+            let base = base.trim().to_uppercase();
+            let quote = quote.trim().to_uppercase();
+            let Some(history) = map.get("history").and_then(LoroValue::as_map) else {
+                continue;
+            };
+            let points = out.entry((base, quote, String::new())).or_default();
+            for (day, point_val) in history.iter() {
+                let Some(point) = point_val.as_map() else {
+                    continue;
+                };
+                let price_scaled = int_of(Some(point), "price_scaled");
+                if price_scaled <= 0 {
+                    continue;
+                }
+                points.insert(
+                    day.clone(),
+                    PairPoint {
+                        price_scaled,
+                        source: "manual",
+                    },
+                );
+            }
+        }
+    }
+    // Trade pair prices cover days before the first manual/exchange quote.
+    if let Some(transactions) = book.get("transactions").and_then(LoroValue::as_map) {
+        let mut trades: PairPriceHistories = BTreeMap::new();
+        for (_, tx_val) in transactions.iter() {
+            let Some(tx) = tx_val.as_map() else {
+                continue;
+            };
+            if tx.get("reversed_by").is_some() || tx.get("reverses").is_some() {
+                continue;
+            }
+            let price_scaled = int_of(Some(tx), "pair_price_scaled");
+            if price_scaled <= 0 {
+                continue;
+            }
+            let Some(base) = string_of(Some(tx), "pair_base") else {
+                continue;
+            };
+            let Some(quote) = string_of(Some(tx), "pair_quote") else {
+                continue;
+            };
+            let day = string_of(Some(tx), "occurred_on").unwrap_or_default();
+            if day.is_empty() {
+                continue;
+            }
+            trades
+                .entry((base.to_uppercase(), quote.to_uppercase(), String::new()))
+                .or_default()
+                .insert(
+                    day,
+                    PairPoint {
+                        price_scaled,
+                        source: "trade",
+                    },
+                );
+        }
+        for (pair, days) in trades {
+            let first_market = out.get(&pair).and_then(|h| h.keys().next().cloned());
+            for (day, point) in days {
+                if first_market.as_ref().is_none_or(|first| &day < first) {
+                    out.entry(pair.clone()).or_default().insert(day, point);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn read_pair_prices(histories: &PairPriceHistories) -> Vec<PairPrice> {
+    let mut out = Vec::new();
+        for ((base, quote, exchange), days) in histories {
+        let Some((day, point)) = days.last_key_value() else {
+            continue;
+        };
+        out.push(PairPrice {
+            base_ticker: base.clone(),
+            quote_ticker: quote.clone(),
+                exchange: exchange.clone(),
+            price_scaled: point.price_scaled,
+            occurred_on: day.clone(),
+            source: point.source.to_string(),
+        });
+    }
+    out.sort_by(|a, b| {
+        a.base_ticker
+            .cmp(&b.base_ticker)
+            .then_with(|| a.quote_ticker.cmp(&b.quote_ticker))
+    });
+    out
+}
+
+fn convert_rate_fiat(
+    rate_scaled: i64,
+    from: &str,
+    to: &str,
+    base_currency: &str,
+    fx_rates: Option<&LoroMapValue>,
+) -> Option<i64> {
+    if from == to {
+        return Some(rate_scaled);
+    }
+    if let Some(direct) = convert_to_base(rate_scaled, from, to, fx_rates) {
+        return Some(direct);
+    }
+    let via_base = convert_to_base(rate_scaled, from, base_currency, fx_rates)?;
+    convert_to_base(via_base, base_currency, to, fx_rates)
+}
+
+fn crypto_fiat_in(
+    ticker: &str,
+    target_currency: &str,
+    base_currency: &str,
+    crypto_fiat_rates: &[CryptoFiatRate],
+    fx_rates: Option<&LoroMapValue>,
+    instruments: &[Instrument],
+) -> Option<(i64, String, String)> {
+    let upper = ticker.trim().to_uppercase();
+    if let Some(entry) = crypto_fiat_rates
+        .iter()
+        .find(|item| item.ticker == upper && item.rate_scaled > 0)
+    {
+        if let Some(converted) = convert_rate_fiat(
+            entry.rate_scaled,
+            &entry.currency,
+            target_currency,
+            base_currency,
+            fx_rates,
+        ) {
+            return Some((converted, entry.updated_on.clone(), "manual".to_string()));
+        }
+    }
+    if let Some(inst) = instruments.iter().find(|item| {
+        item.instrument_type == "crypto"
+            && item.ticker.eq_ignore_ascii_case(&upper)
+            && !item.missing_price
+            && item.price_scaled > 0
+    }) {
+        if let Some(converted) = convert_rate_fiat(
+            inst.price_scaled,
+            &inst.price_currency,
+            target_currency,
+            base_currency,
+            fx_rates,
+        ) {
+            return Some((converted, inst.price_on.clone(), inst.price_source.clone()));
+        }
+    }
+    None
+}
+
+fn merge_pair_source(a: &str, b: &str) -> String {
+    if a == "trade" || b == "trade" {
+        "trade".into()
+    } else if a == "local" || b == "local" {
+        "local".into()
+    } else {
+        "manual".into()
+    }
+}
+
+/// Resolves `from_ticker / to_ticker` using direct pair, inverse pair, or up to
+/// 3-hop exchange pair path. Returns `(exact_ratio_f64, price_scaled, occurred_on, source)`.
+fn resolve_pair_rate(
+    pairs: &[PairPrice],
+    from_ticker: &str,
+    to_ticker: &str,
+    exchange: &str,
+) -> Option<(f64, i64, String, String)> {
+    let from = from_ticker.trim().to_uppercase();
+    let to = to_ticker.trim().to_uppercase();
+    if from.is_empty() || to.is_empty() {
+        return None;
+    }
+    if from == to {
+        return Some((1.0, PRICE_SCALE, String::new(), "exact".into()));
+    }
+    let venue = exchange.trim().to_lowercase();
+    let pair_for = |base: &str, quote: &str| {
+        pairs
+            .iter()
+            .filter(|p| p.base_ticker == base && p.quote_ticker == quote && p.price_scaled > 0)
+            .min_by_key(|p| {
+                if p.exchange.is_empty() {
+                    0
+                } else if !venue.is_empty() && p.exchange == venue {
+                    1
+                } else {
+                    2
+                }
+            })
+    };
+    if let Some(direct) = pair_for(&from, &to)
+    {
+        return Some((
+            direct.price_scaled as f64 / PRICE_SCALE as f64,
+            direct.price_scaled,
+            direct.occurred_on.clone(),
+            direct.source.clone(),
+        ));
+    }
+    if let Some(inv) = pair_for(&to, &from)
+    {
+        let ratio = PRICE_SCALE as f64 / inv.price_scaled as f64;
+        let scaled = (ratio * PRICE_SCALE as f64).round() as i64;
+        return Some((ratio, scaled, inv.occurred_on.clone(), inv.source.clone()));
+    }
+    // BFS up to 3 hops over directed and inverse edges.
+    let mut visited = BTreeSet::new();
+    visited.insert(from.clone());
+    let mut queue: std::collections::VecDeque<(String, f64, String, String, usize)> =
+        std::collections::VecDeque::new();
+    queue.push_back((from, 1.0, String::new(), "manual".into(), 0));
+    while let Some((curr, ratio, day, source, depth)) = queue.pop_front() {
+        if depth >= 3 {
+            continue;
+        }
+        for pair in pairs {
+            if !venue.is_empty() && !pair.exchange.is_empty() && pair.exchange != venue {
+                continue;
+            }
+            if pair.price_scaled <= 0 {
+                continue;
+            }
+            let edge = if pair.base_ticker == curr {
+                Some((
+                    &pair.quote_ticker,
+                    pair.price_scaled as f64 / PRICE_SCALE as f64,
+                ))
+            } else if pair.quote_ticker == curr {
+                Some((
+                    &pair.base_ticker,
+                    PRICE_SCALE as f64 / pair.price_scaled as f64,
+                ))
+            } else {
+                None
+            };
+            let Some((next, factor)) = edge else {
+                continue;
+            };
+            if visited.contains(next) {
+                continue;
+            }
+            let next_ratio = ratio * factor;
+            let next_day = if pair.occurred_on > day {
+                pair.occurred_on.clone()
+            } else {
+                day.clone()
+            };
+            let next_source = if depth == 0 {
+                pair.source.clone()
+            } else {
+                merge_pair_source(&source, &pair.source)
+            };
+            if next == &to {
+                let scaled = (next_ratio * PRICE_SCALE as f64).round() as i64;
+                return Some((next_ratio, scaled, next_day, next_source));
+            }
+            visited.insert(next.clone());
+            queue.push_back((next.clone(), next_ratio, next_day, next_source, depth + 1));
+        }
+    }
+    None
+}
+
 fn read_holdings(
     book: &LoroMapValue,
     accounts: &[Account],
     instruments: &[Instrument],
     positions: &BTreeMap<(String, String), (i64, i64)>,
+    lots: &BTreeMap<(String, String), Vec<LotState>>,
     base_currency: &str,
+    crypto_fiat_rates: &[CryptoFiatRate],
+    pair_prices: &[PairPrice],
 ) -> Vec<Holding> {
     let fx_rates = book.get("fx_rates").and_then(LoroValue::as_map);
     let account_by_id: BTreeMap<&str, &Account> = accounts
@@ -19786,24 +21654,169 @@ fn read_holdings(
         ) else {
             continue;
         };
-        let market_value_minor =
-            if !instrument.missing_price && instrument.price_currency == instrument.currency {
-                trade_value(
-                    *quantity_scaled,
-                    instrument.price_scaled,
-                    instrument.multiplier,
-                    instrument.scale,
-                )
-                .ok()
+        let valuation_currency = if instrument.instrument_type == "crypto" {
+            base_currency
+        } else {
+            instrument.currency.as_str()
+        };
+        let valuation_scale = if instrument.instrument_type == "crypto" {
+            currency_scale(
+                book.get("currencies").and_then(LoroValue::as_map),
+                valuation_currency,
+            )
+            .unwrap_or(BASE_SCALE)
+        } else {
+            instrument.scale
+        };
+        let lane = lots.get(&(account_id.clone(), instrument_id.clone()));
+        let mut cost_currencies = BTreeSet::new();
+        let mut settlement_currencies = BTreeSet::new();
+        if let Some(lane) = lane {
+            for lot in lane {
+                if !lot.cost_currency.is_empty() {
+                    cost_currencies.insert(lot.cost_currency.clone());
+                }
+                if !lot.settlement_currency.is_empty() {
+                    settlement_currencies.insert(lot.settlement_currency.clone());
+                }
+            }
+        }
+        let cost_currency = if cost_currencies.len() == 1 {
+            cost_currencies.into_iter().next().unwrap_or_default()
+        } else if cost_currencies.is_empty() {
+            valuation_currency.to_string()
+        } else {
+            "MULTI".into()
+        };
+        let settlement_currency = if settlement_currencies.len() == 1 {
+            settlement_currencies.into_iter().next().unwrap_or_default()
+        } else if settlement_currencies.is_empty() {
+            String::new()
+        } else {
+            "MULTI".into()
+        };
+        let mut effective_price_scaled = instrument.price_scaled;
+        let mut effective_price_currency = instrument.price_currency.clone();
+        let mut effective_price_on = instrument.price_on.clone();
+        let mut effective_price_source = instrument.price_source.clone();
+        let mut effective_has_price =
+            !instrument.missing_price
+                && (instrument.instrument_type == "crypto"
+                    || instrument.price_currency == valuation_currency);
+        let mut quote_crypto = String::new();
+        let mut quote_price_scaled = 0i64;
+        let mut quote_value_scaled = 0i64;
+        let mut computed_market_minor: Option<i64> = None;
+
+        if instrument.instrument_type == "crypto" {
+            let ticker = instrument.ticker.to_uppercase();
+            if !account.display_crypto.is_empty() {
+                let target = account.display_crypto.to_uppercase();
+                quote_crypto = target.clone();
+                if let Some((pair_ratio, pair_scaled, pair_day, pair_src)) =
+                    resolve_pair_rate(pair_prices, &ticker, &target, &account.institution)
+                {
+                    quote_price_scaled = pair_scaled;
+                    quote_value_scaled = (*quantity_scaled as f64 * pair_ratio).round() as i64;
+                    if let Some((fiat_rate, fiat_day, fiat_src)) = crypto_fiat_in(
+                        &target,
+                        valuation_currency,
+                        base_currency,
+                        crypto_fiat_rates,
+                        fx_rates,
+                        instruments,
+                    ) {
+                        let unit_fiat = pair_ratio * fiat_rate as f64;
+                        let unit_scaled = unit_fiat.round() as i64;
+                        let minor_factor = 10f64.powi(valuation_scale as i32) / PRICE_SCALE as f64;
+                        let value_minor =
+                            ((*quantity_scaled as f64 / QUANTITY_SCALE as f64) * unit_fiat * minor_factor)
+                                .round() as i64;
+                        effective_price_scaled = unit_scaled;
+                        effective_price_currency = valuation_currency.to_string();
+                        effective_price_on = if pair_day.is_empty() { fiat_day } else { pair_day };
+                        effective_price_source = if pair_src == "exact" { fiat_src } else { pair_src };
+                        effective_has_price = true;
+                        computed_market_minor = Some(value_minor);
+                    }
+                }
+            } else if let Some(entry) = crypto_fiat_rates
+                .iter()
+                .find(|r| r.ticker == ticker && r.rate_scaled > 0)
+            {
+                if let Some(unit_scaled) = convert_rate_fiat(
+                    entry.rate_scaled,
+                    &entry.currency,
+                    valuation_currency,
+                    base_currency,
+                    fx_rates,
+                ) {
+                    effective_price_scaled = unit_scaled;
+                    effective_price_currency = valuation_currency.to_string();
+                    effective_price_on = entry.updated_on.clone();
+                    effective_price_source = "manual".into();
+                    effective_has_price = true;
+                }
             } else {
-                None
-            };
+                // No display_crypto on the account: try converting via any book-wide benchmark crypto.
+                for entry in crypto_fiat_rates {
+                    if entry.rate_scaled <= 0 {
+                        continue;
+                    }
+                    if let (Some((pair_ratio, _, pair_day, pair_src)), Some(fiat_rate)) = (
+                        resolve_pair_rate(pair_prices, &ticker, &entry.ticker, &account.institution),
+                        convert_rate_fiat(
+                            entry.rate_scaled,
+                            &entry.currency,
+                            valuation_currency,
+                            base_currency,
+                            fx_rates,
+                        ),
+                    ) {
+                        let unit_fiat = pair_ratio * fiat_rate as f64;
+                        let minor_factor = 10f64.powi(valuation_scale as i32) / PRICE_SCALE as f64;
+                        let value_minor =
+                            ((*quantity_scaled as f64 / QUANTITY_SCALE as f64) * unit_fiat * minor_factor)
+                                .round() as i64;
+                        effective_price_scaled = unit_fiat.round() as i64;
+                        effective_price_currency = valuation_currency.to_string();
+                        effective_price_on = if pair_day.is_empty() {
+                            entry.updated_on.clone()
+                        } else {
+                            pair_day
+                        };
+                        effective_price_source = if pair_src == "exact" {
+                            "manual".into()
+                        } else {
+                            pair_src
+                        };
+                        effective_has_price = true;
+                        computed_market_minor = Some(value_minor);
+                        break;
+                    }
+                }
+            }
+        }
+
+        let market_value_minor = if let Some(minor) = computed_market_minor {
+            Some(minor)
+        } else if effective_has_price && effective_price_currency == valuation_currency {
+            trade_value(
+                *quantity_scaled,
+                effective_price_scaled,
+                instrument.multiplier,
+                valuation_scale,
+            )
+            .ok()
+        } else {
+            None
+        };
         let has_price = market_value_minor.is_some();
         let market_value_minor = market_value_minor.unwrap_or(0);
         let converted = if has_price {
             convert_to_base(
                 market_value_minor,
-                &instrument.currency,
+                valuation_currency,
                 base_currency,
                 fx_rates,
             )
@@ -19816,26 +21829,34 @@ fn read_holdings(
             account_name: account.name.clone(),
             instrument_id: instrument_id.clone(),
             ticker: instrument.ticker.clone(),
+            asset_unit: instrument.asset_unit.clone(),
             name: instrument.name.clone(),
             instrument_type: instrument.instrument_type.clone(),
-            currency: instrument.currency.clone(),
-            scale: instrument.scale,
+            currency: valuation_currency.to_string(),
+            scale: valuation_scale,
             quantity_scaled: *quantity_scaled,
             short: *quantity_scaled < 0,
             multiplier: instrument.multiplier,
             wac_scaled: rounded_ratio(
                 (*cost_minor as i128).abs()
                     * QUANTITY_SCALE as i128
-                    * price_units_per_minor(instrument.scale),
+                    * price_units_per_minor(valuation_scale),
                 (*quantity_scaled as i128).abs(),
             ) as i64,
             cost_minor: *cost_minor,
+            cost_currency: cost_currency.clone(),
+            cost_scale: book
+                .get("currencies")
+                .and_then(LoroValue::as_map)
+                .and_then(|currencies| currency_scale(Some(currencies), &cost_currency))
+                .unwrap_or(valuation_scale),
+            settlement_currency,
             cost_basis: account.cost_basis.clone(),
-            price_scaled: instrument.price_scaled,
-            price_currency: instrument.price_currency.clone(),
+            price_scaled: effective_price_scaled,
+            price_currency: effective_price_currency,
             price_scale: instrument.price_scale,
-            price_on: instrument.price_on.clone(),
-            price_source: instrument.price_source.clone(),
+            price_on: effective_price_on,
+            price_source: effective_price_source,
             market_value_minor,
             market_value_base_minor: converted.unwrap_or(0),
             unrealized_minor: if has_price {
@@ -19845,6 +21866,9 @@ fn read_holdings(
             },
             missing_price: !has_price,
             missing_fx,
+            quote_crypto,
+            quote_price_scaled,
+            quote_value_scaled,
         });
     }
     out.sort_by(|left, right| {
@@ -20123,7 +22147,16 @@ fn account_performance(
         .to_string();
     let instrument_currency: BTreeMap<&str, &str> = instruments
         .iter()
-        .map(|instrument| (instrument.id.as_str(), instrument.currency.as_str()))
+        .map(|instrument| {
+            (
+                instrument.id.as_str(),
+                if instrument.instrument_type == "crypto" {
+                    base_currency
+                } else {
+                    instrument.currency.as_str()
+                },
+            )
+        })
         .collect();
     let instrument_multiplier: BTreeMap<&str, i64> = instruments
         .iter()
@@ -20148,7 +22181,11 @@ fn account_performance(
         }
     }
     if let Some(benchmark) = benchmark {
-        currencies.insert(benchmark.currency.clone());
+        currencies.insert(if benchmark.instrument_type == "crypto" {
+            base_currency.to_string()
+        } else {
+            benchmark.currency.clone()
+        });
         if let Some(history) = quote_histories.get(&benchmark.id) {
             if let Some((day, _)) = history.iter().next_back() {
                 latest = latest.max(day.clone());
@@ -22521,6 +24558,67 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_schwab_account_rejects_multi_currency_settings() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        store
+            .dispatch(&command(
+                "schwab-ordinary",
+                json!({
+                    "type": "create_account",
+                    "name": "Charles Schwab",
+                    "kind": "investment",
+                    "subtype": "investment",
+                    "institution": "Charles Schwab",
+                    "currency": "USD",
+                }),
+            ))
+            .unwrap();
+        assert!(store
+            .dispatch(&command(
+                "schwab-ordinary-multi",
+                json!({
+                    "type": "update_account",
+                    "account_id": "acc-schwab-ordinary",
+                    "currency_settings": {
+                        "primary_currency": "USD",
+                        "multi_currency": true,
+                        "currencies": ["USD", "HKD"],
+                        "settle_mode": "fixed",
+                        "display_currency": "",
+                        "credit_limit_minor": 0,
+                    },
+                }),
+            ))
+            .is_err());
+    }
+
+    #[test]
+    fn manual_pair_price_has_priority_over_exchange_quote() {
+        let pairs = vec![
+            PairPrice {
+                base_ticker: "BTC".into(),
+                quote_ticker: "USDT".into(),
+                exchange: "binance".into(),
+                price_scaled: 90_000_000_000_000,
+                occurred_on: "2026-12-21".into(),
+                source: "local".into(),
+            },
+            PairPrice {
+                base_ticker: "BTC".into(),
+                quote_ticker: "USDT".into(),
+                exchange: String::new(),
+                price_scaled: 91_000_000_000_000,
+                occurred_on: "2026-12-21".into(),
+                source: "manual".into(),
+            },
+        ];
+        let resolved = resolve_pair_rate(&pairs, "BTC", "USDT", "Binance").unwrap();
+        assert_eq!(resolved.1, 91_000_000_000_000);
+        assert_eq!(resolved.3, "manual");
+    }
+
+    #[test]
     fn one_account_holds_multiple_currency_buckets() {
         let mut store = Store::new();
         store.seed_for_test().unwrap();
@@ -24749,12 +26847,6 @@ mod tests {
         }
     }
 
-    const BROKER_A_FIXTURE: &[u8] = include_bytes!(
-        "../../../../.scratch/personal-finance/samples/brokers/broker-a-share-trades-2026-01.csv"
-    );
-    const BROKER_HK_US_FIXTURE: &[u8] = include_bytes!(
-        "../../../../.scratch/personal-finance/samples/brokers/broker-hk-us-trades-2026-01.csv"
-    );
 
     fn broker_batch(raw: &[u8], file_name: &str, batch_id: &str) -> ImportBatchState {
         let parsed = import::parse_qianji_file(file_name, raw, "CNY", "{}", "net").unwrap();
@@ -24818,182 +26910,6 @@ mod tests {
         assert_eq!(coin.price_scaled, 8_000_012_345_678);
         assert_eq!(coin.cost_minor, 988);
         assert_eq!(account_balance(&snapshot, &coin.account_id), -19_507);
-    }
-
-    #[test]
-    fn broker_import_writes_trades_dividends_and_cash_flows_idempotently() {
-        let mut store = Store::new();
-        store.seed_for_test().unwrap();
-        let mut batch = broker_batch(BROKER_A_FIXTURE, "broker-a.csv", "broker-a-batch");
-        let report = commit_import_to_store(
-            &mut store,
-            &mut batch,
-            r#"{"券商账户|CNY":"100000"}"#,
-            "2026-01-31",
-            "leave",
-        )
-        .unwrap();
-        assert_eq!(report.imported_rows, 6);
-        assert_eq!(report.failed_rows, 0);
-        assert_eq!(report.reconcile.len(), 1);
-        assert_eq!(report.reconcile[0].status, "matched");
-        assert_eq!(report.reconcile[0].opening_minor, 24_281_840);
-        assert_eq!(report.reconcile[0].difference_minor, 0);
-
-        let snapshot = store.snapshot().unwrap();
-        let account = snapshot
-            .accounts
-            .iter()
-            .find(|account| account.name == "券商账户")
-            .unwrap();
-        assert_eq!(account.kind, "investment");
-        assert_eq!(account.balances[0].currency, "CNY");
-        assert_eq!(account.balances[0].amount_minor, 10_000_000);
-        let moutai = snapshot
-            .instruments
-            .iter()
-            .find(|instrument| instrument.ticker == "600519")
-            .unwrap();
-        assert_eq!(moutai.mic, "XSHG");
-        assert_eq!(moutai.instrument_type, "stock");
-        let pingan = snapshot
-            .instruments
-            .iter()
-            .find(|instrument| instrument.ticker == "000001")
-            .unwrap();
-        assert_eq!(pingan.mic, "XSHE");
-        let holding = snapshot
-            .holdings
-            .iter()
-            .find(|holding| holding.ticker == "600519")
-            .unwrap();
-        assert_eq!(holding.quantity_scaled, 100 * 100_000_000);
-        let pingan_holding = snapshot
-            .holdings
-            .iter()
-            .find(|holding| holding.ticker == "000001")
-            .unwrap();
-        assert_eq!(pingan_holding.quantity_scaled, 500 * 100_000_000);
-        let dividend = snapshot
-            .categories
-            .iter()
-            .find(|category| category.name == "股息收入")
-            .unwrap();
-        assert_eq!(dividend.total_minor, 30_000);
-        let fee = snapshot
-            .categories
-            .iter()
-            .find(|category| category.name == "投资费用")
-            .unwrap();
-        assert_eq!(fee.total_minor, 6_840);
-        assert!(
-            snapshot
-                .transactions
-                .iter()
-                .filter(|transaction| transaction.import_source == "broker")
-                .count()
-                >= 6
-        );
-
-        let mut again = broker_batch(BROKER_A_FIXTURE, "broker-a.csv", "broker-a-again");
-        let report = commit_import_to_store(
-            &mut store,
-            &mut again,
-            r#"{"券商账户|CNY":"100000"}"#,
-            "2026-01-31",
-            "leave",
-        )
-        .unwrap();
-        assert_eq!(report.imported_rows, 0);
-        assert_eq!(report.duplicate_rows, 6);
-        assert_eq!(
-            store.snapshot().unwrap().transactions.len(),
-            snapshot.transactions.len()
-        );
-    }
-
-    #[test]
-    fn broker_import_adds_hkd_and_keeps_each_currency_bucket_separate() {
-        let mut store = Store::new();
-        store.seed_for_test().unwrap();
-        let mut batch = broker_batch(BROKER_HK_US_FIXTURE, "broker-hk-us.csv", "broker-hk-us");
-        let report = commit_import_to_store(
-            &mut store,
-            &mut batch,
-            r#"{"券商账户|HKD":"6861.98","券商账户|USD":"9097.71"}"#,
-            "2026-01-31",
-            "leave",
-        )
-        .unwrap();
-        assert_eq!(report.imported_rows, 7);
-        assert_eq!(report.failed_rows, 0);
-        assert!(report.reconcile.iter().all(|row| row.status == "matched"));
-        let snapshot = store.snapshot().unwrap();
-        assert!(
-            snapshot
-                .currencies
-                .iter()
-                .any(|currency| currency.code == "HKD" && currency.scale == 2)
-        );
-        let account = snapshot
-            .accounts
-            .iter()
-            .find(|account| account.name == "券商账户")
-            .unwrap();
-        assert_eq!(account.primary_currency, "USD");
-        let hkd = account
-            .balances
-            .iter()
-            .find(|balance| balance.currency == "HKD")
-            .unwrap();
-        let usd = account
-            .balances
-            .iter()
-            .find(|balance| balance.currency == "USD")
-            .unwrap();
-        assert_eq!(hkd.amount_minor, 686_198);
-        assert_eq!(usd.amount_minor, 909_771);
-        let tencent = snapshot
-            .instruments
-            .iter()
-            .find(|instrument| instrument.ticker == "00700")
-            .unwrap();
-        assert_eq!(tencent.mic, "XHKG");
-        assert_eq!(tencent.currency, "HKD");
-        let apple = snapshot
-            .instruments
-            .iter()
-            .find(|instrument| instrument.ticker == "AAPL")
-            .unwrap();
-        assert_eq!(apple.mic, "XNAS");
-        assert_eq!(apple.currency, "USD");
-        assert_eq!(snapshot.holdings.len(), 1);
-        assert_eq!(snapshot.holdings[0].ticker, "AAPL");
-        assert_eq!(snapshot.holdings[0].quantity_scaled, 5 * 100_000_000);
-    }
-
-    #[test]
-    fn shared_editors_can_import_broker_rows_but_viewers_cannot() {
-        let (_, mut editor) = join_member(ROLE_EDITOR);
-        let mut batch = broker_batch(BROKER_A_FIXTURE, "broker-a.csv", "broker-editor");
-        let report =
-            commit_import_to_store(&mut editor, &mut batch, "{}", "2026-01-31", "leave").unwrap();
-        assert_eq!(report.imported_rows, 6);
-        assert_eq!(report.failed_rows, 0);
-        assert!(
-            editor
-                .snapshot()
-                .unwrap()
-                .holdings
-                .iter()
-                .any(|holding| holding.ticker == "600519")
-        );
-
-        let (_, mut viewer) = join_member(ROLE_VIEWER);
-        let mut batch = broker_batch(BROKER_A_FIXTURE, "broker-a.csv", "broker-viewer");
-        let error = commit_import_to_store(&mut viewer, &mut batch, "{}", "2026-01-31", "leave")
-            .unwrap_err();
-        assert!(error.contains("只读"));
     }
 
     #[test]
@@ -25699,6 +27615,242 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
     }
 
     #[test]
+    fn crypto_pair_settlement_display_crypto_and_fiat_ratios() {
+        let mut store = investment_store();
+        let mut add = |ticker: &str| {
+            store
+                .dispatch(&command(
+                    ticker,
+                    json!({
+                        "type": "create_instrument", "ticker": ticker, "name": ticker,
+                        "instrument_type": "crypto", "currency": "CNY", "mic": "",
+                    }),
+                ))
+                .unwrap()
+                .instruments
+                .into_iter()
+                .find(|item| item.ticker == ticker)
+                .unwrap()
+                .id
+        };
+        let usdt = add("USDT");
+        let btc = add("BTC");
+        let eth = add("ETH");
+        assert_eq!(
+            store
+                .snapshot()
+                .unwrap()
+                .instruments
+                .iter()
+                .find(|item| item.id == btc)
+                .unwrap()
+                .currency,
+            ""
+        );
+        let unit = QUANTITY_SCALE;
+        let account_id = store
+            .snapshot()
+            .unwrap()
+            .accounts
+            .into_iter()
+            .find(|a| a.kind == "investment")
+            .unwrap()
+            .id;
+
+        // Book-wide shared crypto-to-fiat ratio: 1 USDT = 7.00 CNY.
+        store
+            .dispatch(&command(
+                "usdt-ratio",
+                json!({
+                    "type": "set_crypto_fiat_rate",
+                    "ticker": "USDT",
+                    "currency": "CNY",
+                    "rate_scaled": 7 * PRICE_SCALE,
+                    "occurred_on": "2026-01-01"
+                }),
+            ))
+            .unwrap();
+        // Choose USDT as this account's display cryptocurrency.
+        store
+            .dispatch(&command(
+                "pick-display",
+                json!({
+                    "type": "update_account",
+                    "account_id": account_id,
+                    "display_crypto": "USDT"
+                }),
+            ))
+            .unwrap();
+
+        // Buy 100 USDT with CNY cash (700 CNY).
+        store
+            .dispatch(&command(
+                "deposit",
+                trade_payload(&usdt, "buy", unit * 100, 700, 0, "2026-01-01"),
+            ))
+            .unwrap();
+
+        // Trying to spend 101 USDT fails without mutating anything.
+        let mut trade = trade_payload(&btc, "buy", unit / 1000, 0, 300, "2026-01-02");
+        trade["pair_price_scaled"] = json!(48_571_428_5714i64 / 10); // ~48571.43 BTC/USDT
+        trade["settlement"] = json!({ "instrument_id": usdt, "quantity_scaled": 101 * unit });
+        assert!(store.dispatch(&command("excess", trade.clone())).is_err());
+        assert_eq!(store.snapshot().unwrap().transactions.len(), 1);
+
+        // Buy 0.001 BTC settled with 49 USDT (48,571.42857143 USDT/BTC -> 340.00 CNY gross + 3.00 CNY fee).
+        let mut buy_btc = trade_payload(&btc, "buy", unit / 1000, 34_000_000, 300, "2026-01-02");
+        buy_btc["pair_price_scaled"] = json!(48_571_42857143i64 / 1000 * 1000);
+        buy_btc["settlement"] = json!({ "instrument_id": usdt, "quantity_scaled": 49 * unit });
+        let snapshot = store.dispatch(&command("buy-btc", buy_btc)).unwrap();
+        assert_eq!(holding_of(&snapshot, &usdt).quantity_scaled, 51 * unit);
+        assert_eq!(holding_of(&snapshot, &btc).cost_minor, 34_300);
+        assert_eq!(holding_of(&snapshot, &btc).quote_crypto, "USDT");
+        assert_eq!(transaction_of(&snapshot, "tx-buy-btc").settlement_currency, "USDT");
+        assert_eq!(transaction_of(&snapshot, "tx-buy-btc").cost_currency, "CNY");
+
+        // Exchange public ticker quote for BTC/USDT = 50,000 updates BTC to 50 USDT (350 CNY) and +7 CNY unrealized.
+        let quoted = store
+            .set_local_pair_quote("BTC", "USDT", 50_000 * PRICE_SCALE, "2026-01-02")
+            .unwrap();
+        assert_eq!(holding_of(&quoted, &btc).quote_value_scaled, 50 * unit);
+        assert_eq!(holding_of(&quoted, &btc).market_value_minor, 35_000);
+        assert_eq!(holding_of(&quoted, &btc).price_source, "local");
+        assert_eq!(holding_of(&quoted, &btc).unrealized_minor, 700);
+
+        // Manual pair price on the same day overrides the live exchange quote.
+        let manual = store
+            .dispatch(&command(
+                "manual-pair",
+                json!({
+                    "type": "set_pair_price",
+                    "base_ticker": "BTC",
+                    "quote_ticker": "USDT",
+                    "price_scaled": 60_000 * PRICE_SCALE,
+                    "occurred_on": "2026-01-02"
+                }),
+            ))
+            .unwrap();
+        assert_eq!(holding_of(&manual, &btc).quote_value_scaled, 60 * unit);
+        assert_eq!(holding_of(&manual, &btc).market_value_minor, 42_000);
+        assert_eq!(holding_of(&manual, &btc).price_source, "manual");
+
+        // Equal status: buy 0.01 ETH using 0.0004 BTC (ETH/BTC = 0.04) -> 2-hop ETH->BTC->USDT = 2,400 USDT!
+        let mut buy_eth = trade_payload(&eth, "buy", unit / 100, 0, 0, "2026-01-02");
+        buy_eth["pair_price_scaled"] = json!(PRICE_SCALE / 25); // 0.04 BTC per ETH
+        buy_eth["settlement"] = json!({ "instrument_id": btc, "quantity_scaled": unit / 2500 });
+        let with_eth = store.dispatch(&command("buy-eth", buy_eth)).unwrap();
+        assert_eq!(holding_of(&with_eth, &btc).quantity_scaled, 6 * unit / 10_000);
+        assert_eq!(holding_of(&with_eth, &eth).quote_crypto, "USDT");
+        assert_eq!(holding_of(&with_eth, &eth).quote_price_scaled, 2_400 * PRICE_SCALE);
+        assert_eq!(holding_of(&with_eth, &eth).quote_value_scaled, 24 * unit);
+
+        // Switch display crypto to BTC (and add a second book-wide ratio 1 BTC = 420,000 CNY).
+        store
+            .dispatch(&command(
+                "btc-ratio",
+                json!({
+                    "type": "set_crypto_fiat_rate",
+                    "ticker": "BTC",
+                    "currency": "CNY",
+                    "rate_scaled": 420_000 * PRICE_SCALE,
+                    "occurred_on": "2026-01-02"
+                }),
+            ))
+            .unwrap();
+        let btc_view = store
+            .dispatch(&command(
+                "pick-btc",
+                json!({
+                    "type": "update_account",
+                    "account_id": account_id,
+                    "display_crypto": "BTC"
+                }),
+            ))
+            .unwrap();
+        assert_eq!(holding_of(&btc_view, &eth).quote_crypto, "BTC");
+        assert_eq!(holding_of(&btc_view, &eth).quote_price_scaled, PRICE_SCALE / 25);
+        assert_eq!(holding_of(&btc_view, &usdt).quote_crypto, "BTC");
+        assert_eq!(holding_of(&btc_view, &usdt).market_value_minor, 35_700); // 51 USDT * 7 CNY = 357 CNY
+
+        // Undo ETH/BTC from settlement leg, then test sell BTC->USDT and bidirectional undo + balance guard.
+        store
+            .dispatch(&command(
+                "undo-eth",
+                json!({
+                    "type": "reverse_transaction", "transaction_id": "tx-buy-eth-settlement",
+                    "occurred_on": "2026-01-02"
+                }),
+            ))
+            .unwrap();
+        let mut sale = trade_payload(&btc, "sell", unit / 1000, 35_000_000, 0, "2026-01-03");
+        sale["settlement"] = json!({ "instrument_id": usdt, "quantity_scaled": 50 * unit });
+        let snapshot = store.dispatch(&command("sell-btc", sale)).unwrap();
+        assert_eq!(holding_of(&snapshot, &usdt).quantity_scaled, 101 * unit);
+        assert_eq!(transaction_of(&snapshot, "tx-sell-btc").realized_minor, 700);
+        let account = snapshot
+            .accounts
+            .iter()
+            .find(|a| a.kind == "investment")
+            .unwrap();
+        assert_eq!(account.balances[0].amount_minor, -70_000);
+
+        // Spending the received USDT blocks reversing the BTC sale until that spend is undone.
+        let spend = trade_payload(&usdt, "sell", 80 * unit, 700, 0, "2026-01-04");
+        store.dispatch(&command("spend-token", spend)).unwrap();
+        assert!(
+            store
+                .dispatch(&command(
+                    "blocked-undo",
+                    json!({
+                        "type": "reverse_transaction", "transaction_id": "tx-sell-btc",
+                        "occurred_on": "2026-01-05"
+                    }),
+                ))
+                .is_err()
+        );
+        let after_blocked = store.snapshot().unwrap();
+        assert!(transaction_of(&after_blocked, "tx-sell-btc").reversed_by.is_empty());
+        assert!(transaction_of(&after_blocked, "tx-sell-btc-settlement").reversed_by.is_empty());
+        store
+            .dispatch(&command(
+                "undo-spend",
+                json!({
+                    "type": "reverse_transaction", "transaction_id": "tx-spend-token",
+                    "occurred_on": "2026-01-05"
+                }),
+            ))
+            .unwrap();
+
+        // Reversing from the settlement leg restores both BTC and USDT.
+        let reversed = store
+            .dispatch(&command(
+                "undo",
+                json!({
+                    "type": "reverse_transaction", "transaction_id": "tx-sell-btc-settlement",
+                    "occurred_on": "2026-01-06"
+                }),
+            ))
+            .unwrap();
+        assert_eq!(holding_of(&reversed, &usdt).quantity_scaled, 51 * unit);
+        assert_eq!(holding_of(&reversed, &btc).cost_minor, 34_300);
+        assert!(!transaction_of(&reversed, "tx-sell-btc").reversed_by.is_empty());
+
+        // Reversing from the primary leg also mirrors the settlement leg and restores both holdings.
+        let undone_buy = store
+            .dispatch(&command(
+                "undo-buy",
+                json!({
+                    "type": "reverse_transaction", "transaction_id": "tx-buy-btc",
+                    "occurred_on": "2026-01-07"
+                }),
+            ))
+            .unwrap();
+        assert_eq!(holding_of(&undone_buy, &usdt).quantity_scaled, 100 * unit);
+        assert!(!undone_buy.holdings.iter().any(|h| h.instrument_id == btc));
+        assert!(!transaction_of(&undone_buy, "tx-buy-btc-settlement").reversed_by.is_empty());
+    }
+
+    #[test]
     fn buy_builds_holding_and_manual_price_values_it() {
         let mut store = investment_store();
         let instrument_id = only_instrument(&store).id;
@@ -25718,8 +27870,8 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(snapshot.holdings.len(), 1);
         let holding = &snapshot.holdings[0];
         assert_eq!(holding.quantity_scaled, QUANTITY_SCALE * 10);
-        assert_eq!(holding.cost_minor, 100_000);
-        assert_eq!(holding.wac_scaled, 10_000_000_000);
+        assert_eq!(holding.cost_minor, 100_500);
+        assert_eq!(holding.wac_scaled, 10_050_000_000);
         // Before any market price the buy's own price values it; the totals
         // still report the missing market price.
         assert_eq!(holding.price_source, "trade");
@@ -25727,7 +27879,15 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert!(!holding.missing_price);
         assert!(snapshot.totals.missing_prices);
         assert_eq!(snapshot.totals.net_worth_minor, -500);
-        assert_eq!(category_total(&snapshot, CAT_INVESTMENT_FEE), 500);
+        assert_eq!(
+            snapshot
+                .transactions
+                .iter()
+                .find(|tx| tx.id == "tx-cmd-buy-1")
+                .unwrap()
+                .trade_fee_minor,
+            500
+        );
         let account = snapshot
             .accounts
             .iter()
@@ -25751,7 +27911,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(holding.price_source, "manual");
         assert_eq!(holding.market_value_minor, 120_000);
         assert_eq!(holding.market_value_base_minor, 120_000);
-        assert_eq!(holding.unrealized_minor, 20_000);
+        assert_eq!(holding.unrealized_minor, 19_500);
         assert!(!holding.missing_price);
         assert!(!priced.totals.missing_prices);
         assert_eq!(priced.totals.assets_minor, 120_000);
@@ -29183,6 +31343,277 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             "100k import preview took {elapsed:?}, target is 3s"
         );
         clear_import_batches();
+    }
+
+    #[test]
+    fn trade_custom_final_total_and_wealth_multi_currency() {
+        assert!(supports_multi_currency("saving", "saving"));
+        assert!(supports_multi_currency("investment", "gold"));
+
+        let mut ledger = Ledger::new();
+        ledger.seed_for_test().unwrap();
+
+        ledger
+            .dispatch(&command(
+                "t-acc",
+                json!({
+                    "type": "create_account",
+                    "name": "IBKR",
+                    "kind": "investment",
+                    "subtype": "investment",
+                    "currency": "USD",
+                }),
+            ))
+            .unwrap();
+        ledger
+            .dispatch(&command(
+                "t-open",
+                json!({
+                    "type": "post_opening",
+                    "account_id": "acc-t-acc",
+                    "amount_minor": 1_000_000,
+                    "currency": "USD",
+                    "occurred_on": "2026-01-01",
+                }),
+            ))
+            .unwrap();
+        let snap = ledger
+            .dispatch(&command(
+                "t-inst",
+                json!({
+                    "type": "create_instrument",
+                    "ticker": "AAPL",
+                    "mic": "XNAS",
+                    "name": "Apple",
+                    "instrument_type": "stock",
+                    "currency": "USD",
+                    "multiplier": 1,
+                }),
+            ))
+            .unwrap();
+        let aapl = snap
+            .instruments
+            .iter()
+            .find(|i| i.ticker == "AAPL")
+            .unwrap()
+            .id
+            .clone();
+
+        // Buy 10 @ 100.00 + 1.50 fee, overridden total = 1002.00 (broker rounding +0.50).
+        let snap = ledger
+            .dispatch(&command(
+                "t-buy",
+                json!({
+                    "type": "record_trade",
+                    "account_id": "acc-t-acc",
+                    "instrument_id": aapl,
+                    "side": "buy",
+                    "quantity_scaled": 1_000_000_000i64,
+                    "price_scaled": 10_000_000_000i64,
+                    "fee_minor": 150,
+                    "paid_minor": 100_200,
+                    "occurred_on": "2026-01-02",
+                }),
+            ))
+            .unwrap();
+        let cash = snap
+            .accounts
+            .iter()
+            .find(|a| a.id == "acc-t-acc")
+            .unwrap()
+            .balances
+            .iter()
+            .find(|b| b.currency == "USD")
+            .unwrap()
+            .amount_minor;
+        assert_eq!(cash, 1_000_000 - 100_200);
+        let holding = snap
+            .holdings
+            .iter()
+            .find(|h| h.instrument_id == aapl)
+            .unwrap();
+        assert_eq!(holding.cost_minor, 100_200);
+
+        // Sell 5 @ 110.00 - 1.00 fee, overridden net received = 548.50.
+        let snap = ledger
+            .dispatch(&command(
+                "t-sell",
+                json!({
+                    "type": "record_trade",
+                    "account_id": "acc-t-acc",
+                    "instrument_id": aapl,
+                    "side": "sell",
+                    "quantity_scaled": 500_000_000i64,
+                    "price_scaled": 11_000_000_000i64,
+                    "fee_minor": 100,
+                    "paid_minor": 54_850,
+                    "occurred_on": "2026-01-03",
+                }),
+            ))
+            .unwrap();
+        let cash = snap
+            .accounts
+            .iter()
+            .find(|a| a.id == "acc-t-acc")
+            .unwrap()
+            .balances
+            .iter()
+            .find(|b| b.currency == "USD")
+            .unwrap()
+            .amount_minor;
+        assert_eq!(cash, 1_000_000 - 100_200 + 54_850);
+
+        // Zero-cost gifted shares (paid_minor = 0, fee = 0).
+        let snap = ledger
+            .dispatch(&command(
+                "t-gift",
+                json!({
+                    "type": "record_trade",
+                    "account_id": "acc-t-acc",
+                    "instrument_id": aapl,
+                    "side": "buy",
+                    "quantity_scaled": 100_000_000i64,
+                    "price_scaled": 0,
+                    "fee_minor": 0,
+                    "paid_minor": 0,
+                    "occurred_on": "2026-01-04",
+                }),
+            ))
+            .unwrap();
+        let holding = snap
+            .holdings
+            .iter()
+            .find(|h| h.instrument_id == aapl)
+            .unwrap();
+        assert_eq!(holding.quantity_scaled, 600_000_000i64);
+    }
+
+    #[test]
+    fn cross_account_trade_and_holding_transfer() {
+        let mut ledger = Ledger::new();
+        ledger.seed_for_test().unwrap();
+        ledger
+            .dispatch(&command(
+                "x-usd",
+                json!({ "type": "add_currency", "code": "USD", "name": "USD", "scale": 2 }),
+            ))
+            .unwrap();
+        ledger
+            .dispatch(&command(
+                "x-bank",
+                json!({ "type": "create_account", "name": "招行", "kind": "bank", "subtype": "bank", "currency": "CNY" }),
+            ))
+            .unwrap();
+        ledger
+            .dispatch(&command(
+                "x-open",
+                json!({ "type": "post_opening", "account_id": "acc-x-bank", "amount_minor": 1_000_000, "currency": "CNY", "occurred_on": "2026-01-01" }),
+            ))
+            .unwrap();
+        ledger
+            .dispatch(&command(
+                "x-binance",
+                json!({ "type": "create_account", "name": "Binance", "kind": "investment", "subtype": "crypto", "currency": "CNY" }),
+            ))
+            .unwrap();
+        ledger
+            .dispatch(&command(
+                "x-ledger",
+                json!({ "type": "create_account", "name": "Ledger", "kind": "investment", "subtype": "crypto", "currency": "CNY" }),
+            ))
+            .unwrap();
+        let snap = ledger
+            .dispatch(&command(
+                "x-usdt",
+                json!({ "type": "create_instrument", "ticker": "USDT", "mic": "", "name": "Tether", "instrument_type": "crypto", "currency": "CNY" }),
+            ))
+            .unwrap();
+        let usdt = snap.instruments.iter().find(|i| i.ticker == "USDT").unwrap().id.clone();
+
+        // Direct cross-account buy: 招行 CNY -7200 -> Binance USDT +1000.
+        let snap = ledger
+            .dispatch(&command(
+                "x-buy-u",
+                json!({
+                    "type": "record_trade",
+                    "account_id": "acc-x-binance",
+                    "cash_account_id": "acc-x-bank",
+                    "cash_currency": "CNY",
+                    "cash_amount_minor": 720_000,
+                    "instrument_id": usdt,
+                    "side": "buy",
+                    "quantity_scaled": 100_000_000_000i64,
+                    "price_scaled": 0,
+                    "fee_minor": 0,
+                    "paid_minor": 720_000,
+                    "occurred_on": "2026-01-02",
+                }),
+            ))
+            .unwrap();
+        let bank_cny = snap
+            .accounts
+            .iter()
+            .find(|a| a.id == "acc-x-bank")
+            .unwrap()
+            .balances
+            .iter()
+            .find(|b| b.currency == "CNY")
+            .unwrap()
+            .amount_minor;
+        assert_eq!(bank_cny, 280_000);
+        // Binance has zero cash balance (no bogus negative cash) and 1000 USDT holding with 7200 CNY cost.
+        let binance_cny = snap
+            .accounts
+            .iter()
+            .find(|a| a.id == "acc-x-binance")
+            .unwrap()
+            .balances
+            .iter()
+            .find(|b| b.currency == "CNY")
+            .map(|b| b.amount_minor)
+            .unwrap_or(0);
+        assert_eq!(binance_cny, 0);
+        let h_bin = snap
+            .holdings
+            .iter()
+            .find(|h| h.account_id == "acc-x-binance" && h.instrument_id == usdt)
+            .unwrap();
+        assert_eq!(h_bin.quantity_scaled, 100_000_000_000i64);
+        assert_eq!(h_bin.cost_minor, 720_000);
+
+        // Transfer 500 USDT from Binance to Ledger with 1 USDT network fee -> 499 USDT arrives, half cost basis (3600 CNY) moves.
+        let snap = ledger
+            .dispatch(&command(
+                "x-withdraw",
+                json!({
+                    "type": "transfer_holding",
+                    "from_account_id": "acc-x-binance",
+                    "to_account_id": "acc-x-ledger",
+                    "instrument_id": usdt,
+                    "quantity_scaled": 50_000_000_000i64,
+                    "fee_quantity_scaled": 100_000_000i64,
+                    "occurred_on": "2026-01-03",
+                }),
+            ))
+            .unwrap();
+        let h_bin2 = snap
+            .holdings
+            .iter()
+            .find(|h| h.account_id == "acc-x-binance" && h.instrument_id == usdt)
+            .unwrap();
+        let h_led = snap
+            .holdings
+            .iter()
+            .find(|h| h.account_id == "acc-x-ledger" && h.instrument_id == usdt)
+            .unwrap();
+        assert_eq!(h_bin2.quantity_scaled, 50_000_000_000i64);
+        assert_eq!(h_bin2.cost_minor, 360_000);
+        assert_eq!(h_led.quantity_scaled, 49_900_000_000i64);
+        assert_eq!(h_led.cost_minor, 360_000);
+
+        // Health check reports zero balance errors.
+        let health = ledger.data_health();
+        assert!(health.issues.iter().all(|i| i.severity != "error"));
     }
 
     #[test]

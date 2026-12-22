@@ -9,15 +9,15 @@ import { Activity } from "./activity";
 import { PeriodSettings } from "./analytics";
 import { CategoryManager, CategoryWindow } from "./categories";
 import { CommonCurrencyChoices, CurrencyWindow } from "./pickers";
+import { BookCryptoRates } from "./positions";
 import { BackupCard } from "./backup";
-import { BrokerSyncCard } from "./broker";
 import { CaptureInbox } from "./capture";
 import { HealthCard } from "./health";
 import { AppearancePicker, GlassLayer, glassOn } from "./appearance";
 import { Icon } from "./icons";
 import { Import } from "./import";
 import { LanguageCard } from "./language";
-import { openedAccount, recordOpen, settingOpen, tab, type Tab } from "./links";
+import { openRecord, openedAccount, recordOpen, settingOpen, tab, type Tab } from "./links";
 import {
   AuditCard,
   BookCard,
@@ -30,7 +30,7 @@ import {
 import { AnalyticsPage, AssetsPage, HomePage, PlansPage } from "./pages";
 import { keypadShowing, Record } from "./record";
 import { touch } from "./security";
-import { layout, PushedPage, SheetFrame } from "./ui";
+import { Card, layout, PushedPage, SheetFrame } from "./ui";
 import { subPageOpen } from "./nav";
 import { SecurityCard } from "./security-view";
 import { shown } from "./state";
@@ -47,9 +47,16 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
       { id: "cross", icon: "fx", label: "app.settings.cross", body: () => <CrossBookCard /> },
       { id: "categories", icon: "tag", label: "app.settings.categories", body: () => <CategoryManager /> },
       { id: "currencies", icon: "fx", label: "app.settings.currencies", body: () => (
-          <View class="gap-5">
-            <DefaultDisplayCurrency />
-            <CommonCurrencyChoices />
+          <View class="gap-4">
+            <Card>
+              <DefaultDisplayCurrency />
+            </Card>
+            <Card>
+              <BookCryptoRates />
+            </Card>
+            <Card>
+              <CommonCurrencyChoices />
+            </Card>
           </View>
         ),
       },
@@ -60,7 +67,6 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
     rows: [
       { id: "capture", icon: "capture", label: "app.settings.capture", body: () => <CaptureInbox /> },
       { id: "import", icon: "import", label: "app.settings.import", body: () => <Import /> },
-      { id: "broker", icon: "investment", label: "app.settings.broker", body: () => <BrokerSyncCard /> },
     ],
   },
   {
@@ -318,7 +324,7 @@ export function Shell() {
             {rail() ? "W" : "Wealth"}
           </Text>
           <View class="mb-3">
-            <SideItem testID="tab-record" primary stacked={rail()} icon="record" label={t("app.nav.record")} active={recordOpen()} onPress={() => recordOpen.set(!recordOpen())} />
+            <SideItem testID="tab-record" primary stacked={rail()} icon="record" label={t("app.nav.record")} active={recordOpen()} onPress={() => recordOpen() ? recordOpen.set(false) : openRecord()} />
           </View>
           <Each of={items} key={(item) => item.id}>
             {(item) => (
@@ -371,7 +377,8 @@ export function Shell() {
           accessibilityLabel={t("app.nav.record")}
           onPress={() => {
             moreOpen.set(false);
-            recordOpen.set(!recordOpen());
+            if (recordOpen()) recordOpen.set(false);
+            else openRecord();
           }}
           class="absolute right-4 h-14 w-14 items-center justify-center rounded-full active:opacity-80"
           classList={{ invisible: !barShown() }}

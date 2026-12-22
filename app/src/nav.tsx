@@ -75,15 +75,27 @@ export function startBack(): void {
  * hears whether it went a third of the page or more. */
 export function EdgeSwipe(props: { onMove: (dx: number) => void; onEnd: (back: boolean) => void; width: number }) {
   let startX = 0;
+  let startY = 0;
   let dx = 0;
   return (
     <View
       testID="edge-swipe"
       class="absolute top-0 bottom-0 left-0"
       style={{ width: 20 }}
-      onStartShouldSetResponder={() => true}
+      onStartShouldSetResponderCapture={(event) => {
+        startX = event.pageX;
+        startY = event.pageY;
+        dx = 0;
+        return false;
+      }}
+      onMoveShouldSetResponder={(event) => {
+        const horizontal = event.pageX - startX;
+        const vertical = Math.abs(event.pageY - startY);
+        return horizontal > 8 && horizontal > vertical;
+      }}
       onResponderGrant={(event) => {
         startX = event.pageX;
+        startY = event.pageY;
         dx = 0;
         return true;
       }}

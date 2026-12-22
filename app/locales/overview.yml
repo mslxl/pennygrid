@@ -335,18 +335,12 @@ overview:
       en: "Conversion"
       zh: "转换"
   investment:
-    title:
-      en: "Investment holdings"
-      zh: "投资持仓"
-    detail:
-      en: "Cash is separate from holdings: cash lives in the account balance. Holdings are valued at %{value}."
-      zh: "现金桶与持仓分开：现金记在账户余额里。持仓估值 %{value}。"
     empty:
-      en: "No holdings yet; add a security, then record a purchase."
-      zh: "还没有持仓；先添加证券，再记录买入。"
+      en: "No positions yet"
+      zh: "暂无持仓"
     instrumentAdded:
-      en: "Security added."
-      zh: "证券已添加。"
+      en: "Asset added."
+      zh: "资产已添加。"
     tradeBuyRecorded:
       en: "Purchase recorded."
       zh: "买入已记录。"
@@ -390,41 +384,6 @@ overview:
       bond:
         en: bonds
         zh: 张
-    holding:
-      short:
-        en: "Short %{quantity} %{unit} · Avg short price %{price} · Short proceeds %{proceeds}"
-        zh: "空头 %{quantity} %{unit} · 平均卖空价 %{price} · 卖空收入 %{proceeds}"
-      shortMultiplier:
-        en: "Short %{quantity} %{unit} · Avg short price %{price} · Short proceeds %{proceeds} · Multiplier %{multiplier}"
-        zh: "空头 %{quantity} %{unit} · 平均卖空价 %{price} · 卖空收入 %{proceeds} · 乘数 %{multiplier}"
-      long:
-        en: "%{quantity} %{unit} · Avg cost %{price} · Total cost %{total}"
-        zh: "%{quantity} %{unit} · 平均成本 %{price} · 成本合计 %{total}"
-      longMultiplier:
-        en: "%{quantity} %{unit} · Avg cost %{price} · Total cost %{total} · Multiplier %{multiplier}"
-        zh: "%{quantity} %{unit} · 平均成本 %{price} · 成本合计 %{total} · 乘数 %{multiplier}"
-      manualPrice:
-        en: "Manual price %{date} · Unrealized P&L %{amount}"
-        zh: "手工价 %{date} · 浮动盈亏 %{amount}"
-      marketPrice:
-        en: "Local quote %{date} · Unrealized P&L %{amount}"
-        zh: "本机行情 %{date} · 浮动盈亏 %{amount}"
-      tradePrice:
-        en: "Valued at the trade price of %{date} · Unrealized P&L %{amount} · Set a manual price or refresh quotes"
-        zh: "按 %{date} 成交价估值 · 浮动盈亏 %{amount} · 请设置手工价格或刷新行情"
-      missingPriceNote:
-        en: "Missing price; excluded from net worth."
-        zh: "缺少价格，未计入净资产。"
-      missingFxNote:
-        en: "Missing exchange rate; excluded from net worth."
-        zh: "缺少汇率，未计入净资产。"
-    lot:
-      short:
-        en: "Short lot %{date} · Remaining %{quantity} %{unit} · Short proceeds %{amount} · Source %{source}"
-        zh: "空头批次 %{date} · 剩余 %{quantity} %{unit} · 卖空收入 %{amount} · 来源 %{source}"
-      long:
-        en: "Lot %{date} · Remaining %{quantity} %{unit} · Cost %{amount} · Source %{source}"
-        zh: "批次 %{date} · 剩余 %{quantity} %{unit} · 成本 %{amount} · 来源 %{source}"
     costBasis:
       title:
         en: "Cost basis"
@@ -440,20 +399,20 @@ overview:
         zh: "确认切换"
     instrument:
       title:
-        en: "Add security"
-        zh: "添加证券"
+        en: "Add asset"
+        zh: "添加资产"
       tickerPlaceholder:
-        en: "Ticker, e.g. AAPL"
-        zh: "代码，例如 AAPL"
+        en: "Symbol, e.g. NVDA or BTC"
+        zh: "代码，如 NVDA、BTC"
       micPlaceholder:
-        en: "MIC, e.g. XNAS"
-        zh: "MIC，例如 XNAS"
+        en: "Exchange MIC, e.g. XNAS"
+        zh: "交易所 MIC，例如 XNAS"
       namePlaceholder:
-        en: "Name (optional)"
-        zh: "名称（可选）"
+        en: "Name"
+        zh: "名称"
       underlying:
         en: "Underlying security"
-        zh: "标的证券"
+        zh: "挂钩证券"
       strike:
         en: "Strike price"
         zh: "行权价"
@@ -481,12 +440,9 @@ overview:
       conversionDen:
         en: "Denominator"
         zh: "分母"
-      currencyNote:
-        en: "Quoted in %{currency}; ticker + MIC + type must be unique."
-        zh: "计价币种 %{currency}；代码 + MIC + 类型唯一。"
       submit:
-        en: "Add security"
-        zh: "添加证券"
+        en: "Add asset"
+        zh: "添加资产"
     trade:
       title:
         en: "Buy / Sell"
@@ -616,7 +572,7 @@ overview:
         zh: "证券需要一个代码"
       underlyingRequired:
         en: "Add an underlying security first"
-        zh: "先添加标的证券"
+        zh: "请先添加挂钩证券"
       multiplierPositive:
         en: "Multiplier must be a positive integer"
         zh: "乘数必须是正整数"

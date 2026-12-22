@@ -8,10 +8,13 @@ import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "./i18n-runtime";
-import { BROKER_CREDENTIALS, localEncryption, rememberBrokerKey, secureGet, secureSet } from "./security";
+import { BROKER_CREDENTIALS, localEncryption, secureGet, secureSet } from "./security";
+import { AppSwitch } from "./pickers";
 import { Storage } from "./storage";
 import type { ImportPreview } from "wealth-native";
 import {
+  applyPayload,
+  cacheQuotes,
   cancelQianjiImport,
   commitBrokerImport,
   importMapAccount,
@@ -28,7 +31,8 @@ type Tone = "info" | "ok" | "warn" | "error";
 type BrokerConfig = {
   mode: BrokerMode;
   keyId: string;
-  accountId: string;
+  enabled: boolean;
+  syncPositions: boolean;
 };
 
 type BrokerStatus = {
@@ -63,6 +67,9 @@ type AlpacaPosition = {
   qty?: string;
   side?: string;
   exchange?: string;
+  asset_class?: string;
+  avg_entry_price?: string;
+  current_price?: string;
 };
 
 type AlpacaAsset = {
@@ -72,8 +79,6 @@ type AlpacaAsset = {
   class?: string;
 };
 
-const CONFIG_KEY = "wealth.broker.config";
-const STATUS_KEY = "wealth.broker.status";
 const BASE: Record<BrokerMode, string> = {
   paper: "https://paper-api.alpaca.markets",
   live: "https://api.alpaca.markets",
@@ -82,17 +87,6 @@ const ACTIVITY_TYPES = "FILL,DIV,INT,CSD,CSW,FEE";
 const SCALE = 100_000_000;
 const MAX_PAGES = 50;
 const MAX_WARNINGS = 8;
-
-const config = signal<BrokerConfig>({
-  mode: "paper",
-  keyId: "",
-  accountId: "",
-});
-const secret = signal("");
-const status = signal<BrokerStatus | null>(null);
-const busy = signal(false);
-
-let loadPromise: Promise<void> | null = null;
 
 class BrokerError extends Error {
   kind: "auth" | "rate" | "network" | "http" | "data";
@@ -132,76 +126,6 @@ function parseJson<T>(text: string | null): T | null {
   } catch {
     return null;
   }
-}
-
-function loadBrokerState(): Promise<void> {
-  if (!loadPromise) {
-    loadPromise = (async () => {
-      const [storedConfig, storedStatus, credentials] = await Promise.all([
-        secureGet(CONFIG_KEY),
-        secureGet(STATUS_KEY),
-        localEncryption() ? secureGet(BROKER_CREDENTIALS) : null,
-      ]);
-      const saved = parseJson<Partial<BrokerConfig>>(storedConfig);
-      if (saved) {
-        const next: BrokerConfig = {
-          mode: saved.mode === "live" ? "live" : "paper",
-          keyId: "",
-          accountId: typeof saved.accountId === "string" ? saved.accountId : "",
-        };
-        config.set(next);
-      }
-      const keys = parseJson<{ keyId: string; secret: string }>(credentials);
-      if (keys && localEncryption()) {
-        updateConfig({ keyId: keys.keyId });
-        secret.set(keys.secret);
-        rememberBrokerKey.set(true);
-      }
-      const savedStatus = parseJson<BrokerStatus>(storedStatus);
-      if (savedStatus && typeof savedStatus.message === "string") status.set(savedStatus);
-    })();
-  }
-  return loadPromise;
-}
-
-function updateConfig(patch: Partial<BrokerConfig>) {
-  config.set({ ...config(), ...patch });
-}
-
-async function persistConfig() {
-  const { mode, accountId, keyId } = config();
-  await secureSet(CONFIG_KEY, JSON.stringify({ mode, accountId }));
-  if (rememberBrokerKey() && localEncryption()) {
-    await secureSet(BROKER_CREDENTIALS, JSON.stringify({ keyId, secret: secret() }));
-  } else {
-    await Storage.removeItem(BROKER_CREDENTIALS);
-  }
-}
-
-function persistQuietly() {
-  void persistConfig().catch((reason) => setStatus("error", cleanError(reason)));
-}
-
-function setStatus(tone: Tone, message: string, warnings: string[] = []) {
-  const value: BrokerStatus = {
-    tone,
-    message,
-    warnings: [...new Set(warnings)].slice(0, MAX_WARNINGS),
-    at: new Date().toISOString(),
-  };
-  status.set(value);
-  void secureSet(STATUS_KEY, JSON.stringify(value)).catch(() => undefined);
-}
-
-function investmentAccounts() {
-  return shown().accounts.filter((account) => account.kind === "investment" && !account.archived);
-}
-
-function selectedAccount(): string {
-  const accounts = investmentAccounts();
-  const saved = config().accountId;
-  if (saved && accounts.some((account) => account.id === saved)) return saved;
-  return accounts[0]?.id ?? "";
 }
 
 function toScaled(text: string | undefined): number | null {
@@ -498,10 +422,10 @@ function buildBrokerCsv(
 }
 
 function positionWarnings(
+  accountId: string,
   positions: AlpacaPosition[],
   assets: Map<string, AlpacaAsset | null>,
 ): string[] {
-  const accountId = selectedAccount();
   const ledger = new Map<string, number>();
   for (const holding of shown().holdings) {
     if (holding.accountId !== accountId || holding.quantityScaled === 0) continue;
@@ -549,6 +473,100 @@ function positionWarnings(
   return warnings;
 }
 
+function syncBrokerPositionsAndPrices(
+  accountId: string,
+  currency: string,
+  positions: AlpacaPosition[],
+  assets: Map<string, AlpacaAsset | null>,
+  reconcilePositions: boolean,
+): { syncedPositions: number; syncedPrices: number } {
+  let syncedPositions = 0;
+  const quoteBatch: { instrumentId: string; priceScaled: number; currency: string; occurredOn: string }[] = [];
+  const brokerTickers = new Set<string>();
+  const day = today();
+
+  const findOrCreateInstrument = (symbol: string, asset: AlpacaAsset | null, pos: AlpacaPosition) => {
+    const crypto = (pos.asset_class ?? asset?.class ?? "").toLowerCase().includes("crypto");
+    const mic = crypto ? "" : assetMarket(pos.exchange ? { ...asset, exchange: pos.exchange } : asset);
+    const kind = crypto ? "crypto" : "stock";
+    let existing = shown().instruments.find(
+      item => item.ticker.toUpperCase() === symbol && (!mic || item.mic === mic || !item.mic),
+    );
+    if (!existing && reconcilePositions) {
+      applyPayload({
+        type: "create_instrument",
+        ticker: symbol,
+        mic,
+        name: asset?.name?.trim() || symbol,
+        instrument_type: kind,
+        currency,
+      });
+      existing = shown().instruments.find(
+        item => item.ticker.toUpperCase() === symbol && (!mic || item.mic === mic || !item.mic),
+      );
+    }
+    return existing ?? null;
+  };
+
+  for (const pos of positions) {
+    const symbol = (pos.symbol ?? "").trim().toUpperCase();
+    const rawQty = toScaled(pos.qty);
+    if (!symbol || rawQty === null) continue;
+    brokerTickers.add(symbol);
+    const targetQty = (pos.side ?? "").toLowerCase() === "short" ? -Math.abs(rawQty) : rawQty;
+    const asset = assets.get(symbol) ?? null;
+    const instrument = findOrCreateInstrument(symbol, asset, pos);
+    if (!instrument) continue;
+
+    if (reconcilePositions) {
+      const currentQty = shown().holdings.find(
+        h => h.accountId === accountId && h.instrumentId === instrument.id,
+      )?.quantityScaled ?? 0;
+      if (currentQty !== targetQty) {
+        const costScaled = toScaled(pos.avg_entry_price) ?? toScaled(pos.current_price) ?? 0;
+        const ok = applyPayload({
+          type: "sync_position",
+          account_id: accountId,
+          instrument_id: instrument.id,
+          target_quantity_scaled: targetQty,
+          cost_price_scaled: Math.max(0, costScaled),
+          occurred_on: day,
+        });
+        if (ok) syncedPositions += 1;
+      }
+    }
+
+    const markScaled = toScaled(pos.current_price);
+    if (markScaled !== null && markScaled > 0) {
+      quoteBatch.push({
+        instrumentId: instrument.id,
+        priceScaled: markScaled,
+        currency: instrument.currency,
+        occurredOn: day,
+      });
+    }
+  }
+
+  if (reconcilePositions) {
+    for (const holding of shown().holdings) {
+      if (holding.accountId !== accountId || holding.quantityScaled === 0) continue;
+      if (brokerTickers.has(holding.ticker.toUpperCase())) continue;
+      const ok = applyPayload({
+        type: "sync_position",
+        account_id: accountId,
+        instrument_id: holding.instrumentId,
+        target_quantity_scaled: 0,
+        cost_price_scaled: 0,
+        occurred_on: day,
+      });
+      if (ok) syncedPositions += 1;
+    }
+  }
+
+  if (quoteBatch.length > 0) cacheQuotes(quoteBatch);
+  return { syncedPositions, syncedPrices: quoteBatch.length };
+}
+
 function describeError(reason: unknown): BrokerStatus {
   const at = new Date().toISOString();
   if (reason instanceof BrokerError) {
@@ -588,198 +606,299 @@ function describeError(reason: unknown): BrokerStatus {
   };
 }
 
-async function sync() {
-  if (busy()) return;
-  const mode = config().mode;
-  const keyId = config().keyId.trim();
-  const keySecret = secret().trim();
-  const accountId = selectedAccount();
-  if (!keyId || !keySecret) {
-    setStatus("error", t("broker.error.missingCredentials"));
-    return;
+function brokerSession(bookId: string, accountId: string) {
+  const scope = JSON.stringify([bookId, accountId]);
+  const configKey = `wealth.broker.config.${scope}`;
+  const statusKey = `wealth.broker.status.${scope}`;
+  const credentialsKey = `${BROKER_CREDENTIALS}.${scope}`;
+  const config = signal<BrokerConfig>({ mode: "paper", keyId: "", enabled: false, syncPositions: true });
+  const secret = signal("");
+  const remember = signal(false);
+  const status = signal<BrokerStatus | null>(null);
+  const busy = signal(false);
+  const ready = signal(false);
+  const active = () => shown().bookId === bookId &&
+    shown().accounts.some(item => item.id === accountId && !item.archived && item.institution === "Alpaca");
+
+  function updateConfig(patch: Partial<BrokerConfig>) {
+    config.set({ ...config(), ...patch });
   }
-  if (!accountId) {
-    setStatus("error", t("broker.error.noAccountToSync"));
-    return;
+
+  async function load() {
+    const [stored, savedStatus, credentials] = await Promise.all([
+      secureGet(configKey), secureGet(statusKey), localEncryption() ? secureGet(credentialsKey) : null,
+    ]);
+    const saved = parseJson<BrokerConfig>(stored);
+    const keys = parseJson<{ keyId: string; secret: string }>(credentials);
+    updateConfig({
+      mode: saved?.mode === "live" ? "live" : "paper",
+      enabled: saved?.enabled === true,
+      syncPositions: saved?.syncPositions !== false,
+    });
+    if (keys && localEncryption() && config().enabled) {
+      updateConfig({ keyId: keys.keyId });
+      secret.set(keys.secret);
+      remember.set(true);
+    }
+    status.set(parseJson<BrokerStatus>(savedStatus));
   }
-  busy.set(true);
-  persistQuietly();
-  let batchId = "";
-  let committed = false;
-  setStatus("info", t("broker.status.connecting"));
-  try {
-    const account = await fetchAccount(mode, keyId, keySecret);
-    const positions = await fetchPositions(mode, keyId, keySecret);
-    const activities = await fetchActivities(mode, keyId, keySecret);
-    const symbols = new Set<string>();
-    for (const activity of activities) {
-      const symbol = (activity.symbol ?? "").trim().toUpperCase();
-      if (symbol) symbols.add(symbol);
+
+  let pending = Promise.resolve();
+  function persistConfig() {
+    const { mode, enabled, keyId, syncPositions } = config();
+    const credentials = enabled && remember() && localEncryption()
+      ? JSON.stringify({ keyId, secret: secret() }) : null;
+    pending = pending.catch(() => undefined).then(async () => {
+      if (credentials && localEncryption()) await secureSet(credentialsKey, credentials);
+      else await Storage.removeItem(credentialsKey);
+      await secureSet(configKey, JSON.stringify({ mode, enabled, syncPositions }));
+    });
+    return pending;
+  }
+
+  function persistQuietly() {
+    void persistConfig().catch(reason => setStatus("error", cleanError(reason)));
+  }
+
+  function setStatus(tone: Tone, message: string, warnings: string[] = []) {
+    const value = { tone, message, warnings: [...new Set(warnings)].slice(0, MAX_WARNINGS), at: new Date().toISOString() };
+    status.set(value);
+    void secureSet(statusKey, JSON.stringify(value)).catch(() => undefined);
+  }
+
+  function toggle(enabled: boolean) {
+    if (!enabled) {
+      remember.set(false);
+      secret.set("");
+      updateConfig({ keyId: "" });
     }
-    for (const position of positions) {
-      const symbol = (position.symbol ?? "").trim().toUpperCase();
-      if (symbol) symbols.add(symbol);
+    updateConfig({ enabled });
+    persistQuietly();
+  }
+
+  void load().catch(reason => setStatus("error", cleanError(reason))).finally(() => ready.set(true));
+
+  async function sync() {
+    if (busy() || !config().enabled) return;
+    const mode = config().mode;
+    const keyId = config().keyId.trim();
+    const keySecret = secret().trim();
+    if (!keyId || !keySecret) {
+      setStatus("error", t("broker.error.missingCredentials"));
+      return;
     }
-    const assets = new Map<string, AlpacaAsset | null>();
-    let assetWarning = "";
-    for (const symbol of symbols) {
-      try {
-        assets.set(symbol, await fetchAsset(mode, symbol, keyId, keySecret));
-      } catch (reason) {
-        assets.set(symbol, null);
-        if (
-          reason instanceof BrokerError &&
-          (reason.kind === "rate" || reason.kind === "auth")
-        ) {
-          assetWarning = t("broker.warning.assetFetchFailed", {
-            detail: reason.message,
-          });
-        } else if (!assetWarning) {
-          assetWarning = t("broker.warning.assetFetchPartial");
+    if (!config().enabled || !active()) {
+      setStatus("error", t("broker.error.noAccountToSync"));
+      return;
+    }
+    busy.set(true);
+    let batchId = "";
+    let committed = false;
+    setStatus("info", t("broker.status.connecting"));
+    try {
+      await persistConfig();
+      const account = await fetchAccount(mode, keyId, keySecret);
+      const positions = await fetchPositions(mode, keyId, keySecret);
+      const activities = await fetchActivities(mode, keyId, keySecret);
+      const symbols = new Set<string>();
+      for (const activity of activities) {
+        const symbol = (activity.symbol ?? "").trim().toUpperCase();
+        if (symbol) symbols.add(symbol);
+      }
+      for (const position of positions) {
+        const symbol = (position.symbol ?? "").trim().toUpperCase();
+        if (symbol) symbols.add(symbol);
+      }
+      const assets = new Map<string, AlpacaAsset | null>();
+      let assetWarning = "";
+      for (const symbol of symbols) {
+        try {
+          assets.set(symbol, await fetchAsset(mode, symbol, keyId, keySecret));
+        } catch (reason) {
+          assets.set(symbol, null);
+          if (
+            reason instanceof BrokerError &&
+            (reason.kind === "rate" || reason.kind === "auth")
+          ) {
+            assetWarning = t("broker.warning.assetFetchFailed", {
+              detail: reason.message,
+            });
+          } else if (!assetWarning) {
+            assetWarning = t("broker.warning.assetFetchPartial");
+          }
         }
       }
-    }
 
-    const source = brokerAccountLabel(account);
-    const currency = (account.currency ?? "USD").toUpperCase();
-    const built = buildBrokerCsv(activities, assets, source, currency);
-    const warnings: string[] = [];
-    if (built.skipped > 0) {
-      warnings.push(t("broker.warning.skippedActivities", { count: built.skipped }));
-    }
-    if (assetWarning) warnings.push(assetWarning);
+      // A network request can outlive the page or a switch to another book.
+      if (!config().enabled || !active()) return;
+      const source = brokerAccountLabel(account);
+      const currency = (account.currency ?? "USD").toUpperCase();
+      const built = buildBrokerCsv(activities, assets, source, currency);
+      const warnings: string[] = [];
+      if (built.skipped > 0) {
+        warnings.push(t("broker.warning.skippedActivities", { count: built.skipped }));
+      }
+      if (assetWarning) warnings.push(assetWarning);
 
-    let summary = t("broker.status.readSummary", {
-      activities: activities.length,
-      positions: positions.length,
-    });
-    let failed = 0;
-    if (built.csv !== "") {
-      const preview: ImportPreview = previewQianjiImport(
-        "alpaca-activities.csv",
-        toBase64(new TextEncoder().encode(built.csv)),
-        "{}",
-        "net",
-        shown().bookId,
-        "",
-      );
-      batchId = preview.batchId;
-      if (preview.errorRows > 0) {
-        const issues = preview.rows
-          .filter((row) => row.status === "error")
-          .slice(0, 4)
-          .map((row) =>
+      let summary = t("broker.status.readSummary", {
+        activities: activities.length,
+        positions: positions.length,
+      });
+      let failed = 0;
+      if (built.csv !== "") {
+        const preview: ImportPreview = previewQianjiImport(
+          "alpaca-activities.csv",
+          toBase64(new TextEncoder().encode(built.csv)),
+          "{}",
+          "net",
+          bookId,
+          "",
+        );
+        batchId = preview.batchId;
+        if (preview.errorRows > 0) {
+          const issues = preview.rows
+            .filter((row) => row.status === "error")
+            .slice(0, 4)
+            .map((row) =>
+              t("broker.warning.rowIssue", {
+                row: row.rowNumber,
+                message: lt(row.message),
+              }),
+            );
+          throw new BrokerImportError(
+            t("broker.error.importRows", { count: preview.errorRows }),
+            issues,
+          );
+        }
+        let mapped = preview;
+        for (const item of preview.accounts) {
+          mapped = importMapAccount(batchId, item.sourceId, accountId);
+        }
+        if (mapped.errorRows > 0) {
+          throw new BrokerImportError(
+            t("broker.error.importRows", { count: mapped.errorRows }),
+            [],
+          );
+        }
+        const cash = account.cash ?? "0";
+        const report = commitBrokerImport(
+          batchId,
+          JSON.stringify({ [`${source}|${currency}`]: cash }),
+          today(),
+          "leave",
+        );
+        committed = true;
+        failed = report.failedRows;
+        const cashScaled = toScaled(cash);
+        const cashText =
+          cashScaled === null ? cash : money(Math.round(cashScaled / 1_000_000), 2, currency);
+        let reconciled = false;
+        let flowText = "";
+        let differenceText = "";
+        for (const item of report.reconcile) {
+          if (item.currency !== currency) continue;
+          reconciled = true;
+          flowText = money(item.importedFlowMinor, item.scale, item.currency);
+          differenceText = money(item.differenceMinor, item.scale, item.currency);
+          if (item.differenceMinor !== 0) {
+            warnings.push(t("broker.warning.reconcileDifference"));
+          }
+        }
+        const summaryParams = {
+          imported: report.importedRows,
+          duplicate: report.duplicateRows,
+          skipped: report.skippedRows,
+          failed: report.failedRows,
+          cash: cashText,
+          flow: flowText,
+          difference: differenceText,
+        };
+        if (failed > 0 && reconciled) {
+          summary = t("broker.status.syncCompleteFailedReconciled", summaryParams);
+        } else if (failed > 0) {
+          summary = t("broker.status.syncCompleteFailed", summaryParams);
+        } else if (reconciled) {
+          summary = t("broker.status.syncCompleteReconciled", summaryParams);
+        } else {
+          summary = t("broker.status.syncComplete", summaryParams);
+        }
+        for (const issue of report.issues) {
+          if (issue.level !== "error" && issue.level !== "warning") continue;
+          if (warnings.length >= MAX_WARNINGS) break;
+          warnings.push(
             t("broker.warning.rowIssue", {
-              row: row.rowNumber,
-              message: lt(row.message),
+              row: issue.rowNumber,
+              message: lt(issue.message),
             }),
           );
-        throw new BrokerImportError(
-          t("broker.error.importRows", { count: preview.errorRows }),
-          issues,
+        }
+      } else {
+        summary = t("broker.status.syncCompleteEmpty");
+      }
+
+      if ((account.status ?? "").toUpperCase() !== "ACTIVE" && account.status) {
+        warnings.push(
+          t("broker.warning.accountStatus", { status: account.status }),
         );
       }
-      let mapped = preview;
-      for (const item of preview.accounts) {
-        mapped = importMapAccount(batchId, item.sourceId, accountId);
+      const synced = syncBrokerPositionsAndPrices(accountId, currency, positions, assets, config().syncPositions);
+      if (synced.syncedPositions > 0) {
+        summary = `${summary} · ${t("broker.status.positionsSynced", { count: synced.syncedPositions })}`;
       }
-      if (mapped.errorRows > 0) {
-        throw new BrokerImportError(
-          t("broker.error.importRows", { count: mapped.errorRows }),
-          [],
-        );
+      if (!config().syncPositions) {
+        warnings.push(...positionWarnings(accountId, positions, assets));
       }
-      const cash = account.cash ?? "0";
-      const report = commitBrokerImport(
-        batchId,
-        JSON.stringify({ [`${source}|${currency}`]: cash }),
-        today(),
-        "leave",
-      );
-      committed = true;
-      failed = report.failedRows;
-      const cashScaled = toScaled(cash);
-      const cashText =
-        cashScaled === null ? cash : money(Math.round(cashScaled / 1_000_000), 2, currency);
-      let reconciled = false;
-      let flowText = "";
-      let differenceText = "";
-      for (const item of report.reconcile) {
-        if (item.currency !== currency) continue;
-        reconciled = true;
-        flowText = money(item.importedFlowMinor, item.scale, item.currency);
-        differenceText = money(item.differenceMinor, item.scale, item.currency);
-        if (item.differenceMinor !== 0) {
-          warnings.push(t("broker.warning.reconcileDifference"));
+      setStatus(failed > 0 ? "error" : warnings.length > 0 ? "warn" : "ok", summary, warnings);
+    } catch (reason) {
+      if (reason instanceof BrokerImportError) {
+        setStatus("error", reason.message, reason.issues);
+      } else {
+        const value = describeError(reason);
+        setStatus(value.tone, value.message, value.warnings);
+      }
+    } finally {
+      if (batchId && !committed) {
+        try {
+          cancelQianjiImport(batchId);
+        } catch {
+          // The batch may already be gone; nothing else to do.
         }
       }
-      const summaryParams = {
-        imported: report.importedRows,
-        duplicate: report.duplicateRows,
-        skipped: report.skippedRows,
-        failed: report.failedRows,
-        cash: cashText,
-        flow: flowText,
-        difference: differenceText,
-      };
-      if (failed > 0 && reconciled) {
-        summary = t("broker.status.syncCompleteFailedReconciled", summaryParams);
-      } else if (failed > 0) {
-        summary = t("broker.status.syncCompleteFailed", summaryParams);
-      } else if (reconciled) {
-        summary = t("broker.status.syncCompleteReconciled", summaryParams);
-      } else {
-        summary = t("broker.status.syncComplete", summaryParams);
-      }
-      for (const issue of report.issues) {
-        if (issue.level !== "error" && issue.level !== "warning") continue;
-        if (warnings.length >= MAX_WARNINGS) break;
-        warnings.push(
-          t("broker.warning.rowIssue", {
-            row: issue.rowNumber,
-            message: lt(issue.message),
-          }),
-        );
-      }
-    } else {
-      summary = t("broker.status.syncCompleteEmpty");
+      busy.set(false);
     }
-
-    if ((account.status ?? "").toUpperCase() !== "ACTIVE" && account.status) {
-      warnings.push(
-        t("broker.warning.accountStatus", { status: account.status }),
-      );
-    }
-    warnings.push(...positionWarnings(positions, assets));
-    setStatus(failed > 0 ? "error" : warnings.length > 0 ? "warn" : "ok", summary, warnings);
-  } catch (reason) {
-    if (reason instanceof BrokerImportError) {
-      setStatus("error", reason.message, reason.issues);
-    } else {
-      const value = describeError(reason);
-      setStatus(value.tone, value.message, value.warnings);
-    }
-  } finally {
-    if (batchId && !committed) {
-      try {
-        cancelQianjiImport(batchId);
-      } catch {
-        // The batch may already be gone; nothing else to do.
-      }
-    }
-    busy.set(false);
   }
+
+  return { config, secret, remember, status, busy, ready, updateConfig, persistQuietly, sync, toggle };
 }
 
-export function BrokerSyncCard() {
-  void loadBrokerState().catch(() => undefined);
-  const accounts = () => investmentAccounts();
-  const account = () => selectedAccount();
-  const currentStatus = () => status();
+// Session-only keys survive changing tabs, scoped to the selected account.
+const sessions = new Map<string, ReturnType<typeof brokerSession>>();
+
+export function clearBrokerSessions() {
+  for (const session of sessions.values()) {
+    session.updateConfig({ keyId: "", enabled: false });
+    session.secret.set("");
+    session.remember.set(false);
+  }
+  sessions.clear();
+}
+
+export function BrokerSyncCard(props: { accountId: string }) {
+  const bookId = shown().bookId;
+  const key = JSON.stringify([bookId, props.accountId]);
+  const session = sessions.get(key) ?? brokerSession(bookId, props.accountId);
+  sessions.set(key, session);
+  const { config, secret, remember, status: currentStatus, busy, ready, updateConfig, persistQuietly, sync, toggle } = session;
 
   return (
     <Card class="gap-3" testID="broker-card">
-      <SectionLabel>{t("broker.section")}</SectionLabel>
+      <View class="flex-row items-center justify-between">
+        <SectionLabel>{t("broker.section")}</SectionLabel>
+        <If when={ready()}>
+          <AppSwitch testID="broker-enable" label={t("broker.section")} checked={config().enabled} onChange={toggle} />
+        </If>
+      </View>
+      <If when={config().enabled}>
       <View class="flex-row flex-wrap gap-2">
         <Chip
           label="Paper"
@@ -819,41 +938,31 @@ export function BrokerSyncCard() {
         onChange={(event) => secret.set(event.value)}
         class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
       />
+      <View class="flex-row items-center justify-between">
+        <Text class="text-sm text-foreground">{t("broker.syncPositions")}</Text>
+        <AppSwitch
+          testID="broker-sync-positions"
+          label={t("broker.syncPositions")}
+          checked={config().syncPositions}
+          onChange={(syncPositions) => {
+            updateConfig({ syncPositions });
+            persistQuietly();
+          }}
+        />
+      </View>
       <If
         when={localEncryption()}
         else={<Text class="text-xs text-muted-foreground">{t("broker.remember.requiresEncryption")}</Text>}
       >
         <Chip
-          label={t(rememberBrokerKey() ? "broker.remember.on" : "broker.remember.off")}
-          selected={rememberBrokerKey()}
+          label={t(remember() ? "broker.remember.on" : "broker.remember.off")}
+          selected={remember()}
           testID="broker-remember"
           onPress={() => {
-            rememberBrokerKey.set(!rememberBrokerKey());
+            remember.set(!remember());
             persistQuietly();
           }}
         />
-      </If>
-      <If when={accounts().length === 0}>
-        <Text testID="broker-no-account" class="text-xs text-muted-foreground">
-          {t("broker.noAccount")}
-        </Text>
-      </If>
-      <If when={accounts().length > 0}>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={accounts()} key={(item) => item.id}>
-            {(item) => (
-              <Chip
-                label={item().name}
-                selected={account() === item().id}
-                testID={`broker-account-${item().id}`}
-                onPress={() => {
-                  updateConfig({ accountId: item().id });
-                  persistQuietly();
-                }}
-              />
-            )}
-          </Each>
-        </View>
       </If>
       <Button
         label={t(busy() ? "broker.sync.busy" : "broker.sync.action")}
@@ -888,6 +997,7 @@ export function BrokerSyncCard() {
             )}
           </Each>
         </View>
+      </If>
       </If>
     </Card>
   );

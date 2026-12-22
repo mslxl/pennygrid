@@ -990,7 +990,7 @@ export const BANKS: Bank[] = [
   { name: "TD Bank", aliases: ["美国道明银行", "美國道明銀行"], icon: i348 },
   { name: "Citibank", aliases: ["花旗银行", "花旗銀行"], icon: i349 },
   { name: "Monzo", aliases: [], icon: i350 },
-  { name: "Charles Schwab Bank", aliases: ["嘉信银行", "嘉信銀行"], icon: i351 },
+  { name: "Charles Schwab Bank", aliases: ["嘉信银行", "嘉信銀行", "Schwab", "Charles Schwab", "嘉信理财"], icon: i351 },
   { name: "Truist Bank", aliases: [], icon: i352 },
   { name: "Plaid", aliases: [], icon: i353 },
   { name: "Discover Card", aliases: [], icon: i354 },

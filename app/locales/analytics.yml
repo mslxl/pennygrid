@@ -122,11 +122,11 @@ analytics:
           zh: "股息、利息与其他投资收入"
       holdings:
         title:
-          en: "Holdings"
-          zh: "持仓"
+          en: "Holdings map"
+          zh: "持仓分布"
         note:
-          en: "Quantity, market value and unrealized P&L"
-          zh: "数量、市值与未实现盈亏"
+          en: "Market value and unrealized return by instrument"
+          zh: "各持仓市值与未实现收益率"
       exposure:
         title:
           en: "Exposure"
@@ -335,32 +335,6 @@ analytics:
     incompletePricesFxEstimated:
       en: "Incomplete data · Missing prices · Missing FX rate · FX rates backfilled from latest values"
       zh: "数据不完整 · 缺价格 · 缺汇率 · 汇率由最新值回推"
-
-  holding:
-    nameShort:
-      en: "%{name} · Short"
-      zh: "%{name} · 空头"
-    detail:
-      en: "Quantity %{quantity} · Market value %{value} · Unrealized %{unrealized}"
-      zh: "%{quantity} 股 · 市值 %{value} · 未实现 %{unrealized}"
-    empty:
-      en: "No holdings yet"
-      zh: "还没有持仓"
-    tradePrice:
-      en: "No market price · valued at the trade price of %{date}"
-      zh: "缺少市场价格 · 按 %{date} 成交价估值"
-    incomplete:
-      en: "Incomplete data"
-      zh: "数据不完整"
-    incompletePrice:
-      en: "Incomplete data · Missing price"
-      zh: "数据不完整 · 缺价格"
-    incompleteFx:
-      en: "Incomplete data · Missing FX rate"
-      zh: "数据不完整 · 缺汇率"
-    incompletePriceFx:
-      en: "Incomplete data · Missing price · Missing FX rate"
-      zh: "数据不完整 · 缺价格 · 缺汇率"
 
   networth:
     assets:

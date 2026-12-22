@@ -64,12 +64,18 @@ record:
     ratePlaceholder:
       en: "rate"
       zh: "汇率"
+    transferRate:
+      en: "Rate: 1 %{from} ="
+      zh: "汇率：1 %{from} ="
     paidByRate:
       en: "Worked out from the rate you typed; or type what %{account} was charged"
       zh: "按你填的汇率换算；也可直接填%{account}实际扣款"
     exchangeIn:
       en: "Exchange within %{name}"
       zh: "在 %{name} 内换汇"
+    swapSides:
+      en: "Swap"
+      zh: "交换转入与转出"
     paidMarket:
       en: "Estimated at today's market rate; enter what %{account} was charged if it differs"
       zh: "按今日市场汇率估算；%{account}实际扣款不同时可直接改"
@@ -156,6 +162,70 @@ record:
     repayment:
       en: "This is a repayment: assets decrease, liabilities decrease, and it does not count as an expense."
       zh: 这是一笔还款：资产减少、负债减少，不计入支出。
+    investBuy:
+      en: "Buy %{ticker} with %{from} — records holding cost automatically."
+      zh: "使用 %{from} 买入 %{ticker}，自动入账持仓与成本。"
+    investSell:
+      en: "Sell %{ticker} into %{to} — calculates realized P&L automatically."
+      zh: "卖出 %{ticker} 到 %{to}，自动结转成本与已实现盈亏。"
+    investSwap:
+      en: "Swap %{from} → %{to} — linked pair trade with zero net cash change."
+      zh: "币币兑换 %{from} → %{to}，按交易对成对记账，不影响法币现金。"
+    investTransfer:
+      en: "Asset transfer / withdrawal — carries over original cost basis with no realized P&L."
+      zh: "转仓 / 提币：原持仓成本批次平移至目标账户，不产生卖出盈亏。"
+  invest:
+    modeBuy:
+      en: "Buy"
+      zh: "买入"
+    modeSell:
+      en: "Sell"
+      zh: "卖出"
+    modeSwap:
+      en: "Swap"
+      zh: "币币兑换"
+    modeHoldingTransfer:
+      en: "Withdraw / Transfer"
+      zh: "提币 / 转仓"
+    modeCash:
+      en: "Cash transfer"
+      zh: "现金划转"
+    cashIn:
+      en: "Cash in"
+      zh: "现金转入"
+    cashOut:
+      en: "Cash out"
+      zh: "现金转出"
+    invalidOperation:
+      en: "Choose a valid asset flow"
+      zh: "请选择有效的资产流转"
+    operationSummary:
+      en: "Operation"
+      zh: "操作"
+    unitPrice:
+      en: "Unit price (%{currency})"
+      zh: "成交单价（%{currency}）"
+    unitsOut:
+      en: "Quantity out (%{ticker})"
+      zh: "转出数量（%{ticker}）"
+    unitsIn:
+      en: "Quantity in (%{ticker})"
+      zh: "获得数量（%{ticker}）"
+    feeUnits:
+      en: "Network / transfer fee (%{ticker})"
+      zh: "网络/转仓手续费（%{ticker}）"
+    costInCurrency:
+      en: "Cost basis value (%{currency})"
+      zh: "折合入账成本（%{currency}）"
+    fromAsset:
+      en: "From asset"
+      zh: "转出资产"
+    toAsset:
+      en: "To asset"
+      zh: "转入资产"
+    moreAssets:
+      en: "+ More assets"
+      zh: "+ 选择其他资产"
     linked:
       en: This refund or reimbursement reduces the original expense's category total.
       zh: 这笔退款/报销会冲减原支出的分类合计。

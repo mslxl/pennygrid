@@ -258,10 +258,11 @@ export function NetWorthChart(props: {
   );
 }
 
-/** The cumulative time-weighted return as an area from zero, with the
- * benchmark's price return beside it where it has a price that day. */
+/** The cumulative time-weighted return as an area from zero, with a toggle to
+ * view the account's total value history over the same dates. */
 export function ReturnChart(props: { performance: AccountPerformance; testID?: string }) {
   const hover = signal<number | null>(null);
+  const mode = signal<"return" | "value">("return");
   const rows = () => props.performance.series;
   const hasBenchmark = () => rows().some((point) => point.hasBenchmark);
   const ticks = () => tickIndices(rows().length);
@@ -274,72 +275,144 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
   const tooltipRows = () => {
     const point = hovered();
     if (!point) return [];
-    const lines: { label: string; value: string; color?: string }[] = [
-      { label: props.performance.accountName, value: percentText(point.twr, 2), color: token("chart-1") },
-    ];
-    if (point.hasBenchmark) {
+    const lines: { label: string; value: string; color?: string }[] = [];
+    if (mode() === "value") {
       lines.push({
-        label: props.performance.benchmarkName || t("charts.performance.benchmark"),
-        value: percentText(point.benchmarkReturn, 2),
-        color: token("chart-3"),
+        label: t("charts.performance.value"),
+        value: money(point.valueMinor, props.performance.scale, props.performance.currency),
+        color: token("chart-1"),
+      });
+      lines.push({
+        label: props.performance.accountName,
+        value: percentText(point.twr, 2),
+      });
+    } else {
+      lines.push({
+        label: props.performance.accountName,
+        value: percentText(point.twr, 2),
+        color: token("chart-1"),
+      });
+      if (point.hasBenchmark) {
+        lines.push({
+          label: props.performance.benchmarkName || t("charts.performance.benchmark"),
+          value: percentText(point.benchmarkReturn, 2),
+          color: token("chart-3"),
+        });
+      }
+      lines.push({
+        label: t("charts.performance.value"),
+        value: money(point.valueMinor, props.performance.scale, props.performance.currency),
       });
     }
-    lines.push({
-      label: t("charts.performance.value"),
-      value: money(point.valueMinor, props.performance.scale, props.performance.currency),
-    });
     return lines;
   };
   return (
     <If when={rows().length >= 2}>
       <View class="gap-1.5">
-        <Plot
-          testID={props.testID}
-          data={rows()}
-          y="twr"
-          class="h-40 mb-6 ml-11 text-muted-foreground"
-          accessibilityLabel={t("charts.performance.label", { account: props.performance.accountName })}
-          crossLineClass="w-px bg-border"
-          dotClass="h-2 w-2 rounded-full bg-chart-1 border border-card"
-          onHoverChange={(event) => hover.set(event.index)}
-          tooltipContent={<TooltipCard title={hovered()?.day ?? ""} rows={tooltipRows()} />}
-        >
-          <Line y={() => 0} curve="linear" hoverDotClass="hidden" class="stroke-muted-foreground/50" style={{ strokeDasharray: "4 4" }} />
-          <Area
-            y1={(point: AccountPerformance["series"][number]) => (point.priced ? point.twr : Number.NaN)}
-            y0={0}
-            curve="linear"
-            class="stroke-chart-1"
-            style={{ strokeWidth: 2 }}
-            backgroundClass="bg-linear-to-b from-chart-1/20 to-chart-1/0"
-          />
-          <If when={hasBenchmark()}>
-            <Line
-              y={(point: AccountPerformance["series"][number]) =>
-                point.hasBenchmark ? point.benchmarkReturn : Number.NaN
-              }
+        <View class="flex-row gap-1.5">
+          <View
+            role="button"
+            testID={`${props.testID ?? "return-chart"}-mode-return`}
+            onPress={() => { mode.set("return"); hover.set(null); }}
+            class="rounded-full border px-2.5 py-0.5 active:opacity-70"
+            classList={{ "border-primary bg-muted": mode() === "return", "border-input": mode() !== "return" }}
+          >
+            <Text class="text-xs text-foreground">{t("charts.performance.modeReturn")}</Text>
+          </View>
+          <View
+            role="button"
+            testID={`${props.testID ?? "return-chart"}-mode-value`}
+            onPress={() => { mode.set("value"); hover.set(null); }}
+            class="rounded-full border px-2.5 py-0.5 active:opacity-70"
+            classList={{ "border-primary bg-muted": mode() === "value", "border-input": mode() !== "value" }}
+          >
+            <Text class="text-xs text-foreground">{t("charts.performance.modeValue")}</Text>
+          </View>
+        </View>
+        <If when={mode() === "return"} else={
+          <Plot
+            testID={props.testID ? `${props.testID}-value` : undefined}
+            data={rows()}
+            y="valueMinor"
+            class="h-40 mb-6 ml-11 text-muted-foreground"
+            accessibilityLabel={t("charts.performance.valueLabel", { account: props.performance.accountName })}
+            crossLineClass="w-px bg-border"
+            dotClass="h-2 w-2 rounded-full bg-chart-1 border border-card"
+            onHoverChange={(event) => hover.set(event.index)}
+            tooltipContent={<TooltipCard title={hovered()?.day ?? ""} rows={tooltipRows()} />}
+          >
+            <Area
+              y1={(point: AccountPerformance["series"][number]) => (point.priced ? point.valueMinor : Number.NaN)}
               curve="linear"
-              class="stroke-chart-3"
-              style={{ strokeWidth: 1.5 }}
-              hoverDotClass="h-2 w-2 rounded-full bg-chart-3 border border-card"
+              class="stroke-chart-1"
+              style={{ strokeWidth: 2 }}
+              backgroundClass="bg-linear-to-b from-chart-1/20 to-chart-1/0"
             />
-          </If>
-          <PlotAxis
-            placement="left"
-            ticks={4}
-            format={(value) => percentText(value, 0)}
-            labelClass="pr-1.5 text-[10px] text-muted-foreground"
-          />
-          <PlotAxis
-            placement="bottom"
-            tickValues={ticks()}
-            format={(value) => dayLabel(rows()[value]?.day ?? "", first(), last())}
-            labelClass="pt-1 text-[10px] text-muted-foreground"
-          />
-        </Plot>
+            <PlotAxis
+              placement="left"
+              ticks={4}
+              format={(value) => compactMoney(value, props.performance.scale, props.performance.currency)}
+              labelClass="pr-1.5 text-[10px] text-muted-foreground"
+            />
+            <PlotAxis
+              placement="bottom"
+              tickValues={ticks()}
+              format={(value) => dayLabel(rows()[value]?.day ?? "", first(), last())}
+              labelClass="pt-1 text-[10px] text-muted-foreground"
+            />
+          </Plot>
+        }>
+          <Plot
+            testID={props.testID}
+            data={rows()}
+            y="twr"
+            class="h-40 mb-6 ml-11 text-muted-foreground"
+            accessibilityLabel={t("charts.performance.label", { account: props.performance.accountName })}
+            crossLineClass="w-px bg-border"
+            dotClass="h-2 w-2 rounded-full bg-chart-1 border border-card"
+            onHoverChange={(event) => hover.set(event.index)}
+            tooltipContent={<TooltipCard title={hovered()?.day ?? ""} rows={tooltipRows()} />}
+          >
+            <Line y={() => 0} curve="linear" hoverDotClass="hidden" class="stroke-muted-foreground/50" style={{ strokeDasharray: "4 4" }} />
+            <Area
+              y1={(point: AccountPerformance["series"][number]) => (point.priced ? point.twr : Number.NaN)}
+              y0={0}
+              curve="linear"
+              class="stroke-chart-1"
+              style={{ strokeWidth: 2 }}
+              backgroundClass="bg-linear-to-b from-chart-1/20 to-chart-1/0"
+            />
+            <If when={hasBenchmark()}>
+              <Line
+                y={(point: AccountPerformance["series"][number]) =>
+                  point.hasBenchmark ? point.benchmarkReturn : Number.NaN
+                }
+                curve="linear"
+                class="stroke-chart-3"
+                style={{ strokeWidth: 1.5 }}
+                hoverDotClass="h-2 w-2 rounded-full bg-chart-3 border border-card"
+              />
+            </If>
+            <PlotAxis
+              placement="left"
+              ticks={4}
+              format={(value) => percentText(value, 0)}
+              labelClass="pr-1.5 text-[10px] text-muted-foreground"
+            />
+            <PlotAxis
+              placement="bottom"
+              tickValues={ticks()}
+              format={(value) => dayLabel(rows()[value]?.day ?? "", first(), last())}
+              labelClass="pt-1 text-[10px] text-muted-foreground"
+            />
+          </Plot>
+        </If>
         <View class="flex-row flex-wrap gap-3">
-          <LegendChip color={token("chart-1")} label={t("charts.performance.twr")} />
-          <If when={hasBenchmark()}>
+          <LegendChip
+            color={token("chart-1")}
+            label={t(mode() === "value" ? "charts.performance.value" : "charts.performance.twr")}
+          />
+          <If when={mode() === "return" && hasBenchmark()}>
             <LegendChip color={token("chart-3")} label={props.performance.benchmarkName || t("charts.performance.benchmark")} />
           </If>
         </View>

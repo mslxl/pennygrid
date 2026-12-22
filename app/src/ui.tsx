@@ -151,18 +151,18 @@ export function Hero(props: { label?: string; value: string; sub?: string; small
 
 export function Segmented(props: { items: { id: string; label: string }[]; value: string; onChange: (id: string) => void }) {
   return (
-    <View class="flex-row self-start rounded-full bg-muted p-1">
+    <View class="max-w-full flex-row flex-wrap rounded-full bg-muted p-1">
       <Each of={props.items} key={(item) => item.id}>
         {(item) => (
           <View
             role="button"
             testID={`seg-${item().id}`}
             onPress={() => props.onChange(item().id)}
-            class="rounded-full px-4 py-1.5 active:opacity-70"
+            class="min-w-0 flex-1 rounded-full px-2.5 py-1.5 active:opacity-70"
             classList={{ "bg-card": props.value === item().id }}
           >
             <Text
-              class="text-sm"
+              class="text-center text-sm"
               classList={{ "text-foreground": props.value === item().id, "text-muted-foreground": props.value !== item().id }}
               style={{ fontWeight: props.value === item().id ? "600" : "500" }}
             >
@@ -321,7 +321,7 @@ export function SheetFrame(props: {
   return (
     <View
       testID="sheet-frame"
-      class="shrink-0"
+      class="min-w-0 shrink-0"
       classList={{
         "absolute top-0 right-0 bottom-0 left-0": compact(),
         "border-l border-border": !compact() && !glassOn(),

@@ -10,6 +10,7 @@ import { t } from "nsh/i18n";
 import type { Account } from "wealth-native";
 import { AppSwitch, CurrencyBadge, CurrencyPicker, addBookCurrency, currencyName } from "./pickers";
 import { canHoldCurrencies } from "./accountTypes";
+import { institutionSupportsMultiCurrency } from "./institutions";
 import { convertAny } from "./rates";
 import { applyPayload, money, parseMinor, shown } from "./state";
 import { Button, Card, Chip } from "./ui";
@@ -64,8 +65,8 @@ export function convertCode(minor: number, from: string, to: string) {
 
 /** What an account holds, in the currency its total shows in. `partial`:
  * some balance had no rate and is left out. */
-export function accountTotal(account: Account): { minor: number; scale: number; currency: string; partial: boolean; converted: boolean } {
-  const currency = account.multiCurrency ? account.displayCurrency || displayDefault() : account.primaryCurrency;
+export function accountTotal(account: Account, target?: string): { minor: number; scale: number; currency: string; partial: boolean; converted: boolean } {
+  const currency = target ?? (account.multiCurrency ? account.displayCurrency || displayDefault() : account.primaryCurrency);
   let minor = 0;
   let partial = false;
   let converted = false;
@@ -76,11 +77,21 @@ export function accountTotal(account: Account): { minor: number; scale: number; 
     else minor += value.minor;
     if (balance.currency !== currency) converted = true;
   }
+  if (account.kind === "investment") {
+    for (const holding of shown().holdings) {
+      if (holding.accountId !== account.id) continue;
+      const value = convertCode(holding.marketValueMinor, holding.currency, currency);
+      if (holding.missingPrice || !value) partial = true;
+      else minor += value.minor;
+      if (holding.currency !== currency || holding.priceSource === "trade") converted = true;
+    }
+  }
   return { minor, scale: scaleOf(currency), currency, partial, converted };
 }
 
 export function accountTotalText(account: Account): string {
   const total = accountTotal(account);
+  if (total.partial) return "—";
   return `${total.converted ? "≈ " : ""}${money(total.minor, total.scale, total.currency)}`;
 }
 
@@ -166,8 +177,10 @@ export function newSetup(primary: string): CurrencySetup {
 }
 
 /** The payload's `currency_settings`, or an error to show. */
-export function setupPayload(setup: CurrencySetup, kind: string, subtype: string): { settings: object } | { error: string } {
-  if (!canHoldCurrencies(kind, subtype)) setup = { ...setup, multi: false };
+export function setupPayload(setup: CurrencySetup, kind: string, subtype: string, institution = ""): { settings: object } | { error: string } {
+  if (!canHoldCurrencies(kind, subtype) || (kind === "investment" && institution && !institutionSupportsMultiCurrency(institution))) {
+    setup = { ...setup, multi: false };
+  }
   if (setup.multi && setup.currencies.length < 2) return { error: t("accounts.error.twoCurrencies") };
   let limit = 0;
   if (kind === "credit" && setup.limit.trim()) {
@@ -218,10 +231,12 @@ function ModeOption(props: { selected: boolean; title: string; detail: string; t
 
 /** The currency fields of an account form: one currency, or several with how
  * entries are paid and what the total shows in; a credit card's limit. */
-export function CurrencySetupFields(props: { kind: string; subtype: string; value: CurrencySetup; onChange: (next: CurrencySetup) => void }) {
+export function CurrencySetupFields(props: { kind: string; subtype: string; institution?: string; value: CurrencySetup; onChange: (next: CurrencySetup) => void }) {
   const setup = () => props.value;
   const set = (patch: Partial<CurrencySetup>) => props.onChange({ ...setup(), ...patch });
   const credit = () => props.kind === "credit";
+  const canUseMultiple = () => canHoldCurrencies(props.kind, props.subtype) &&
+    (props.kind !== "investment" || !props.institution || institutionSupportsMultiCurrency(props.institution));
   const fallbackName = () => currencyName(setup().primary);
   const remove = (code: string) => {
     const currencies = setup().currencies.filter((item) => item !== code);
@@ -233,7 +248,7 @@ export function CurrencySetupFields(props: { kind: string; subtype: string; valu
   };
   return (
     <View class="gap-4">
-      <If when={canHoldCurrencies(props.kind, props.subtype)}>
+      <If when={canUseMultiple()}>
         <View class="flex-row items-center gap-3">
           <Text class="flex-1 text-sm font-medium text-foreground">{t("accounts.multi.title")}</Text>
           <AppSwitch
@@ -362,7 +377,7 @@ export function AccountCurrencyCard(props: { account: Account }) {
   const draft = signal<CurrencySetup>(setupOf(account()));
   const notice = signal<{ text: string; ok: boolean } | null>(null);
   const save = () => {
-    const payload = setupPayload(draft(), account().kind, account().subtype);
+    const payload = setupPayload(draft(), account().kind, account().subtype, account().institution);
     if ("error" in payload) {
       notice.set({ text: payload.error, ok: false });
       return;
@@ -373,7 +388,7 @@ export function AccountCurrencyCard(props: { account: Account }) {
   };
   return (
     <Card class="gap-4" testID="account-currencies">
-      <CurrencySetupFields kind={account().kind} subtype={account().subtype} value={draft()} onChange={(next) => {
+      <CurrencySetupFields kind={account().kind} subtype={account().subtype} institution={account().institution} value={draft()} onChange={(next) => {
         draft.set(next);
         notice.set(null);
       }} />

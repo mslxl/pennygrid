@@ -38,9 +38,7 @@ import appleIcon from "../assets/account-types/asset_icon_apple.png";
 import investmentIcon from "../assets/account-types/asset_icon_gupiao.png";
 import fundIcon from "../assets/account-types/asset_icon_jijin.png";
 import goldIcon from "../assets/account-types/asset_icon_huangjin.png";
-import forexIcon from "../assets/account-types/asset_icon_waihui.png";
 import futuresIcon from "../assets/account-types/asset_icon_qihuo.png";
-import bondIcon from "../assets/account-types/asset_bond.png";
 import savingIcon from "../assets/account-types/asset_fixedincome.png";
 import cryptoIcon from "../assets/account-types/btc.png";
 import investOtherIcon from "../assets/account-types/asset_icon_licaiother.png";
@@ -59,7 +57,7 @@ export interface AccountType {
   id: string;
   kind: string;
   icon: ImageAsset | { name: string; color: string };
-  /** Bank and credit cards have an institution selection step. */
+  /** Show the institution picker before account details. */
   institution?: boolean;
 }
 
@@ -117,15 +115,14 @@ export const ACCOUNT_TYPE_SECTIONS: { id: string; types: AccountType[] }[] = [
   {
     id: "invest",
     types: [
-      { id: "investment", kind: "investment", icon: investmentIcon },
-      { id: "fund", kind: "investment", icon: fundIcon },
-      { id: "gold", kind: "investment", icon: goldIcon },
-      { id: "forex", kind: "investment", icon: forexIcon },
-      { id: "futures", kind: "investment", icon: futuresIcon },
-      { id: "bond", kind: "investment", icon: bondIcon },
-      { id: "saving", kind: "saving", icon: savingIcon },
-      { id: "crypto", kind: "investment", icon: cryptoIcon },
-      { id: "invest-other", kind: "investment", icon: investOtherIcon },
+      { id: "investment", kind: "investment", icon: investmentIcon, institution: true },
+      { id: "crypto", kind: "investment", icon: cryptoIcon, institution: true },
+      { id: "fund", kind: "investment", icon: fundIcon, institution: true },
+      { id: "retirement", kind: "investment", icon: personalPensionIcon, institution: true },
+      { id: "saving", kind: "saving", icon: savingIcon, institution: true },
+      { id: "gold", kind: "investment", icon: goldIcon, institution: true },
+      { id: "futures", kind: "investment", icon: futuresIcon, institution: true },
+      { id: "invest-other", kind: "investment", icon: investOtherIcon, institution: true },
     ],
   },
   {
@@ -133,7 +130,6 @@ export const ACCOUNT_TYPE_SECTIONS: { id: string; types: AccountType[] }[] = [
     types: [
       { id: "housing-fund", kind: "social", icon: housingFundIcon },
       { id: "pension", kind: "social", icon: pensionIcon },
-      { id: "personal-pension", kind: "social", icon: personalPensionIcon },
       { id: "medical", kind: "social", icon: medicalIcon },
       { id: "unemployment", kind: "social", icon: unemploymentIcon },
       { id: "injury", kind: "social", icon: injuryIcon },
@@ -167,7 +163,7 @@ export const ACCOUNT_TYPE_SECTIONS: { id: string; types: AccountType[] }[] = [
 const ALL = ACCOUNT_TYPE_SECTIONS.flatMap((section) => section.types);
 
 export function accountType(id: string): AccountType | undefined {
-  return ALL.find((item) => item.id === id);
+  return ALL.find((item) => item.id === (id === "insurance" ? "invest-other" : id));
 }
 
 export function typeName(id: string): string {

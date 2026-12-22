@@ -48,13 +48,22 @@ let started = false;
 let watching = false;
 let syncWatching = false;
 let lastReceived = 0;
+let nativeDay = "";
 // The bytes this instance last wrote; a change reporting them is its own, not
 // another window's.
 let lastSaved = "";
 
 /** What the screens show: a previewed version, or the current ledger. */
 export function shown(): Snapshot {
+  syncNativeDay();
   return preview() ?? portfolio();
+}
+
+function syncNativeDay(): void {
+  const next = today();
+  if (next === nativeDay) return;
+  Wealth.setToday(next);
+  nativeDay = next;
 }
 
 /** Opens the ledger once; later calls share the same run. */
@@ -69,6 +78,7 @@ export async function start() {
 /** Reads the ledger into the screen, from what `Storage` kept. */
 export async function refresh() {
   try {
+    syncNativeDay();
     const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
     portfolio.set(Wealth.load(saved));
     preview.set(null);
@@ -89,6 +99,30 @@ export function netWorthReport(from: string, to: string): NetWorthReport {
 /** Runs the read-only data health check over the active book. */
 export function runDataHealth(): HealthReport {
   return Wealth.dataHealth();
+}
+
+/** Caches public market or broker quotes on this device only (never written to the Book). */
+export function cacheQuotes(
+  quotes: { instrumentId: string; priceScaled: number; currency: string; occurredOn: string }[],
+): void {
+  if (quotes.length === 0) return;
+  try {
+    portfolio.set(Wealth.cacheQuotes(JSON.stringify(quotes)));
+  } catch {
+    // Ignore invalid quotes; manual and trade prices remain untouched.
+  }
+}
+
+/** Caches public exchange trading-pair quotes on this device only (never written to the Book). */
+export function cachePairQuotes(
+  quotes: { baseTicker: string; quoteTicker: string; priceScaled: number; occurredOn: string; exchange?: string }[],
+): void {
+  if (quotes.length === 0) return;
+  try {
+    portfolio.set(Wealth.cachePairQuotes(JSON.stringify(quotes)));
+  } catch {
+    // Ignore invalid quotes; manual and trade pair prices remain untouched.
+  }
 }
 
 /** Signs and applies one business payload with the active device. */
@@ -876,9 +910,13 @@ export function nextCommandId(): string {
   return `cmd-${Date.now().toString(36)}-${commandCounter}`;
 }
 
-/** Today's calendar day, `YYYY-MM-DD`. */
+/** Today's calendar day on the device's clock, `YYYY-MM-DD`. */
 export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 /** Whether `text` is a calendar day in `YYYY-MM-DD` shape. */

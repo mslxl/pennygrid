@@ -16,11 +16,15 @@ import {
   apply,
   canWrite,
   decimalText,
+  error as ledgerError,
   money,
   nextCommandId,
+  parseMinor,
   shown,
 } from "./state";
 import { Icon } from "./icons";
+import { CatalogAssetPicker, TransferUnitPicker } from "./assetPicker";
+import { defaultPairPrice, refreshCryptoQuotes } from "./cryptoQuotes";
 import {
   AccountPicker,
   AttachmentTile,
@@ -52,6 +56,12 @@ const toAccountId = signal("");
 const currency = signal("");
 const toCurrency = signal("");
 const toAmount = signal("");
+const transferRateInput = signal("");
+const fromInstrumentId = signal("");
+const toInstrumentId = signal("");
+const pickingAssetFor = signal<"from" | "to" | null>(null);
+const investUnitPrice = signal("");
+const investCostBasis = signal("");
 const categoryId = signal("");
 const recoversId = signal("");
 const amount = signal("");
@@ -78,6 +88,7 @@ const when = signal(nowMinute());
 const description = signal("");
 const formError = signal<string | null>(null);
 const saved = signal(false);
+const closeAfterSave = signal(false);
 
 /** Which amount the keypad types into; null: none (the keypad is hidden). */
 const activeField = signal<AmountKey | null>("amount");
@@ -91,6 +102,12 @@ function pickKind(next: EntryKind) {
   recoversId.set("");
   toCurrency.set("");
   toAmount.set("");
+  transferRateInput.set("");
+  fromInstrumentId.set("");
+  toInstrumentId.set("");
+  pickingAssetFor.set(null);
+  investUnitPrice.set("");
+  investCostBasis.set("");
   discount.set("");
   discountOn.set(false);
   discountCurrency.set("");
@@ -118,6 +135,7 @@ export function startRecovery(next: "refund" | "reimbursement", expense: Transac
   );
   description.set("");
   formError.set(null);
+  closeAfterSave.set(false);
   recordOpen.set(true);
 }
 
@@ -126,13 +144,21 @@ export function startRecovery(next: "refund" | "reimbursement", expense: Transac
 export function prefillRecord(patch: {
   kind?: EntryKind;
   accountId?: string;
+  toAccountId?: string;
+  fromInstrumentId?: string;
+  toInstrumentId?: string;
   amount?: string;
   description?: string;
+  closeAfterSave?: boolean;
 }): void {
   if (patch.kind) pickKind(patch.kind);
   if (patch.accountId) accountId.set(patch.accountId);
+  if (patch.toAccountId) toAccountId.set(patch.toAccountId);
+  if (patch.fromInstrumentId !== undefined) fromInstrumentId.set(patch.fromInstrumentId);
+  if (patch.toInstrumentId !== undefined) toInstrumentId.set(patch.toInstrumentId);
   if (patch.amount !== undefined) amount.set(patch.amount);
   if (patch.description !== undefined) description.set(patch.description);
+  closeAfterSave.set(patch.closeAfterSave === true);
   formError.set(null);
   saved.set(false);
 }
@@ -170,14 +196,14 @@ function KindButton(props: { value: EntryKind; label: string; icon: string }) {
       role="button"
       testID={`record-kind-${props.value}`}
       onPress={() => pickKind(props.value)}
-      class="flex-1 flex-row items-center justify-center gap-1.5 rounded-full border px-2 py-2 active:opacity-70"
+      class="min-w-20 flex-1 flex-row items-center justify-center gap-1.5 rounded-full border px-2 py-2 active:opacity-70"
       classList={{
         "border-primary bg-muted": kind() === props.value,
         "border-input": kind() !== props.value,
       }}
     >
       <Icon size="sm" name={props.icon} color={kind() === props.value ? token("primary") : token("muted-foreground")} />
-      <Text class="text-sm font-medium text-foreground">{props.label}</Text>
+      <Text class="min-w-0 text-center text-sm font-medium text-foreground">{props.label}</Text>
     </View>
   );
 }
@@ -189,7 +215,7 @@ function DetailChip(props: { icon: string; label: string; testID: string; active
       role="button"
       testID={props.testID}
       onPress={props.onPress}
-      class="flex-row items-center gap-1.5 rounded-full border px-2.5 py-1.5 active:opacity-70"
+      class="min-w-20 flex-row items-center justify-center gap-1.5 rounded-full border px-2.5 py-1.5 active:opacity-70"
       classList={{ "border-primary bg-muted": props.active === true, "border-input": !props.active }}
     >
       <Icon size="sm" name={props.icon} color={props.active ? token("primary") : token("muted-foreground")} />
@@ -248,9 +274,12 @@ export function Record() {
     (item) => !item.archived && (!isRecovery() || item.currencies.includes(currency())),
   );
   const account = () => accounts().find((item) => item.id === accountId()) ?? accounts()[0];
-  // A multi-currency account can also take a transfer from itself: an
-  // exchange between two of its currencies.
-  const canReceive = (item: Account) => item.id !== account()?.id || item.currencies.length > 1;
+  const isInvestAccount = (item?: Account) =>
+    item !== undefined && item.kind === "investment" && item.subtype !== "insurance";
+  // A multi-currency or investment account can also take a transfer from itself
+  // (FX exchange, buy/sell with cash, or crypto-to-crypto swap).
+  const canReceive = (item: Account) =>
+    item.id !== account()?.id || item.currencies.length > 1 || isInvestAccount(item);
   const targetAccount = () =>
     accounts().find((item) => item.id === toAccountId() && canReceive(item)) ?? accounts().find((item) => item.id !== account()?.id);
   const categories = () => shown().categories.filter((category) => category.kind === kind());
@@ -258,17 +287,111 @@ export function Record() {
     categories().find((item) => item.id === categoryId()) ?? categories().find((item) => !item.archived);
   const isTransfer = () => kind() === "transfer";
   const isExpense = () => kind() === "expense";
+  const fromInstrument = () => {
+    const acct = account();
+    if (!isTransfer() || !isInvestAccount(acct) || !fromInstrumentId()) return undefined;
+    return shown().instruments.find((i) => i.id === fromInstrumentId());
+  };
+  const toInstrument = () => {
+    const acct = targetAccount();
+    if (!isTransfer() || !isInvestAccount(acct) || !toInstrumentId()) return undefined;
+    return shown().instruments.find((i) => i.id === toInstrumentId());
+  };
+  const transferMode = (): "cash" | "buy" | "sell" | "swap" | "holding_transfer" | "invalid" => {
+    if (!isTransfer()) return "cash";
+    const f = fromInstrument();
+    const dst = toInstrument();
+    if (!f && !dst) return "cash";
+    if (!f && dst) return "buy";
+    if (f && !dst) return "sell";
+    if (f && dst && f.id === dst.id && account()?.id !== targetAccount()?.id) return "holding_transfer";
+    if (
+      f &&
+      dst &&
+      f.id !== dst.id &&
+      account()?.id === targetAccount()?.id &&
+      f.instrumentType === "crypto" &&
+      dst.instrumentType === "crypto"
+    ) {
+      return "swap";
+    }
+    return "invalid";
+  };
+  const swapTransferSides = () => {
+    if (!isTransfer()) return;
+    const sourceAccount = account();
+    const destinationAccount = targetAccount();
+    const fromAccount = sourceAccount?.id ?? accountId();
+    const toAccount = destinationAccount?.id ?? toAccountId();
+    const fromCurrency = currency();
+    const fromInstrument = fromInstrumentId();
+    const fromUnit = entryCurrency();
+    const toUnit = transferCurrency();
+    const fromAmount = amount();
+    const incomingAmount = toAmount();
+    const destinationWasCash = !toInstrumentId();
+    const sourceWasCash = !fromInstrumentId();
+    accountId.set(toAccount);
+    currency.set(destinationWasCash ? toUnit : destinationAccount?.primaryCurrency ?? "");
+    fromInstrumentId.set(toInstrumentId());
+    toAccountId.set(fromAccount);
+    toCurrency.set(sourceWasCash ? fromUnit : sourceAccount?.primaryCurrency ?? fromCurrency);
+    toInstrumentId.set(fromInstrument);
+    toAmount.set(fromAmount);
+    amount.set(incomingAmount);
+    transferRateInput.set("");
+    investCostBasis.set("");
+    formError.set(null);
+  };
+  const transferOperationLabel = () => {
+    const mode = transferMode();
+    if (mode === "buy") return t("record.invest.modeBuy");
+    if (mode === "sell") return t("record.invest.modeSell");
+    if (mode === "swap") return t("record.invest.modeSwap");
+    if (mode === "holding_transfer") return t("record.invest.modeHoldingTransfer");
+    if (isInvestAccount(targetAccount()) && !isInvestAccount(account())) return t("record.invest.cashIn");
+    if (isInvestAccount(account()) && !isInvestAccount(targetAccount())) return t("record.invest.cashOut");
+    if (mode === "invalid") return t("record.invest.invalidOperation");
+    return t("record.invest.modeCash");
+  };
+  const transferUnitLabel = (acct: Account | undefined, instrumentId: string, code: string) => {
+    const instrument = instrumentId ? shown().instruments.find((item) => item.id === instrumentId) : undefined;
+    if (instrument) return instrument.ticker;
+    return code || acct?.primaryCurrency || shown().baseCurrency;
+  };
+  const transferSummary = () => {
+    const from = account();
+    const to = targetAccount();
+    if (!from || !to) return "";
+    const fromUnit = transferUnitLabel(from, fromInstrumentId(), entryCurrency());
+    const toUnit = transferUnitLabel(to, toInstrumentId(), transferCurrency());
+    return `${from.name} ${fromUnit} → ${to.name} ${toUnit}`;
+  };
+  const involvesInvestment = () =>
+    isTransfer() && (isInvestAccount(account()) || isInvestAccount(targetAccount()));
+  const holdingQtyOf = (acctId: string | undefined, instId: string | undefined) => {
+    if (!acctId || !instId) return 0;
+    return (
+      shown().holdings.find((h) => h.accountId === acctId && h.instrumentId === instId)
+        ?.quantityScaled ?? 0
+    );
+  };
+  const trimScaled = (scaled: number) => decimalText(scaled, 8).replace(/\.?0+$/, "");
   // A transfer moves only what the account holds.
   const entryCurrency = () =>
     (isTransfer() && !account()?.currencies.includes(currency()) ? "" : currency()) ||
     account()?.primaryCurrency ||
     shown().baseCurrency;
-  const exchange = () => isTransfer() && targetAccount() !== undefined && targetAccount()?.id === account()?.id;
+  const exchange = () =>
+    isTransfer() &&
+    transferMode() === "cash" &&
+    targetAccount() !== undefined &&
+    targetAccount()?.id === account()?.id;
   /** What the target can take in: for an exchange, its other currencies. */
   const incomingCodes = () => (targetAccount()?.currencies ?? []).filter((code) => !exchange() || code !== entryCurrency());
   const canAddIncomingCurrency = () => {
     const target = targetAccount();
-    return target && !target.multiCurrency && canHoldCurrencies(target.kind, target.subtype);
+    return transferMode() === "cash" && target && !target.multiCurrency && canHoldCurrencies(target.kind, target.subtype);
   };
   const entryScale = () =>
     shown().currencies.find((item) => item.code === entryCurrency())?.scale ?? shown().baseScale;
@@ -282,9 +405,36 @@ export function Record() {
   const receivedEstimate = () => {
     const minor = evaluateAmount(amount(), entryScale());
     if (minor === null || minor <= 0) return null;
+    const rate = Number(transferRateInput().trim());
+    if (transferRateInput().trim() && Number.isFinite(rate) && rate > 0) {
+      const rescale = 10 ** (transferScale() - entryScale());
+      return Math.round(minor * rate * rescale);
+    }
     return convertCode(minor, entryCurrency(), transferCurrency())?.minor ?? null;
   };
-  const feeCode = () => (account()?.currencies.includes(feeCurrency()) ? feeCurrency() : entryCurrency());
+  const impliedTransferRate = () => {
+    const sent = evaluateAmount(amount(), entryScale());
+    const recv = toAmount().trim()
+      ? evaluateAmount(toAmount(), transferScale())
+      : receivedEstimate();
+    if (sent === null || sent <= 0 || recv === null || recv <= 0) return "";
+    const rate = (recv / 10 ** transferScale()) / (sent / 10 ** entryScale());
+    return Number.isFinite(rate) && rate > 0 ? rate.toFixed(6).replace(/\.?0+$/, "") : "";
+  };
+  const onTransferRateChange = (raw: string) => {
+    transferRateInput.set(raw);
+    const rate = Number(raw.trim());
+    const sent = evaluateAmount(amount(), entryScale());
+    if (raw.trim() && Number.isFinite(rate) && rate > 0 && sent !== null && sent > 0) {
+      const rescale = 10 ** (transferScale() - entryScale());
+      toAmount.set(decimalText(Math.round(sent * rate * rescale), transferScale()));
+    }
+  };
+  const feeAccount = () => transferMode() === "sell" ? targetAccount() : account();
+  const feeCode = () => {
+    const fallback = transferMode() === "sell" ? transferCurrency() : entryCurrency();
+    return feeAccount()?.currencies.includes(feeCurrency()) ? feeCurrency() : fallback;
+  };
   const transferScale = () =>
     shown().currencies.find((item) => item.code === transferCurrency())?.scale ?? shown().baseScale;
   const scaleOfCode = (code: string) =>
@@ -306,8 +456,11 @@ export function Record() {
     !isTransfer() &&
     !isRecovery() &&
     (settleCurrency() !== entryCurrency() || (isExpense() && discountOn() && discountCode() !== settleCurrency()));
-  const scaleOf = (field: AmountKey) =>
-    field === "toAmount"
+  const scaleOf = (field: AmountKey) => {
+    if (field === "amount" && fromInstrument()) return 8;
+    if (field === "toAmount" && toInstrument()) return 8;
+    if (field === "fee" && (transferMode() === "holding_transfer" || transferMode() === "swap")) return 8;
+    return field === "toAmount"
       ? transferScale()
       : field === "discount"
         ? scaleOfCode(discountCode())
@@ -316,15 +469,143 @@ export function Record() {
           : field === "fee"
             ? scaleOfCode(feeCode())
             : entryScale();
+  };
   const recovers = () => shown().transactions.find((transaction) => transaction.id === recoversId());
   const canSave = () => {
     if (!account()) return false;
     if (isTransfer()) {
       const to = targetAccount();
-      return to !== undefined && (to.id !== account()?.id || transferCurrency() !== entryCurrency());
+      if (!to) return false;
+      const mode = transferMode();
+      if (mode === "invalid") return false;
+      if (mode === "cash") return to.id !== account()?.id || transferCurrency() !== entryCurrency();
+      return true;
     }
     if (isRecovery()) return recovers() !== undefined;
     return category() !== undefined;
+  };
+  const investCashShort = () => {
+    if (transferMode() !== "buy") return null;
+    const acct = account();
+    const cash = evaluateAmount(amount(), entryScale());
+    if (!acct || cash === null || cash <= 0) return null;
+    const avail = acct.balances.find((b) => b.currency === entryCurrency())?.amountMinor ?? 0;
+    if (cash <= avail) return null;
+    return {
+      need: money(cash, entryScale(), entryCurrency()),
+      available: money(avail, entryScale(), entryCurrency()),
+      currency: entryCurrency(),
+    };
+  };
+  const investHoldingShort = () => {
+    const mode = transferMode();
+    const inst = fromInstrument();
+    if (!inst || (mode !== "sell" && mode !== "swap" && mode !== "holding_transfer")) return null;
+    const qty = parseMinor(amount(), 8);
+    const avail = holdingQtyOf(account()?.id, inst.id);
+    if (qty === null || qty <= 0 || qty <= avail) return null;
+    return {
+      need: trimScaled(qty),
+      available: trimScaled(avail),
+      ticker: inst.ticker,
+      selling: trimScaled(qty),
+    };
+  };
+  const impliedInvestPrice = () => {
+    const mode = transferMode();
+    if (mode === "buy") {
+      const cash = evaluateAmount(amount(), entryScale());
+      const qty = parseMinor(toAmount(), 8);
+      const inst = toInstrument();
+      if (cash !== null && cash > 0 && qty !== null && qty > 0 && inst) {
+        const feeVal = feeOn() && fee().trim() ? (evaluateAmount(fee(), scaleOfCode(feeCode())) ?? 0) : 0;
+        const gross = Math.max(0, cash - feeVal);
+        const p = (gross / 10 ** entryScale()) / ((qty / 1e8) * Math.max(1, inst.multiplier));
+        if (Number.isFinite(p) && p > 0) return p.toFixed(6).replace(/\.?0+$/, "");
+      }
+      if (inst && !inst.missingPrice && inst.priceScaled > 0 && inst.priceCurrency === entryCurrency()) {
+        return decimalText(inst.priceScaled, inst.priceScale).replace(/\.?0+$/, "");
+      }
+    } else if (mode === "sell") {
+      const qty = parseMinor(amount(), 8);
+      const cash = evaluateAmount(toAmount(), transferScale());
+      const inst = fromInstrument();
+      if (cash !== null && cash > 0 && qty !== null && qty > 0 && inst) {
+        const feeVal = feeOn() && fee().trim() ? (evaluateAmount(fee(), scaleOfCode(feeCode())) ?? 0) : 0;
+        const gross = cash + feeVal;
+        const p = (gross / 10 ** transferScale()) / ((qty / 1e8) * Math.max(1, inst.multiplier));
+        if (Number.isFinite(p) && p > 0) return p.toFixed(6).replace(/\.?0+$/, "");
+      }
+      if (inst && !inst.missingPrice && inst.priceScaled > 0 && inst.priceCurrency === transferCurrency()) {
+        return decimalText(inst.priceScaled, inst.priceScale).replace(/\.?0+$/, "");
+      }
+    } else if (mode === "swap") {
+      const fQty = parseMinor(amount(), 8);
+      const tQty = parseMinor(toAmount(), 8);
+      if (fQty !== null && fQty > 0 && tQty !== null && tQty > 0) {
+        const p = tQty / fQty;
+        if (Number.isFinite(p) && p > 0) return p.toFixed(8).replace(/\.?0+$/, "");
+      }
+      const f = fromInstrument();
+      const dst = toInstrument();
+      if (f && dst) {
+        const live = defaultPairPrice(dst.ticker, f.ticker, account()?.institution);
+        if (live !== null && live > 0) return live.toFixed(8).replace(/\.?0+$/, "");
+      }
+    }
+    return "";
+  };
+  const onInvestPriceChange = (raw: string) => {
+    investUnitPrice.set(raw);
+    const p = Number(raw.trim());
+    if (!raw.trim() || !Number.isFinite(p) || p <= 0) return;
+    const mode = transferMode();
+    if (mode === "buy") {
+      const inst = toInstrument();
+      const mult = Math.max(1, inst?.multiplier ?? 1);
+      const qty = parseMinor(toAmount(), 8);
+      const feeVal = feeOn() && fee().trim() ? (evaluateAmount(fee(), scaleOfCode(feeCode())) ?? 0) : 0;
+      if (qty !== null && qty > 0) {
+        const totalMinor = Math.round((qty / 1e8) * mult * p * 10 ** entryScale()) + feeVal;
+        amount.set(decimalText(totalMinor, entryScale()));
+      } else {
+        const cash = evaluateAmount(amount(), entryScale());
+        if (cash !== null && cash > feeVal) {
+          const derivedQty = ((cash - feeVal) / 10 ** entryScale()) / (p * mult);
+          if (Number.isFinite(derivedQty) && derivedQty > 0) {
+            toAmount.set(trimScaled(Math.round(derivedQty * 1e8)));
+          }
+        }
+      }
+    } else if (mode === "sell") {
+      const inst = fromInstrument();
+      const mult = Math.max(1, inst?.multiplier ?? 1);
+      const qty = parseMinor(amount(), 8);
+      const feeVal = feeOn() && fee().trim() ? (evaluateAmount(fee(), scaleOfCode(feeCode())) ?? 0) : 0;
+      if (qty !== null && qty > 0) {
+        const netMinor = Math.max(0, Math.round((qty / 1e8) * mult * p * 10 ** transferScale()) - feeVal);
+        toAmount.set(decimalText(netMinor, transferScale()));
+      }
+    } else if (mode === "swap") {
+      const tQty = parseMinor(toAmount(), 8);
+      const fQty = parseMinor(amount(), 8);
+      if (tQty !== null && tQty > 0) {
+        amount.set(trimScaled(Math.round(tQty / p)));
+      } else if (fQty !== null && fQty > 0) {
+        toAmount.set(trimScaled(Math.round(fQty * p)));
+      }
+    }
+  };
+  const crossCurrencyNeedCost = () => {
+    const mode = transferMode();
+    if (mode !== "buy" && mode !== "sell") return null;
+    const inst = mode === "buy" ? toInstrument() : fromInstrument();
+    const cashCurr = mode === "buy" ? entryCurrency() : transferCurrency();
+    const valuationCurrency = inst?.instrumentType === "crypto" ? shown().baseCurrency : inst?.currency;
+    if (!inst || cashCurr === valuationCurrency) return null;
+    const cashVal = mode === "buy" ? evaluateAmount(amount(), entryScale()) : evaluateAmount(toAmount(), transferScale());
+    if (cashVal !== null && cashVal > 0 && convertCode(cashVal, cashCurr, valuationCurrency!) !== null) return null;
+    return inst;
   };
   const priceMinor = () => evaluateAmount(amount(), entryScale());
   const discountMinor = () =>
@@ -395,8 +676,13 @@ export function Record() {
   };
 
   const finish = () => {
+    const returnToParent = closeAfterSave();
     amount.set("");
     toAmount.set("");
+    transferRateInput.set("");
+    investUnitPrice.set("");
+    investCostBasis.set("");
+    pickingAssetFor.set(null);
     discount.set("");
     discountOn.set(false);
     discountCurrency.set("");
@@ -409,7 +695,9 @@ export function Record() {
     description.set("");
     recoversId.set("");
     formError.set(null);
-    saved.set(true);
+    saved.set(!returnToParent);
+    closeAfterSave.set(false);
+    if (returnToParent) recordOpen.set(false);
     activeField.set("amount");
   };
 
@@ -436,7 +724,12 @@ export function Record() {
       formError.set(t("record.error.noAccount"));
       return;
     }
-    const price = priceMinor();
+    // Transfer quantities may use eight decimal places and can be smaller
+    // than one unit of the account's fiat scale. Validate them in the
+    // operation branch below instead of treating every transfer as money.
+    const transferModeValue = isTransfer() ? transferMode() : null;
+    const quantityTransfer = transferModeValue === "sell" || transferModeValue === "swap" || transferModeValue === "holding_transfer";
+    const price = quantityTransfer ? 1 : priceMinor();
     if (price === null) {
       formError.set(t("record.error.amountFormat"));
       return;
@@ -445,11 +738,11 @@ export function Record() {
       formError.set(t("record.error.amountPositive"));
       return;
     }
-    if (discountCode() === entryCurrency() && discountMinor() >= price) {
+    if (!quantityTransfer && discountCode() === entryCurrency() && discountMinor() >= price) {
       formError.set(t("record.error.discountTooLarge"));
       return;
     }
-    const minor = paidMinor();
+    const minor = quantityTransfer ? 1 : paidMinor();
     if (minor === null) {
       formError.set(t("record.error.paidMissing"));
       return;
@@ -467,6 +760,172 @@ export function Record() {
       const to = targetAccount();
       if (!to) {
         formError.set(t("record.error.transferAccounts"));
+        return;
+      }
+      const mode = transferMode();
+      if (mode === "invalid") {
+        formError.set(t("record.error.transferAccounts"));
+        return;
+      }
+      if (mode === "holding_transfer") {
+        const inst = fromInstrument()!;
+        const qtyOut = parseMinor(amount(), 8);
+        if (qtyOut === null || qtyOut <= 0) {
+          formError.set(t("overview.investment.error.invalidQuantity"));
+          return;
+        }
+        let feeQty = feeOn() && fee().trim() ? parseMinor(fee(), 8) : null;
+        if (feeQty === null && toAmount().trim()) {
+          const recv = parseMinor(toAmount(), 8);
+          if (recv === null || recv <= 0 || recv > qtyOut) {
+            formError.set(t("overview.investment.error.invalidQuantity"));
+            return;
+          }
+          feeQty = qtyOut - recv;
+        }
+        feeQty = feeQty ?? 0;
+        if (feeQty < 0 || feeQty >= qtyOut) {
+          formError.set(t("record.error.feeInvalid"));
+          return;
+        }
+        const ok = send({
+          type: "transfer_holding",
+          from_account_id: from.id,
+          to_account_id: to.id,
+          instrument_id: inst.id,
+          quantity_scaled: qtyOut,
+          fee_quantity_scaled: feeQty,
+          occurred_on: moment.date,
+          description: description(),
+        });
+        if (ok) finish();
+        else formError.set(ledgerError() ?? t("record.error.saveTransferFailed"));
+        return;
+      }
+      if (mode === "swap") {
+        const fromInst = fromInstrument()!;
+        const toInst = toInstrument()!;
+        const fromQty = parseMinor(amount(), 8);
+        let toQty = toAmount().trim() ? parseMinor(toAmount(), 8) : null;
+        const pairPrice = investUnitPrice().trim() ? parseMinor(investUnitPrice(), 8) : null;
+        if (fromQty === null || fromQty <= 0) {
+          formError.set(t("overview.investment.error.invalidQuantity"));
+          return;
+        }
+        if (toQty === null && pairPrice !== null && pairPrice > 0) {
+          toQty = Math.round((fromQty / pairPrice) * 1e8);
+        }
+        if (toQty === null || toQty <= 0) {
+          formError.set(t("overview.investment.error.invalidQuantity"));
+          return;
+        }
+        const feeQty = feeOn() && fee().trim() ? parseMinor(fee(), 8) : 0;
+        if (feeQty === null || feeQty < 0) {
+          formError.set(t("record.error.feeInvalid"));
+          return;
+        }
+        const effectivePair = pairPrice ?? Math.round((toQty / fromQty) * 1e8);
+        const ok = send({
+          type: "record_trade",
+          account_id: from.id,
+          instrument_id: toInst.id,
+          side: "buy",
+          quantity_scaled: toQty,
+          price_scaled: 0,
+          fee_minor: 0,
+          paid_minor: null,
+          settlement: { instrument_id: fromInst.id, quantity_scaled: fromQty },
+          settlement_fee_quantity_scaled: feeQty,
+          pair_price_scaled: effectivePair > 0 ? effectivePair : null,
+          occurred_on: moment.date,
+          description: description(),
+        });
+        if (ok) finish();
+        else formError.set(ledgerError() ?? t("overview.investment.error.tradeSaveFailed"));
+        return;
+      }
+      if (mode === "buy" || mode === "sell") {
+        const isBuy = mode === "buy";
+        const inst = isBuy ? toInstrument()! : fromInstrument()!;
+        const investAcct = isBuy ? to : from;
+        const cashAcct = isBuy ? from : to;
+        const cashCurr = isBuy ? entryCurrency() : transferCurrency();
+        const cashScale = scaleOfCode(cashCurr);
+        const feeMinorRaw = feeOn() && fee().trim() ? evaluateAmount(fee(), cashScale) : 0;
+        if (feeMinorRaw === null || feeMinorRaw < 0) {
+          formError.set(t("record.error.feeInvalid"));
+          return;
+        }
+        const unitP = investUnitPrice().trim() ? Number(investUnitPrice().trim()) : null;
+        const qty = isBuy
+          ? toAmount().trim()
+            ? parseMinor(toAmount(), 8)
+            : unitP && unitP > 0 && price > feeMinorRaw
+              ? Math.round((((price - feeMinorRaw) / 10 ** cashScale) / (unitP * Math.max(1, inst.multiplier))) * 1e8)
+              : null
+          : parseMinor(amount(), 8);
+        if (qty === null || qty <= 0) {
+          formError.set(t("overview.investment.error.invalidQuantity"));
+          return;
+        }
+        const cashMinorVal = isBuy
+          ? price
+          : toAmount().trim()
+            ? evaluateAmount(toAmount(), cashScale)
+            : unitP && unitP > 0
+              ? Math.max(0, Math.round((qty / 1e8) * Math.max(1, inst.multiplier) * unitP * 10 ** cashScale) - feeMinorRaw)
+              : null;
+        if (cashMinorVal === null || cashMinorVal < 0) {
+          formError.set(t("record.error.transferTargetAmount"));
+          return;
+        }
+        const valuationCurrency = inst.instrumentType === "crypto" ? shown().baseCurrency : inst.currency;
+        const sameCurr = cashCurr === valuationCurrency;
+        let paidInInst: number | null = sameCurr ? cashMinorVal : null;
+        let feeInInst = sameCurr ? feeMinorRaw : 0;
+        if (!sameCurr) {
+          const override = investCostBasis().trim() ? parseMinor(investCostBasis(), inst.scale) : null;
+          paidInInst = override ?? convertCode(cashMinorVal, cashCurr, valuationCurrency)?.minor ?? null;
+          if (paidInInst === null && inst.instrumentType === "crypto") {
+            const bench = shown().cryptoFiatRates.find((r) => r.ticker === inst.ticker.toUpperCase());
+            if (bench && bench.rateScaled > 0) {
+              const unitBase = bench.currency === valuationCurrency
+                ? bench.rateScaled / 1e8
+                : (convertCode(bench.rateScaled, bench.currency, valuationCurrency)?.minor ?? 0) / 10 ** inst.scale;
+              if (unitBase > 0) paidInInst = Math.round((qty / 1e8) * unitBase * 10 ** inst.scale);
+            }
+          }
+          if (paidInInst === null) {
+            formError.set(t("record.error.transferTargetAmount"));
+            return;
+          }
+          if (!isBuy && feeMinorRaw > 0) {
+            const convertedFee = convertCode(feeMinorRaw, cashCurr, valuationCurrency)?.minor ??
+              (cashMinorVal > 0 ? Math.round((feeMinorRaw * paidInInst) / cashMinorVal) : null);
+            if (convertedFee === null || convertedFee < 0) {
+              formError.set(t("record.error.transferTargetAmount"));
+              return;
+            }
+            feeInInst = convertedFee;
+          }
+        }
+        const ok = send({
+          type: "record_trade",
+          account_id: investAcct.id,
+          cash_account_id: cashAcct.id !== investAcct.id ? cashAcct.id : undefined,
+          cash_currency: !sameCurr ? cashCurr : undefined,
+          cash_amount_minor: !sameCurr ? cashMinorVal : undefined,
+          instrument_id: inst.id,
+          side: isBuy ? "buy" : "sell",
+          quantity_scaled: qty,
+          price_scaled: sameCurr && unitP && unitP > 0 ? Math.round(unitP * 10 ** inst.priceScale) : 0,
+          fee_minor: feeInInst,
+          paid_minor: paidInInst,
+          occurred_on: moment.date,
+          description: description(),
+        });
+        if (ok) finish();
+        else formError.set(ledgerError() ?? t("overview.investment.error.tradeSaveFailed"));
         return;
       }
       if (to.id === from.id && transferCurrency() === entryCurrency()) {
@@ -577,7 +1036,28 @@ export function Record() {
   };
 
   const saveLabel = () => {
-    if (isTransfer()) return t("record.button.saveTransfer");
+    if (isTransfer()) {
+      const mode = transferMode();
+      if (mode === "buy" && toInstrument()) {
+        const summary = [toAmount().trim() ? `${toAmount().trim()} ${toInstrument()!.ticker}` : toInstrument()!.ticker]
+          .filter(Boolean)
+          .join(" ");
+        return t("portfolio.buyAction", { summary });
+      }
+      if (mode === "sell" && fromInstrument()) {
+        const summary = [amount().trim() ? `${amount().trim()} ${fromInstrument()!.ticker}` : fromInstrument()!.ticker]
+          .filter(Boolean)
+          .join(" ");
+        return t("portfolio.sellAction", { summary });
+      }
+      if (mode === "swap" && fromInstrument() && toInstrument()) {
+        return `${t("record.invest.modeSwap")} · ${fromInstrument()!.ticker} → ${toInstrument()!.ticker}`;
+      }
+      if (mode === "holding_transfer" && fromInstrument()) {
+        return `${t("record.invest.modeHoldingTransfer")} · ${fromInstrument()!.ticker}`;
+      }
+      return t("record.button.saveTransfer");
+    }
     if (kind() === "expense") return t("record.button.saveExpense");
     if (kind() === "income") return t("record.button.saveIncome");
     return t(kind() === "refund" ? "record.button.saveRefund" : "record.button.saveReimbursement");
@@ -609,7 +1089,16 @@ export function Record() {
 
   const amountCard = () => (
     <Card class="gap-2" style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
-      <View class="flex-row items-center gap-2">
+      <If when={involvesInvestment()}>
+        <View testID="transfer-operation-summary" class="rounded-(--radius) border border-primary/30 bg-muted px-3 py-2">
+          <View class="flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+            <Text class="text-xs text-muted-foreground">{t("record.invest.operationSummary")}</Text>
+            <Text class="text-sm font-semibold text-primary">{transferOperationLabel()}</Text>
+          </View>
+          <Text class="pt-0.5 text-sm text-foreground">{transferSummary()}</Text>
+        </View>
+      </If>
+      <View class="min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
         <If
           when={isTransfer()}
           else={<CurrencyPicker testID="record-currency" value={entryCurrency()} choices={isRecovery() ? [entryCurrency()] : undefined} onPick={(code) => currency.set(code)} />}
@@ -621,17 +1110,52 @@ export function Record() {
             optionLabel={(item) => t("record.field.fromAccount", { name: item.name })}
             accounts={accounts()}
             value={account()}
-            onPick={(id) => accountId.set(id)}
+            onPick={(id) => {
+              accountId.set(id);
+              const next = accounts().find((a) => a.id === id);
+              if (!isInvestAccount(next)) fromInstrumentId.set("");
+                if (isInvestAccount(next) && isInvestAccount(targetAccount()) && next?.id !== targetAccount()?.id && fromInstrumentId()) {
+                  toInstrumentId.set(fromInstrumentId());
+                }
+              pickingAssetFor.set(null);
+            }}
           />
-          <CurrencyPicker testID="transfer-currency" value={entryCurrency()} choices={account()?.currencies ?? []} onPick={(code) => currency.set(code)} />
+          <If
+            when={isInvestAccount(account())}
+            else={<CurrencyPicker testID="transfer-currency" value={entryCurrency()} choices={account()?.currencies ?? []} onPick={(code) => currency.set(code)} />}
+          >
+            <TransferUnitPicker
+              testID="transfer-currency"
+              account={account()!}
+              cashCurrency={entryCurrency()}
+              instrumentId={fromInstrumentId()}
+              cashChoices={account()?.currencies ?? []}
+              onPickCash={(code) => {
+                fromInstrumentId.set("");
+                currency.set(code);
+                pickingAssetFor.set(null);
+              }}
+              onPickInstrument={(instId) => {
+                fromInstrumentId.set(instId);
+                pickingAssetFor.set(null);
+                if (targetAccount()?.id !== account()?.id && isInvestAccount(targetAccount())) {
+                  toInstrumentId.set(instId);
+                }
+              }}
+              onRequestCatalog={() => pickingAssetFor.set(pickingAssetFor() === "from" ? null : "from")}
+            />
+          </If>
         </If>
         <AmountField
           testID="record-amount"
           field="amount"
+          placeholder={fromInstrument() ? "0" : undefined}
           label={
-            isTransfer()
-              ? t("record.field.transferAmount", { currency: entryCurrency() })
-              : t("record.field.amount", { currency: entryCurrency() })
+            fromInstrument()
+              ? t("record.invest.unitsOut", { ticker: fromInstrument()!.ticker })
+              : isTransfer()
+                ? t("record.field.transferAmount", { currency: entryCurrency() })
+                : t("record.field.amount", { currency: entryCurrency() })
           }
         />
         <View
@@ -649,11 +1173,58 @@ export function Record() {
           <Icon name="keyboard" color={keypadOn() ? token("primary") : token("muted-foreground")} />
         </View>
       </View>
+      <If when={fromInstrument() !== undefined && holdingQtyOf(account()?.id, fromInstrument()?.id) > 0}>
+        <View class="flex-row items-center justify-between gap-2">
+          <Text testID="record-available-holding" class="text-xs text-muted-foreground">
+            {t("portfolio.availableToken", {
+              ticker: fromInstrument()!.ticker,
+              qty: trimScaled(holdingQtyOf(account()?.id, fromInstrument()?.id)),
+            })}
+          </Text>
+          <View
+            role="button"
+            testID="record-sell-all"
+            onPress={() => {
+              const qty = trimScaled(holdingQtyOf(account()?.id, fromInstrument()?.id));
+              amount.set(qty);
+              if (investUnitPrice().trim()) onInvestPriceChange(investUnitPrice());
+            }}
+            class="rounded-full border border-primary/50 bg-muted px-2.5 py-0.5 active:opacity-70"
+          >
+            <Text class="text-xs font-medium text-primary">{t("portfolio.sellAll")}</Text>
+          </View>
+        </View>
+      </If>
+      <If when={isTransfer()}>
+        <View class="items-center py-0.5">
+          <View
+            role="button"
+            testID="record-swap-sides"
+            accessibilityLabel={t("record.field.swapSides")}
+            onPress={swapTransferSides}
+            class="flex-row items-center gap-1.5 rounded-full border border-input bg-background px-3 py-1.5 active:opacity-70"
+          >
+            <Text class="text-base font-semibold text-primary">⇄</Text>
+            <Text class="text-xs font-medium text-primary">{t("record.field.swapSides")}</Text>
+          </View>
+        </View>
+      </If>
+      <If when={transferMode() === "buy" && account() !== undefined}>
+        <Text testID="record-available-cash" class="text-xs text-muted-foreground">
+          {t("portfolio.availableCash", {
+            amount: money(
+              account()!.balances.find((b) => b.currency === entryCurrency())?.amountMinor ?? 0,
+              entryScale(),
+              entryCurrency(),
+            ),
+          })}
+        </Text>
+      </If>
       <If when={sum("amount")}>
         <Text testID="record-sum" class="text-sm text-muted-foreground">{sum("amount") ?? ""}</Text>
       </If>
       <If when={isExpense() && discountOn()}>
-        <View class="flex-row items-center gap-2 border-t border-border pt-2">
+        <View class="flex-col gap-2 border-t border-border pt-2 sm:flex-row sm:items-center">
           <Icon size="sm" name="discount" color={token("up")} />
           <Text class="text-sm text-muted-foreground">{t("record.field.discount")}</Text>
           <CurrencyPicker
@@ -673,7 +1244,7 @@ export function Record() {
       </If>
       <If when={foreign()}>
         <View testID="record-settle" class="gap-1 border-t border-border pt-2">
-          <View class="flex-row items-center gap-2">
+          <View class="min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
             <Icon size="sm" name="assets" color={token("muted-foreground")} />
             <Text class="text-sm text-muted-foreground">{t("record.field.paidIn")}</Text>
             <CurrencyPicker
@@ -691,7 +1262,7 @@ export function Record() {
             />
           </View>
           <If when={rateMissing() && !paid().trim()}>
-            <View class="flex-row items-center gap-2">
+            <View class="flex-col gap-2 sm:flex-row sm:items-center">
               <Text class="text-xs text-muted-foreground">{t("record.field.rateOne", { from: entryCurrency() })}</Text>
               <Input
                 testID="record-paid-rate"
@@ -700,7 +1271,7 @@ export function Record() {
                 keyboardType="decimal-pad"
                 onFocus={() => activeField.set(null)}
                 onChange={(event) => paidRate.set(event.value)}
-                class="w-28 rounded-(--radius) border border-input bg-background px-2 py-1 text-sm text-foreground"
+                class="w-full rounded-(--radius) border border-input bg-background px-2 py-1 text-sm text-foreground sm:w-28"
               />
               <Text class="text-xs text-muted-foreground">{settleCurrency()}</Text>
             </View>
@@ -737,8 +1308,8 @@ export function Record() {
       </If>
       <If when={isTransfer()}>
         {/* What comes in, beside the account it reaches. */}
-        <View class="gap-1 border-t border-border pt-2">
-          <View class="flex-row items-center gap-2">
+        <View class="gap-1.5 border-t border-border pt-2">
+          <View class="flex-col gap-2 sm:flex-row sm:items-center">
             <AccountPicker
               testID="transfer-to"
               label={t("record.field.to")}
@@ -749,40 +1320,215 @@ export function Record() {
               }
               accounts={accounts().filter(canReceive)}
               value={targetAccount()}
-              onPick={(id) => toAccountId.set(id)}
-            />
-            <CurrencyPicker
-              testID="transfer-to-currency"
-              value={transferCurrency()}
-              choices={incomingCodes()}
-              onPick={(code) => toCurrency.set(code)}
+              onPick={(id) => {
+                toAccountId.set(id);
+                const next = accounts().find((a) => a.id === id);
+                if (!isInvestAccount(next)) toInstrumentId.set("");
+                if (isInvestAccount(next) && isInvestAccount(account()) && next?.id !== account()?.id && fromInstrumentId()) {
+                  toInstrumentId.set(fromInstrumentId());
+                }
+                pickingAssetFor.set(null);
+              }}
             />
             <If
-              when={transferCurrency() !== entryCurrency()}
+              when={isInvestAccount(targetAccount())}
+              else={
+                <CurrencyPicker
+                  testID="transfer-to-currency"
+                  value={transferCurrency()}
+                  choices={incomingCodes()}
+                  onPick={(code) => toCurrency.set(code)}
+                />
+              }
+            >
+              <TransferUnitPicker
+                testID="transfer-to-currency"
+                account={targetAccount()!}
+                cashCurrency={transferCurrency()}
+                instrumentId={toInstrumentId()}
+                cashChoices={incomingCodes()}
+                excludeInstrumentId={account()?.id === targetAccount()?.id ? fromInstrumentId() : undefined}
+                onPickCash={(code) => {
+                  toInstrumentId.set("");
+                  toCurrency.set(code);
+                  pickingAssetFor.set(null);
+                }}
+                onPickInstrument={(instId) => {
+                  toInstrumentId.set(instId);
+                  pickingAssetFor.set(null);
+                  const f = fromInstrument();
+                  const dst = shown().instruments.find((i) => i.id === instId);
+                  if (f && dst && f.id !== dst.id && f.instrumentType === "crypto" && dst.instrumentType === "crypto") {
+                    const live = defaultPairPrice(dst.ticker, f.ticker, account()?.institution);
+                    if (live !== null) investUnitPrice.set(trimScaled(Math.round(live * 1e8)));
+                    else void refreshCryptoQuotes();
+                  }
+                }}
+                onRequestCatalog={() => pickingAssetFor.set(pickingAssetFor() === "to" ? null : "to")}
+              />
+            </If>
+            <If
+              when={transferMode() !== "cash" || transferCurrency() !== entryCurrency()}
               else={<Text class="flex-1 text-right text-sm text-muted-foreground">{t("record.field.sameAmount")}</Text>}
             >
               <AmountField
                 testID="record-to-amount"
                 field="toAmount"
                 small
-                label={t("record.field.receivedAmount", { currency: transferCurrency() })}
-                placeholder={receivedEstimate() === null ? undefined : decimalText(receivedEstimate() ?? 0, transferScale())}
+                label={
+                  toInstrument()
+                    ? t("record.invest.unitsIn", { ticker: toInstrument()!.ticker })
+                    : t("record.field.receivedAmount", { currency: transferCurrency() })
+                }
+                placeholder={
+                  transferMode() === "holding_transfer"
+                    ? amount().trim() || "0"
+                    : toInstrument()
+                      ? "0"
+                      : receivedEstimate() === null
+                        ? undefined
+                        : decimalText(receivedEstimate() ?? 0, transferScale())
+                }
               />
             </If>
           </View>
+          <If when={transferMode() === "cash" && transferCurrency() !== entryCurrency()}>
+          <View class="min-w-0 flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+              <Text class="text-xs text-muted-foreground">
+                {t("record.field.transferRate", { from: entryCurrency() })}
+              </Text>
+              <Input
+                testID="record-transfer-rate"
+                value={transferRateInput()}
+                placeholder={impliedTransferRate() || t("record.field.ratePlaceholder")}
+                keyboardType="decimal-pad"
+                onFocus={() => activeField.set(null)}
+                onChange={(event) => onTransferRateChange(event.value)}
+                class="w-full rounded-(--radius) border border-input bg-background px-2 py-1 text-sm text-foreground sm:w-28"
+              />
+              <Text class="text-xs text-muted-foreground">{transferCurrency()}</Text>
+            </View>
+          </If>
+          <If when={transferMode() === "buy" || transferMode() === "sell" || transferMode() === "swap"}>
+            <View class="min-w-0 flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+              <Text class="text-xs text-muted-foreground">
+                {t("portfolio.pairPrice", {
+                  pair: transferMode() === "swap"
+                    ? `${toInstrument()?.ticker ?? ""}/${fromInstrument()?.ticker ?? ""}`
+                    : transferMode() === "buy"
+                      ? `${toInstrument()?.ticker ?? ""}/${entryCurrency()}`
+                      : `${fromInstrument()?.ticker ?? ""}/${transferCurrency()}`,
+                })}
+              </Text>
+              <Input
+                testID="record-invest-price"
+                value={investUnitPrice()}
+                placeholder={impliedInvestPrice() || "0"}
+                keyboardType="decimal-pad"
+                onFocus={() => activeField.set(null)}
+                onChange={(event) => onInvestPriceChange(event.value)}
+                class="w-full rounded-(--radius) border border-input bg-background px-2 py-1 text-sm text-foreground sm:w-32"
+              />
+            </View>
+          </If>
+          <If when={crossCurrencyNeedCost() !== null}>
+            <View class="flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+              <Text class="text-xs text-muted-foreground">
+                {t("record.invest.costInCurrency", { currency: crossCurrencyNeedCost()!.currency })}
+              </Text>
+              <Input
+                testID="record-invest-cost"
+                value={investCostBasis()}
+                placeholder="0.00"
+                keyboardType="decimal-pad"
+                onFocus={() => activeField.set(null)}
+                onChange={(event) => investCostBasis.set(event.value)}
+                class="w-full rounded-(--radius) border border-input bg-background px-2 py-1 text-sm text-foreground sm:w-32"
+              />
+            </View>
+          </If>
+          <If when={investCashShort() !== null}>
+            <Text testID="record-cash-short-warn" class="rounded-(--radius) bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
+              {t("portfolio.cashShortWarn", investCashShort()!)}
+            </Text>
+          </If>
+          <If when={investHoldingShort() !== null}>
+            <Text testID="record-holding-short-warn" class="rounded-(--radius) bg-muted px-2.5 py-1.5 text-xs text-down">
+              {transferMode() === "sell"
+                ? t("portfolio.oversellWarn", investHoldingShort()!)
+                : t("portfolio.tokenShortWarn", investHoldingShort()!)}
+            </Text>
+          </If>
           <If when={canAddIncomingCurrency()}>
             <Text testID="transfer-to-holds" class="text-xs text-muted-foreground">
               {t("record.field.targetHolds", { name: targetAccount()?.name ?? "", code: transferCurrency() })}
             </Text>
           </If>
         </View>
-        <If when={feeOn()}>
-          <View class="flex-row items-center gap-2 border-t border-border pt-2">
-            <Icon size="sm" name="fx" color={token("muted-foreground")} />
-            <Text class="text-sm text-muted-foreground">{t("record.field.fee")}</Text>
-            <CurrencyPicker testID="record-fee-currency" value={feeCode()} choices={account()?.currencies ?? []} onPick={(code) => feeCurrency.set(code)} />
-            <AmountField testID="record-fee" field="fee" small label={t("record.field.fee")} />
+        <If when={pickingAssetFor() !== null}>
+          <View class="gap-2 border-t border-border pt-2.5">
+            <View class="flex-row items-center justify-between">
+              <Text class="text-xs font-medium text-muted-foreground">
+                {t(pickingAssetFor() === "from" ? "record.invest.fromAsset" : "record.invest.toAsset")}
+              </Text>
+              <View role="button" onPress={() => pickingAssetFor.set(null)} class="active:opacity-70">
+                <Text class="text-xs text-primary">{t("portfolio.displayDone")}</Text>
+              </View>
+            </View>
+            <CatalogAssetPicker
+              testPrefix="transfer-catalog"
+              account={(pickingAssetFor() === "from" ? account() : targetAccount())!}
+              onSelect={(inst) => {
+                if (pickingAssetFor() === "from") {
+                  fromInstrumentId.set(inst.id);
+                  if (transferMode() === "holding_transfer") toInstrumentId.set(inst.id);
+                } else {
+                  toInstrumentId.set(inst.id);
+                  const f = fromInstrument();
+                  if (f && f.id !== inst.id && f.instrumentType === "crypto" && inst.instrumentType === "crypto") {
+                    const live = defaultPairPrice(inst.ticker, f.ticker, account()?.institution);
+                    if (live !== null) investUnitPrice.set(trimScaled(Math.round(live * 1e8)));
+                    else void refreshCryptoQuotes();
+                  }
+                }
+                pickingAssetFor.set(null);
+              }}
+            />
           </View>
+        </If>
+        <If when={feeOn()}>
+            <View class="min-w-0 flex-col gap-2 border-t border-border pt-2 sm:flex-row sm:items-center">
+            <Icon size="sm" name="fx" color={token("muted-foreground")} />
+            <Text class="text-sm text-muted-foreground">
+              {transferMode() === "holding_transfer" || transferMode() === "swap"
+                ? t("record.invest.feeUnits", { ticker: fromInstrument()?.ticker ?? "" })
+                : t("record.field.fee")}
+            </Text>
+            <If when={transferMode() !== "holding_transfer" && transferMode() !== "swap"}>
+              <CurrencyPicker testID="record-fee-currency" value={feeCode()} choices={account()?.currencies ?? []} onPick={(code) => feeCurrency.set(code)} />
+            </If>
+            <AmountField testID="record-fee" field="fee" small label={t("record.field.fee")} placeholder={transferMode() === "holding_transfer" || transferMode() === "swap" ? "0" : undefined} />
+          </View>
+        </If>
+        <If when={transferMode() === "buy" && toInstrument() !== undefined}>
+          <Text testID="record-invest-hint" class="text-xs text-muted-foreground">
+            {t("record.hint.investBuy", { from: `${account()?.name ?? ""} ${entryCurrency()}`, ticker: toInstrument()!.ticker })}
+          </Text>
+        </If>
+        <If when={transferMode() === "sell" && fromInstrument() !== undefined}>
+          <Text testID="record-invest-hint" class="text-xs text-muted-foreground">
+            {t("record.hint.investSell", { ticker: fromInstrument()!.ticker, to: `${targetAccount()?.name ?? ""} ${transferCurrency()}` })}
+          </Text>
+        </If>
+        <If when={transferMode() === "swap" && fromInstrument() !== undefined && toInstrument() !== undefined}>
+          <Text testID="record-invest-hint" class="text-xs text-muted-foreground">
+            {t("record.hint.investSwap", { from: fromInstrument()!.ticker, to: toInstrument()!.ticker })}
+          </Text>
+        </If>
+        <If when={transferMode() === "holding_transfer"}>
+          <Text testID="record-invest-hint" class="text-xs text-muted-foreground">
+            {t("record.hint.investTransfer")}
+          </Text>
         </If>
       </If>
     </Card>
@@ -791,9 +1537,9 @@ export function Record() {
   /** Account, date, extras and note: above the keypad when it is on. */
   const details = () => (
     <View class="gap-2">
-      {/* One scrolling row over the keypad, so the categories keep their room. */}
-      <Scroll horizontal={keypadOn()} scrollbar={false}>
-      <View class="flex-row items-center gap-2" classList={{ "flex-wrap": !keypadOn() }}>
+      {/* Detail controls wrap on phones. A horizontal form scroll makes labels
+       * and icons appear clipped and conflicts with the sheet's back gesture. */}
+      <View class="flex-row flex-wrap items-center gap-2">
         <If when={!isTransfer()}>
           <AccountPicker
             testID="record-account"
@@ -858,7 +1604,6 @@ export function Record() {
           />
         </If>
       </View>
-      </Scroll>
       <If when={attachments().length > 0}>
         <View class="flex-row flex-wrap gap-2">
           <Each of={attachments()} key={(item) => item.file}>
@@ -946,7 +1691,7 @@ export function Record() {
           </View>
         )}
       </If>
-      <View class="flex-row gap-2" classList={{ hidden: isRecovery() }}>
+      <View class="flex-row flex-wrap gap-2" classList={{ hidden: isRecovery() }}>
         <KindButton value="expense" icon="expense" label={t("record.kind.expense")} />
         <KindButton value="income" icon="income" label={t("record.kind.income")} />
         <KindButton value="transfer" icon="fx" label={t("record.kind.transfer")} />
@@ -960,10 +1705,10 @@ export function Record() {
   // phone width turns the keypad on or off. The keypad and the save button
   // trade places by visibility, the one not in use out of the flow.
   return (
-    <View class="flex-1">
-      <View class="px-4 pb-1 pt-4">{header()}</View>
-      <Scroll testID="record-scroll" class="flex-1">
-        <View class="gap-4 px-4 pb-4 pt-2">
+    <View class="min-w-0 flex-1">
+      <View class="min-w-0 px-4 pb-1 pt-4">{header()}</View>
+      <Scroll testID="record-scroll" class="min-w-0 flex-1">
+        <View class="min-w-0 gap-4 px-4 pb-4 pt-2">
           <If when={!isTransfer() && !isRecovery()}>
             <CategoryPicker
               onManage={() => categoryWindow.set(kind() === "income" ? "income" : "expense")}
@@ -976,7 +1721,7 @@ export function Record() {
         </View>
       </Scroll>
       {/* Down to the screen's edge, its content clear of the home indicator. */}
-      <View testID="record-dock" class="gap-3 border-t border-border px-4 pt-3" style={{ paddingBottom: Math.max(12, safeArea().bottom) }}>
+      <View testID="record-dock" class="min-w-0 gap-3 border-t border-border px-4 pt-3" style={{ paddingBottom: Math.max(12, safeArea().bottom) }}>
         {details()}
         {status()}
         <View classList={{ "absolute invisible left-0 right-0": !keypadShowing() }}>

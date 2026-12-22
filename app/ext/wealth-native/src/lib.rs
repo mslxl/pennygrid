@@ -156,6 +156,12 @@ impl Wealth {
         ledger::reset();
     }
 
+    /// Sets the local calendar day used by derived views. The UI supplies its
+    /// device-local day so date-based summaries do not lag behind at midnight.
+    pub fn set_today(day: String) {
+        ledger::set_app_day(&day);
+    }
+
     /// Opens the ledger saved by `export_update`, or seeds a fresh one when
     /// Storage is empty or holds the old portfolio demo.
     pub fn load(saved: String) -> Result<Snapshot, String> {
@@ -299,6 +305,30 @@ impl Wealth {
         occurred_on: String,
     ) -> Result<Snapshot, String> {
         ledger::cache_quote(&instrument_id, price_scaled, &currency, &occurred_on)
+    }
+
+    /// Caches a batch of automatic quotes as JSON array of
+    /// `{ instrumentId, priceScaled, currency, occurredOn }`.
+    pub fn cache_quotes(quotes_json: String) -> Result<Snapshot, String> {
+        ledger::cache_quotes(&quotes_json)
+    }
+
+    /// Caches one public exchange trading-pair quote (`base/quote`) on this
+    /// install only. Never enters the shared Book; manual pair prices win on
+    /// the same day.
+    pub fn cache_pair_quote(
+        base_ticker: String,
+        quote_ticker: String,
+        price_scaled: i64,
+        occurred_on: String,
+    ) -> Result<Snapshot, String> {
+        ledger::cache_pair_quote(&base_ticker, &quote_ticker, price_scaled, &occurred_on)
+    }
+
+    /// Caches a batch of public exchange trading-pair quotes as JSON array of
+    /// `{ baseTicker, quoteTicker, priceScaled, occurredOn, exchange }`.
+    pub fn cache_pair_quotes(quotes_json: String) -> Result<Snapshot, String> {
+        ledger::cache_pair_quotes(&quotes_json)
     }
 
     /// Signs an unsigned command with the active device key.
@@ -1216,6 +1246,9 @@ pub struct Instrument {
     pub id: String,
     /// The exchange ticker.
     pub ticker: String,
+    /// The unit the account actually owns. For crypto this is the ticker
+    /// itself, independent of any quote or cost currency.
+    pub asset_unit: String,
     /// ISO 10383 market identifier code, or empty.
     pub mic: String,
     /// What the user calls it.
@@ -1251,6 +1284,7 @@ pub struct Instrument {
     pub currency: String,
     /// Decimal places of the price currency.
     pub scale: i64,
+    pub previous_price_scaled: i64,
     /// The latest unit price scaled by 1e8, or 0 when none is known.
     pub price_scaled: i64,
     /// The latest price's currency, or empty.
@@ -1277,6 +1311,8 @@ pub struct Holding {
     pub instrument_id: String,
     /// The exchange ticker.
     pub ticker: String,
+    /// The unit of quantity held, normally the ticker itself.
+    pub asset_unit: String,
     /// The instrument's name.
     pub name: String,
     /// `stock`, `etf`, `fund`, `crypto`, `option` or `bond`.
@@ -1295,6 +1331,14 @@ pub struct Holding {
     pub wac_scaled: i64,
     /// Remaining cost basis in minor units.
     pub cost_minor: i64,
+    /// Currency used by the acquisition lots after valuation normalization.
+    /// It is independent from the asset unit and the current quote currency.
+    pub cost_currency: String,
+    pub cost_scale: i64,
+    /// The settlement currency of the latest acquisition lot when it is
+    /// unambiguous. `MULTI` means the position has lots acquired with more
+    /// than one settlement currency.
+    pub settlement_currency: String,
     /// `wac`, `fifo`, `lifo` or `hifo`; the account's cost-basis method.
     pub cost_basis: String,
     /// The valuation price scaled by 1e8, or 0.
@@ -1317,6 +1361,45 @@ pub struct Holding {
     pub missing_price: bool,
     /// Whether the market value has no FX rate to the base currency.
     pub missing_fx: bool,
+    /// The account's chosen display/quote cryptocurrency ticker, or empty.
+    pub quote_crypto: String,
+    /// Unit price in `quote_crypto` scaled by 1e8, or 0.
+    pub quote_price_scaled: i64,
+    /// Holding value in `quote_crypto` scaled by 1e8, or 0.
+    pub quote_value_scaled: i64,
+}
+
+/// Book-wide fiat conversion ratio for one cryptocurrency ticker (e.g. `1 USDT = 1 USD`).
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CryptoFiatRate {
+    /// Uppercase cryptocurrency ticker, e.g. `USDT`, `USDC`, `BTC`.
+    pub ticker: String,
+    /// Fiat currency code, e.g. `USD`, `CNY`.
+    pub currency: String,
+    /// Decimal places of `currency`.
+    pub scale: i64,
+    /// Fiat units per 1 unit of `ticker`, scaled by 1e8.
+    pub rate_scaled: i64,
+    /// Calendar day this ratio was updated (`YYYY-MM-DD`).
+    pub updated_on: String,
+}
+
+/// Latest trading-pair quote (`base_ticker / quote_ticker`) from manual input,
+/// exchange public ticker cache, or trades.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PairPrice {
+    /// Base cryptocurrency ticker, e.g. `BTC`.
+    pub base_ticker: String,
+    /// Quote cryptocurrency ticker, e.g. `USDT` or `BTC`.
+    pub quote_ticker: String,
+    /// Public exchange source for a device-local quote. Empty for manual and trade prices.
+    pub exchange: String,
+    /// Quote units per 1 unit of base, scaled by 1e8.
+    pub price_scaled: i64,
+    /// Calendar day of the quote (`YYYY-MM-DD`).
+    pub occurred_on: String,
+    /// `manual`, `local`, or `trade`.
+    pub source: String,
 }
 
 /// One remaining acquisition lot. A sell consumes lots according to the
@@ -1345,6 +1428,10 @@ pub struct Lot {
     pub price_scaled: i64,
     /// The instrument's currency.
     pub currency: String,
+    /// Currency used to settle the acquisition that opened this lot.
+    pub settlement_currency: String,
+    /// Currency used to store the lot's normalized cost.
+    pub cost_currency: String,
 }
 
 /// Performance of one investment account over its daily valuation window.
@@ -2018,6 +2105,10 @@ pub struct Snapshot {
     pub groups: Vec<AccountGroup>,
     /// The latest rate of each currency pair.
     pub fx_rates: Vec<FxRate>,
+    /// Book-wide fiat conversion ratios for benchmark cryptocurrencies.
+    pub crypto_fiat_rates: Vec<CryptoFiatRate>,
+    /// Latest trading-pair prices (`base/quote`) across manual, exchange and trade sources.
+    pub pair_prices: Vec<PairPrice>,
     /// Categories with the totals derived from their postings.
     pub categories: Vec<Category>,
     /// Transactions, newest first.
@@ -2359,6 +2450,7 @@ pub struct Account {
     pub kind: String,
     /// Account type such as `wechat`, `phone` or `mortgage`.
     pub subtype: String,
+    pub tax_treatment: String,
     /// The account's primary currency.
     pub primary_currency: String,
     /// Decimal places of the primary currency.
@@ -2376,6 +2468,8 @@ pub struct Account {
     /// The currency a multi-currency account's total shows in; empty: the
     /// app's default.
     pub display_currency: String,
+    /// Chosen display/quote cryptocurrency ticker for crypto valuation, or empty.
+    pub display_crypto: String,
     /// A credit card's one limit, in the primary currency; 0: none.
     pub credit_limit_minor: i64,
     /// The group this account belongs to, or empty.
@@ -2477,6 +2571,19 @@ pub struct Transaction {
     pub id: String,
     /// `expense`, `income`, `transfer`, `trade`, or `adjustment`.
     pub primitive: String,
+    pub instrument_id: String,
+    pub security_quantity: i64,
+    pub trade_side: String,
+    pub trade_fee_minor: i64,
+    /// Asset unit used to settle a trade, or the cash currency for a cash trade.
+    pub settlement_currency: String,
+    /// Normalized currency used by the cost-basis engine.
+    pub cost_currency: String,
+    pub settlement_id: String,
+    pub settlement_quantity: i64,
+    pub realized_minor: i64,
+    pub income_minor: i64,
+    pub tax_minor: i64,
     /// Local calendar day, `YYYY-MM-DD`.
     pub occurred_on: String,
     /// Local time of day, `HH:MM`; empty when only the day is known.

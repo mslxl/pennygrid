@@ -3,7 +3,7 @@
 // forms and details on demand in a side sheet (full screen on phones), rare
 // actions behind ⋮. The ledger screen lives in `activity.tsx`.
 
-import { AccountCurrencyCard, accountTotalText, convertCode, creditLeft } from "./accountCurrencies";
+import { AccountCurrencyCard, accountTotal, accountTotalText, creditLeft } from "./accountCurrencies";
 import { createMotion, effect, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
@@ -56,9 +56,16 @@ import {
 } from "./plans";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
 import { AccountBadge, CategoryBadge, categoryLabel, CurrencyBadge, currencyName } from "./pickers";
-import { openedAccount } from "./links";
-import { kindLabel, money, netWorthReport, shown, switchBook, today } from "./state";
-import { Action, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "./ui";
+import { openedAccount, recordOpen } from "./links";
+import { prefillRecord } from "./record";
+import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, today } from "./state";
+import { Action, Chip, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "./ui";
+import { allowedAssetTypes } from "./assetCatalog";
+import { accountAssetNoun } from "./assetPicker";
+import { BrokerSyncCard } from "./broker";
+import { IbkrSyncCard } from "./ibkr";
+import { institutionAccountSyncKind, TaxTreatment } from "./institutions";
+import { AccountAllocationCard, CryptoValuationCard, HoldingsCalibrator, HoldingsPnlChart, PortfolioSummary } from "./positions";
 import { BalanceEditor } from "./balanceEdit";
 
 
@@ -82,6 +89,11 @@ function primary(account: Account) {
   return account.balances.find((balance) => balance.currency === account.primaryCurrency) ?? account.balances[0];
 }
 
+function accountTotalIsNegative(account: Account): boolean {
+  if (account.multiCurrency || account.kind === "investment") return accountTotal(account).minor < 0;
+  return (primary(account)?.amountMinor ?? 0) < 0;
+}
+
 function accountGroups() {
   const accounts = shown().accounts.filter((account) => !account.archived);
   const archived = shown().accounts.filter((account) => account.archived);
@@ -97,11 +109,7 @@ function accountGroups() {
     .filter((section) => section.accounts.length > 0)
     .map((section) => ({
       ...section,
-      // Subtotal in the book currency, the others converted (left out
-      // without a rate).
-      subtotal: section.accounts
-        .flatMap((account) => account.balances)
-        .reduce((total, balance) => total + (convertCode(balance.amountMinor, balance.currency, shown().totals.currency)?.minor ?? 0), 0),
+      subtotal: section.accounts.reduce((total, account) => total + accountTotal(account, shown().baseCurrency).minor, 0),
     }));
 }
 
@@ -119,7 +127,8 @@ function AccountCurrencies(props: { account: Account; onOpen: () => void }) {
             <Text class="flex-1 text-sm text-muted-foreground">{currencyName(balance().currency)}</Text>
             <Text
               testID={`account-${props.account.id}-${balance().currency}`}
-              class="text-sm text-foreground"
+              class="text-sm"
+              classList={{ "text-down": balance().amountMinor < 0, "text-foreground": balance().amountMinor >= 0 }}
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {money(balance().amountMinor, balance().scale, balance().currency)}
@@ -182,8 +191,12 @@ function AccountList(props: { onOpen: (id: string) => void }) {
                       </View>
                     </View>
                     <View class="items-end">
-                      <Text testID={`account-total-${account().id}`} class="text-sm font-medium text-foreground">
-                        {account().multiCurrency
+                      <Text
+                        testID={`account-total-${account().id}`}
+                        class="text-sm font-medium"
+                        classList={{ "text-down": accountTotalIsNegative(account()), "text-foreground": !accountTotalIsNegative(account()) }}
+                      >
+                        {account().multiCurrency || account().kind === "investment"
                           ? accountTotalText(account())
                           : primary(account())
                             ? money(primary(account())!.amountMinor, primary(account())!.scale, primary(account())!.currency)
@@ -635,7 +648,12 @@ const ASSET_SHEETS: Record<
   { title: () => string; body: () => JSX.Element; canBack?: () => boolean; onBack?: () => void }
 > = {
   // Adding an account goes a page per step; back goes up one.
-  new: { title: accountFormTitle, body: () => <AccountForm />, canBack: accountFormCanBack, onBack: accountFormBack },
+  new: {
+    title: accountFormTitle,
+    body: () => <AccountForm onCreated={() => assetsSheet.set(null)} />,
+    canBack: accountFormCanBack,
+    onBack: accountFormBack,
+  },
   cross: { title: () => t("pages.assets.cross"), body: () => <CrossBookCard /> },
 };
 
@@ -686,9 +704,11 @@ const detailTab = signal("overview");
 const recordSheet = signal(false);
 /** The balance editor is open over the account. */
 const balanceSheet = signal(false);
-const recordSection = signal<InvestmentSection>("trade");
+/** The holdings snapshot calibrator is open over the account. */
+const calibrateSheet = signal(false);
+const activityFilter = signal<"all" | "trades" | "income" | "cash">("all");
+const recordSection = signal<InvestmentSection>("instrument");
 const RECORD_SECTIONS: { id: InvestmentSection; icon: string; label: string }[] = [
-  { id: "trade", icon: "trade", label: "pages.account.records.trade" },
   { id: "action", icon: "split", label: "pages.account.records.action" },
   { id: "option", icon: "option", label: "pages.account.records.option" },
   { id: "bond", icon: "bond", label: "pages.account.records.bond" },
@@ -698,13 +718,39 @@ const RECORD_SECTIONS: { id: InvestmentSection; icon: string; label: string }[] 
 
 /** Opens the record sheet on one of the six records. */
 function openRecordSection(section: InvestmentSection) {
+  balanceSheet.set(false);
+  calibrateSheet.set(false);
   recordSection.set(section);
   recordSheet.set(true);
   // The holdings stay in view behind the sheet while records change them.
   detailTab.set("holdings");
 }
 function AccountPage(props: { account: Account }) {
-  const investment = () => props.account.kind === "investment";
+  const investment = () => props.account.kind === "investment" && props.account.subtype !== "insurance";
+  const allowedSections = () => {
+    const allowed = allowedAssetTypes(props.account.subtype, props.account.institution);
+    return RECORD_SECTIONS.filter((item) => {
+      if (item.id === "option") return allowed.includes("option");
+      if (item.id === "bond") return allowed.includes("bond");
+      if (item.id === "action") return props.account.subtype !== "gold";
+      return true;
+    });
+  };
+  const showEditCash = () =>
+    !investment() ||
+    props.account.subtype !== "crypto" ||
+    props.account.balances.some((b) => b.amountMinor !== 0);
+  const openInvestTransfer = () => {
+    prefillRecord({
+      kind: "transfer",
+      accountId: props.account.id,
+      toAccountId: props.account.id,
+      fromInstrumentId: "",
+      toInstrumentId: "",
+      closeAfterSave: true,
+    });
+    recordOpen.set(true);
+  };
   const tabs = () => [
     { id: "overview", label: t("pages.account.overview") },
     { id: "activity", label: t("pages.account.activity") },
@@ -714,25 +760,61 @@ function AccountPage(props: { account: Account }) {
   ];
   const related = () =>
     shown().transactions.filter((item) => item.accountId === props.account.id || item.toAccountId === props.account.id);
+  const filteredRelated = () => {
+    const list = related();
+    if (!investment() || activityFilter() === "all") return list;
+    if (activityFilter() === "trades") {
+      return list.filter((item) => item.tradeSide !== "" || item.primitive === "trade" || item.primitive === "corporate_action");
+    }
+    if (activityFilter() === "income") {
+      return list.filter((item) => item.incomeMinor > 0 || item.taxMinor > 0 || item.primitive === "income" || item.primitive === "expense");
+    }
+    return list.filter((item) => item.primitive === "transfer" || item.primitive === "adjustment");
+  };
   const balance = () => primary(props.account);
   const leave = () => {
     openedAccount.set(null);
     detailTab.set("overview");
+    activityFilter.set("all");
     balanceSheet.set(false);
+    calibrateSheet.set(false);
+    recordSheet.set(false);
   };
+  const sheetTitle = () =>
+    recordSheet()
+      ? t("pages.account.recordTitle")
+      : calibrateSheet()
+        ? t("portfolio.calibrateTitle")
+        : balanceSheet()
+          ? t("accounts.balance.title")
+          : null;
   return (
     // The sheet goes over the whole page, its bar included, on phones.
     <WithSheet
-      title={recordSheet() ? t("pages.account.recordTitle") : balanceSheet() ? t("accounts.balance.title") : null}
+      title={sheetTitle()}
+      entrance="up"
+      canBack={recordSheet() || calibrateSheet() || balanceSheet()}
+      onBack={() => {
+        recordSheet.set(false);
+        calibrateSheet.set(false);
+        balanceSheet.set(false);
+      }}
       onClose={() => {
         recordSheet.set(false);
+        calibrateSheet.set(false);
         balanceSheet.set(false);
       }}
       sheet={() => (
-        <If when={!recordSheet()} else={
+        <If when={recordSheet()} else={
+          <If when={calibrateSheet()} else={
+            <BalanceEditor account={props.account} onDone={() => balanceSheet.set(false)} />
+          }>
+            <HoldingsCalibrator account={props.account} onDone={() => calibrateSheet.set(false)} />
+          </If>
+        }>
         <>
           <View class="flex-row flex-wrap gap-2">
-            <Each of={RECORD_SECTIONS} key={(item) => item.id}>
+            <Each of={allowedSections()} key={(item) => item.id}>
               {(item) => (
                 <View
                   role="button"
@@ -754,26 +836,24 @@ function AccountPage(props: { account: Account }) {
             testID="record-instrument"
             icon="record"
             active={recordSection() === "instrument"}
-            label={t("pages.account.records.instrument")}
+            label={t("portfolio.addNoun", { noun: accountAssetNoun(props.account.subtype) })}
             onPress={() => recordSection.set("instrument")}
           />
-          <InvestmentCard account={props.account} section={recordSection()} />
+          <InvestmentCard account={props.account} section={recordSection()} onSaved={() => recordSheet.set(false)} />
         </>
-        }>
-          <BalanceEditor account={props.account} onDone={() => balanceSheet.set(false)} />
         </If>
       )}
     >
       <PushedPage title={props.account.name} backTestID="account-back" onBack={leave}>
       <Scroll class="flex-1">
         <View class={`gap-5 ${pad()}`}>
-          <View class="flex-row items-end justify-between gap-3">
+          <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <View class="flex-row items-center gap-2">
             <AccountBadge account={props.account} />
-            <View class="flex-1">
             <Hero
               small
               value={
-                props.account.multiCurrency
+                props.account.multiCurrency || investment()
                   ? accountTotalText(props.account)
                   : balance()
                     ? money(balance()!.amountMinor, balance()!.scale, balance()!.currency)
@@ -781,18 +861,40 @@ function AccountPage(props: { account: Account }) {
               }
             />
             </View>
-            <Action
-              testID="account-edit-balance"
-              icon="edit"
-              label={t("accounts.balance.open")}
-              onPress={() => {
-                recordSheet.set(false);
-                balanceSheet.set(true);
-              }}
-            />
+            <View class="flex-row flex-wrap items-center gap-2">
             <If when={investment()}>
-              <Action primary testID="account-record" icon="record" label={t("pages.account.record")} onPress={() => openRecordSection(recordSection())} />
+              <Action
+                primary
+                testID="account-transfer"
+                icon="fx"
+                label={t("pages.account.tradeTransfer")}
+                onPress={openInvestTransfer}
+              />
+              <Action
+                testID="account-calibrate"
+                icon="split"
+                label={t("pages.account.calibrate")}
+                onPress={() => {
+                  recordSheet.set(false);
+                  balanceSheet.set(false);
+                  calibrateSheet.set(true);
+                }}
+              />
+              <Action testID="account-record" icon="record" label={t("pages.account.record")} onPress={() => openRecordSection("instrument")} />
             </If>
+            <If when={showEditCash()}>
+              <Action
+                testID="account-edit-balance"
+                icon="edit"
+                label={t(investment() ? "portfolio.editCash" : "accounts.balance.open")}
+                onPress={() => {
+                  recordSheet.set(false);
+                  calibrateSheet.set(false);
+                  balanceSheet.set(true);
+                }}
+              />
+            </If>
+            </View>
           </View>
           <Segmented items={tabs()} value={tabs().some((tab) => tab.id === detailTab()) ? detailTab() : "overview"} onChange={(id) => detailTab.set(id)} />
           <If when={detailTab() === "overview" || !tabs().some((tab) => tab.id === detailTab())}>
@@ -800,7 +902,12 @@ function AccountPage(props: { account: Account }) {
               <AccountBalances account={props.account} />
             </If>
             <If when={investment()}>
-              <PerformanceCard account={props.account} />
+              <PortfolioSummary account={props.account} />
+              <AccountAllocationCard account={props.account} />
+              <HoldingsPnlChart account={props.account} testID="account-holdings-pnl" />
+              <If when={shown().performance.some(row => row.accountId === props.account.id && row.observations > 0)}>
+                <PerformanceCard account={props.account} />
+              </If>
             </If>
             <If when={related().length > 0}>
               <SectionTitle>{t("pages.recent")}</SectionTitle>
@@ -808,7 +915,29 @@ function AccountPage(props: { account: Account }) {
             </If>
           </If>
           <If when={detailTab() === "activity"}>
-            <TransactionDays transactions={related()} />
+            <If when={investment()}>
+              <View class="flex-row flex-wrap gap-2">
+                <Each
+                  of={[
+                    { id: "all" as const, label: "portfolio.filterAll" },
+                    { id: "trades" as const, label: "portfolio.filterTrades" },
+                    { id: "income" as const, label: "portfolio.filterIncome" },
+                    { id: "cash" as const, label: "portfolio.filterCash" },
+                  ]}
+                  key={(item) => item.id}
+                >
+                  {(item) => (
+                    <Chip
+                      testID={`account-activity-filter-${item().id}`}
+                      label={t(item().label)}
+                      selected={activityFilter() === item().id}
+                      onPress={() => activityFilter.set(item().id)}
+                    />
+                  )}
+                </Each>
+              </View>
+            </If>
+            <TransactionDays transactions={filteredRelated()} />
           </If>
           <If when={detailTab() === "holdings"}>
             <InvestmentCard account={props.account} section="holdings" />
@@ -817,6 +946,25 @@ function AccountPage(props: { account: Account }) {
             <CreditCardCard account={props.account} />
           </If>
           <If when={detailTab() === "settings"}>
+            <If when={institutionAccountSyncKind(props.account.institution) === "alpaca" && investment() && !props.account.archived}>
+              <BrokerSyncCard accountId={props.account.id} />
+            </If>
+            <If when={institutionAccountSyncKind(props.account.institution) === "ibkr-flex" && investment() && !props.account.archived}>
+              <IbkrSyncCard accountId={props.account.id} />
+            </If>
+            <If when={investment() && !props.account.archived && institutionAccountSyncKind(props.account.institution) === "manual"}>
+              <View testID="account-sync-manual" class="gap-1.5 rounded-(--radius) border border-border bg-card p-4">
+                <Text class="text-sm font-medium text-foreground">{t("portfolio.accountSyncManual")}</Text>
+                <Text class="text-xs leading-5 text-muted-foreground">{t("portfolio.accountSyncManualDetail")}</Text>
+              </View>
+            </If>
+            <If when={props.account.subtype === "retirement"}>
+              <TaxTreatment value={props.account.taxTreatment} onChange={value =>
+                applyPayload({ type: "update_account", account_id: props.account.id, tax_treatment: value })} />
+            </If>
+            <If when={props.account.subtype === "crypto" || shown().holdings.some(h => h.accountId === props.account.id && h.instrumentType === "crypto")}>
+              <CryptoValuationCard account={props.account} />
+            </If>
             <AccountSettings account={props.account} />
             <AccountCurrencyCard account={props.account} />
             <If when={investment()}>

@@ -20,7 +20,8 @@ export const settingOpen = signal<string | null>(null);
 /** The account whose detail the assets screen shows. */
 export const openedAccount = signal<string | null>(null);
 
-function openRecord(): void {
+export function openRecord(): void {
+  prefillRecord({ closeAfterSave: false });
   recordOpen.set(true);
 }
 

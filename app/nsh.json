@@ -22,7 +22,16 @@
       "hosts": [
         "paper-api.alpaca.markets",
         "api.alpaca.markets",
-        "open.er-api.com"
+        "ndcdyn.interactivebrokers.com",
+        "gdcdyn.interactivebrokers.com",
+        "open.er-api.com",
+        "www.okx.com",
+        "api.binance.com",
+        "api.exchange.coinbase.com",
+        "api.kraken.com",
+        "api.bybit.com",
+        "query1.finance.yahoo.com",
+        "fundgz.1234567.com.cn"
       ],
       "http": [
         {

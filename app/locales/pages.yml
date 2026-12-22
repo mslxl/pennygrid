@@ -186,8 +186,8 @@ pages:
         en: Price
         zh: 价格
       instrument:
-        en: New security
-        zh: 新证券
+        en: Add asset
+        zh: 添加资产
     overview:
       en: "Overview"
       zh: "概览"
@@ -204,11 +204,20 @@ pages:
       en: "Settings"
       zh: "设置"
     recordTitle:
-      en: "Record an investment action"
-      zh: "记录投资操作"
+      en: "More investment actions"
+      zh: "更多投资记录"
     back:
       en: "‹ Assets"
       zh: "‹ 资产"
     record:
-      en: "Record"
-      zh: "记录"
+      en: "More"
+      zh: "更多记录"
+    tradeTransfer:
+      en: "Trade / Transfer"
+      zh: "交易 / 转账"
+    calibrate:
+      en: "Calibrate"
+      zh: "校准持仓"
+    transfer:
+      en: "Transfer"
+      zh: "出入金"

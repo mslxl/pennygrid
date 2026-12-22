@@ -91,8 +91,8 @@ reports:
           zh: 收入
       holdings:
         title:
-          en: Holdings
-          zh: 持仓
+          en: Holdings map
+          zh: 持仓分布
       exposure:
         title:
           en: Exposure
@@ -128,6 +128,12 @@ reports:
     fund:
       en: Fund
       zh: 基金
+    metal_g:
+      en: Metal (g)
+      zh: 贵金属（克）
+    metal_oz:
+      en: Metal (oz t)
+      zh: 贵金属（金衡盎司）
     crypto:
       en: Crypto
       zh: 加密货币

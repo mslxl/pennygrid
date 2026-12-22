@@ -609,6 +609,24 @@ export interface InvestmentSummary {
   missingFx: boolean;
 }
 
+export function combinedHoldings(snapshot: Snapshot) {
+  const rows = new Map<string, {
+    instrumentId: string; ticker: string; name: string;
+    marketValueBaseMinor: number; marketValueMinor: number; unrealizedMinor: number;
+  }>();
+  for (const h of snapshot.holdings) {
+    const row = rows.get(h.instrumentId) ?? {
+      instrumentId: h.instrumentId, ticker: h.ticker, name: h.name,
+      marketValueBaseMinor: 0, marketValueMinor: 0, unrealizedMinor: 0,
+    };
+    row.marketValueBaseMinor += h.marketValueBaseMinor;
+    row.marketValueMinor += h.marketValueMinor;
+    row.unrealizedMinor += h.unrealizedMinor;
+    rows.set(h.instrumentId, row);
+  }
+  return [...rows.values()];
+}
+
 export function investmentSummary(snapshot: Snapshot): InvestmentSummary {
   const investmentAccounts = new Set(
     snapshot.accounts.filter((account) => account.kind === "investment").map((account) => account.id),
@@ -616,9 +634,8 @@ export function investmentSummary(snapshot: Snapshot): InvestmentSummary {
   let holdingsMinor = 0;
   let missingPrices = false;
   let missingFx = false;
-  let holdingCount = 0;
+  const holdingCount = combinedHoldings(snapshot).length;
   for (const holding of snapshot.holdings) {
-    holdingCount += 1;
     // Valued at its trade price until a market price exists.
     if (holding.priceSource === "trade") missingPrices = true;
     if (holding.missingPrice) {
@@ -802,6 +819,8 @@ const INSTRUMENT_LABELS: Record<string, string> = {
   etf: "reports.instrument.etf",
   fund: "reports.instrument.fund",
   crypto: "reports.instrument.crypto",
+  metal_g: "reports.instrument.metal_g",
+  metal_oz: "reports.instrument.metal_oz",
   option: "reports.instrument.option",
   bond: "reports.instrument.bond",
 };
@@ -854,7 +873,7 @@ export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
     else slice.minor += Math.abs(minor);
     map.set(id, slice);
   };
-  const holdingValues: number[] = [];
+  const holdingValues = combinedHoldings(snapshot).map(row => Math.abs(row.marketValueBaseMinor));
   for (const holding of snapshot.holdings) {
     const account = snapshot.accounts.find((item) => item.id === holding.accountId);
     if (!account || !investmentIds.has(account.id)) continue;
@@ -890,7 +909,6 @@ export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
     grossMinor += Math.abs(value);
     netMinor += value;
     holdingValueMinor += value;
-    holdingValues.push(Math.abs(value));
     addSlice(typeSlices, typeId, instrumentName(typeId), value, false);
     addSlice(
       currencySlices,

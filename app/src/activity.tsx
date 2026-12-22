@@ -35,6 +35,7 @@ import {
 /** Its day, and its time when it has one: `2026-12-07 09:30`. */
 const occurredAt = (transaction: Transaction) =>
   transaction.occurredTime ? `${transaction.occurredOn} ${transaction.occurredTime}` : transaction.occurredOn;
+import { positionQuantity } from "./positions";
 import { Icon } from "./icons";
 import { recordOpen, tab } from "./links";
 import { startRecovery } from "./record";
@@ -72,6 +73,7 @@ function primitiveLabel(primitive: string): string {
 }
 
 function labelOf(transaction: Transaction): string {
+  if (transaction.tradeSide) return t(transaction.tradeSide === "buy" ? "overview.investment.trade.buy" : "overview.investment.trade.sell");
   if (transaction.reverses) return t("activity.label.reverse");
   if (transaction.recoveryKind === "refund") return t("activity.label.refund");
   if (transaction.recoveryKind === "reimbursement") return t("activity.label.reimbursement");
@@ -405,6 +407,26 @@ export function Detail(props: { transaction: Transaction }) {
           <Text class="text-lg font-semibold text-foreground">{signedAmount(transaction)}</Text>
         </View>
 
+        <If when={transaction.tradeSide}>
+          <View class="gap-2">
+            <View class="flex-row justify-between gap-2">
+              <Text class="text-sm text-muted-foreground">{t("overview.investment.trade.quantity")}</Text>
+              <Text class="text-sm text-foreground">{positionQuantity(transaction.securityQuantity)} {shown().instruments.find(i => i.id === transaction.instrumentId)?.ticker}</Text>
+            </View>
+            <If when={transaction.settlementId}>
+              <View class="flex-row justify-between gap-2">
+                <Text class="text-sm text-muted-foreground">{t("portfolio.settle")}</Text>
+                <Text class="text-sm text-foreground">{positionQuantity(transaction.settlementQuantity)} {shown().instruments.find(i => i.id === transaction.settlementId)?.ticker}</Text>
+              </View>
+            </If>
+            <If when={transaction.tradeFeeMinor > 0}>
+              <View class="flex-row justify-between gap-2">
+                <Text class="text-sm text-muted-foreground">{t("portfolio.fees")}</Text>
+                <Text class="text-sm text-foreground">{money(transaction.tradeFeeMinor, transaction.scale, transaction.currency)}</Text>
+              </View>
+            </If>
+          </View>
+        </If>
         <If when={canRecover()}>
           <View class="flex-row gap-2">
             <Action
@@ -576,7 +598,7 @@ export function Detail(props: { transaction: Transaction }) {
         <If when={canReverse()}>
           <Card class="gap-2">
             <Button
-              label={t("activity.action.reverse")}
+              label={t(transaction.settlementId ? "portfolio.reverse" : "activity.action.reverse")}
               testID="reverse-tx"
               variant="ghost"
               onPress={reverse}
