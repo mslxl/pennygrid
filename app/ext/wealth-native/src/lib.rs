@@ -162,6 +162,19 @@ impl Wealth {
         ledger::set_app_day(&day);
     }
 
+    /// Sets the UI's language (`zh` or `en`), which a new book and its first
+    /// account are named in.
+    pub fn set_language(language: String) {
+        ledger::set_app_language(&language);
+    }
+
+    /// Renames the first book and its cash account to the UI's language, for
+    /// the first-run guide, where the language is picked after the book was
+    /// made. `None` when there is nothing to rename.
+    pub fn localize_starter_names() -> Result<Option<Snapshot>, String> {
+        ledger::localize_starter_names()
+    }
+
     /// Opens the ledger saved by `export_update`, or seeds a fresh one when
     /// Storage is empty or holds the old portfolio demo.
     pub fn load(saved: String) -> Result<Snapshot, String> {

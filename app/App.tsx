@@ -10,7 +10,8 @@ import { effect, lifecycle, mount, Text, View } from "nsh";
 import { Window, type WindowProps } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { loadAnalyticsLayout } from "./src/analytics";
-import { i18nReady, startI18n } from "./src/i18n";
+import { Wealth } from "wealth-native";
+import { i18nReady, language, startI18n } from "./src/i18n";
 import { startCurrencies, startKeypad } from "./src/pickers";
 import { routeTarget, startLinks } from "./src/links";
 import {
@@ -96,8 +97,11 @@ function App() {
   void startAccountDisplay();
   void refreshLiveRates();
   if (idleTimer === null) idleTimer = setInterval(checkIdle, 30_000);
+  // A new book and its first account are named in the app's language, so the
+  // language comes before the ledger.
+  effect(() => Wealth.setLanguage(language()));
   effect(() => {
-    if (!securityReady() || locked()) return;
+    if (!securityReady() || !i18nReady() || locked()) return;
     void start();
     void loadAnalyticsLayout();
     void loadWidgetConfigs();

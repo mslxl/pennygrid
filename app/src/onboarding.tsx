@@ -5,17 +5,18 @@
 // never sees it.
 
 import { DefaultDisplayCurrency } from "./accountCurrencies";
-import { createMotion, safeArea, Scroll, signal, Text, token, View } from "nsh";
+import { createMotion, effect, safeArea, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Storage } from "./storage";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { AppearancePicker } from "./appearance";
 import { Icon, IconBadge } from "./icons";
+import { language } from "./i18n";
 import { LanguageChoices } from "./language";
 import { openSetting, tab } from "./links";
 import { AccountForm, accountFormBack, accountFormCanBack, accountFormTitle, OpeningForm } from "./overview";
 import { CommonCurrencyChips, CurrencyWindow } from "./pickers";
-import { shown } from "./state";
+import { localizeStarterNames, shown } from "./state";
 import { Action, AppWindow, layout } from "./ui";
 
 const DONE_KEY = "wealth.onboarding";
@@ -169,6 +170,11 @@ function StepAppearance() {
 }
 
 export function Onboarding() {
+  // The book was made before its language could be picked here.
+  effect(() => {
+    const next = language();
+    untracked(() => localizeStarterNames(next));
+  });
   return (
     <View testID="onboarding" class="flex-1 bg-background">
       <View class="items-center gap-3 px-6 pt-8">

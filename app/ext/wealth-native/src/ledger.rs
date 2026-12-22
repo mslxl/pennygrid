@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use base64::Engine as _;
@@ -111,6 +112,37 @@ pub(crate) fn set_app_day(day: &str) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(day.trim().to_owned());
 }
+
+/// The names a new book starts with, in Chinese and in English: its cash
+/// account's, the first book's own, and that of the book that replaces the last
+/// one deleted.
+const CASH_NAMES: [&str; 2] = ["现金", "Cash"];
+const FIRST_BOOK_NAMES: [&str; 2] = ["我的账本", "My book"];
+const REPLACEMENT_BOOK_NAMES: [&str; 2] = ["新的账本", "New book"];
+
+static APP_IN_ENGLISH: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_app_language(language: &str) {
+    APP_IN_ENGLISH.store(language == "en", Ordering::Relaxed);
+}
+
+/// The one of `names` in the app's language.
+fn starter_name(names: [&'static str; 2]) -> &'static str {
+    names[usize::from(APP_IN_ENGLISH.load(Ordering::Relaxed))]
+}
+
+/// Changes `map`'s name to the one of `names` in the app's language, when it is
+/// the other one. Returns whether it changed.
+fn localize_name(map: &LoroMap, names: [&'static str; 2]) -> Result<bool, String> {
+    let current = map_string(map, "name").unwrap_or_default();
+    let name = starter_name(names);
+    if current == name || !names.contains(&current.as_str()) {
+        return Ok(false);
+    }
+    map.insert("name", name).map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
 #[cfg(test)]
 const SNAPSHOT_SCHEMA: i64 = 2;
 
@@ -453,7 +485,7 @@ impl Store {
             .ensure_mergeable_map(&self.book_id)
             .map_err(|error| error.to_string())?;
         summary
-            .insert("name", "我的账本")
+            .insert("name", starter_name(FIRST_BOOK_NAMES))
             .map_err(|error| error.to_string())?;
         summary
             .insert("base_currency", BASE_CURRENCY)
@@ -472,7 +504,7 @@ impl Store {
             .map_err(|error| error.to_string())?;
         self.profile.commit();
 
-        self.create_book_docs("我的账本")
+        self.create_book_docs(starter_name(FIRST_BOOK_NAMES))
     }
 
     /// Fills a fresh Book document and its owner-only ACL. The Profile must
@@ -530,7 +562,7 @@ impl Store {
         let cash = accounts
             .ensure_mergeable_map("acc-cash")
             .map_err(|error| error.to_string())?;
-        cash.insert("name", "现金")
+        cash.insert("name", starter_name(CASH_NAMES))
             .map_err(|error| error.to_string())?;
         cash.insert("kind", "cash")
             .map_err(|error| error.to_string())?;
@@ -596,6 +628,35 @@ impl Store {
         insert_clearing_account(&accounts)?;
         self.book.commit();
         Ok(())
+    }
+
+    /// Puts the names a new book started with (its own and its cash account's)
+    /// in the app's language, unless the user gave them others.
+    fn localize_starter_names(&mut self) -> Result<bool, String> {
+        let book = self.book.get_map(BOOK_ROOT);
+        let mut renamed = false;
+        commit_message(&self.book, "Name starter book");
+        if let Ok(cash) = account_map(&book, "acc-cash") {
+            renamed |= localize_name(&cash, CASH_NAMES)?;
+        }
+        if let Some(meta) = book.get("meta").and_then(ValueExt::map) {
+            renamed |= localize_name(&meta, FIRST_BOOK_NAMES)?;
+        }
+        self.book.commit();
+        // The Profile's list of books has the name too.
+        let summary = self
+            .profile
+            .get_map(PROFILE_ROOT)
+            .get("books")
+            .and_then(ValueExt::map)
+            .and_then(|books| books.get(&self.book_id))
+            .and_then(ValueExt::map);
+        if let Some(summary) = summary {
+            commit_message(&self.profile, "Name starter book");
+            renamed |= localize_name(&summary, FIRST_BOOK_NAMES)?;
+            self.profile.commit();
+        }
+        Ok(renamed)
     }
 
     /// Records a book in the Profile index screens read. The Profile is
@@ -7841,8 +7902,9 @@ impl Ledger {
                 self.active.quotes.clear();
                 self.active.pair_quotes.clear();
                 self.active.book_id = new_book_id()?;
-                self.active.create_book_docs("新的账本")?;
-                self.active.write_book_summary("新的账本", ROLE_OWNER)?;
+                let name = starter_name(REPLACEMENT_BOOK_NAMES);
+                self.active.create_book_docs(name)?;
+                self.active.write_book_summary(name, ROLE_OWNER)?;
                 self.active.touch_active_book()?;
             }
         } else {
@@ -8008,6 +8070,14 @@ pub(crate) fn load(saved: &str) -> Result<Snapshot, String> {
     store.ensure_identity()?;
     store.ensure_acl()?;
     store.snapshot()
+}
+
+pub(crate) fn localize_starter_names() -> Result<Option<Snapshot>, String> {
+    let mut store = store();
+    if !store.localize_starter_names()? {
+        return Ok(None);
+    }
+    store.snapshot().map(Some)
 }
 
 pub(crate) fn current() -> Result<Snapshot, String> {
