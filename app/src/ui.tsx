@@ -463,7 +463,8 @@ export function WithSheet(props: {
  * computers, a sheet from the bottom on phones that stops below the status
  * bar (so its close button stays reachable) and closes on a swipe down.
  * `fill`: on phones as tall as it may be (a long list), else as tall as its
- * content. `content` is made on each opening. */
+ * content. `header` stays in place over the scrolling `content`; both are made
+ * on each opening. */
 export function AppWindow(props: {
   testID: string;
   closeTestID: string;
@@ -473,6 +474,7 @@ export function AppWindow(props: {
   width: number;
   height: number;
   fill?: boolean;
+  header?: () => JSX.Element;
   content: () => JSX.Element;
 }) {
   const compact = () => layout() === "compact";
@@ -504,6 +506,7 @@ export function AppWindow(props: {
         popupStyle={props.fill ? { height: sheetHeight() } : { maxHeight: sheetHeight() }}
       >
         {titleBar()}
+        {props.header?.()}
         <Scroll class={props.fill ? "flex-1" : ""} style={props.fill ? undefined : { flexGrow: 0, flexShrink: 1 }}>
           <View style={{ paddingBottom: safeArea().bottom }}>{props.content()}</View>
         </Scroll>
@@ -529,6 +532,7 @@ export function AppWindow(props: {
         })()}
       >
         {titleBar()}
+        {props.header?.()}
         <Scroll class="flex-1">{props.content()}</Scroll>
       </Dialog>
     </>

@@ -23,7 +23,7 @@ import {
   shown,
 } from "./state";
 import { Icon } from "./icons";
-import { CatalogAssetPicker, TransferUnitPicker } from "./assetPicker";
+import { TransferUnitPicker } from "./assetPicker";
 import { defaultPairPrice, refreshCryptoQuotes } from "./cryptoQuotes";
 import {
   AccountPicker,
@@ -44,6 +44,7 @@ import {
 import { recordOpen } from "./links";
 import { convertCode, settlement } from "./accountCurrencies";
 import { canHoldCurrencies } from "./accountTypes";
+import { institutionSupportsMultiCurrency } from "./institutions";
 import { categoryWindow } from "./categories";
 import { Button, Card, layout } from "./ui";
 
@@ -59,7 +60,6 @@ const toAmount = signal("");
 const transferRateInput = signal("");
 const fromInstrumentId = signal("");
 const toInstrumentId = signal("");
-const pickingAssetFor = signal<"from" | "to" | null>(null);
 const investUnitPrice = signal("");
 const investCostBasis = signal("");
 const categoryId = signal("");
@@ -105,7 +105,6 @@ function pickKind(next: EntryKind) {
   transferRateInput.set("");
   fromInstrumentId.set("");
   toInstrumentId.set("");
-  pickingAssetFor.set(null);
   investUnitPrice.set("");
   investCostBasis.set("");
   discount.set("");
@@ -391,7 +390,10 @@ export function Record() {
   const incomingCodes = () => (targetAccount()?.currencies ?? []).filter((code) => !exchange() || code !== entryCurrency());
   const canAddIncomingCurrency = () => {
     const target = targetAccount();
-    return transferMode() === "cash" && target && !target.multiCurrency && canHoldCurrencies(target.kind, target.subtype);
+    return (
+      transferMode() === "cash" && target && !target.multiCurrency && canHoldCurrencies(target.kind, target.subtype) &&
+      (target.kind !== "investment" || institutionSupportsMultiCurrency(target.institution))
+    );
   };
   const entryScale = () =>
     shown().currencies.find((item) => item.code === entryCurrency())?.scale ?? shown().baseScale;
@@ -682,7 +684,6 @@ export function Record() {
     transferRateInput.set("");
     investUnitPrice.set("");
     investCostBasis.set("");
-    pickingAssetFor.set(null);
     discount.set("");
     discountOn.set(false);
     discountCurrency.set("");
@@ -1088,7 +1089,7 @@ export function Record() {
   };
 
   const amountCard = () => (
-    <Card class="gap-2" style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+    <Card class="gap-3" style={{ paddingHorizontal: 16, paddingVertical: 16 }}>
       <If when={involvesInvestment()}>
         <View testID="transfer-operation-summary" class="rounded-(--radius) border border-primary/30 bg-muted px-3 py-2">
           <View class="flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
@@ -1098,12 +1099,9 @@ export function Record() {
           <Text class="pt-0.5 text-sm text-foreground">{transferSummary()}</Text>
         </View>
       </If>
-      <View class="min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-        <If
-          when={isTransfer()}
-          else={<CurrencyPicker testID="record-currency" value={entryCurrency()} choices={isRecovery() ? [entryCurrency()] : undefined} onPick={(code) => currency.set(code)} />}
-        >
-          {/* What goes out, beside the account it leaves. */}
+      <If when={isTransfer()}>
+        {/* What goes out, beside the account it leaves. */}
+        <View class="flex-row flex-wrap items-center gap-2">
           <AccountPicker
             testID="transfer-from"
             label={t("record.field.from")}
@@ -1117,7 +1115,6 @@ export function Record() {
                 if (isInvestAccount(next) && isInvestAccount(targetAccount()) && next?.id !== targetAccount()?.id && fromInstrumentId()) {
                   toInstrumentId.set(fromInstrumentId());
                 }
-              pickingAssetFor.set(null);
             }}
           />
           <If
@@ -1126,6 +1123,7 @@ export function Record() {
           >
             <TransferUnitPicker
               testID="transfer-currency"
+              title={t("record.invest.fromAsset")}
               account={account()!}
               cashCurrency={entryCurrency()}
               instrumentId={fromInstrumentId()}
@@ -1133,18 +1131,23 @@ export function Record() {
               onPickCash={(code) => {
                 fromInstrumentId.set("");
                 currency.set(code);
-                pickingAssetFor.set(null);
               }}
               onPickInstrument={(instId) => {
                 fromInstrumentId.set(instId);
-                pickingAssetFor.set(null);
                 if (targetAccount()?.id !== account()?.id && isInvestAccount(targetAccount())) {
                   toInstrumentId.set(instId);
                 }
               }}
-              onRequestCatalog={() => pickingAssetFor.set(pickingAssetFor() === "from" ? null : "from")}
             />
           </If>
+        </View>
+      </If>
+      {/* The amount keeps a line of its own: the panel is narrow on every screen. */}
+      <View class="min-w-0 flex-row items-center gap-3">
+        <If when={!isTransfer()}>
+          <View class="flex-row">
+            <CurrencyPicker testID="record-currency" value={entryCurrency()} choices={isRecovery() ? [entryCurrency()] : undefined} onPick={(code) => currency.set(code)} />
+          </View>
         </If>
         <AmountField
           testID="record-amount"
@@ -1173,6 +1176,17 @@ export function Record() {
           <Icon name="keyboard" color={keypadOn() ? token("primary") : token("muted-foreground")} />
         </View>
       </View>
+      <If when={transferMode() === "buy" && account() !== undefined}>
+        <Text testID="record-available-cash" class="text-xs text-muted-foreground">
+          {t("portfolio.availableCash", {
+            amount: money(
+              account()!.balances.find((b) => b.currency === entryCurrency())?.amountMinor ?? 0,
+              entryScale(),
+              entryCurrency(),
+            ),
+          })}
+        </Text>
+      </If>
       <If when={fromInstrument() !== undefined && holdingQtyOf(account()?.id, fromInstrument()?.id) > 0}>
         <View class="flex-row items-center justify-between gap-2">
           <Text testID="record-available-holding" class="text-xs text-muted-foreground">
@@ -1196,7 +1210,7 @@ export function Record() {
         </View>
       </If>
       <If when={isTransfer()}>
-        <View class="items-center py-0.5">
+        <View class="items-center">
           <View
             role="button"
             testID="record-swap-sides"
@@ -1208,17 +1222,6 @@ export function Record() {
             <Text class="text-xs font-medium text-primary">{t("record.field.swapSides")}</Text>
           </View>
         </View>
-      </If>
-      <If when={transferMode() === "buy" && account() !== undefined}>
-        <Text testID="record-available-cash" class="text-xs text-muted-foreground">
-          {t("portfolio.availableCash", {
-            amount: money(
-              account()!.balances.find((b) => b.currency === entryCurrency())?.amountMinor ?? 0,
-              entryScale(),
-              entryCurrency(),
-            ),
-          })}
-        </Text>
       </If>
       <If when={sum("amount")}>
         <Text testID="record-sum" class="text-sm text-muted-foreground">{sum("amount") ?? ""}</Text>
@@ -1308,8 +1311,8 @@ export function Record() {
       </If>
       <If when={isTransfer()}>
         {/* What comes in, beside the account it reaches. */}
-        <View class="gap-1.5 border-t border-border pt-2">
-          <View class="flex-col gap-2 sm:flex-row sm:items-center">
+        <View class="gap-3 border-t border-border pt-4">
+          <View class="flex-row flex-wrap items-center gap-2">
             <AccountPicker
               testID="transfer-to"
               label={t("record.field.to")}
@@ -1327,7 +1330,6 @@ export function Record() {
                 if (isInvestAccount(next) && isInvestAccount(account()) && next?.id !== account()?.id && fromInstrumentId()) {
                   toInstrumentId.set(fromInstrumentId());
                 }
-                pickingAssetFor.set(null);
               }}
             />
             <If
@@ -1343,6 +1345,7 @@ export function Record() {
             >
               <TransferUnitPicker
                 testID="transfer-to-currency"
+                title={t("record.invest.toAsset")}
                 account={targetAccount()!}
                 cashCurrency={transferCurrency()}
                 instrumentId={toInstrumentId()}
@@ -1351,11 +1354,9 @@ export function Record() {
                 onPickCash={(code) => {
                   toInstrumentId.set("");
                   toCurrency.set(code);
-                  pickingAssetFor.set(null);
                 }}
                 onPickInstrument={(instId) => {
                   toInstrumentId.set(instId);
-                  pickingAssetFor.set(null);
                   const f = fromInstrument();
                   const dst = shown().instruments.find((i) => i.id === instId);
                   if (f && dst && f.id !== dst.id && f.instrumentType === "crypto" && dst.instrumentType === "crypto") {
@@ -1364,12 +1365,13 @@ export function Record() {
                     else void refreshCryptoQuotes();
                   }
                 }}
-                onRequestCatalog={() => pickingAssetFor.set(pickingAssetFor() === "to" ? null : "to")}
               />
             </If>
+          </View>
+          <View class="min-w-0 flex-row items-center">
             <If
               when={transferMode() !== "cash" || transferCurrency() !== entryCurrency()}
-              else={<Text class="flex-1 text-right text-sm text-muted-foreground">{t("record.field.sameAmount")}</Text>}
+              else={<Text class="text-sm text-muted-foreground">{t("record.field.sameAmount")}</Text>}
             >
               <AmountField
                 testID="record-to-amount"
@@ -1465,37 +1467,6 @@ export function Record() {
             </Text>
           </If>
         </View>
-        <If when={pickingAssetFor() !== null}>
-          <View class="gap-2 border-t border-border pt-2.5">
-            <View class="flex-row items-center justify-between">
-              <Text class="text-xs font-medium text-muted-foreground">
-                {t(pickingAssetFor() === "from" ? "record.invest.fromAsset" : "record.invest.toAsset")}
-              </Text>
-              <View role="button" onPress={() => pickingAssetFor.set(null)} class="active:opacity-70">
-                <Text class="text-xs text-primary">{t("portfolio.displayDone")}</Text>
-              </View>
-            </View>
-            <CatalogAssetPicker
-              testPrefix="transfer-catalog"
-              account={(pickingAssetFor() === "from" ? account() : targetAccount())!}
-              onSelect={(inst) => {
-                if (pickingAssetFor() === "from") {
-                  fromInstrumentId.set(inst.id);
-                  if (transferMode() === "holding_transfer") toInstrumentId.set(inst.id);
-                } else {
-                  toInstrumentId.set(inst.id);
-                  const f = fromInstrument();
-                  if (f && f.id !== inst.id && f.instrumentType === "crypto" && inst.instrumentType === "crypto") {
-                    const live = defaultPairPrice(inst.ticker, f.ticker, account()?.institution);
-                    if (live !== null) investUnitPrice.set(trimScaled(Math.round(live * 1e8)));
-                    else void refreshCryptoQuotes();
-                  }
-                }
-                pickingAssetFor.set(null);
-              }}
-            />
-          </View>
-        </If>
         <If when={feeOn()}>
             <View class="min-w-0 flex-col gap-2 border-t border-border pt-2 sm:flex-row sm:items-center">
             <Icon size="sm" name="fx" color={token("muted-foreground")} />
@@ -1696,7 +1667,7 @@ export function Record() {
         <KindButton value="income" icon="income" label={t("record.kind.income")} />
         <KindButton value="transfer" icon="fx" label={t("record.kind.transfer")} />
       </View>
-      {amountCard()}
+      <If when={!isTransfer()}>{amountCard()}</If>
     </View>
   );
 
@@ -1709,6 +1680,8 @@ export function Record() {
       <View class="min-w-0 px-4 pb-1 pt-4">{header()}</View>
       <Scroll testID="record-scroll" class="min-w-0 flex-1">
         <View class="min-w-0 gap-4 px-4 pb-4 pt-2">
+          {/* A transfer has two sides and no categories: its card is what scrolls. */}
+          <If when={isTransfer()}>{amountCard()}</If>
           <If when={!isTransfer() && !isRecovery()}>
             <CategoryPicker
               onManage={() => categoryWindow.set(kind() === "income" ? "income" : "expense")}

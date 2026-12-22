@@ -8,7 +8,7 @@ import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Account, AccountPerformance, AclMember, Balance, Currency } from "wealth-native";
 import { allowedAssetTypes, bookCryptoCurrency } from "./assetCatalog";
-import { accountAssetNoun, CatalogAssetPicker } from "./assetPicker";
+import { accountAssetNoun, openAssetWindow } from "./assetPicker";
 import { defaultAccountCurrency, inferInstrumentCurrency, institutionSupportsMultiCurrency, InvestmentInstitutions, TaxTreatment } from "./institutions";
 import { hasInstitutionIcon } from "./institutionIcons";
 import { Positions } from "./positions";
@@ -1939,19 +1939,30 @@ export function InvestmentCard(props: { account: Account; section: InvestmentSec
           <Text class="text-sm font-semibold text-foreground">
             {t("portfolio.addNoun", { noun: accountAssetNoun(props.account.subtype) })}
           </Text>
-          <CatalogAssetPicker
-            account={props.account}
-            onSelect={(picked) => {
-              chooseTrade(picked.id);
-              incomeInstrument.set(picked.id);
-              priceInstrument.set(picked.id);
-              actionInstrument.set(picked.id);
-              if (picked.instrumentType === "option") optionActionInstrument.set(picked.id);
-              if (picked.instrumentType === "bond") bondActionInstrument.set(picked.id);
-              instrumentMessage.set(t("overview.investment.instrumentAdded"));
-              props.onSaved?.();
-            }}
-          />
+          <View
+            role="button"
+            testID="instrument-pick"
+            onPress={() =>
+              openAssetWindow({
+                title: t("portfolio.addNoun", { noun: accountAssetNoun(props.account.subtype) }),
+                account: props.account,
+                onPickInstrument: (picked) => {
+                  chooseTrade(picked.id);
+                  incomeInstrument.set(picked.id);
+                  priceInstrument.set(picked.id);
+                  actionInstrument.set(picked.id);
+                  if (picked.instrumentType === "option") optionActionInstrument.set(picked.id);
+                  if (picked.instrumentType === "bond") bondActionInstrument.set(picked.id);
+                  instrumentMessage.set(t("overview.investment.instrumentAdded"));
+                  props.onSaved?.();
+                },
+              })
+            }
+            class="flex-row items-center gap-2 rounded-(--radius) border border-input bg-background px-3 py-2.5 active:opacity-70"
+          >
+            <Icon size="sm" name="search" color={token("muted-foreground")} />
+            <Text class="flex-1 text-sm text-muted-foreground">{t("portfolio.catalogSearch")}</Text>
+          </View>
           <View
             role="button"
             testID="instrument-manual-toggle"

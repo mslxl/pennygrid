@@ -457,6 +457,15 @@ portfolio:
   holdingTag:
     en: "Holding"
     zh: "持仓"
+  addedAssets:
+    en: "In your book"
+    zh: "已添加"
+  assetDirectory:
+    en: "Directory"
+    zh: "资产目录"
+  noAssetMatches:
+    en: "No matching assets."
+    zh: "没有匹配的资产。"
   costSettlement:
     en: "Cost %{cost} · settlement %{settlement}"
     zh: "成本 %{cost} · 结算 %{settlement}"

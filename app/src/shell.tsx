@@ -8,6 +8,7 @@ import { t } from "nsh/i18n";
 import { Activity } from "./activity";
 import { PeriodSettings } from "./analytics";
 import { CategoryManager, CategoryWindow } from "./categories";
+import { AssetWindow } from "./assetPicker";
 import { CommonCurrencyChoices, CurrencyWindow } from "./pickers";
 import { BookCryptoRates } from "./positions";
 import { BackupCard } from "./backup";
@@ -393,6 +394,7 @@ export function Shell() {
       </View>
       <CategoryWindow />
       <CurrencyWindow />
+      <AssetWindow />
     </View>
   );
 }

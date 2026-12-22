@@ -2311,11 +2311,10 @@ test("unifies investment buy, crypto swap, holding withdrawal and Binance catalo
   await app.press("id:transfer-from");
   await app.press("label:从 现金");
   await app.press("id:transfer-to-currency");
-  await app.press("id:transfer-to-currency-more");
-  await app.waitFor("id:transfer-catalog-sync");
-  await app.press("id:transfer-catalog-sync");
+  await app.waitFor("id:asset-window-sync");
+  await app.press("id:asset-window-sync");
   await app.waitFor("已同步 4 个币种");
-  await app.press("id:transfer-catalog-item-USDT");
+  await app.press("id:asset-window-item-USDT");
   await app.type("id:record-amount", "7200");
   await app.type("id:record-to-amount", "1000");
   await app.press("id:save-record");
@@ -2327,10 +2326,9 @@ test("unifies investment buy, crypto swap, holding withdrawal and Binance catalo
   await app.press("id:transfer-from");
   await app.press("label:从 币安");
   await app.press("id:transfer-currency");
-  await app.press("id:transfer-currency-asset-USDT");
+  await app.press("id:asset-window-existing-USDT");
   await app.press("id:transfer-to-currency");
-  await app.press("id:transfer-to-currency-more");
-  await app.press("id:transfer-catalog-item-BTC");
+  await app.press("id:asset-window-item-BTC");
   await app.type("id:record-amount", "800");
   await app.type("id:record-to-amount", "0.01");
   await app.press("id:save-record");
@@ -2342,7 +2340,7 @@ test("unifies investment buy, crypto swap, holding withdrawal and Binance catalo
   await app.press("id:transfer-to");
   await app.press("label:到 冷钱包");
   await app.press("id:transfer-currency");
-  await app.press("id:transfer-currency-asset-BTC");
+  await app.press("id:asset-window-existing-BTC");
   await app.type("id:record-amount", "0.01");
   await app.type("id:record-to-amount", "0.0095");
   await app.press("id:save-record");
@@ -2421,12 +2419,37 @@ test("syncs each supported public exchange directory from its investment account
     await app.press("id:account-transfer");
     await app.waitFor("id:transfer-to-currency");
     await app.press("id:transfer-to-currency");
-    await app.press("id:transfer-to-currency-more");
-    await app.waitFor("id:transfer-catalog-sync");
+    await app.waitFor("id:asset-window-sync");
     expect(app.texts().some(text => text.includes(institution))).toBe(true);
-    await app.press("id:transfer-catalog-sync");
+    await app.press("id:asset-window-sync");
     await app.waitUntil(() => app.texts().some(text => text.includes("已同步")));
-    expect(app.shows(`id:transfer-catalog-item-${item}`) || app.shows(`id:transfer-catalog-existing-${item}`)).toBe(true);
+    expect(app.shows(`id:asset-window-item-${item}`) || app.shows(`id:asset-window-existing-${item}`)).toBe(true);
+    await app.press("id:asset-window-close");
+    await app.waitUntil(() => !app.shows("id:asset-window"));
+    await closeRecord(app);
+  }
+});
+
+test("offers only what the account's institution trades", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  for (const [name, institution, hongKong] of [
+    ["美国券商", "Charles Schwab", false],
+    ["全球券商", "Charles Schwab Global Account", true],
+  ] as const) {
+    await createAccount(app, name, "investment", undefined, institution);
+    await openAccount(app, name, "holdings");
+    await app.press("id:account-transfer");
+    await app.waitFor("id:transfer-to-currency");
+    if (!hongKong) expect(app.shows("id:transfer-to-holds")).toBe(false);
+    await app.press("id:transfer-to-currency");
+    await app.waitFor("id:asset-window-item-AAPL");
+    expect(app.shows("id:asset-window-item-0700")).toBe(hongKong);
+    // Mainland shares and funds.
+    expect(app.shows("id:asset-window-item-600519")).toBe(false);
+    expect(app.shows("id:asset-window-item-110020")).toBe(false);
+    await app.press("id:asset-window-close");
+    await app.waitUntil(() => !app.shows("id:asset-window"));
     await closeRecord(app);
   }
 });
