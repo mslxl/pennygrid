@@ -4280,8 +4280,14 @@ impl Store {
                 description,
                 fee_minor,
                 fee_currency,
+                extras,
                 ..
             } => {
+                // Before anything is written: a failed command leaves no legs.
+                extras.validate(&book, "transfer", currency)?;
+                if extras.discount_minor > 0 && extras.discount_minor >= *amount_minor {
+                    return Err("the discount must be less than the amount".into());
+                }
                 post_transfer(
                     &book,
                     &command.command_id,
@@ -4296,7 +4302,10 @@ impl Store {
                     description,
                 )?;
                 let fee_currency = if fee_currency.trim().is_empty() { currency.as_str() } else { fee_currency.trim() };
-                post_transfer_fee(&book, &format!("tx-{}", command.command_id), from_account_id, *fee_minor, fee_currency)?;
+                let tx_id = format!("tx-{}", command.command_id);
+                post_transfer_fee(&book, &tx_id, from_account_id, *fee_minor, fee_currency)?;
+                post_transfer_discount(&book, &tx_id, *amount_minor, currency, extras.discount_minor)?;
+                extras.write(&transaction_map(&book, &tx_id)?)?;
             }
             CommandPayload::PostRefund {
                 account_id,
@@ -4863,7 +4872,11 @@ impl Store {
                 cash_amount_minor,
                 occurred_on,
                 description,
-            } => record_trade(
+                extras,
+            } => {
+                let purchase = side == "buy" && settlement.is_none();
+                extras.validate(&book, if purchase { "purchase" } else { "trade" }, "")?;
+                record_trade(
                 &book,
                 &command.command_id,
                 &command.issued_at,
@@ -4883,7 +4896,9 @@ impl Store {
                 *cash_amount_minor,
                 occurred_on,
                 description,
-            )?,
+                )?;
+                extras.write(&transaction_map(&book, &format!("tx-{}", command.command_id))?)?;
+            }
             CommandPayload::TransferHolding {
                 from_account_id,
                 to_account_id,
@@ -4892,7 +4907,10 @@ impl Store {
                 fee_quantity_scaled,
                 occurred_on,
                 description,
-            } => transfer_holding(
+                extras,
+            } => {
+                extras.validate(&book, "holding", "")?;
+                transfer_holding(
                 &book,
                 &command.command_id,
                 &command.issued_at,
@@ -4903,7 +4921,9 @@ impl Store {
                 *fee_quantity_scaled,
                 occurred_on,
                 description,
-            )?,
+                )?;
+                extras.write(&transaction_map(&book, &format!("tx-{}", command.command_id))?)?;
+            }
             CommandPayload::SetManualPrice {
                 instrument_id,
                 price_scaled,
@@ -10700,6 +10720,10 @@ enum CommandPayload {
         fee_minor: i64,
         #[serde(default)]
         fee_currency: String,
+        /// A discount lowers what the source pays; the target still gets
+        /// `amount_minor`.
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     PostRefund {
         account_id: String,
@@ -11060,6 +11084,9 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        /// A discount is already off the amounts paid.
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     /// Transfers units of an investment asset between two investment accounts
     /// (crypto withdrawal or broker transfer), carrying over cost basis with no realized P/L.
@@ -11075,6 +11102,8 @@ enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     /// Writes a manual price into the shared Book. Automatic quotes use the
     /// local cache instead and never enter this document.
@@ -12265,7 +12294,7 @@ fn post_valuation(
     Ok(())
 }
 
-/// What an expense or income may carry besides its legs.
+/// What an entry may carry besides its legs.
 #[derive(Debug, Default, Deserialize)]
 struct EntryExtras {
     /// What a discount took off the price, in `discount_currency`;
@@ -12305,8 +12334,17 @@ impl EntryExtras {
         if self.discount_minor < 0 {
             return Err("a discount cannot be negative".into());
         }
-        if primitive != "expense" && (self.discount_minor != 0 || self.reimbursable) {
-            return Err("only an expense has a discount or is reimbursable".into());
+        if primitive != "expense" && self.reimbursable {
+            return Err("only an expense is reimbursable".into());
+        }
+        if !matches!(primitive, "expense" | "transfer" | "purchase") && self.discount_minor != 0 {
+            return Err("only an expense, a transfer or a purchase has a discount".into());
+        }
+        // Their discount is always in the currency they pay in.
+        if !matches!(primitive, "expense" | "income")
+            && (self.price_minor != 0 || !self.price_currency.is_empty() || !self.discount_currency.is_empty())
+        {
+            return Err("only an expense or income has a price in another currency".into());
         }
         let price_currency = self.price_currency.trim();
         if price_currency.is_empty() {
@@ -16629,6 +16667,32 @@ fn post_transfer_fee(book: &LoroMap, tx_id: &str, account_id: &str, fee_minor: i
         }
     }
     Ok(())
+}
+
+/// Takes a discount off what a transfer's source pays. The target still gets
+/// the full amount, so the difference is income (a coupon on a card repayment).
+fn post_transfer_discount(
+    book: &LoroMap,
+    tx_id: &str,
+    amount_minor: i64,
+    currency: &str,
+    discount_minor: i64,
+) -> Result<(), String> {
+    if discount_minor == 0 {
+        return Ok(());
+    }
+    let postings = book
+        .ensure_mergeable_map("postings")
+        .map_err(|error| error.to_string())?;
+    let source = postings
+        .ensure_mergeable_map(&format!("{tx_id}-1"))
+        .map_err(|error| error.to_string())?;
+    for key in ["amount_minor", "book_value_minor"] {
+        source
+            .insert(key, json!(discount_minor - amount_minor))
+            .map_err(|error| error.to_string())?;
+    }
+    insert_posting(&postings, tx_id, "-discount", "category", "cat-other-income", currency, -discount_minor)
 }
 
 /// Posts one leg of a cross-book transfer against the internal clearing
@@ -23955,6 +24019,50 @@ mod tests {
         assert_eq!(transfer.to_account_name, "银行卡");
         assert!(transfer.category_id.is_empty());
         assert_eq!(transfer.description, "转账");
+    }
+
+    #[test]
+    fn transfer_discount_lowers_what_the_source_pays_and_keeps_attachments() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        store
+            .dispatch(&command(
+                "cmd-card-d",
+                json!({ "type": "create_account", "name": "Card", "kind": "credit", "subtype": "credit", "currency": "CNY" }),
+            ))
+            .unwrap();
+        let transfer = |id: &str, discount: i64| {
+            command(
+                id,
+                json!({
+                    "type": "post_transfer",
+                    "from_account_id": "acc-cash",
+                    "to_account_id": "acc-cmd-card-d",
+                    "amount_minor": 100_000,
+                    "currency": "CNY",
+                    "fee_minor": 200,
+                    "discount_minor": discount,
+                    "attachments": [{ "name": "receipt.pdf", "file": "attachments/a-0.pdf" }],
+                    "occurred_on": "2026-12-07",
+                }),
+            )
+        };
+        assert!(store.dispatch(&transfer("cmd-too-much", 100_000)).is_err());
+        let snapshot = store.dispatch(&transfer("cmd-discount", 500)).unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), -99_700);
+        assert_eq!(account_balance(&snapshot, "acc-cmd-card-d"), 100_000);
+        assert_eq!(snapshot.totals.net_worth_minor, 300);
+        let row = transaction_of(&snapshot, "tx-cmd-discount");
+        assert_eq!((row.amount_minor, row.to_amount_minor, row.discount_minor), (99_500, 100_000, 500));
+        assert_eq!(row.attachments.len(), 1);
+        let snapshot = store
+            .dispatch(&command(
+                "cmd-undo-d",
+                json!({ "type": "reverse_transaction", "transaction_id": "tx-cmd-discount", "occurred_on": "2026-12-08" }),
+            ))
+            .unwrap();
+        assert_eq!(account_balance(&snapshot, "acc-cash"), 0);
+        assert_eq!(snapshot.totals.net_worth_minor, 0);
     }
 
     #[test]

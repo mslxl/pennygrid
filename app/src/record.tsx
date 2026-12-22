@@ -441,7 +441,9 @@ export function Record() {
     shown().currencies.find((item) => item.code === transferCurrency())?.scale ?? shown().baseScale;
   const scaleOfCode = (code: string) =>
     shown().currencies.find((item) => item.code === code)?.scale ?? shown().baseScale;
-  const discountCode = () => discountCurrency() || entryCurrency();
+  /** Money paid out can have a discount: an expense, a cash transfer, a purchase. */
+  const discountable = () => isExpense() || (isTransfer() && (transferMode() === "cash" || transferMode() === "buy"));
+  const discountCode = () => (isExpense() && discountCurrency()) || entryCurrency();
   // The account's settings decide the currency it pays in (1141 EGP from an
   // SGD account: SGD); the user may pick another.
   const settleInfo = () =>
@@ -489,8 +491,8 @@ export function Record() {
   const investCashShort = () => {
     if (transferMode() !== "buy") return null;
     const acct = account();
-    const cash = evaluateAmount(amount(), entryScale());
-    if (!acct || cash === null || cash <= 0) return null;
+    const cash = (priceMinor() ?? 0) - discountMinor();
+    if (!acct || cash <= 0) return null;
     const avail = acct.balances.find((b) => b.currency === entryCurrency())?.amountMinor ?? 0;
     if (cash <= avail) return null;
     return {
@@ -611,7 +613,7 @@ export function Record() {
   };
   const priceMinor = () => evaluateAmount(amount(), entryScale());
   const discountMinor = () =>
-    isExpense() && discountOn() ? (evaluateAmount(discount(), scaleOfCode(discountCode())) ?? 0) : 0;
+    discountable() && discountOn() ? (evaluateAmount(discount(), scaleOfCode(discountCode())) ?? 0) : 0;
   /** What was paid by the rates (the book's, else the market's), for the
    * placeholder; null without them. `live`: by the market's. */
   /** The rate typed for want of one: units paid per unit of the price. */
@@ -745,11 +747,11 @@ export function Record() {
     }
     const minor = quantityTransfer ? 1 : paidMinor();
     if (minor === null) {
-      formError.set(t("record.error.paidMissing"));
+      formError.set(t(kind() === "income" ? "record.error.receivedMissing" : "record.error.paidMissing"));
       return;
     }
     if (minor <= 0) {
-      formError.set(t(foreign() ? "record.error.paidPositive" : "record.error.discountTooLarge"));
+      formError.set(t(!foreign() ? "record.error.discountTooLarge" : kind() === "income" ? "record.error.receivedPositive" : "record.error.paidPositive"));
       return;
     }
     const moment = splitDateTime(when());
@@ -798,6 +800,7 @@ export function Record() {
           fee_quantity_scaled: feeQty,
           occurred_on: moment.date,
           description: description(),
+          attachments: attachments(),
         });
         if (ok) finish();
         else formError.set(ledgerError() ?? t("record.error.saveTransferFailed"));
@@ -840,6 +843,7 @@ export function Record() {
           pair_price_scaled: effectivePair > 0 ? effectivePair : null,
           occurred_on: moment.date,
           description: description(),
+          attachments: attachments(),
         });
         if (ok) finish();
         else formError.set(ledgerError() ?? t("overview.investment.error.tradeSaveFailed"));
@@ -870,7 +874,7 @@ export function Record() {
           return;
         }
         const cashMinorVal = isBuy
-          ? price
+          ? minor
           : toAmount().trim()
             ? evaluateAmount(toAmount(), cashScale)
             : unitP && unitP > 0
@@ -910,6 +914,12 @@ export function Record() {
             feeInInst = convertedFee;
           }
         }
+        // A discount lowers the cost, not the price the asset traded at.
+        const tradePrice = unitP && unitP > 0
+          ? unitP
+          : discountMinor() > 0
+            ? (price - feeMinorRaw) / 10 ** cashScale / ((qty / 1e8) * Math.max(1, inst.multiplier))
+            : 0;
         const ok = send({
           type: "record_trade",
           account_id: investAcct.id,
@@ -919,11 +929,13 @@ export function Record() {
           instrument_id: inst.id,
           side: isBuy ? "buy" : "sell",
           quantity_scaled: qty,
-          price_scaled: sameCurr && unitP && unitP > 0 ? Math.round(unitP * 10 ** inst.priceScale) : 0,
+          price_scaled: sameCurr && tradePrice > 0 ? Math.round(tradePrice * 10 ** inst.priceScale) : 0,
           fee_minor: feeInInst,
           paid_minor: paidInInst,
+          discount_minor: discountMinor(),
           occurred_on: moment.date,
           description: description(),
+          attachments: attachments(),
         });
         if (ok) finish();
         else formError.set(ledgerError() ?? t("overview.investment.error.tradeSaveFailed"));
@@ -939,7 +951,7 @@ export function Record() {
         return;
       }
       const targetCurrency = transferCurrency();
-      let targetMinor = minor;
+      let targetMinor = price;
       if (targetCurrency !== entryCurrency()) {
         const parsed = toAmount().trim() ? evaluateAmount(toAmount(), transferScale()) : (receivedEstimate() ?? null);
         if (parsed === null || parsed <= 0) {
@@ -952,7 +964,8 @@ export function Record() {
         type: "post_transfer",
         from_account_id: from.id,
         to_account_id: to.id,
-        amount_minor: minor,
+        amount_minor: price,
+        discount_minor: discountMinor(),
         currency: entryCurrency(),
         to_currency: targetCurrency,
         to_amount_minor: targetMinor,
@@ -961,6 +974,7 @@ export function Record() {
         occurred_on: moment.date,
         occurred_time: moment.time,
         description: description(),
+        attachments: attachments(),
       });
       if (ok) finish();
       else formError.set(t("record.error.saveTransferFailed"));
@@ -1209,36 +1223,24 @@ export function Record() {
           </View>
         </View>
       </If>
-      <If when={isTransfer()}>
-        <View class="items-center">
-          <View
-            role="button"
-            testID="record-swap-sides"
-            accessibilityLabel={t("record.field.swapSides")}
-            onPress={swapTransferSides}
-            class="flex-row items-center gap-1.5 rounded-full border border-input bg-background px-3 py-1.5 active:opacity-70"
-          >
-            <Text class="text-base font-semibold text-primary">⇄</Text>
-            <Text class="text-xs font-medium text-primary">{t("record.field.swapSides")}</Text>
-          </View>
-        </View>
-      </If>
       <If when={sum("amount")}>
         <Text testID="record-sum" class="text-sm text-muted-foreground">{sum("amount") ?? ""}</Text>
       </If>
-      <If when={isExpense() && discountOn()}>
+      <If when={discountable() && discountOn()}>
         <View class="flex-col gap-2 border-t border-border pt-2 sm:flex-row sm:items-center">
           <Icon size="sm" name="discount" color={token("up")} />
           <Text class="text-sm text-muted-foreground">{t("record.field.discount")}</Text>
-          <CurrencyPicker
-            testID="record-discount-currency"
-            value={discountCode()}
-            onPick={(code) => discountCurrency.set(code)}
-          />
+          <If when={isExpense()}>
+            <CurrencyPicker
+              testID="record-discount-currency"
+              value={discountCode()}
+              onPick={(code) => discountCurrency.set(code)}
+            />
+          </If>
           <AmountField testID="record-discount" field="discount" small label={t("record.field.discount")} />
           <If when={!foreign()}>
             <Text testID="record-paid" class="text-sm text-muted-foreground">
-              {t("record.field.paid", {
+              {t(isTransfer() && transferMode() === "cash" ? "record.field.sent" : "record.field.paid", {
                 amount: money(Math.max(0, (priceMinor() ?? 0) - discountMinor()), entryScale(), entryCurrency()),
               })}
             </Text>
@@ -1249,7 +1251,7 @@ export function Record() {
         <View testID="record-settle" class="gap-1 border-t border-border pt-2">
           <View class="min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
             <Icon size="sm" name="assets" color={token("muted-foreground")} />
-            <Text class="text-sm text-muted-foreground">{t("record.field.paidIn")}</Text>
+            <Text class="text-sm text-muted-foreground">{t(isExpense() ? "record.field.paidIn" : "record.field.receivedIn")}</Text>
             <CurrencyPicker
               testID="record-paid-currency"
               value={settleCurrency()}
@@ -1260,7 +1262,7 @@ export function Record() {
               testID="record-paid-amount"
               field="paid"
               small
-              label={t("record.field.paidIn")}
+              label={t(isExpense() ? "record.field.paidIn" : "record.field.receivedIn")}
               placeholder={estimateText()}
             />
           </View>
@@ -1281,15 +1283,17 @@ export function Record() {
           </If>
           <Text testID="record-paid-hint" class="text-xs text-muted-foreground">
             {t(
-              paid().trim()
-                ? "record.field.paidTyped"
-                : paidEstimate() === null
-                  ? "record.field.paidNoRate"
-                  : rateMissing()
-                    ? "record.field.paidByRate"
-                    : paidEstimate()?.live
-                      ? "record.field.paidMarket"
-                      : "record.field.paidEstimated",
+              `record.field.${isExpense() ? "paid" : "received"}${
+                paid().trim()
+                  ? "Typed"
+                  : paidEstimate() === null
+                    ? "NoRate"
+                    : rateMissing()
+                      ? "ByRate"
+                      : paidEstimate()?.live
+                        ? "Market"
+                        : "Estimated"
+              }`,
               { account: account()?.name ?? "" },
             )}
           </Text>
@@ -1308,6 +1312,20 @@ export function Record() {
             </If>
           </View>
         )}
+      </If>
+      <If when={isTransfer()}>
+        <View class="items-center">
+          <View
+            role="button"
+            testID="record-swap-sides"
+            accessibilityLabel={t("record.field.swapSides")}
+            onPress={swapTransferSides}
+            class="flex-row items-center gap-1.5 rounded-full border border-input bg-background px-3 py-1.5 active:opacity-70"
+          >
+            <Text class="text-base font-semibold text-primary">⇄</Text>
+            <Text class="text-xs font-medium text-primary">{t("record.field.swapSides")}</Text>
+          </View>
+        </View>
       </If>
       <If when={isTransfer()}>
         {/* What comes in, beside the account it reaches. */}
@@ -1541,7 +1559,7 @@ export function Record() {
             }}
           />
         </If>
-        <If when={isExpense()}>
+        <If when={discountable()}>
           <DetailChip
             icon="discount"
             testID="record-discount-toggle"
@@ -1553,6 +1571,8 @@ export function Record() {
               activeField.set(discountOn() && keypadOn() ? "discount" : keypadOn() ? "amount" : null);
             }}
           />
+        </If>
+        <If when={isExpense()}>
           <DetailChip
             icon="reimburse"
             testID="record-reimbursable"
@@ -1561,7 +1581,7 @@ export function Record() {
             onPress={() => reimbursable.set(!reimbursable())}
           />
         </If>
-        <If when={!isTransfer() && !isRecovery()}>
+        <If when={!isRecovery()}>
           <DetailChip
             icon="attach"
             testID="record-attach"

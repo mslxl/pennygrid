@@ -37,9 +37,30 @@ record:
     paid:
       en: "Paid %{amount}"
       zh: "实付 %{amount}"
+    sent:
+      en: "Sent %{amount}"
+      zh: "转出 %{amount}"
     paidIn:
       en: "Paid"
       zh: "实付"
+    receivedIn:
+      en: "Received"
+      zh: "实收"
+    receivedEstimated:
+      en: "Estimated from the exchange rates; enter what %{account} received"
+      zh: "按汇率估算，可填写%{account}实际到账"
+    receivedTyped:
+      en: "What %{account} received"
+      zh: "%{account}实际到账"
+    receivedNoRate:
+      en: "No exchange rate; enter what %{account} received"
+      zh: "没有汇率，请填写%{account}实际到账"
+    receivedByRate:
+      en: "Worked out from the rate you typed; or type what %{account} received"
+      zh: "按你填的汇率换算；也可直接填%{account}实际到账"
+    receivedMarket:
+      en: "Estimated at today's market rate; enter what %{account} received if it differs"
+      zh: "按今日市场汇率估算；%{account}实际到账不同时可直接改"
     paidEstimated:
       en: "Estimated from the exchange rates; enter what %{account} was charged"
       zh: "按汇率估算，可填写%{account}实际扣款"
@@ -284,6 +305,12 @@ record:
     discountTooLarge:
       en: "The discount must be less than the price"
       zh: "优惠需小于价格"
+    receivedMissing:
+      en: "Enter the amount received"
+      zh: "请填写实收金额"
+    receivedPositive:
+      en: "The amount received must be greater than zero"
+      zh: "实收金额必须大于零"
     paidMissing:
       en: "Enter the amount paid"
       zh: "请填写实付金额"

@@ -3064,6 +3064,35 @@ test("keeps a price, a discount and the amount paid in three currencies", async 
   expect(app.texts()).toContain("¥160.50");
 });
 
+test("says received, not paid, for income in another currency", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await openRecord(app);
+  await app.press("id:record-kind-income");
+  await app.press("id:record-currency");
+  await app.press("id:record-currency-more");
+  await app.type("id:currency-window-list-search", "EGP");
+  await app.press("id:currency-window-list-EGP");
+  await app.type("id:record-amount", "1000");
+  await app.waitFor("id:record-settle");
+  const says = (text: string) => app.texts().some((item) => item.includes(text));
+  expect(app.texts()).toContain("没有汇率，请填写现金实际到账");
+  await app.press("id:save-record");
+  await app.waitFor("请填写实收金额");
+  await app.type("id:record-paid-amount", "140");
+  await app.waitFor("现金实际到账");
+  expect(says("实付") || says("扣款")).toBe(false);
+  await app.type("id:record-description", "翻译稿费");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  await tab(app, "activity");
+  await app.press("text:翻译稿费");
+  await app.waitFor("id:tx-paid");
+  expect(app.texts()).toContain("实收");
+  expect(app.texts()).toContain("原币金额");
+  expect(says("实付")).toBe(false);
+});
+
 /** Picks the account of the record form by its name. */
 async function recordAccount(app: AppHandle, name: string) {
   if (app.shows(`id:record-account >> text:${name}`)) return;
@@ -3428,6 +3457,65 @@ test("opens subcategories under their category's row and manages categories on t
   await app.press("id:record-category-cat-food");
   // Only the saved entry still says the old name; the picker no longer offers it.
   expect(app.texts().filter((text) => text === "茶歇")).toHaveLength(1);
+});
+
+test("takes a discount off a transfer and a purchase, and attaches files to them", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000");
+  await createAccount(app, "储蓄卡", "bank");
+  await createAccount(app, "券商", "investment", "CNY");
+  const from = async (name: string) => {
+    await app.press("id:transfer-from");
+    await app.press(`label:从 ${name}`);
+  };
+
+  // The source pays 95, the target gets 100.
+  await openRecord(app);
+  await app.press("id:record-kind-transfer");
+  await from("现金");
+  await app.press("id:transfer-to");
+  await app.press("label:到 储蓄卡");
+  await app.type("id:record-amount", "100");
+  await app.press("id:record-discount-toggle");
+  expect(app.shows("id:record-discount-currency")).toBe(false);
+  await app.type("id:record-discount", "5");
+  await app.waitFor("text:转出 ¥95.00");
+  app.onPick(() => null);
+  await app.press("id:record-attach");
+  await app.waitUntil(() => app.picks().length === 1);
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+
+  // A purchase: 200 less 20 is both the cash paid and the cost.
+  await app.press("id:transfer-to");
+  await app.press("label:到 券商");
+  await app.press("id:transfer-to-currency");
+  await app.type("id:asset-window-search", "600519");
+  await app.press("id:asset-window-item-600519");
+  await app.waitUntil(() => !app.shows("id:asset-window"));
+  await app.type("id:record-amount", "200");
+  await app.type("id:record-to-amount", "2");
+  await app.press("id:record-discount-toggle");
+  await app.type("id:record-discount", "20");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+
+  // Units are not money: moving an asset out offers no discount.
+  await from("券商");
+  await app.press("id:transfer-currency");
+  await app.press("id:asset-window-existing-600519");
+  await app.waitUntil(() => !app.shows("id:record-discount-toggle"));
+  expect(app.shows("id:record-attach")).toBe(true);
+  await closeRecord(app);
+
+  await openAccount(app, "储蓄卡");
+  await app.waitFor("¥100.00");
+  await openAccount(app, "现金");
+  await app.waitFor("¥725.00");
+  await app.press("text:转账 >> nth=0");
+  await app.waitFor("id:tx-discount");
+  expect(app.texts()).toContain("¥5.00");
 });
 
 test("asks the picker for files of any type to attach", async () => {

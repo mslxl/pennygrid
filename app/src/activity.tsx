@@ -336,7 +336,7 @@ export function Detail(props: { transaction: Transaction }) {
     <View class="gap-3">
       <If when={transaction.priceMinor > 0}>
         <View class="flex-row items-center justify-between">
-          <Text class="text-sm text-muted-foreground">{t("activity.detail.price")}</Text>
+          <Text class="text-sm text-muted-foreground">{t(transaction.primitive === "income" ? "activity.detail.originalAmount" : "activity.detail.price")}</Text>
           <Text testID="tx-price" class="text-sm text-foreground">
             {money(transaction.priceMinor, scaleOf(transaction.priceCurrency), transaction.priceCurrency)}
           </Text>
@@ -352,7 +352,7 @@ export function Detail(props: { transaction: Transaction }) {
       </If>
       <If when={transaction.priceMinor > 0}>
         <View class="flex-row items-center justify-between">
-          <Text class="text-sm text-muted-foreground">{t("activity.detail.paid")}</Text>
+          <Text class="text-sm text-muted-foreground">{t(transaction.primitive === "income" ? "activity.detail.receivedLabel" : "activity.detail.paid")}</Text>
           <Text testID="tx-paid" class="text-sm font-medium text-foreground">
             {money(transaction.amountMinor, transaction.scale, transaction.currency)}
           </Text>
@@ -458,7 +458,7 @@ export function Detail(props: { transaction: Transaction }) {
           </View>
         </If>
 
-        <If when={transaction.priceMinor > 0 && transaction.primitive === "income"}>
+        <If when={transaction.primitive !== "expense" && (transaction.priceMinor > 0 || transaction.discountMinor > 0)}>
           <Card class="gap-3">{priceRows()}</Card>
         </If>
         <If when={transaction.primitive === "expense"}>
