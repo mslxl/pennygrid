@@ -113,6 +113,34 @@ analytics:
         note:
           en: "TWR, IRR, drawdown and benchmark"
           zh: "TWR、IRR、回撤与基准"
+      compare:
+        title:
+          en: "Return comparison"
+          zh: "收益对比"
+        note:
+          en: "Accounts and assets from the same starting day. Asset lines are price returns in their own currency, without dividends"
+          zh: "从同一天起比较账户与标的；标的为自身货币的价格收益，不含分红"
+      monthly:
+        title:
+          en: "Monthly returns"
+          zh: "月度收益"
+        note:
+          en: "Time-weighted return of each month, cash flows removed"
+          zh: "每月的时间加权收益率，已剔除资金进出"
+      realized:
+        title:
+          en: "Realized P&L"
+          zh: "已实现盈亏"
+        note:
+          en: "Gains and losses of closed trades after sell fees, at current exchange rates"
+          zh: "已平仓交易的盈亏，扣除卖出手续费，按当前汇率折算"
+      targets:
+        title:
+          en: "Target allocation"
+          zh: "目标配置"
+        note:
+          en: "Current weights of all investment accounts against your targets"
+          zh: "全部投资账户的当前占比与目标的差距"
       income:
         title:
           en: "Income"

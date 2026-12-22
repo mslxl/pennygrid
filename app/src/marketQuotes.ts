@@ -39,7 +39,7 @@ function previousDayOf(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-function isCnOpenFund(item: Instrument): boolean {
+export function isCnOpenFund(item: Instrument): boolean {
   return item.instrumentType === "fund" && item.currency === "CNY" && /^\d{6}$/.test(item.ticker.trim());
 }
 
@@ -78,6 +78,13 @@ export function yahooSymbol(item: Instrument): string | null {
   // would bring another company's price: that one is left to a manual price.
   const currency = mic ? inferInstrumentCurrency(mic, item.instrumentType, "") : item.currency;
   return currency === "USD" ? ticker.replace(".", "-") : null;
+}
+
+/** Yahoo prices some exchanges in a hundredth of the currency (`GBp`, pence). */
+export function yahooMoney(code: string | undefined): { currency: string; unit: number } {
+  const hundredths: Record<string, string> = { GBp: "GBP", ZAc: "ZAR", ILA: "ILS" };
+  if (code && code in hundredths) return { currency: hundredths[code], unit: 100 };
+  return { currency: (code ?? "USD").toUpperCase(), unit: 1 };
 }
 
 async function fetchCnFund(code: string): Promise<StoredMarketQuote | null> {
@@ -145,11 +152,12 @@ async function fetchYahoo(symbol: string): Promise<StoredMarketQuote | null> {
     }
     const prev = meta.previousClose ?? meta.chartPreviousClose ?? null;
     const day = today();
+    const { currency, unit } = yahooMoney(meta.currency);
     return {
       at: Date.now(),
-      price: meta.regularMarketPrice,
-      previousClose: typeof prev === "number" && Number.isFinite(prev) && prev > 0 ? prev : null,
-      currency: (meta.currency ?? "USD").toUpperCase(),
+      price: meta.regularMarketPrice / unit,
+      previousClose: typeof prev === "number" && Number.isFinite(prev) && prev > 0 ? prev / unit : null,
+      currency,
       day,
       previousDay: previousDayOf(day),
     };
@@ -158,13 +166,15 @@ async function fetchYahoo(symbol: string): Promise<StoredMarketQuote | null> {
   }
 }
 
-function convertUnitPrice(amount: number, fromCurrency: string, item: Instrument): number | null {
+/** A price per unit scaled by 1e8, in the currency the instrument is valued in. */
+export function convertUnitPrice(amount: number, fromCurrency: string, item: Instrument): number | null {
+  const target = item.instrumentType === "crypto" ? shown().baseCurrency : item.currency;
   let price = amount;
   if (item.instrumentType === "metal_g") price /= GRAMS_PER_TROY_OZ;
-  if (fromCurrency === item.currency) return Math.round(price * PRICE_SCALE);
+  if (fromCurrency === target) return Math.round(price * PRICE_SCALE);
   // Convert 10_000 minor units to preserve precision across currency scales.
   const scaled = Math.round(price * 10 ** 4);
-  const converted = convertCode(scaled, fromCurrency, item.currency);
+  const converted = convertCode(scaled, fromCurrency, target);
   if (!converted) return null;
   const fromScale = shown().currencies.find(c => c.code === fromCurrency)?.scale ?? 2;
   const toScale = item.scale;

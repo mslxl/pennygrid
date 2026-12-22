@@ -44,6 +44,9 @@ src/
   import.tsx             file import, mapping and reconciliation
   analytics.tsx          dashboards, reports and share templates
   reports.ts               report derivation
+  investmentCharts.tsx   price history, return comparison, monthly returns,
+                         realized gains and target weights
+  priceHistory.ts        five years of daily closes, for the charts only
   brokerSync.tsx         read-only broker sync: session, import, positions, card
   alpaca.tsx, ibkr.tsx     one broker each: fetches it, as rows and positions
   capture.tsx            accessibility/OCR candidates awaiting confirmation
@@ -82,6 +85,10 @@ task dev-android  # starts the Android emulator if needed, then runs on it
 task test         # headless tests on the real documents
 task check        # cargo check + TypeScript
 ```
+
+Add `-- --empty` or `-- --demo` to a `dev-*` task to start every launch from an
+empty ledger or from made-up data (`src/dev/`), apart from the data that
+development runs keep. In a browser, reloading the page is a new launch.
 
 The tasks run in the flake dev shell, which direnv loads from `.envrc`. The
 same commands inside the dev shell:

@@ -6,6 +6,7 @@ import { startAccountDisplay } from "./src/accountCurrencies";
 import { refreshLiveRates, syncBookRates } from "./src/rates";
 import { refreshCryptoQuotes, syncCryptoPairQuotes } from "./src/cryptoQuotes";
 import { refreshMarketQuotes, syncMarketQuotes } from "./src/marketQuotes";
+import { loadPriceHistory, returnInstruments } from "./src/priceHistory";
 import { effect, lifecycle, mount, Text, View } from "nsh";
 import { Window, type WindowProps } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -124,6 +125,7 @@ function App() {
       syncMarketQuotes();
       void refreshMarketQuotes();
     }
+    if (book.instruments.length > 0) void loadPriceHistory(returnInstruments(book));
     if (reminderSettingsLoaded()) setTimeout(() => void evaluateReminders(), 0);
   });
   // Lock transitions follow the actual phase change, not every re-run of an

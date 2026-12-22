@@ -1,5 +1,9 @@
 # Run and build the wealth app from the repo root. The flake dev shell is
 # loaded through direnv (`.envrc`).
+#
+# Every dev-* task takes `-- --empty` or `-- --demo`: the app then starts from
+# an empty ledger, or from a year of made-up data, at each launch. Without
+# either it keeps what earlier runs entered. Other arguments go to `nsh run`.
 
 version: "3"
 
@@ -16,27 +20,28 @@ tasks:
       - task --list
 
   dev-desktop:
-    desc: A native window on this machine (AppKit on macOS, GTK on Linux, Win32 on Windows)
+    desc: "A native window on this machine (AppKit on macOS, GTK on Linux, Win32 on Windows). `-- --empty` starts with no data, `-- --demo` with made-up data"
     cmds:
-      - nsh run {{.app}} {{.CLI_ARGS}}
+      - bash {{.app}}/dev/run.sh {{.CLI_ARGS}}
 
   dev-web:
-    desc: "The app in a browser, with hot updates: opens the address nsh prints. Pass `--port 8791` when a native run already holds the default 8790"
+    desc: "The app in a browser, with hot updates: opens the address nsh prints. Pass `--port 8791` when a native run already holds the default 8790; `-- --empty` and `-- --demo` as for dev-desktop"
     cmds:
-      - nsh run {{.app}} --target web {{.CLI_ARGS}}
+      - bash {{.app}}/dev/run.sh --target web {{.CLI_ARGS}}
 
   dev-ios:
-    desc: Boot an iPhone simulator and run the app on it
+    desc: "Boot an iPhone simulator and run the app on it. `-- --empty` and `-- --demo` as for dev-desktop"
     cmds:
+      - task: build-ios-intents
       - task: ios-simulator
-      - nsh run {{.app}} --target ios
+      - bash {{.app}}/dev/run.sh --target ios {{.CLI_ARGS}}
 
   dev-android:
-    desc: Start an Android emulator if none runs, then run the app on it
+    desc: "Start an Android emulator if none runs, then run the app on it. `-- --empty` and `-- --demo` as for dev-desktop"
     cmds:
       - task: build-capture-aar
       - task: android-emulator-ready
-      - nsh run {{.app}} --target android
+      - bash {{.app}}/dev/run.sh --target android {{.CLI_ARGS}}
 
   build-web:
     desc: A static site in app/.nsh/out/Wealth

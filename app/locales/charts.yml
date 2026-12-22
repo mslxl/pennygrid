@@ -195,3 +195,145 @@ charts:
     stressLabel:
       en: "Terminal portfolio by stress scenario"
       zh: "各压力情景的期末资产"
+
+  range:
+    3m:
+      en: "3M"
+      zh: "3 个月"
+    6m:
+      en: "6M"
+      zh: "6 个月"
+    1y:
+      en: "1Y"
+      zh: "1 年"
+    3y:
+      en: "3Y"
+      zh: "3 年"
+    all:
+      en: "All"
+      zh: "全部"
+  price:
+    label:
+      en: "Price history of %{name}"
+      zh: "%{name} 的价格走势"
+    title:
+      en: "Price history"
+      zh: "价格走势"
+    price:
+      en: "Price"
+      zh: "价格"
+    cost:
+      en: "Average cost"
+      zh: "平均成本"
+    buy:
+      en: "Buy"
+      zh: "买入"
+    sell:
+      en: "Sell"
+      zh: "卖出"
+    loading:
+      en: "Loading price history…"
+      zh: "正在读取历史价格…"
+    empty:
+      en: "No price history yet. Prices you enter or receive will show here."
+      zh: "还没有历史价格；录入或获取到价格后会显示在这里。"
+  returns:
+    label:
+      en: "Cumulative return comparison"
+      zh: "累计收益对比"
+    all:
+      en: "All investments"
+      zh: "全部投资"
+    limit:
+      en: "Up to %{count} lines"
+      zh: "最多选择 %{count} 条"
+    empty:
+      en: "Not enough prices in this range to compare."
+      zh: "该区间内的价格不足，无法对比。"
+  monthly:
+    year:
+      en: "%{year} total"
+      zh: "%{year} 全年"
+    month:
+      en: "%{month}"
+      zh: "%{month}月"
+    empty:
+      en: "No monthly returns yet."
+      zh: "还没有月度收益。"
+    partial:
+      en: "Some prices or exchange rates were missing or estimated; results may be off."
+      zh: "部分价格或汇率缺失或为估算，结果可能有偏差。"
+  realized:
+    label:
+      en: "Realized gains and losses by month"
+      zh: "按月的已实现盈亏"
+    total:
+      en: "Realized"
+      zh: "已实现"
+    gains:
+      en: "Gains"
+      zh: "盈利"
+    losses:
+      en: "Losses"
+      zh: "亏损"
+    empty:
+      en: "No closed trades in this period."
+      zh: "该区间没有已平仓的交易。"
+    missingFx:
+      en: "Some trades have no exchange rate and are left out."
+      zh: "部分交易缺少汇率，未计入。"
+  targets:
+    type:
+      en: "By type"
+      zh: "按类型"
+    instrument:
+      en: "By asset"
+      zh: "按标的"
+    empty:
+      en: "No targets yet. Set the weights you want and see how far you are."
+      zh: "还没有目标。设置想要的占比，就能看到差距。"
+    set:
+      en: "Set targets"
+      zh: "设置目标"
+    edit:
+      en: "Edit targets"
+      zh: "编辑目标"
+    fill:
+      en: "Use current weights"
+      zh: "按当前占比填入"
+    save:
+      en: "Save"
+      zh: "保存"
+    cancel:
+      en: "Cancel"
+      zh: "取消"
+    clear:
+      en: "Clear targets"
+      zh: "清除目标"
+    tolerance:
+      en: "Allowed drift (±%)"
+      zh: "允许偏离（±%）"
+    sum:
+      en: "Total %{sum}%, must be 100%"
+      zh: "合计 %{sum}%，需为 100%"
+    weights:
+      en: "Now %{weight} · target %{target}"
+      zh: "当前 %{weight} · 目标 %{target}"
+    under:
+      en: "%{amount} under"
+      zh: "还差 %{amount}"
+    over:
+      en: "%{amount} over"
+      zh: "超出 %{amount}"
+    inRange:
+      en: "In range"
+      zh: "在范围内"
+    missing:
+      en: "Holdings or cash without a price or exchange rate are left out."
+      zh: "缺少价格或汇率的持仓与现金未计入。"
+    invalid:
+      en: "Enter weights such as 60 or 12.5."
+      zh: "请输入 60 或 12.5 这样的占比。"
+    failed:
+      en: "Could not save the targets."
+      zh: "目标未能保存。"

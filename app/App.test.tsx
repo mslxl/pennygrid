@@ -2157,6 +2157,85 @@ test("syncs Alpaca trades, dividends and cash idempotently", async () => {
   expect(app.texts()).toContain("$4,000.75");
 });
 
+test("charts prices, returns by month, realized gains and target weights from cached closes", async () => {
+  const closes: [string, number][] = [
+    ["2026-01-02", 100], ["2026-01-30", 110], ["2026-02-27", 150], ["2026-03-02", 150], ["2026-03-31", 120],
+  ];
+  const yahoo = {
+    body: {
+      chart: {
+        result: [{
+          meta: { currency: "USD", gmtoffset: -18000, regularMarketPrice: 120 },
+          timestamp: closes.map(([day]) => Date.parse(`${day}T14:30:00Z`) / 1000),
+          indicators: { quote: [{ close: closes.map(([, close]) => close) }] },
+        }],
+      },
+    },
+  };
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 900,
+    storage: { ...ONBOARDED },
+    locale: "zh-CN",
+    clock: DEC_18,
+    network: {
+      ...alpacaStubs({
+        account: { body: { ...ALPACA_ACCOUNT, cash: "4600.00" } },
+        positions: { body: [{ symbol: "AAPL", qty: "6", side: "long", exchange: "NASDAQ" }] },
+        activities: {
+          body: [
+            ...ALPACA_TRADES.slice(0, 2),
+            {
+              id: "act-sell", activity_type: "FILL", transaction_time: "2026-03-02T15:30:00Z",
+              symbol: "AAPL", side: "sell", qty: "4", price: "150.00", net_amount: "600.00",
+            },
+          ],
+        },
+      }),
+      "GET https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } },
+      "GET https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=5y&interval=1d": yahoo,
+      "GET https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=5d&interval=1d": yahoo,
+    },
+  });
+  await app.waitFor("净资产");
+  await setupAlpaca(app);
+  await app.type("id:broker-key-id", "PKTESTKEY");
+  await app.type("id:broker-secret", "test-secret");
+  await app.press("id:broker-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("同步完成")));
+
+  await openInvestment(app, "美股券商");
+  await app.press("id:position-AAPL");
+  await app.waitFor("id:price-chart-AAPL");
+  await app.waitFor("平均成本 100.00 USD");
+
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
+  await app.waitFor("id:analytics-compare-chart");
+  // The account is drawn already; AAPL joins it.
+  await app.press("text:AAPL >> nth=1");
+  await app.waitFor("20.00%");
+
+  // 5,000 → 5,100 → 5,500 → 5,320 US dollars at the month ends.
+  expect(app.texts()).toContain("2.0%");
+  expect(app.texts()).toContain("7.8%");
+  expect(app.texts()).toContain("−3.3%");
+  expect(app.texts()).toContain("6.40%");
+
+  // Four shares bought at 100 and sold at 150, at 7 yuan a dollar.
+  expect(app.texts()).toContain("¥1,400.00");
+  expect(app.texts()).toContain("¥1,400.00");
+
+  await app.press("id:target-edit");
+  await app.type("id:target-weight-stock", "50");
+  await app.type("id:target-weight-cash", "50");
+  await app.press("id:target-save");
+  await app.waitFor("id:target-row-stock");
+  expect(app.texts()).toContain("当前 13.5% · 目标 50.0%");
+  expect(app.texts()).toContain("还差 ¥13,580.00");
+  expect(app.texts()).toContain("超出 ¥13,580.00");
+});
+
 test("shows Alpaca auth and rate-limit errors without writing to the ledger", async () => {
   let accountCalls = 0;
   const app = await openWithInvestmentAccount({
@@ -3673,4 +3752,13 @@ test("asks the picker for files of any type to attach", async () => {
   expect(pick.kind).toBe("files");
   expect(pick.multiple).toBe(true);
   expect(pick.filters).toEqual([]);
+});
+
+test("opens the demo data of development runs, apart from the kept data", async () => {
+  const kept = { "wealth.onboarding": "kept" };
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: kept, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  await app.waitUntil(() => Object.keys(app.storage()).length > 1);
+  expect(Object.keys(app.storage()).filter((key) => !key.startsWith("dev-demo:"))).toEqual(["wealth.onboarding"]);
+  expect(app.storage()["wealth.onboarding"]).toBe("kept");
 });

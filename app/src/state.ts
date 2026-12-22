@@ -25,6 +25,8 @@ import {
   type ImportTemplate,
   type InvitePreview,
   type NetWorthReport,
+  type PerformancePoint,
+  type PriceHistory,
   type PlanDue,
   type RelayStatus,
   type Snapshot,
@@ -81,13 +83,23 @@ export async function start() {
   watchOtherWindows();
 }
 
+let fillNewLedger: (() => Promise<Snapshot>) | null = null;
+
+/** Has `fill` post into every ledger that opens with nothing kept (demo data). */
+export function onNewLedger(fill: () => Promise<Snapshot>): void {
+  fillNewLedger = fill;
+}
+
 /** Reads the ledger into the screen, from what `Storage` kept. */
 export async function refresh() {
   try {
     syncNativeDay();
     const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
-    portfolio.set(Wealth.load(saved));
+    const opened = Wealth.load(saved);
+    const fill = saved ? null : fillNewLedger;
+    portfolio.set(fill ? await fill() : opened);
     lastSaved = saved;
+    if (fill) void save();
     preview.set(null);
     error.set(null);
     openError.set(null);
@@ -119,6 +131,27 @@ export function cacheQuotes(
   } catch {
     // Ignore invalid quotes; manual and trade prices remain untouched.
   }
+}
+
+/** Caches daily closes for the return and price charts, on this device only. */
+export function cachePriceHistory(
+  history: { instrumentId: string; currency: string; days: string[]; pricesScaled: number[] }[],
+): void {
+  try {
+    portfolio.set(Wealth.cachePriceHistory(JSON.stringify(history)));
+  } catch {
+    // The charts keep the prices they had.
+  }
+}
+
+/** Every known price of an instrument, in today's units. */
+export function priceHistory(instrumentId: string): PriceHistory {
+  return Wealth.priceHistory(instrumentId);
+}
+
+/** The daily return path of an investment account; of all as one when empty. */
+export function returnHistory(accountId: string): PerformancePoint[] {
+  return Wealth.returnHistory(accountId);
 }
 
 /** Caches public exchange trading-pair quotes on this device only (never written to the Book). */

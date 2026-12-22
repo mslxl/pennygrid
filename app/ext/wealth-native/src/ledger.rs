@@ -36,7 +36,7 @@ use crate::relay_proto::{
     RelayPackage, RelayPayload,
 };
 use crate::{
-    Account, Attachment, AccountGroup, AccountPerformance, AclMember, AclMemberDevice, AclSummary, AuditEntry,
+    Account, AllocationTarget, AllocationTargets, Attachment, AccountGroup, AccountPerformance, AclMember, AclMemberDevice, AclSummary, AuditEntry,
     Balance, BookAccount, BookAccounts, BookSummary, Budget, BudgetTarget, Category, CommandRecord,
     CreditCardBill, CrossBookOrphan, CryptoFiatRate, Currency, DeleteBookReceipt, Device, FireIncomeStream,
     FireMilestone, FirePlan, FireScenario, FxRate, Goal, HealthIssue, HealthReport, Holding,
@@ -44,7 +44,7 @@ use crate::{
     ImportAccountOption, ImportBalance, ImportCategory, ImportCategoryOption, ImportIssue,
     ImportMappingField, ImportPreview, ImportReconcile, ImportReport, ImportRow, ImportSourceBook,
     ImportTemplate, Instrument, LeaveReceipt, LoanPayment, LoanRateRevision, Lot, PairPrice,
-    NetWorthAttribution, NetWorthPoint, NetWorthReport, PerformancePoint, Plan, PlanDue,
+    NetWorthAttribution, NetWorthPoint, NetWorthReport, PerformancePoint, PriceHistory, PriceHistoryPoint, Plan, PlanDue,
     PlanOccurrence, RelayStatus,
     Snapshot, Totals, Transaction, Version, crypto, import::ParsedFile,
 };
@@ -3859,6 +3859,101 @@ impl Store {
         self.snapshot()
     }
 
+    /// Caches daily closes that only feed the return and price charts. They
+    /// replace the instrument's earlier ones and never become its valuation
+    /// price, nor override a quote or a manual price of the same day.
+    fn set_local_price_history(&mut self, history_json: &str) -> Result<Snapshot, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct HistoryInput {
+            instrument_id: String,
+            currency: String,
+            days: Vec<String>,
+            prices_scaled: Vec<i64>,
+        }
+        let items: Vec<HistoryInput> = serde_json::from_str(history_json)
+            .map_err(|error| format!("invalid price history: {error}"))?;
+        let book = self.book.get_map(BOOK_ROOT);
+        for item in items {
+            let Ok(instrument) = instrument_map(&book, &item.instrument_id) else {
+                continue;
+            };
+            let crypto = map_string(&instrument, "instrument_type").as_deref() == Some("crypto");
+            let expected = if crypto {
+                book_base_currency(&book)
+            } else {
+                map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into())
+            };
+            if item.currency != expected {
+                continue;
+            }
+            let scale = currency_scale_in(&book, &item.currency);
+            let points = self.quotes.entry(item.instrument_id).or_default();
+            points.retain(|_, point| point.source != "history");
+            for (day, price_scaled) in item.days.into_iter().zip(item.prices_scaled) {
+                if price_scaled <= 0 || require_date(&day).is_err() {
+                    continue;
+                }
+                points.entry(day).or_insert_with(|| PricePoint {
+                    price_scaled,
+                    currency: item.currency.clone(),
+                    scale,
+                    source: "history",
+                });
+            }
+        }
+        self.snapshot()
+    }
+
+    fn price_history(&self, instrument_id: &str) -> Result<PriceHistory, String> {
+        let value = self.book.get_deep_value();
+        let book = value
+            .as_map()
+            .and_then(|root| root.get(BOOK_ROOT))
+            .and_then(LoroValue::as_map)
+            .ok_or("the book document has no book")?;
+        price_history_on(book, &self.quotes, instrument_id)
+    }
+
+    /// The daily return path of one investment account, or of all of them
+    /// taken together when `account_id` is empty.
+    fn return_history(&self, account_id: &str) -> Result<Vec<PerformancePoint>, String> {
+        let value = self.book.get_deep_value();
+        let book = value
+            .as_map()
+            .and_then(|root| root.get(BOOK_ROOT))
+            .and_then(LoroValue::as_map)
+            .ok_or("the book document has no book")?;
+        let meta = book.get("meta").and_then(LoroValue::as_map);
+        let currencies = book.get("currencies").and_then(LoroValue::as_map);
+        let base_currency =
+            string_of(meta, "base_currency").unwrap_or_else(|| BASE_CURRENCY.into());
+        let base_scale = currency_scale(currencies, &base_currency).unwrap_or(BASE_SCALE);
+        let accounts = read_accounts(book, currencies, &account_balances(book));
+        let ids: Vec<&str> = accounts
+            .iter()
+            .filter(|account| account.kind == "investment")
+            .map(|account| account.id.as_str())
+            .filter(|id| account_id.is_empty() || *id == account_id)
+            .collect();
+        let price_histories = read_price_histories(book, &self.quotes);
+        let instruments = read_instruments(book, currencies, &price_histories);
+        Ok(account_performance(
+            book,
+            &ids,
+            "",
+            &instruments,
+            &price_histories,
+            &read_fx_histories(book),
+            &base_currency,
+            base_scale,
+            None,
+            PERFORMANCE_MAX_DAYS as usize,
+        )
+        .map(|performance| performance.series)
+        .unwrap_or_default())
+    }
+
     fn set_local_pair_quote(
         &mut self,
         base_ticker: &str,
@@ -3953,7 +4048,11 @@ impl Store {
         let transactions = read_transactions(book, currencies, &base_currency, base_scale);
         let budgets = read_budgets(book, &base_currency, base_scale);
         let price_histories = read_price_histories(book, &self.quotes);
-        let instruments = read_instruments(book, currencies, &price_histories);
+        let instruments = read_instruments(
+            book,
+            currencies,
+            &read_price_histories(book, &live_quotes(&self.quotes)),
+        );
         let crypto_fiat_rates = read_crypto_fiat_rates(book, currencies);
         let pair_histories = read_pair_histories(book, &self.pair_quotes);
         let pair_prices = read_pair_prices(&pair_histories);
@@ -4033,6 +4132,7 @@ impl Store {
             lots,
             performance,
             benchmark_instrument_id,
+            allocation_targets: read_allocation_targets(meta),
             totals,
             identity,
             acl,
@@ -4058,7 +4158,7 @@ impl Store {
             .and_then(|root| root.get(BOOK_ROOT))
             .and_then(LoroValue::as_map);
         if let Some(book) = book {
-            health_book(book, &self.book_id, &self.quotes, &mut issues);
+            health_book(book, &self.book_id, &live_quotes(&self.quotes), &mut issues);
         }
         health_acl(self, &mut issues);
         health_report_from(self.book_id.clone(), issues)
@@ -5081,6 +5181,11 @@ impl Store {
                 description,
             )?,
             CommandPayload::SetBenchmark { instrument_id } => set_benchmark(&book, instrument_id)?,
+            CommandPayload::SetAllocationTargets {
+                dimension,
+                tolerance_bps,
+                targets,
+            } => set_allocation_targets(&book, dimension, *tolerance_bps, targets)?,
             CommandPayload::SetCostBasis {
                 account_id,
                 method,
@@ -5560,8 +5665,7 @@ impl Store {
     /// so they exercise the same dispatch path as the UI. Security tests call
     /// `execute_signed` directly with forged or replayed envelopes.
     /// Like `dispatch`, but without deriving a snapshot after every command.
-    /// It exists for the 1000-operation convergence test.
-    #[cfg(test)]
+    /// For the demo data and the 1000-operation convergence test.
     fn dispatch_quiet(&mut self, raw: &str) -> Result<(), String> {
         let mut value: Value =
             serde_json::from_str(raw).map_err(|error| format!("invalid command: {error}"))?;
@@ -8109,6 +8213,19 @@ pub(crate) fn cache_quotes(quotes_json: &str) -> Result<Snapshot, String> {
     store().set_local_quotes(quotes_json)
 }
 
+/// Caches daily closes for the charts on this install only.
+pub(crate) fn cache_price_history(history_json: &str) -> Result<Snapshot, String> {
+    store().set_local_price_history(history_json)
+}
+
+pub(crate) fn price_history(instrument_id: &str) -> Result<PriceHistory, String> {
+    store().price_history(instrument_id)
+}
+
+pub(crate) fn return_history(account_id: &str) -> Result<Vec<PerformancePoint>, String> {
+    store().return_history(account_id)
+}
+
 /// Caches one public exchange trading-pair quote on this install only.
 pub(crate) fn cache_pair_quote(
     base_ticker: &str,
@@ -8131,6 +8248,33 @@ pub(crate) fn sign(raw: &str) -> Result<String, String> {
 pub(crate) fn dispatch(raw: &str) -> Result<Snapshot, String> {
     let mut store = store();
     store.execute_signed_inner(raw, false)?;
+    store.snapshot()
+}
+
+/// Signs and applies many commands, building the snapshot once at the end.
+pub(crate) fn seed_commands(commands_json: &str, issued_at: &str) -> Result<Snapshot, String> {
+    #[derive(Deserialize)]
+    struct SeedCommand {
+        id: String,
+        payload: Value,
+    }
+    let commands: Vec<SeedCommand> = serde_json::from_str(commands_json)
+        .map_err(|error| format!("invalid demo data: {error}"))?;
+    let mut store = store();
+    let book_id = store.active.book_id.clone();
+    for command in commands {
+        let raw = json!({
+            "command_id": command.id,
+            "book_id": book_id,
+            "device_id": "",
+            "acl_rev": 0,
+            "issued_at": issued_at,
+            "payload": command.payload,
+        });
+        store
+            .dispatch_quiet(&raw.to_string())
+            .map_err(|error| format!("{}: {error}", command.id))?;
+    }
     store.snapshot()
 }
 
@@ -11309,6 +11453,15 @@ enum CommandPayload {
         #[serde(default)]
         instrument_id: String,
     },
+    /// Replaces the investment portfolio's target weights. An empty list
+    /// clears them.
+    SetAllocationTargets {
+        /// `type` (instrument types) or `instrument`.
+        dimension: String,
+        /// How far a weight may drift before it is out of range.
+        tolerance_bps: i64,
+        targets: Vec<AllocationTargetInput>,
+    },
     /// Changes an investment account's cost-basis method. When the account
     /// already has trades, `confirm` must be true: the command recomputes the
     /// realized gain/loss of every past sell under the new method.
@@ -11674,6 +11827,7 @@ impl CommandPayload {
             Self::RecordInvestmentIncome { .. } => "record_investment_income",
             Self::RecordInvestmentFee { .. } => "record_investment_fee",
             Self::SetBenchmark { .. } => "set_benchmark",
+            Self::SetAllocationTargets { .. } => "set_allocation_targets",
             Self::SetCostBasis { .. } => "set_cost_basis",
             Self::RecordCorporateAction { .. } => "record_corporate_action",
             Self::RecordOptionAction { .. } => "record_option_action",
@@ -12122,6 +12276,91 @@ fn set_benchmark(book: &LoroMap, instrument_id: &str) -> Result<(), String> {
     meta.insert("benchmark_instrument_id", instrument_id)
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// One target weight of `SetAllocationTargets`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AllocationTargetInput {
+    /// An instrument type or instrument id, or `cash`.
+    id: String,
+    weight_bps: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredAllocation {
+    dimension: String,
+    tolerance_bps: i64,
+    targets: Vec<AllocationTargetInput>,
+}
+
+/// The targets are one value, so two devices editing at once end with one
+/// side's complete set rather than a mix that no longer adds up to 100%.
+fn set_allocation_targets(
+    book: &LoroMap,
+    dimension: &str,
+    tolerance_bps: i64,
+    targets: &[AllocationTargetInput],
+) -> Result<(), String> {
+    if !matches!(dimension, "type" | "instrument") {
+        return Err("目标配置的维度只能是 type 或 instrument".into());
+    }
+    if !(0..=5_000).contains(&tolerance_bps) {
+        return Err("允许偏离必须在 0% 到 50% 之间".into());
+    }
+    let mut seen = BTreeSet::new();
+    let mut total = 0i64;
+    for target in targets {
+        if !(1..=10_000).contains(&target.weight_bps) {
+            return Err("目标权重必须大于 0% 且不超过 100%".into());
+        }
+        if !seen.insert(target.id.as_str()) {
+            return Err("目标配置里有重复的项目".into());
+        }
+        if target.id != "cash" {
+            if dimension == "instrument" {
+                instrument_map(book, &target.id)?;
+            } else if !valid_instrument_type(&target.id) {
+                return Err("目标配置里有未知的资产类型".into());
+            }
+        }
+        total += target.weight_bps;
+    }
+    if !targets.is_empty() && total != 10_000 {
+        return Err("目标权重合计必须是 100%".into());
+    }
+    let stored = serde_json::to_string(&StoredAllocation {
+        dimension: dimension.into(),
+        tolerance_bps,
+        targets: targets.to_vec(),
+    })
+    .map_err(|error| error.to_string())?;
+    book.ensure_mergeable_map("meta")
+        .map_err(|error| error.to_string())?
+        .insert("allocation_targets", stored)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn read_allocation_targets(meta: Option<&LoroMapValue>) -> AllocationTargets {
+    let stored = string_of(meta, "allocation_targets")
+        .and_then(|raw| serde_json::from_str::<StoredAllocation>(&raw).ok())
+        .unwrap_or(StoredAllocation {
+            dimension: "type".into(),
+            tolerance_bps: 500,
+            targets: Vec::new(),
+        });
+    AllocationTargets {
+        dimension: stored.dimension,
+        tolerance_bps: stored.tolerance_bps,
+        targets: stored
+            .targets
+            .into_iter()
+            .map(|target| AllocationTarget {
+                id: target.id,
+                weight_bps: target.weight_bps,
+            })
+            .collect(),
+    }
 }
 
 fn book_base_currency(book: &LoroMap) -> String {
@@ -17275,22 +17514,17 @@ fn update_transaction(
         return Err("a reversed transaction cannot be edited".into());
     }
 
-    let postings = book
-        .get("postings")
-        .and_then(ValueExt::map)
-        .ok_or("the book has no postings")?;
+    // The first of each kind: a dividend's withheld tax follows with its own.
     let mut account_posting: Option<LoroMap> = None;
     let mut category_posting: Option<LoroMap> = None;
-    for value in postings.values() {
-        let Some(posting) = ValueExt::map(value) else {
-            continue;
-        };
-        if map_string(&posting, "transaction_id").as_deref() != Some(transaction_id) {
-            continue;
-        }
+    for (_, posting) in transaction_postings(book, transaction_id)? {
         match map_string(&posting, "target_type").as_deref() {
-            Some("account") => account_posting = Some(posting),
-            Some("category") => category_posting = Some(posting),
+            Some("account") => {
+                account_posting.get_or_insert(posting);
+            }
+            Some("category") => {
+                category_posting.get_or_insert(posting);
+            }
             _ => {}
         }
     }
@@ -17707,9 +17941,9 @@ fn read_transactions(
 
     // Index postings once so deriving 50k rows stays linear in the number of
     // postings instead of scanning every posting for every transaction.
-    let mut postings_by_tx: BTreeMap<&str, Vec<&LoroMapValue>> = BTreeMap::new();
+    let mut postings_by_tx: BTreeMap<&str, Vec<(&str, &LoroMapValue)>> = BTreeMap::new();
     if let Some(postings) = postings {
-        for posting in postings.values() {
+        for (key, posting) in postings.iter() {
             let Some(posting) = posting.as_map() else {
                 continue;
             };
@@ -17723,8 +17957,13 @@ fn read_transactions(
             postings_by_tx
                 .entry(transaction_id)
                 .or_default()
-                .push(posting);
+                .push((key.as_str(), posting));
         }
+    }
+    // The map has no order of its own. By key, a transaction's main postings
+    // come before its tax and fee, as in `transaction_postings`.
+    for postings in postings_by_tx.values_mut() {
+        postings.sort_unstable_by_key(|(key, _)| *key);
     }
 
     let mut recovery_targets: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
@@ -17750,7 +17989,7 @@ fn read_transactions(
     let mut recovery_totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
     for (transaction_id, (kind, recovers)) in recovery_targets {
         let mut amount = 0i64;
-        for posting in postings_by_tx
+        for (_, posting) in postings_by_tx
             .get(transaction_id)
             .map(Vec::as_slice)
             .unwrap_or(&[])
@@ -17784,7 +18023,7 @@ fn read_transactions(
             let mut instrument_id = string_of(map, "instrument_id").unwrap_or_default();
             let mut security_quantity = 0;
             if let Some(tx_postings) = postings_by_tx.get(id.as_str()) {
-                for posting in tx_postings {
+                for (_, posting) in tx_postings {
                     match string_of(Some(posting), "target_type").as_deref() {
                         Some("account") => {
                             if let (Some(account_id), Some(currency)) = (
@@ -17832,7 +18071,10 @@ fn read_transactions(
                                     CAT_INVESTMENT_TAX => tax_minor += amount,
                                     _ => {}
                                 }
-                                if category_id.is_empty() {
+                                // A sale is named by its result, not by its fee.
+                                let gain =
+                                    matches!(id.as_str(), CAT_INVESTMENT_GAIN | CAT_INVESTMENT_LOSS);
+                                if category_id.is_empty() || gain {
                                     let category = categories
                                         .and_then(|map| map.get(&id))
                                         .and_then(LoroValue::as_map);
@@ -22121,9 +22363,69 @@ fn trade_prices(book: &LoroMapValue) -> PriceHistories {
     out
 }
 
+/// The quotes an instrument may be valued at now, without the chart-only closes.
+fn live_quotes(quotes: &PriceHistories) -> PriceHistories {
+    quotes
+        .iter()
+        .filter_map(|(id, history)| {
+            let live: BTreeMap<String, PricePoint> = history
+                .iter()
+                .filter(|(_, point)| point.source != "history")
+                .map(|(day, point)| (day.clone(), point.clone()))
+                .collect();
+            (!live.is_empty()).then(|| (id.clone(), live))
+        })
+        .collect()
+}
+
+/// New units per old unit of the splits and bonus issues the book recorded,
+/// by instrument and day. Several accounts recording one split count once.
+fn recorded_splits(book: &LoroMapValue) -> BTreeMap<String, BTreeMap<String, f64>> {
+    let mut held: BTreeMap<(String, String), i64> = BTreeMap::new();
+    let mut out: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+    for event in security_events(book) {
+        let units = held
+            .entry((event.account_id, event.instrument_id.clone()))
+            .or_insert(0);
+        let before = *units;
+        *units += event.quantity_scaled;
+        if matches!(event.action.as_str(), "split" | "bonus") && before > 0 && *units > 0 {
+            out.entry(event.instrument_id)
+                .or_default()
+                .entry(event.occurred_on)
+                .or_insert(*units as f64 / before as f64);
+        }
+    }
+    out
+}
+
+/// How many of today's units one unit held on `day` has become.
+fn split_factor(splits: Option<&BTreeMap<String, f64>>, day: &str) -> f64 {
+    splits.map_or(1.0, |splits| {
+        splits
+            .iter()
+            .filter(|(on, _)| day < on.as_str())
+            .map(|(_, ratio)| ratio)
+            .product()
+    })
+}
+
 /// Merge by trading day. Manual entries supersede device quotes on that day.
 fn read_price_histories(book: &LoroMapValue, quotes: &PriceHistories) -> PriceHistories {
     let mut out = quotes.clone();
+    // Sources adjust their past closes for every split; the book's quantities
+    // before a recorded one are in old units, so those closes go back to them.
+    for (id, splits) in recorded_splits(book) {
+        let Some(points) = out.get_mut(&id) else {
+            continue;
+        };
+        for (day, point) in points.iter_mut() {
+            if point.source == "history" {
+                point.price_scaled =
+                    (point.price_scaled as f64 * split_factor(Some(&splits), day)).round() as i64;
+            }
+        }
+    }
     let currencies = book.get("currencies").and_then(LoroValue::as_map);
     if let Some(prices) = book.get("prices").and_then(LoroValue::as_map) {
         for (id, value) in prices.iter() {
@@ -22163,6 +22465,47 @@ fn read_price_histories(book: &LoroMapValue, quotes: &PriceHistories) -> PriceHi
         }
     }
     out
+}
+
+/// Every known price of one instrument in today's units, oldest first. Crypto
+/// is in the base currency, like its holdings.
+fn price_history_on(
+    book: &LoroMapValue,
+    quotes: &PriceHistories,
+    instrument_id: &str,
+) -> Result<PriceHistory, String> {
+    let instrument = book
+        .get("instruments")
+        .and_then(LoroValue::as_map)
+        .and_then(|instruments| instruments.get(instrument_id))
+        .and_then(LoroValue::as_map)
+        .ok_or_else(|| format!("no instrument {instrument_id}"))?;
+    let meta = book.get("meta").and_then(LoroValue::as_map);
+    let currency = if string_of(Some(instrument), "instrument_type").as_deref() == Some("crypto") {
+        string_of(meta, "base_currency")
+    } else {
+        string_of(Some(instrument), "currency")
+    }
+    .unwrap_or_else(|| BASE_CURRENCY.into());
+    let fx_histories = read_fx_histories(book);
+    let splits = recorded_splits(book).remove(instrument_id);
+    let points = read_price_histories(book, quotes)
+        .remove(instrument_id)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(day, point)| {
+            let (rate, _) = fx_rate_to(&fx_histories, &day, &point.currency, &currency)?;
+            let price = point.price_scaled as f64 * rate as f64
+                / FX_SCALE as f64
+                / split_factor(splits.as_ref(), &day);
+            Some(PriceHistoryPoint {
+                price_scaled: price.round() as i64,
+                source: point.source.into(),
+                day,
+            })
+        })
+        .collect();
+    Ok(PriceHistory { currency, points })
 }
 
 fn price_at(history: &BTreeMap<String, PricePoint>, day: &str) -> Option<PricePoint> {
@@ -22266,7 +22609,7 @@ struct AccountPostingEvent {
     primitive: String,
 }
 
-fn account_posting_events(book: &LoroMapValue, account_id: &str) -> Vec<AccountPostingEvent> {
+fn account_posting_events(book: &LoroMapValue, account_ids: &[&str]) -> Vec<AccountPostingEvent> {
     let Some(postings) = book.get("postings").and_then(LoroValue::as_map) else {
         return Vec::new();
     };
@@ -22276,7 +22619,8 @@ fn account_posting_events(book: &LoroMapValue, account_id: &str) -> Vec<AccountP
         .filter_map(|(key, value)| {
             let map = value.as_map()?;
             if string_of(Some(map), "target_type").as_deref() != Some("account")
-                || string_of(Some(map), "target_id").as_deref() != Some(account_id)
+                || !string_of(Some(map), "target_id")
+                    .is_some_and(|id| account_ids.contains(&id.as_str()))
             {
                 return None;
             }
@@ -22307,21 +22651,25 @@ fn account_posting_events(book: &LoroMapValue, account_id: &str) -> Vec<AccountP
     out
 }
 
+/// The performance of `account_ids` valued as one portfolio: a transfer
+/// between two of them is no flow. The series has at most `series_points`.
 #[allow(clippy::too_many_arguments)]
 fn account_performance(
     book: &LoroMapValue,
-    account: &Account,
+    account_ids: &[&str],
+    account_name: &str,
     instruments: &[Instrument],
     quote_histories: &PriceHistories,
     fx_histories: &BTreeMap<String, FxHistory>,
     base_currency: &str,
     base_scale: i64,
     benchmark: Option<&Instrument>,
+    series_points: usize,
 ) -> Option<AccountPerformance> {
-    let postings = account_posting_events(book, &account.id);
+    let postings = account_posting_events(book, account_ids);
     let security: Vec<SecurityEvent> = security_events(book)
         .into_iter()
-        .filter(|event| event.account_id == account.id)
+        .filter(|event| account_ids.contains(&event.account_id.as_str()))
         .collect();
     if postings.is_empty() && security.is_empty() {
         return None;
@@ -22628,6 +22976,7 @@ fn account_performance(
         benchmark.and_then(|benchmark| quote_histories.get(&benchmark.id)),
         fx_histories,
         base_currency,
+        series_points,
     );
     let partial = missing_prices
         || missing_fx
@@ -22640,8 +22989,8 @@ fn account_performance(
         0.0
     };
     Some(AccountPerformance {
-        account_id: account.id.clone(),
-        account_name: account.name.clone(),
+        account_id: account_ids.join(","),
+        account_name: account_name.to_string(),
         currency: base_currency.to_string(),
         scale: base_scale,
         start_on: earliest,
@@ -22686,12 +23035,13 @@ fn performance_series(
     benchmark_history: Option<&BTreeMap<String, PricePoint>>,
     fx_histories: &BTreeMap<String, FxHistory>,
     base_currency: &str,
+    max_points: usize,
 ) -> Vec<PerformancePoint> {
     let count = days.len().min(points.len()).min(index.len());
     if count == 0 {
         return Vec::new();
     }
-    let step = count.div_ceil(PERFORMANCE_SERIES_POINTS).max(1);
+    let step = count.div_ceil(max_points).max(1);
     let mut sampled: Vec<usize> = (0..count).step_by(step).collect();
     if sampled.last() != Some(&(count - 1)) {
         sampled.push(count - 1);
@@ -22738,13 +23088,15 @@ fn read_performance(
         .filter_map(|account| {
             account_performance(
                 book,
-                account,
+                &[account.id.as_str()],
+                &account.name,
                 instruments,
                 price_histories,
                 &fx_histories,
                 base_currency,
                 base_scale,
                 benchmark,
+                PERFORMANCE_SERIES_POINTS,
             )
         })
         .collect();
@@ -28670,6 +29022,71 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(transaction.category_id, CAT_DIVIDEND_INCOME);
     }
 
+    /// Map order depends on the ids, so one id proves nothing: several do.
+    #[test]
+    fn extra_postings_do_not_stand_in_for_the_main_ones() {
+        let mut store = investment_store();
+        let instrument_id = only_instrument(&store).id;
+        buy_for_income(&mut store, &instrument_id);
+        for index in 0..8 {
+            store
+                .dispatch(&command(
+                    &format!("cmd-taxed-{index}"),
+                    json!({
+                        "type": "record_investment_income",
+                        "account_id": "acc-cmd-inv-account",
+                        "instrument_id": instrument_id,
+                        "kind": "dividend",
+                        "gross_minor": 5_000,
+                        "tax_minor": 1_000,
+                        "currency": "CNY",
+                        "occurred_on": "2026-01-02",
+                    }),
+                ))
+                .unwrap();
+            store
+                .dispatch(&command(
+                    &format!("cmd-moved-{index}"),
+                    json!({
+                        "type": "post_transfer",
+                        "from_account_id": "acc-cash",
+                        "to_account_id": "acc-cmd-inv-account",
+                        "amount_minor": 2_000,
+                        "currency": "CNY",
+                        "fee_minor": 100,
+                        "occurred_on": "2026-01-02",
+                    }),
+                ))
+                .unwrap();
+        }
+        let snapshot = store.snapshot().unwrap();
+        for index in 0..8 {
+            let dividend = transaction_of(&snapshot, &format!("tx-cmd-taxed-{index}"));
+            assert_eq!(dividend.category_id, CAT_DIVIDEND_INCOME);
+            assert_eq!(dividend.category_kind, "income");
+            let transfer = transaction_of(&snapshot, &format!("tx-cmd-moved-{index}"));
+            assert_eq!(transfer.amount_minor, 2_000);
+        }
+
+        // Editing changes the dividend and leaves its tax alone.
+        for index in 0..8 {
+            store
+                .dispatch(&command(
+                    &format!("cmd-edit-taxed-{index}"),
+                    json!({
+                        "type": "update_transaction",
+                        "transaction_id": format!("tx-cmd-taxed-{index}"),
+                        "amount_minor": 6_000,
+                        "category_id": CAT_DIVIDEND_INCOME,
+                    }),
+                ))
+                .unwrap();
+        }
+        let snapshot = store.snapshot().unwrap();
+        assert_eq!(category_total(&snapshot, CAT_DIVIDEND_INCOME), 48_000);
+        assert_eq!(category_total(&snapshot, CAT_INVESTMENT_TAX), 8_000);
+    }
+
     #[test]
     fn reinvestment_adds_units_and_net_cost_not_tax() {
         let mut store = investment_store();
@@ -29180,6 +29597,91 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert!(!report.missing_prices);
         assert!(!report.missing_fx);
         assert!(!report.estimated_fx);
+    }
+
+    #[test]
+    fn price_history_feeds_returns_but_not_the_valuation() {
+        let mut store = investment_store();
+        let id = only_instrument(&store).id;
+        store
+            .dispatch(&command(
+                "cmd-history-fund",
+                json!({
+                    "type": "post_opening",
+                    "account_id": "acc-cmd-inv-account",
+                    "amount_minor": 100_000,
+                    "currency": "CNY",
+                    "occurred_on": "2026-01-01",
+                }),
+            ))
+            .unwrap();
+        buy_for_income(&mut store, &id);
+        store
+            .dispatch(&command(
+                "cmd-history-split",
+                corporate_action_payload(&id, "split", "", 2, 1, 0, 0, "2026-01-03"),
+            ))
+            .unwrap();
+        let before = store.snapshot().unwrap();
+        // Closes as a source gives them: already in post-split units.
+        let after = store
+            .set_local_price_history(
+                &json!([{
+                    "instrumentId": id,
+                    "currency": "CNY",
+                    "days": ["2026-01-01", "2026-01-02", "2026-01-03"],
+                    "pricesScaled": [5_000_000_000i64, 5_500_000_000i64, 6_000_000_000i64],
+                }])
+                .to_string(),
+            )
+            .unwrap();
+        assert_eq!(before.instruments, after.instruments);
+        assert_eq!(before.holdings, after.holdings);
+
+        let history = store.price_history(&id).unwrap();
+        let prices: Vec<i64> = history.points.iter().map(|point| point.price_scaled).collect();
+        assert_eq!(prices, [5_000_000_000, 5_500_000_000, 6_000_000_000]);
+
+        // The split itself is no gain: 10% on the 2nd, then 60/55.
+        for account in ["", "acc-cmd-inv-account"] {
+            let series = store.return_history(account).unwrap();
+            assert_eq!(series.len(), 3);
+            assert!((series[1].twr - 0.1).abs() < 1e-9, "{series:?}");
+            assert!((series[2].twr - 0.2).abs() < 1e-9, "{series:?}");
+        }
+    }
+
+    #[test]
+    fn allocation_targets_must_add_up_and_can_be_cleared() {
+        let mut store = investment_store();
+        let targets = |id: &str, list: Value| {
+            command(
+                id,
+                json!({
+                    "type": "set_allocation_targets",
+                    "dimension": "type",
+                    "tolerance_bps": 300,
+                    "targets": list,
+                }),
+            )
+        };
+        assert!(store
+            .dispatch(&targets("cmd-target-short", json!([{"id": "stock", "weight_bps": 9_000}])))
+            .is_err());
+        assert!(store
+            .dispatch(&targets("cmd-target-unknown", json!([{"id": "house", "weight_bps": 10_000}])))
+            .is_err());
+        let set = store
+            .dispatch(&targets(
+                "cmd-target-set",
+                json!([{"id": "stock", "weight_bps": 6_000}, {"id": "cash", "weight_bps": 4_000}]),
+            ))
+            .unwrap()
+            .allocation_targets;
+        assert_eq!(set.tolerance_bps, 300);
+        assert_eq!(set.targets.len(), 2);
+        let cleared = store.dispatch(&targets("cmd-target-clear", json!([]))).unwrap();
+        assert!(cleared.allocation_targets.targets.is_empty());
     }
 
     #[test]

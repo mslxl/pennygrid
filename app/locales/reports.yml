@@ -85,6 +85,22 @@ reports:
         title:
           en: Performance
           zh: 绩效
+      compare:
+        title:
+          en: "Return comparison"
+          zh: "收益对比"
+      monthly:
+        title:
+          en: "Monthly returns"
+          zh: "月度收益"
+      realized:
+        title:
+          en: "Realized P&L"
+          zh: "已实现盈亏"
+      targets:
+        title:
+          en: "Target allocation"
+          zh: "目标配置"
       income:
         title:
           en: Income
