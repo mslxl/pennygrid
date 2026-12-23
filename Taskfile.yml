@@ -12,6 +12,7 @@ set: [pipefail]
 
 vars:
   app: app
+  RELAY_TAG: '{{.RELAY_TAG | default "latest"}}'
 
 tasks:
   default:
@@ -142,6 +143,22 @@ tasks:
       - app/ios/capture-extension/build/iphonesimulator/CaptureIntents.appex/CaptureIntents
     cmds:
       - DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/build.sh
+
+  build-relay:
+    desc: "Build the relay image for this machine as RELAY_IMAGE (required). Arguments after `--` go to `docker buildx build`"
+    requires:
+      vars: [RELAY_IMAGE]
+    cmds:
+      - docker buildx build --load -t {{.RELAY_IMAGE}}:{{.RELAY_TAG}} {{.CLI_ARGS}} {{.app}}/ext/wealth-native
+
+  push-relay:
+    desc: "Build the relay image for x86 and ARM servers and push it to RELAY_IMAGE (required) in an OCI registry (`docker login` first). Override with RELAY_TAG or RELAY_PLATFORMS"
+    requires:
+      vars: [RELAY_IMAGE]
+    vars:
+      PLATFORMS: '{{.RELAY_PLATFORMS | default "linux/amd64,linux/arm64"}}'
+    cmds:
+      - docker buildx build --push --platform {{.PLATFORMS}} -t {{.RELAY_IMAGE}}:{{.RELAY_TAG}} {{.CLI_ARGS}} {{.app}}/ext/wealth-native
 
   test:
     desc: Headless tests on the real Loro document
