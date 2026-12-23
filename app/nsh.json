@@ -3,6 +3,18 @@
   "id": "com.mslxl.wealth",
   "version": "1.0.0",
   "build": 1,
+  "icon": {
+    "ios": "assets/icon/icon.png",
+    "web": "assets/icon/icon.png",
+    "windows": "assets/icon/icon.png",
+    "linux": "assets/icon/macos.png",
+    "macos": "assets/icon/macos.png",
+    "android": {
+      "foreground": "assets/icon/android-foreground.png",
+      "background": "#171512",
+      "monochrome": "assets/icon/android-monochrome.png"
+    }
+  },
   "locales": [
     "en",
     "zh"
