@@ -356,7 +356,7 @@ export const patterns: [string, string][] = [
   ["^「(.+?)」的手工价格不是正数，或币种不是 (.+?)。$", "The manual price for \"$1\" is not positive or its currency is not $2."],
   ["^「(.+?)」的 (.+?) 在账本 (.+?) 中缺失或已冲正。$", "The $2 for \"$1\" is missing or reversed in book $3."],
   ["^一次最多修改 (.+?) 笔流水$", "You can edit at most $1 transactions at once"],
-  ["^不是 \\.wealth 备份：(.+?)$", "Not a .wealth backup: $1"],
+  ["^不是 \\.pennygrid 备份：(.+?)$", "Not a .pennygrid backup: $1"],
   ["^共 (.+?) 行：可导入 (.+?)，重复 (.+?)，跳过 (.+?)，错误 (.+?)$", "$1 rows total: $2 importable, $3 duplicate, $4 skipped, $5 error(s)"],
   ["^冲正 · (.+?)$", "Reversal · $1"],
   ["^分块提交失败，已改为逐行提交：(.+?)$", "Batch commit failed; switched to row-by-row commit: $1"],

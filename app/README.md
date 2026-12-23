@@ -19,7 +19,7 @@ everyday spending, investment holdings and net worth together.
   mapping, opening-balance reconciliation and duplicate detection.
 - **Security and sync**: local identity and recovery code, signed commands,
   Owner/Editor/Viewer ACLs, end-to-end encryption, LAN pairing and an optional
-  relay; PIN/biometrics, amount masking, encrypted `.wealth` backup, four-level
+  relay; PIN/biometrics, amount masking, encrypted `.pennygrid` backup, four-level
   deletion and ownership transfer.
 - **External capture**: Android accessibility capture with user confirmation, iOS
   screenshot OCR through App Intents (optional BYOK cloud fallback), read-only
@@ -53,7 +53,8 @@ src/
   backup.tsx             encrypted backup, deletion and ownership transfer
   security-view.tsx      PIN, biometrics and local encryption
   widgets-view.tsx       widgets and notification settings
-  links.ts               `wealth://` routes and shortcuts
+  widgetFaces.ts         what each widget says, for the app and the native widgets
+  links.ts               `pennygrid://` routes and shortcuts
 ext/wealth-native/
   src/lib.rs             the `Wealth` native module
   src/ledger.rs          documents, commands, snapshots and imports
@@ -101,7 +102,7 @@ nsh run app --target ios    # the booted simulator, or the newest iPhone
 nsh run app --target android
 nsh test                    # headless: opens the app, presses, types, checks
 nsh check                   # cargo check + TypeScript
-nsh package app --target web  # a static site in app/.nsh/out/Wealth
+nsh package app --target web  # a static site in app/.nsh/out/Pennygrid
 ```
 
 The dev shell provides `nsh`, Rust with the `wasm32-unknown-unknown`,
@@ -132,7 +133,7 @@ Android SDK/NDK, and Xcode for iOS.
 - Sync exchanges signed commands and encrypted updates. Shared books are
   end-to-end encrypted per epoch; an optional relay only stores opaque sealed
   packages.
-- `app/nsh.json` uses the id `com.mslxl.wealth`; apps with one id share their
+- `app/nsh.json` uses the id `com.mslxl.pennygrid`; apps with one id share their
   data, so keep it stable across releases.
 
 ## Release

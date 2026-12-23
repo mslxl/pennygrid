@@ -251,7 +251,7 @@ function safeStatementUrl(candidate: string): string {
 async function flexRequest(url: string, token: string, query: string): Promise<string> {
   const response = await brokerFetch(
     `${url}?t=${encodeURIComponent(token)}&q=${encodeURIComponent(query)}&v=3`,
-    { "User-Agent": "Wealth/1.0" },
+    { "User-Agent": "Pennygrid/1.0" },
   );
   return response.text();
 }

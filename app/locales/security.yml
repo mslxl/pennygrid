@@ -3,8 +3,8 @@ _version: 2
 security:
   lock:
     title:
-      en: Wealth is locked
-      zh: Wealth 已锁定
+      en: Pennygrid is locked
+      zh: 拾格已锁定
     detail:
       en: Enter your 6-digit PIN to unlock. This build doesn't provide biometrics yet, so it uses a PIN.
       zh: 输入 6 位 PIN 解锁。本机版本的生物识别接口尚未提供，因此使用 PIN。

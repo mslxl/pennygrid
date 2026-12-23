@@ -84,6 +84,26 @@ pub(crate) fn open(key: &str, sealed: &str) -> Result<String, String> {
     String::from_utf8(plaintext).map_err(|_| "the widget snapshot is not UTF-8".into())
 }
 
+/// Hands the system's widgets the stored values and asks for a redraw. Only
+/// WidgetKit needs this: Android's widgets watch the app's storage themselves.
+#[cfg(widgetkit)]
+pub(crate) fn publish(values: &str) -> Result<(), String> {
+    unsafe extern "C" {
+        fn wealth_widgets_publish(bytes: *const u8, count: isize) -> bool;
+    }
+    // SAFETY: the Swift side only reads `count` bytes before it returns.
+    if unsafe { wealth_widgets_publish(values.as_ptr(), values.len() as isize) } {
+        Ok(())
+    } else {
+        Err("the widget snapshot could not be shared with the widgets".into())
+    }
+}
+
+#[cfg(not(widgetkit))]
+pub(crate) fn publish(_values: &str) -> Result<(), String> {
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

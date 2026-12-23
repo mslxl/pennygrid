@@ -17,7 +17,7 @@ Read-only widgets, five local-only reminders, and shortcut entry points on Andro
 | `widget.invest` | Portfolio | Small/medium | Portfolio | — |
 | `widget.goal` | Goal progress | Small/medium | Goal | — |
 
-Each instance (`wealth.widget.instances`) stores independently:
+Each preview in the in-App gallery (`wealth.widget.instances`) stores independently (a widget placed on the system's home screen has its own settings, see below):
 
 - `bookId`: which book it is bound to; switching books does not mix data.
 - `showAmounts`: whether this instance shows amounts.
@@ -25,7 +25,9 @@ Each instance (`wealth.widget.instances`) stores independently:
 - `lockScreenAmounts`: whether amounts are still shown on the lock screen; **off** by default, so the lock screen hides amounts by default.
 - `scope`: the object selection for budget/credit card/portfolio/goal/days/months, etc.
 
-`visibleMoney()` is the single masking check: when `!showAmounts` or "lock screen without lock-screen amounts allowed", it returns `null` and the UI shows only a placeholder; the raw numbers remain in the encrypted snapshot, and masking is done at the rendering layer.
+What a widget says is decided once, in `app/src/widgetFaces.ts`: each snapshot carries `faces`, one per widget and scope, with the localized title, headline, detail, chart values and link, plus the text to show instead while amounts are hidden. The gallery and the native widgets only lay a face out. Faces name calendar days ("12-28"), never a countdown, because a widget can stay on screen for days without the App running; once the snapshot's day is over the widget adds "Updated 12-27".
+
+While the app lock is on, the faces contain no amounts at all, whatever a widget's own setting says: nothing outside the App asks for the PIN.
 
 ## Snapshots and encryption
 
@@ -41,18 +43,32 @@ wealth.widget.snapshot.<bookId> = "w1.<base64 nonce>.<base64 ciphertext>"
 - Read: `loadWidgetSnapshot(bookId)` only opens the envelope in storage; if it cannot be opened or the version/book does not match, it returns `null` and does **not** fall back to the live book.
 - Cleanup: when refreshing the current book, snapshots left by other books are deleted, so switching books does not read an old book.
 
-Extensions (future native widget renderers) receive only this envelope; they do not touch the Loro document and have no network capability.
+Widgets receive only this envelope; they do not open the Loro document and have no network code. With local at-rest encryption on, the envelope is wrapped in a key only the PIN opens, so widgets show "Local encryption is on" instead.
 
-### Why the widget panel is inside the App
+## Native widgets
 
-nsh 0.7.2 has no WidgetKit, Glance/AppWidget, or App Group bridge, and no interface for registering widget extensions with the system. So this round delivers:
+All ten are on Android's home screen, iOS's home screen and the macOS desktop/Notification Center. Net worth, daily, budget and card also have iOS lock-screen forms (rectangular, circular, inline). Long-press (Android, iOS) or Control-click (macOS) and edit the widget to pick its book, budget, card, … and whether it shows amounts; lock-screen amounts are a separate switch, off by default. Without a choice a widget follows the latest book and its first budget, card, ….
 
-- the complete 10-widget catalog, instance configuration, and amount/lock-screen semantics;
-- the encrypted snapshot contract and refresh logic;
-- the in-App widget gallery and real previews (data only from the envelope);
-- system-level shortcut entry points on Android and iOS (see below).
+Before a widget is placed, the pickers show samples with made-up figures: always on Android (`res/layout/widget_preview_*.xml`), and on iOS/macOS while there is no data to show (`app/apple/widgets/Samples.swift`). Change both together.
 
-Native home-screen/lock-screen widgets must wait until nsh provides widget extensions or App Groups; the snapshot format will not need to change then. Android also has no standard lock-screen widgets at present; the shortcut entry point is handled by a QS tile.
+### Android
+
+`app/android/capture` (package `com.mslxl.pennygrid.widget`), part of `capture.aar`:
+
+- `SnapshotStore` reads the envelopes straight from nsh's `files/nsh/<package>/storage.json`. If nsh moves that file, the widgets show "Open Pennygrid once"; recheck it when upgrading nsh.
+- `WidgetRefreshProvider` watches that file while the App's process lives and redraws after each save. `updatePeriodMillis` (30 minutes) covers the change of day.
+- `WealthWidget` has one receiver class per widget, `WidgetRenderer` draws it, `WidgetConfigActivity` is the settings dialog.
+- If a host places a widget on the lock screen, its amounts are hidden.
+
+New resources must be added to `R.txt`; `build.sh` compiles against it.
+
+### iOS and macOS
+
+`app/apple/widgets` is one WidgetKit extension for both (iOS 18+, macOS 14+), listed in `nsh.json` `ios.extensions` / `macos.extensions`. `task build-ios`, `build-ios-simulator`, `dev-ios` and `build-macos` build it first.
+
+- **iOS**: `app/src/storage.ts` passes every change of a `wealth.widget.*` value to `Wealth.widgetPublish`, which writes the still-sealed values to the app group `group.com.mslxl.pennygrid` and reloads the timelines. The Swift side (`Publish.swift`) is linked into `wealth-native` by its `build.rs`. A device build needs provisioning profiles for the App and the extension that both grant the group.
+- **Unsigned IPA**: `build-ios-ipa.sh` signs ad hoc only so that the entitlements name the group; SideStore registers and renames it when it signs again, and `AppGroup.swift` looks the new name up in `ALTAppGroups`.
+- **macOS**: the App is not sandboxed and the extension must be, so an entitlement lets the extension read `~/Library/Application Support/com.mslxl.pennygrid/` and nothing is copied. The Mac App Store does not accept that entitlement; a store build would need an app group.
 
 ## Five local-only reminders
 
@@ -78,18 +94,18 @@ Settings and deduplication state are stored in `wealth.reminders.settings` and `
 
 ## Shortcut entry points and deep links
 
-All use `wealth://` deep links, routed inside the App by `links.ts`:
+All use `pennygrid://` deep links, routed inside the App by `links.ts`:
 
 | Link | Destination |
 | --- | --- |
-| `wealth://add?amount=&description=&account=&kind=` | Record (prefilled, not written) |
-| `wealth://capture?payload=<base64url>` | Pending-confirmation record from accessibility capture/sharing |
-| `wealth://screenshot` | Screenshot record entry point (import page) |
-| `wealth://search` | Activity list |
-| `wealth://budget/<id>`, `goal/<id>`, `plan/<id>`, `loan/<id>` | Corresponding object on the plan page |
-| `wealth://card/<accountId>` | Account details on the home page |
-| `wealth://portfolio/<id>` | Investment portfolio |
-| `wealth://plan-review` | Catch-up review |
+| `pennygrid://add?amount=&description=&account=&kind=` | Record (prefilled, not written) |
+| `pennygrid://capture?payload=<base64url>` | Pending-confirmation record from accessibility capture/sharing |
+| `pennygrid://screenshot` | Screenshot record entry point (import page) |
+| `pennygrid://search` | Activity list |
+| `pennygrid://budget/<id>`, `goal/<id>`, `plan/<id>`, `loan/<id>` | Corresponding object on the plan page |
+| `pennygrid://card/<accountId>` | Account details on the home page |
+| `pennygrid://portfolio/<id>` | Investment portfolio |
+| `pennygrid://plan-review` | Catch-up review |
 
 All links only navigate or prefill; writing still requires user confirmation inside the App.
 
@@ -97,7 +113,7 @@ All links only navigate or prefill; writing still requires user confirmation ins
 
 `app/android/capture.aar` adds three kinds of entry points to the manifest:
 
-- **QS tile** `CaptureTileService`: a tap opens `wealth://screenshot`; it does not take a screenshot or capture the screen. The tile reports `STATE_INACTIVE` in `onStartListening`; since Android 14 it uses a `PendingIntent` to call `startActivityAndCollapse`.
+- **QS tile** `CaptureTileService`: a tap opens `pennygrid://screenshot`; it does not take a screenshot or capture the screen. The tile reports `STATE_INACTIVE` in `onStartListening`; since Android 14 it uses a `PendingIntent` to call `startActivityAndCollapse`.
 - **Share target** `ShareActivity`: `ACTION_SEND` text is converted into the same text snapshot as accessibility capture, while images open the screenshot entry point; it only generates pending-confirmation records and does not write to the book.
 - **Static shortcuts** `res/xml/shortcuts.xml`: Record / Screenshot record / Search, all `ACTION_VIEW` with explicit package names.
 
@@ -107,15 +123,16 @@ nsh 0.7.2 only **concatenates** the AAR manifest into the APK and does not perfo
 
 `app/ios/capture-extension` is an App Intents extension:
 
-- `CaptureScreenshotIntent`: on-device Vision OCR + optional BYOK, opens `wealth://capture`.
-- `AddRecordIntent` / `OpenCaptureIntent` / `SearchRecordsIntent`: open `wealth://add`, `wealth://screenshot`, `wealth://search`.
+- `CaptureScreenshotIntent`: on-device Vision OCR + optional BYOK, opens `pennygrid://capture`.
+- `AddRecordIntent` / `OpenCaptureIntent` / `SearchRecordsIntent`: open `pennygrid://add`, `pennygrid://screenshot`, `pennygrid://search`.
 - `ConfigureBYOKIntent`: stores the endpoint/model/Key in the extension's Keychain.
 - `WealthShortcuts` registers Siri/Spotlight/Shortcuts phrases for the three entry points; on iOS 18 a "Shortcuts" control can be added to Control Center to run them.
 
-iOS's Share Extension and native Control Center widgets are still limited by nsh: nsh can only carry ExtensionKit App Intents extensions, cannot register a Share Extension, and has no WidgetKit widgets.
+There is no iOS Share Extension or Control Center control of our own yet.
 
 ## Verification
 
+- Native widgets have no automated test; place them on an emulator, simulator or Mac.
 - `nsh test`: widget catalog and encrypted envelope, amount masking, do-not-disturb postponement and deduplication, action sheet, deep-link routing.
 - `nix develop -c bash app/android/capture/e2e.sh`: accessibility capture → pending confirmation → confirm to write to the book.
 - `nix develop -c bash app/ios/capture-extension/e2e.sh`: OCR link → pending confirmation.

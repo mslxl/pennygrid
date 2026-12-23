@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 struct WealthCaptureExtension: AppIntentsExtension {}
 
 /// One screenshot in, one pending record out. OCR and the BYOK request run in
-/// this extension; the app only sees a wealth:// link, and still asks the user
+/// this extension; the app only sees a pennygrid:// link, and still asks the user
 /// to confirm before anything enters the ledger.
 struct CaptureScreenshotIntent: AppIntent {
     static var title: LocalizedStringResource = "intent.capture.title"
@@ -41,14 +41,14 @@ struct CaptureScreenshotIntent: AppIntent {
 }
 
 /// Quick entry points shared with Android's launcher shortcuts: each one only
-/// opens a wealth:// link, so the app still owns every write.
+/// opens a pennygrid:// link, so the app still owns every write.
 struct AddRecordIntent: AppIntent {
     static var title: LocalizedStringResource = "intent.add.title"
     static var description = IntentDescription("intent.add.description")
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult & OpensIntent {
-        return .result(opensIntent: OpenURLIntent(URL(string: "wealth://add")!))
+        return .result(opensIntent: OpenURLIntent(URL(string: "pennygrid://add")!))
     }
 }
 
@@ -58,7 +58,7 @@ struct OpenCaptureIntent: AppIntent {
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult & OpensIntent {
-        return .result(opensIntent: OpenURLIntent(URL(string: "wealth://screenshot")!))
+        return .result(opensIntent: OpenURLIntent(URL(string: "pennygrid://screenshot")!))
     }
 }
 
@@ -68,7 +68,7 @@ struct SearchRecordsIntent: AppIntent {
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult & OpensIntent {
-        return .result(opensIntent: OpenURLIntent(URL(string: "wealth://search")!))
+        return .result(opensIntent: OpenURLIntent(URL(string: "pennygrid://search")!))
     }
 }
 

@@ -1,8 +1,20 @@
 {
-  "name": "Wealth",
-  "id": "com.mslxl.wealth",
+  "name": "Pennygrid",
+  "id": "com.mslxl.pennygrid",
   "version": "1.0.0",
   "build": 1,
+  "icon": {
+    "ios": "assets/icon/icon.png",
+    "web": "assets/icon/icon.png",
+    "windows": "assets/icon/icon.png",
+    "linux": "assets/icon/macos.png",
+    "macos": "assets/icon/macos.png",
+    "android": {
+      "foreground": "assets/icon/android-foreground.png",
+      "background": "#171512",
+      "monochrome": "assets/icon/android-monochrome.png"
+    }
+  },
   "locales": [
     "en",
     "zh"
@@ -15,7 +27,7 @@
     }
   },
   "schemes": [
-    "wealth"
+    "pennygrid"
   ],
   "capabilities": {
     "network": {
@@ -60,6 +72,9 @@
     "application": true
   },
   "ios": {
+    "entitlements": {
+      "com.apple.security.application-groups": ["group.com.mslxl.pennygrid"]
+    },
     "infoPlist": {
       "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server."
     },
@@ -68,6 +83,7 @@
         "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server."
       },
       "zh-Hans": {
+        "CFBundleDisplayName": "拾格",
         "NSLocalNetworkUsageDescription": "配对同一局域网内的设备以同步账本；账本内容端到端加密，不经过开发者服务器。"
       }
     },
@@ -75,6 +91,36 @@
       {
         "path": "ios/capture-extension/build/iphoneos/CaptureIntents.appex",
         "simulatorPath": "ios/capture-extension/build/iphonesimulator/CaptureIntents.appex"
+      },
+      {
+        "path": "apple/widgets/build/iphoneos/WealthWidgets.appex",
+        "simulatorPath": "apple/widgets/build/iphonesimulator/WealthWidgets.appex",
+        "entitlements": {
+          "com.apple.security.application-groups": ["group.com.mslxl.pennygrid"]
+        }
+      }
+    ]
+  },
+  "macos": {
+    "infoPlistStrings": {
+      "en": {
+        "CFBundleDisplayName": "Pennygrid",
+        "CFBundleName": "Pennygrid"
+      },
+      "zh-Hans": {
+        "CFBundleDisplayName": "拾格",
+        "CFBundleName": "拾格"
+      }
+    },
+    "extensions": [
+      {
+        "path": "apple/widgets/build/macosx/WealthWidgets.appex",
+        "entitlements": {
+          "com.apple.security.app-sandbox": true,
+          "com.apple.security.temporary-exception.files.home-relative-path.read-only": [
+            "/Library/Application Support/com.mslxl.pennygrid/"
+          ]
+        }
       }
     ]
   },

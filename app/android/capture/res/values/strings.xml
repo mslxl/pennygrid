@@ -1,13 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_service_label">Wealth capture</string>
-    <string name="capture_service_description">Reads the success-page text of the payment app you choose and creates a pending record. Nothing is written to the ledger until you confirm it in Wealth. It does not tap, type, or read password fields.</string>
+    <string name="app_label">Pennygrid</string>
+    <string name="capture_service_label">Pennygrid capture</string>
+    <string name="capture_service_description">Reads the success-page text of the payment app you choose and creates a pending record. Nothing is written to the ledger until you confirm it in Pennygrid. It does not tap, type, or read password fields.</string>
     <string name="tile_label">Capture expense</string>
-    <string name="share_target_label">Wealth record</string>
+    <string name="share_target_label">Pennygrid record</string>
     <string name="shortcut_add_short">Record</string>
-    <string name="shortcut_add_long">Open Wealth to record a transaction</string>
+    <string name="shortcut_add_long">Open Pennygrid to record a transaction</string>
     <string name="shortcut_screenshot_short">Capture expense</string>
-    <string name="shortcut_screenshot_long">Open Wealth\'s expense capture</string>
+    <string name="shortcut_screenshot_long">Open Pennygrid\'s expense capture</string>
     <string name="shortcut_search_short">Search</string>
-    <string name="shortcut_search_long">Open Wealth\'s activity list</string>
+    <string name="shortcut_search_long">Open Pennygrid\'s activity list</string>
+    <string name="widget_networth">Net worth</string>
+    <string name="widget_daily">Daily</string>
+    <string name="widget_month">Monthly summary</string>
+    <string name="widget_budget">Budget</string>
+    <string name="widget_heatmap">Spending heatmap</string>
+    <string name="widget_recent">Last X days</string>
+    <string name="widget_monthbars">Monthly bars</string>
+    <string name="widget_card">Card grace period</string>
+    <string name="widget_invest">Portfolio</string>
+    <string name="widget_goal">Goal progress</string>
+    <string name="widget_config_title">Widget settings</string>
+    <string name="widget_config_amounts">Show amounts</string>
+    <string name="widget_config_locked">The app lock is on, so widgets hide amounts.</string>
+    <string name="widget_config_done">Done</string>
+    <string name="widget_missing">Open Pennygrid once to fill this widget.</string>
+    <string name="widget_encrypted">Local encryption is on. Open Pennygrid to see this.</string>
+    <string name="widget_empty">Nothing to show yet.</string>
+    <!-- What the launcher's widget picker shows: made-up figures. -->
+    <string name="widget_sample_networth_headline" formatted="false">$128,460.00</string>
+    <string name="widget_sample_networth_detail" formatted="false">This month 2.4% · last 90 days</string>
+    <string name="widget_sample_daily_headline" formatted="false">$86.50</string>
+    <string name="widget_sample_daily_detail" formatted="false">Spent on 12-22 · month $3,240.00 · income $12,000.00</string>
+    <string name="widget_sample_month_headline" formatted="false">$8,760.00</string>
+    <string name="widget_sample_month_detail" formatted="false">2026-12 balance · income $12,000.00 · spending $3,240.00</string>
+    <string name="widget_sample_budget_name" formatted="false">Groceries</string>
+    <string name="widget_sample_budget_headline" formatted="false">72%</string>
+    <string name="widget_sample_budget_detail" formatted="false">$1,440.00 / $2,000.00 · until 12-31</string>
+    <string name="widget_sample_heatmap_detail" formatted="false">Last 3 months</string>
+    <string name="widget_sample_recent_name" formatted="false">Last 7 days</string>
+    <string name="widget_sample_recent_headline" formatted="false">$612.40</string>
+    <string name="widget_sample_recent_detail" formatted="false">Spending over 7 days to 12-22</string>
+    <string name="widget_sample_monthbars_headline" formatted="false">$3,240.00</string>
+    <string name="widget_sample_monthbars_detail" formatted="false">2026-12 · Daily spending</string>
+    <string name="widget_sample_card_name" formatted="false">Credit card</string>
+    <string name="widget_sample_card_headline" formatted="false">Due 12-28</string>
+    <string name="widget_sample_card_detail" formatted="false">$1,234.00 · Interest-free until 2026-12-28</string>
+    <string name="widget_sample_invest_headline" formatted="false">$45,280.00</string>
+    <string name="widget_sample_invest_detail" formatted="false">Unrealized $3,120.00 · AAPL / VOO</string>
+    <string name="widget_sample_goal_name" formatted="false">Trip</string>
+    <string name="widget_sample_goal_headline" formatted="false">64%</string>
+    <string name="widget_sample_goal_detail" formatted="false">$6,400.00 / $10,000.00 · 5 months</string>
 </resources>

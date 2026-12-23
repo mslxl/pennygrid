@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the emulator-only payment-page fixture APK. The package
-# com.mslxl.wealth.capturetest is our own; it stands in for a payment app so
+# com.mslxl.pennygrid.capturetest is our own; it stands in for a payment app so
 # e2e.sh can produce a success page without touching a real account.
 #
 # Usage: fixture/build.sh [output.apk]
@@ -56,7 +56,7 @@ mkdir -p "$stage/dex"
 keytool -genkeypair -noprompt \
   -keystore "$stage/debug.jks" -storepass android -keypass android \
   -alias fixture -keyalg RSA -keysize 2048 -validity 10000 \
-  -dname "CN=Wealth Capture Fixture" >/dev/null 2>&1
+  -dname "CN=Pennygrid Capture Fixture" >/dev/null 2>&1
 
 "$tools/apksigner" sign \
   --ks "$stage/debug.jks" --ks-pass pass:android --key-pass pass:android \

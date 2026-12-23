@@ -1,7 +1,7 @@
 // The widget gallery, reminder settings and shortcut entries. Everything on
 // this screen is app-side and read-only: a preview opens the sealed snapshot,
 // a reminder only opens a confirm page or finishes a local-only action, and a
-// shortcut is the same `wealth://` link on every platform.
+// shortcut is the same `pennygrid://` link on every platform.
 
 import { effect, locale, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
@@ -28,21 +28,20 @@ import {
   toggleReminderType,
   updateReminderSettings,
 } from "./reminders";
-import { shown, today } from "./state";
+import { shown } from "./state";
 import {
   WIDGETS,
   addWidget,
-  daysBetween,
   hideAllWidgetAmounts,
   loadWidgetSnapshot,
   previewSnapshot,
   refreshWidgetSnapshot,
   removeWidget,
+  showsAmounts,
   updateWidget,
-  visibleMoney,
   widgetConfigs,
   widgetConfigsLoaded,
-  widgetDefinition,
+  widgetFace,
   widgetRefreshStatus,
   widgetSnapshots,
   type WidgetConfig,
@@ -50,6 +49,7 @@ import {
   type WidgetScope,
   type WidgetSnapshot,
 } from "./widgets";
+import { HEATMAP_MONTHS, RECENT_DAYS } from "./widgetFaces";
 
 export const widgetsOpen = signal(false);
 
@@ -313,9 +313,9 @@ function ShortcutCard() {
     <View testID="shortcut-card" class="gap-2 rounded-(--radius) border border-border bg-muted/20 p-3">
       <Text class="text-sm font-semibold text-foreground">{t("widgets.shortcut.title")}</Text>
       <View class="flex-row flex-wrap gap-2">
-        <Button label={t("widgets.shortcut.add")} variant="ghost" testID="link-add" onPress={() => routeUrl("wealth://add")} />
-        <Button label={t("widgets.shortcut.screenshot")} variant="ghost" testID="link-screenshot" onPress={() => routeUrl("wealth://screenshot")} />
-        <Button label={t("widgets.shortcut.search")} variant="ghost" testID="link-search" onPress={() => routeUrl("wealth://search")} />
+        <Button label={t("widgets.shortcut.add")} variant="ghost" testID="link-add" onPress={() => routeUrl("pennygrid://add")} />
+        <Button label={t("widgets.shortcut.screenshot")} variant="ghost" testID="link-screenshot" onPress={() => routeUrl("pennygrid://screenshot")} />
+        <Button label={t("widgets.shortcut.search")} variant="ghost" testID="link-search" onPress={() => routeUrl("pennygrid://search")} />
       </View>
     </View>
   );
@@ -481,9 +481,9 @@ function WidgetScopePicker(props: {
       case "widget.goal":
         return data.goals.map((goal) => ({ key: "goalId", id: goal.id, label: goal.name }));
       case "widget.recent":
-        return [7, 15, 30].map((days) => ({ key: "days" as const, id: String(days), label: t("widgets.scope.days", { count: days }) }));
+        return RECENT_DAYS.map((days) => ({ key: "days" as const, id: String(days), label: t("widgets.scope.days", { count: days }) }));
       case "widget.heatmap":
-        return [3, 6, 12].map((months) => ({
+        return HEATMAP_MONTHS.map((months) => ({
           key: "months" as const,
           id: String(months),
           label: t("widgets.scope.months", { count: months }),
@@ -557,10 +557,9 @@ type WidgetScopeKeyLike = "budgetId" | "cardAccountId" | "portfolioId" | "goalId
 
 function WidgetPreview(props: { config: WidgetConfig; snapshot: WidgetSnapshot | null }) {
   const data = () => props.snapshot;
-  const show = () => props.config.showAmounts && (!props.config.lockScreen || props.config.lockScreenAmounts);
+  const show = () => showsAmounts(props.config) && data()?.amountsHidden !== true;
   return (
     <View testID={`widget-preview-${props.config.instanceId}`} class="gap-1.5 rounded-(--radius) border border-border bg-card p-3">
-      <Text class="text-xs font-medium text-foreground">{widgetDefinition(props.config.widgetId).name}</Text>
       <If when={data() === null} else={<PreviewBody config={props.config} snapshot={data()} />}>
         <Text testID={`widget-missing-${props.config.instanceId}`} class="text-xs text-muted-foreground">
           {t("widgets.preview.missing")}
@@ -574,213 +573,54 @@ function WidgetPreview(props: { config: WidgetConfig; snapshot: WidgetSnapshot |
 }
 
 function PreviewBody(props: { config: WidgetConfig; snapshot: WidgetSnapshot | null }) {
-  const data = props.snapshot;
-  if (!data) return null;
-  const scope = props.config.scope;
-  const moneyOr = (minor: number, scale: number, currency: string, fallback: string) =>
-    visibleMoney({ minor, scale, currency }, props.config) ?? fallback;
-  switch (props.config.widgetId) {
-    case "widget.networth": {
-      const nw = data.netWorth;
-      const change =
-        nw.monthDeltaPct === null ? "—" : `${(nw.monthDeltaPct * 100).toFixed(1)}%`;
-      return (
-        <View class="gap-1">
-          <Text class="text-lg font-semibold text-foreground">
-            {visibleMoney({ minor: nw.totalMinor, scale: nw.scale, currency: nw.currency }, props.config) ?? "••••"}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.networth.change", { change })}
-          </Text>
-          <Sparkline values={nw.sparkline.slice(-30)} />
-        </View>
-      );
-    }
-    case "widget.daily": {
-      const todayData = data.today;
-      return (
-        <View class="gap-1">
-          <Text class="text-sm text-foreground">
-            {t("widgets.preview.daily.today", {
-              amount: moneyOr(todayData.expenseMinor, todayData.scale, todayData.currency, t("widgets.preview.fallback.recorded")),
-            })}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.daily.month", {
-              expense: moneyOr(data.month.expenseMinor, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
-              income: moneyOr(data.month.incomeMinor, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
-            })}
-          </Text>
-        </View>
-      );
-    }
-    case "widget.month": {
-      return (
-        <View class="gap-1">
-          <Text class="text-sm text-foreground">
-            {t("widgets.preview.month.balance", {
-              month: data.month.key,
-              amount: moneyOr(data.month.balanceMinor, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
-            })}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.month.detail", {
-              income: moneyOr(data.month.incomeMinor, data.month.scale, data.month.currency, "—"),
-              expense: moneyOr(data.month.expenseMinor, data.month.scale, data.month.currency, "—"),
-            })}
-          </Text>
-        </View>
-      );
-    }
-    case "widget.budget": {
-      const budget = data.budgets.find((entry) => entry.id === scope.budgetId) ?? data.budgets[0];
-      if (!budget) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.budget.empty")}</Text>;
-      const days = Math.max(0, daysBetween(today(), budget.periodEnd));
-      return (
-        <View class="gap-1">
-          <Text class="text-sm text-foreground">
-            {t("widgets.preview.budget.used", { name: budget.name, percent: budget.usedPercent })}
-          </Text>
-          <Progress percent={budget.usedPercent} />
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.budget.detail", {
-              used: moneyOr(budget.actualMinor, budget.scale, budget.currency, t("widgets.preview.fallback.used")),
-              limit: moneyOr(budget.budgetMinor, budget.scale, budget.currency, "—"),
-              days,
-            })}
-          </Text>
-        </View>
-      );
-    }
-    case "widget.heatmap": {
-      const months = scope.months ?? 6;
-      const days = data.heatmap.slice(-(months * 31));
-      return <Heatmap days={days} />;
-    }
-    case "widget.recent": {
-      const days = scope.days ?? 7;
-      const rows = data.recentDays.slice(-days);
-      const total = rows.reduce((sum, row) => sum + row.expenseMinor, 0);
-      return (
-        <View class="gap-1">
-          <Bars values={rows.map((row) => row.expenseMinor)} />
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.recent.total", {
-              days,
-              total: moneyOr(total, data.month.scale, data.month.currency, t("widgets.preview.fallback.recorded")),
-            })}
-          </Text>
-        </View>
-      );
-    }
-    case "widget.monthbars": {
-      return (
-        <View class="gap-1">
-          <Bars values={data.monthDaily.map((row) => row.expenseMinor)} />
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.monthbars.title", { month: data.month.key })}
-          </Text>
-        </View>
-      );
-    }
-    case "widget.card": {
-      const card = data.cards.find((entry) => entry.accountId === scope.cardAccountId) ?? data.cards[0];
-      if (!card) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.card.empty")}</Text>;
-      const days = daysBetween(today(), card.dueOn);
-      return (
-        <View class="gap-0.5">
-          <Text class="text-sm text-foreground">
-            {days >= 0
-              ? t("widgets.preview.card.dueIn", { name: card.name, days })
-              : t("widgets.preview.card.overdue", { name: card.name })}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.card.detail", {
-              status: lt(card.status),
-              amount: moneyOr(card.remainingMinor, card.scale, card.currency, t("widgets.preview.fallback.hidden")),
-              date: card.graceUntil,
-            })}
-          </Text>
-        </View>
-      );
-    }
-    case "widget.invest": {
-      const portfolio = data.portfolios.find((entry) => entry.accountId === scope.portfolioId) ?? data.portfolios[0];
-      if (!portfolio) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.invest.empty")}</Text>;
-      return (
-        <View class="gap-0.5">
-          <Text class="text-sm text-foreground">
-            {t("widgets.preview.invest.value", {
-              name: portfolio.name,
-              value: moneyOr(portfolio.marketValueMinor, portfolio.scale, portfolio.currency, t("widgets.preview.fallback.hidden")),
-            })}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.invest.detail", {
-              amount: moneyOr(portfolio.unrealizedMinor, portfolio.scale, portfolio.currency, "—"),
-              holdings: portfolio.top.map((holding) => holding.ticker).join(" / ") || t("widgets.preview.noHoldings"),
-            })}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.invest.priceAsOf", { date: data.priceAsOf || "—" })}
-          </Text>
-        </View>
-      );
-    }
-    case "widget.goal": {
-      const goal = data.goals.find((entry) => entry.id === scope.goalId) ?? data.goals[0];
-      if (!goal) return <Text class="text-xs text-muted-foreground">{t("widgets.preview.goal.empty")}</Text>;
-      return (
-        <View class="gap-1">
-          <Text class="text-sm text-foreground">
-            {t("widgets.preview.goal.progress", { name: goal.name, percent: goal.progressPercent })}
-          </Text>
-          <Progress percent={goal.progressPercent} />
-          <Text class="text-xs text-muted-foreground">
-            {t("widgets.preview.goal.detail", {
-              current: moneyOr(goal.currentMinor, goal.scale, goal.currency, t("widgets.preview.fallback.saved")),
-              target: moneyOr(goal.targetMinor, goal.scale, goal.currency, "—"),
-              months: goal.monthsLeft,
-            })}
-          </Text>
-        </View>
-      );
-    }
-  }
+  const face = () => (props.snapshot ? widgetFace(props.config, props.snapshot) : null);
+  const show = () => showsAmounts(props.config);
+  const headline = () => (show() ? face()?.headline : face()?.hiddenHeadline) ?? "";
+  return (
+    <If
+      when={face() !== null}
+      else={<Text class="text-xs text-muted-foreground">{t("widgets.preview.empty")}</Text>}
+    >
+      <View class="gap-1">
+        <Text class="text-xs font-medium text-foreground">{face()?.title ?? ""}</Text>
+        <If when={headline() !== ""}>
+          <Text class="text-lg font-semibold text-foreground">{headline()}</Text>
+        </If>
+        <If when={face()?.chart === "progress"}>
+          <Progress percent={face()?.values[0] ?? 0} alert={face()?.alert === true} />
+        </If>
+        <If when={face()?.chart === "bars"}>
+          <Bars values={face()?.values ?? []} />
+        </If>
+        <If when={face()?.chart === "heatmap"}>
+          <Heatmap values={face()?.values ?? []} />
+        </If>
+        <Text class="text-xs text-muted-foreground">{(show() ? face()?.detail : face()?.hiddenDetail) ?? ""}</Text>
+      </View>
+    </If>
+  );
 }
 
-function Sparkline(props: { values: number[] }) {
-  return <Bars values={props.values} compact />;
-}
-
-function Bars(props: { values: number[]; compact?: boolean }) {
-  const max = () => Math.max(1, ...props.values.map((value) => Math.abs(value)));
+function Bars(props: { values: number[] }) {
   return (
     <View class="h-10 flex-row items-end gap-0.5">
       <Each of={props.values} key="index">
         {(value) => (
-          <View
-            class="flex-1 rounded-sm bg-primary"
-            style={{
-              height: `${Math.max(props.compact ? 2 : 3, (Math.abs(value()) / max()) * 100)}%`,
-              opacity: props.compact ? 0.7 : 0.9,
-            }}
-          />
+          <View class="flex-1 rounded-sm bg-primary" style={{ height: `${Math.max(3, value())}%`, opacity: 0.9 }} />
         )}
       </Each>
     </View>
   );
 }
 
-function Heatmap(props: { days: { day: string; expenseMinor: number }[] }) {
-  const max = () => Math.max(1, ...props.days.map((day) => day.expenseMinor));
+function Heatmap(props: { values: number[] }) {
   return (
     <View class="flex-row flex-wrap gap-0.5">
-      <Each of={props.days} key={(day) => day.day}>
-        {(day) => (
+      <Each of={props.values} key="index">
+        {(value) => (
           <View
             class="h-2.5 w-2.5 rounded-sm bg-primary"
-            style={{ opacity: day().expenseMinor > 0 ? 0.25 + (day().expenseMinor / max()) * 0.75 : 0.08 }}
+            style={{ opacity: value() > 0 ? 0.25 + value() * 0.0075 : 0.08 }}
           />
         )}
       </Each>
@@ -788,12 +628,12 @@ function Heatmap(props: { days: { day: string; expenseMinor: number }[] }) {
   );
 }
 
-function Progress(props: { percent: number }) {
+function Progress(props: { percent: number; alert: boolean }) {
   return (
     <View class="h-1.5 overflow-hidden rounded-full bg-muted">
       <View
         class="h-full rounded-full"
-        classList={{ "bg-down": props.percent >= 100, "bg-primary": props.percent < 100 }}
+        classList={{ "bg-down": props.alert, "bg-primary": !props.alert }}
         style={{ width: `${Math.min(100, Math.max(0, props.percent))}%` }}
       />
     </View>

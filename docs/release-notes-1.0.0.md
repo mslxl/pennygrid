@@ -1,10 +1,10 @@
-# Wealth 1.0.0 Release Notes
+# Pennygrid 1.0.0 Release Notes
 
 Release date: 2026-12-14
 Version: 1.0.0 (build 1)
 Platforms: macOS, Web, iOS, Android
 
-Wealth is a local-first personal finance ledger: daily bookkeeping, investment holdings, and net worth
+Pennygrid is a local-first personal finance ledger: daily bookkeeping, investment holdings, and net worth
 live in the same double-entry book; by default it is stored only on the local device, and end-to-end encrypted sync is enabled only when multiple devices are needed.
 
 ## Highlights
@@ -20,14 +20,14 @@ live in the same double-entry book; by default it is stored only on the local de
 - **Analytics and decisions**: three editable panel subpages for spending/investment/net worth, an annual report with five sharing
   templates, goal progress, FIRE projection, Risk Lab stress testing, and Monte Carlo.
 - **Security and data lifecycle**: recovery code, per-device key, signed commands, E2EE, optional app lock/
-  biometrics/amount masking, local encryption at rest, encrypted `.wealth` backup, four-level deletion, Owner transfer.
+  biometrics/amount masking, local encryption at rest, encrypted `.pennygrid` backup, four-level deletion, Owner transfer.
 - **Everyday efficiency**: data health checks and repair suggestions, full-text search and combined filters, bulk edit/reversal,
   10 read-only widgets, budget/statement/plan reminders, deep links, and shortcuts.
 
 ## Upgrade and migration
 
 - This is the first official release; there is no legacy data to migrate.
-- Switching devices or reinstalling: restore your identity with the 24-word recovery code, then restore the book from an encrypted `.wealth` backup;
+- Switching devices or reinstalling: restore your identity with the 24-word recovery code, then restore the book from an encrypted `.pennygrid` backup;
   when either one is missing, follow the in-app prompts.
 - Migrating from another bookkeeping app/Alipay/WeChat/brokers: select the file on the Import page, preview the mapping, enter the source ending
   balance, confirm the reconciliation, then submit. Repeated imports are identified by source fingerprint and will not be posted twice.

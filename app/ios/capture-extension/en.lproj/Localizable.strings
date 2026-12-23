@@ -1,12 +1,12 @@
-"intent.capture.title" = "Wealth Screenshot Capture";
-"intent.capture.description" = "OCR a payment screenshot on this device, parse it with your configured AI, then open Wealth to confirm. Nothing is recorded automatically.";
-"intent.add.title" = "Wealth Record";
-"intent.add.description" = "Open Wealth's record form. Nothing is recorded automatically.";
-"intent.openCapture.title" = "Wealth Screenshot Capture";
-"intent.openCapture.description" = "Open Wealth's screenshot capture. You still confirm before anything is written.";
-"intent.search.title" = "Wealth Search Activity";
-"intent.search.description" = "Open Wealth's activity list.";
-"intent.byok.title" = "Wealth Configure AI";
+"intent.capture.title" = "Pennygrid Screenshot Capture";
+"intent.capture.description" = "OCR a payment screenshot on this device, parse it with your configured AI, then open Pennygrid to confirm. Nothing is recorded automatically.";
+"intent.add.title" = "Pennygrid Record";
+"intent.add.description" = "Open Pennygrid's record form. Nothing is recorded automatically.";
+"intent.openCapture.title" = "Pennygrid Screenshot Capture";
+"intent.openCapture.description" = "Open Pennygrid's screenshot capture. You still confirm before anything is written.";
+"intent.search.title" = "Pennygrid Search Activity";
+"intent.search.description" = "Open Pennygrid's activity list.";
+"intent.byok.title" = "Pennygrid Configure AI";
 "intent.byok.description" = "Save an OpenAI-compatible endpoint, model and API key to the Keychain; an empty key clears the configuration.";
 "param.screenshot" = "Screenshot";
 "param.endpoint" = "Endpoint";
@@ -15,7 +15,7 @@
 "shortcut.add.title" = "Record";
 "shortcut.capture.title" = "Capture expense";
 "shortcut.search.title" = "Search";
-"dialog.byok.cleared" = "Cleared Wealth's AI configuration. Screenshot capture will keep local candidates only.";
+"dialog.byok.cleared" = "Cleared Pennygrid's AI configuration. Screenshot capture will keep local candidates only.";
 "dialog.byok.saved" = "Saved to the Keychain. Screenshot capture will parse with %@.";
 "error.noImage" = "The screenshot could not be read.";
 "error.noText" = "No readable text was found in the screenshot.";
@@ -30,5 +30,5 @@
 "error.badKind" = "kind must be expense or income";
 "error.missingAmount" = "Missing amount";
 "error.missingDescription" = "Missing description";
-"error.linkFailed" = "Could not create the wealth:// link";
+"error.linkFailed" = "Could not create the pennygrid:// link";
 "error.modelEmpty" = "The model cannot be empty.";

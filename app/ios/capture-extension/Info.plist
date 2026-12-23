@@ -5,11 +5,11 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Wealth Capture</string>
+    <string>Pennygrid Capture</string>
     <key>CFBundleExecutable</key>
     <string>CaptureIntents</string>
     <key>CFBundleIdentifier</key>
-    <string>com.mslxl.wealth.CaptureIntents</string>
+    <string>com.mslxl.pennygrid.CaptureIntents</string>
     <key>CFBundleLocalizations</key>
     <array>
         <string>en</string>

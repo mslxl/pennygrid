@@ -1,6 +1,12 @@
 _version: 2
 
 app:
+  name:
+    en: Pennygrid
+    zh: 拾格
+  shortName:
+    en: P
+    zh: 拾
   loading:
     title:
       en: Opening your books…

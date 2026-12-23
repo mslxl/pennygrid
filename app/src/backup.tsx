@@ -1,4 +1,4 @@
-// Encrypted `.wealth` backup/restore and the four deletion levels. Every
+// Encrypted `.pennygrid` backup/restore and the four deletion levels. Every
 // package carries Profile, Book and ACL inside one AES-256-GCM ciphertext; the
 // file key is wrapped by the recovery root and, optionally, a passphrase. The
 // deletion copy is deliberately explicit: a local copy, a shared-book exit, an
@@ -60,7 +60,7 @@ async function exportBackup() {
       message.set(t("backup.copiedClipboard"));
       return;
     }
-    const file = `backups/wealth-${today()}.wealth`;
+    const file = `backups/pennygrid-${today()}.pennygrid`;
     await writeDataFile(file, text);
     const path = `${dataDir}/${file}`;
     // The share sheet reads only the system's data folder (`capabilities.fs`).
@@ -99,7 +99,7 @@ async function importFile() {
   busy.set(true);
   try {
     const [picked] = await Picker.pickFiles({
-      filters: [{ name: t("backup.shareTitle"), extensions: ["wealth"] }],
+      filters: [{ name: t("backup.shareTitle"), extensions: ["pennygrid"] }],
       maxSize: 16 * 1024 * 1024,
     });
     if (!picked || !picked.file) return;

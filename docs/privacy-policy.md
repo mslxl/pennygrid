@@ -1,9 +1,9 @@
-# Wealth Privacy Policy
+# Pennygrid Privacy Policy
 
 Effective date: 2026-12-14
-Applies to: Wealth 1.0.0 (four platforms: macOS / Web / iOS / Android)
+Applies to: Pennygrid 1.0.0 (four platforms: macOS / Web / iOS / Android)
 
-Wealth is a local-first personal finance book. It has no account system, does not upload books to developer servers, and contains no advertising, analytics, or third-party crash-reporting SDK. This policy explains what data the app touches, why it touches it, where the data goes, and how users can export and delete it.
+Pennygrid is a local-first personal finance book. It has no account system, does not upload books to developer servers, and contains no advertising, analytics, or third-party crash-reporting SDK. This policy explains what data the app touches, why it touches it, where the data goes, and how users can export and delete it.
 
 Before release, the developer contact email and a publicly accessible address for this policy must be entered in the app store backend; `<developer contact email>` in the body is replaced by the publisher.
 
@@ -24,7 +24,7 @@ The book stays on this device by default. Data leaves the device only when the u
 The app connects to the network only in the following features that the user actively uses. All book sync content is encrypted with AES-256-GCM using the book-level key before it leaves the device.
 
 1. **Device-to-device sync**: by default it connects directly within the local network, and the two ends exchange encrypted book updates directly. Discovery and connection require exchanging device identifiers, public keys, and network addresses.
-2. **Relay (optional)**: the user may leave it blank, self-host, or use the default relay `relay.wealth.app:8787`. The relay stores only ciphertext packets and the minimal metadata needed for delivery: anonymous mailbox identifier or shared book ID, ACL revision number, epoch, member user ID, device ID, packet size, and time. Amounts, descriptions, account names, and category names are all inside the ciphertext and cannot be read by the relay. The default free quota is 1 GiB of ciphertext, an offline queue retained for 30 days, and 10 publishing devices per book; the logging and retention policy of a self-hosted relay is decided by its operator.
+2. **Relay (optional)**: the user may leave it blank, self-host, or use the default relay `pennygrid-relay.mslxl.com:8787`. The relay stores only ciphertext packets and the minimal metadata needed for delivery: anonymous mailbox identifier or shared book ID, ACL revision number, epoch, member user ID, device ID, packet size, and time. Amounts, descriptions, account names, and category names are all inside the ciphertext and cannot be read by the relay. The default free quota is 1 GiB of ciphertext, an offline queue retained for 30 days, and 10 publishing devices per book; the logging and retention policy of a self-hosted relay is decided by its operator.
 3. **Read-only broker sync (optional)**: after the user enters their own Alpaca API Key, the app requests `paper-api.alpaca.markets` or `api.alpaca.markets` directly from the device and only reads accounts, holdings, and trade activity. The key is sent only to Alpaca and does not pass through developer servers.
 4. **BYOK cloud parsing (optional, off by default)**: after the user configures their own OpenAI-compatible endpoint, screenshot OCR text or low-confidence accessibility-captured page text is sent from the device directly to that endpoint. The address, model, and Key are entered by the user, and requests do not pass through developer servers; when not configured, the app does not make this request.
 5. **Market prices and exchange rates**: to value holdings and draw price and return charts, the app requests public prices by ticker or fund code from Yahoo Finance (`query1.finance.yahoo.com`) and, for mainland China funds, from Eastmoney (`fundgz.1234567.com.cn`, `fund.eastmoney.com`), including the daily closes of the last five years. These services therefore see which instruments are asked for, but never quantities, amounts, or accounts. Exchange rates (`open.er-api.com`) and crypto prices from public exchanges are fetched as complete lists; only a crypto asset's past closes are asked for by ticker.
@@ -55,7 +55,7 @@ The app does not request permissions for contacts, SMS, call logs, precise locat
 - The local book and pending-confirmation queue are retained until the user deletes them or uninstalls the app.
 - Relay ciphertext packets are retained according to quota: the default offline queue is 30 days, and old packets are evicted when the quota is exceeded; after deleting a book or leaving a shared book, the app will make every effort to remove the corresponding state from the local device and the relay, but does not promise to recall copies on other devices, in backups, or in exports.
 - Four levels of deletion: delete the copy on this device, leave the shared book, Owner deletes the book, destroy the local profile. The effect of each level is explained in the app before it is executed; destroying the profile clears `wealth.*`, `risk-lab:*`, the app lock, and local encryption keys, and generates a new identity.
-- Encrypted backups (`.wealth`) and files exported by the user are kept by the user; deleting the app does not delete these external copies.
+- Encrypted backups (`.pennygrid`) and files exported by the user are kept by the user; deleting the app does not delete these external copies.
 
 ## 6. Sharing and sale
 
@@ -63,7 +63,7 @@ The developer does not sell personal data and does not use book content for adve
 
 ## 7. Children
 
-Wealth is not directed to children under 13 and does not knowingly collect children's data.
+Pennygrid is not directed to children under 13 and does not knowingly collect children's data.
 
 ## 8. User rights
 

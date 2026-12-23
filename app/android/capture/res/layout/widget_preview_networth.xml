@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/WidgetRoot">
+
+    <TextView
+        style="@style/WidgetTitle"
+        android:text="@string/widget_networth" />
+    <TextView
+        style="@style/WidgetHeadline"
+        android:text="@string/widget_sample_networth_headline" />
+    <ImageView
+        style="@style/WidgetChart"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_sample_bars_30" />
+    <TextView
+        style="@style/WidgetDetail"
+        android:text="@string/widget_sample_networth_detail" />
+</LinearLayout>

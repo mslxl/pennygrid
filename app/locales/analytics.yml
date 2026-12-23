@@ -501,8 +501,8 @@ analytics:
       en: "Copy text"
       zh: "复制文本"
     shareTitle:
-      en: "Wealth report · %{year}"
-      zh: "Wealth 报告 · %{year}"
+      en: "Pennygrid report · %{year}"
+      zh: "拾格报告 · %{year}"
     nwLoading:
       en: "Calculating annual net worth data…"
       zh: "正在计算年度净资产数据…"
@@ -524,11 +524,11 @@ analytics:
         zh: "报告已复制到剪贴板"
     monthly:
       empty:
-        en: "Wealth monthly summary · %{year}\nNo transactions this month yet."
-        zh: "Wealth 月度总结 · %{year}\n本月还没有流水。"
+        en: "Pennygrid monthly summary · %{year}\nNo transactions this month yet."
+        zh: "拾格月度总结 · %{year}\n本月还没有流水。"
       title:
-        en: "Wealth monthly summary · %{month}"
-        zh: "Wealth 月度总结 · %{month}"
+        en: "Pennygrid monthly summary · %{month}"
+        zh: "拾格月度总结 · %{month}"
       income:
         en: "Income %{amount}"
         zh: "收入 %{amount}"
@@ -546,11 +546,11 @@ analytics:
         zh: "本月没有分类支出"
     daily:
       empty:
-        en: "Wealth daily statement · %{year}\nNo transactions on this day yet."
-        zh: "Wealth 每日账单 · %{year}\n这一天还没有流水。"
+        en: "Pennygrid daily statement · %{year}\nNo transactions on this day yet."
+        zh: "拾格每日账单 · %{year}\n这一天还没有流水。"
       title:
-        en: "Wealth daily statement · %{day}"
-        zh: "Wealth 每日账单 · %{day}"
+        en: "Pennygrid daily statement · %{day}"
+        zh: "拾格每日账单 · %{day}"
       expenseIncome:
         en: "Expenses %{expense} · Income %{income}"
         zh: "支出 %{expense} · 收入 %{income}"
@@ -562,11 +562,11 @@ analytics:
         zh: "这一天没有分类支出"
     networth:
       unavailable:
-        en: "Wealth net worth card · %{year}\nNet worth data is unavailable."
-        zh: "Wealth 净资产卡片 · %{year}\n净资产数据暂不可用。"
+        en: "Pennygrid net worth card · %{year}\nNet worth data is unavailable."
+        zh: "拾格净资产卡片 · %{year}\n净资产数据暂不可用。"
       title:
-        en: "Wealth net worth card · %{year}"
-        zh: "Wealth 净资产卡片 · %{year}"
+        en: "Pennygrid net worth card · %{year}"
+        zh: "拾格净资产卡片 · %{year}"
       netWorth:
         en: "Net worth %{amount}"
         zh: "净资产 %{amount}"
@@ -587,8 +587,8 @@ analytics:
         zh: "口径提示：有持仓缺少价格，结果可能不完整。"
     investment:
       title:
-        en: "Wealth investment performance card · %{year}"
-        zh: "Wealth 投资绩效卡片 · %{year}"
+        en: "Pennygrid investment performance card · %{year}"
+        zh: "拾格投资绩效卡片 · %{year}"
       holdingsCash:
         en: "Holdings value %{holdings} · Investment cash %{cash}"
         zh: "持仓市值 %{holdings} · 投资现金 %{cash}"
@@ -612,11 +612,11 @@ analytics:
         zh: "口径提示：有持仓缺少价格，市值与损益可能不完整。"
     annual:
       title:
-        en: "Wealth annual report · %{year}"
-        zh: "Wealth 年度报告 · %{year}"
+        en: "Pennygrid annual report · %{year}"
+        zh: "拾格年度报告 · %{year}"
       titleYtd:
-        en: "Wealth annual report · %{year} (YTD)"
-        zh: "Wealth 年度报告 · %{year}（YTD）"
+        en: "Pennygrid annual report · %{year} (YTD)"
+        zh: "拾格年度报告 · %{year}（YTD）"
       totals:
         en: "Income %{income} · Expenses %{expense} · Surplus %{net}"
         zh: "收入 %{income} · 支出 %{expense} · 结余 %{net}"

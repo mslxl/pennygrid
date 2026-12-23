@@ -1,4 +1,4 @@
-package com.mslxl.wealth.capture;
+package com.mslxl.pennygrid.capture;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -19,7 +19,7 @@ import java.util.Locale;
  * The share target. Shared text becomes the same text-only capture snapshot
  * the accessibility helper sends; shared images open the screenshot entry.
  *
- * This activity never writes the ledger: it hands the app a wealth:// link and
+ * This activity never writes the ledger: it hands the app a pennygrid:// link and
  * finishes. On-device image OCR is not part of the Android build, so an image
  * is not parsed here.
  */
@@ -36,8 +36,8 @@ public class ShareActivity extends Activity {
         if (type.startsWith("text/")) {
             shareText(intent);
         } else {
-            Toast.makeText(this, localized("Shared to Wealth. Confirm the screenshot or record it manually.", "已分享到 Wealth；请确认截图或手动记一笔"), Toast.LENGTH_LONG).show();
-            open("wealth://screenshot");
+            Toast.makeText(this, localized("Shared to Pennygrid. Confirm the screenshot or record it manually.", "已分享到拾格；请确认截图或手动记一笔"), Toast.LENGTH_LONG).show();
+            open("pennygrid://screenshot");
         }
         finish();
     }
@@ -45,7 +45,7 @@ public class ShareActivity extends Activity {
     private void shareText(Intent intent) {
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (text == null || text.trim().isEmpty()) {
-            open("wealth://screenshot");
+            open("pennygrid://screenshot");
             return;
         }
         try {
@@ -63,7 +63,7 @@ public class ShareActivity extends Activity {
             String payload = Base64.encodeToString(
                     snapshot.toString().getBytes(StandardCharsets.UTF_8),
                     Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
-            open("wealth://capture?payload=" + payload);
+            open("pennygrid://capture?payload=" + payload);
         } catch (Exception error) {
             Toast.makeText(this, localized("The shared content could not be read", "分享内容无法读取"), Toast.LENGTH_SHORT).show();
         }

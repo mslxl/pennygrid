@@ -1371,24 +1371,24 @@ test("builds an annual report and shares all five templates from the ledger", as
   // The annual report defaults to the current year and folds in net worth.
   await app.press("id:analytics-more");
   await app.press("id:menu-report");
-  await app.waitFor("text:Wealth 年度报告 · 2026（YTD）");
+  await app.waitFor("text:拾格年度报告 · 2026（YTD）");
   await app.waitFor("text:收入 ¥500.00 · 支出 ¥100.00 · 结余 ¥400.00");
   await app.waitFor("text:净资产 ¥0.00 → ¥1,400.00（¥1,400.00）");
   await app.waitFor("text:投资损益 ¥0.00 · FX ¥0.00 · 净流入 ¥1,000.00");
 
   // Each template reads the same ledger at its own period.
   await app.press("id:analytics-report-template-monthly");
-  await app.waitFor("text:Wealth 月度总结 · 2026-12");
+  await app.waitFor("text:拾格月度总结 · 2026-12");
   await app.waitFor("text:收入 ¥500.00");
   await app.press("id:analytics-report-template-daily");
-  await app.waitFor("text:Wealth 每日账单 · 2026-12-11");
+  await app.waitFor("text:拾格每日账单 · 2026-12-11");
   await app.waitFor("text:支出 ¥100.00 · 收入 ¥500.00");
   await app.press("id:analytics-report-template-networth");
-  await app.waitFor("text:Wealth 净资产卡片 · 2026");
+  await app.waitFor("text:拾格净资产卡片 · 2026");
   await app.waitFor("text:净资产 ¥1,400.00");
   await app.waitFor("text:年内变化 ¥1,400.00");
   await app.press("id:analytics-report-template-investment");
-  await app.waitFor("text:Wealth 投资绩效卡片 · 2026");
+  await app.waitFor("text:拾格投资绩效卡片 · 2026");
   await app.waitFor("text:投资收入 ¥0.00");
 
   // Sharing uses the platform sheet and sends the previewed text.
@@ -1398,7 +1398,7 @@ test("builds an annual report and shares all five templates from the ledger", as
   expect(app.texts()).toContain("已打开系统分享面板");
   const shares = app.shares();
   expect(shares.length).toBe(1);
-  expect(shares[0].text).toContain("Wealth 投资绩效卡片 · 2026");
+  expect(shares[0].text).toContain("拾格投资绩效卡片 · 2026");
   expect(shares[0].text).toContain("投资收入 ¥0.00");
 
   await app.press("id:analytics-report-copy");
@@ -1911,7 +1911,7 @@ function captureUrl(snapshot: object): string {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
-  return `wealth://capture?payload=${encoded}`;
+  return `pennygrid://capture?payload=${encoded}`;
 }
 
 const ALIPAY_PAGE = {
@@ -2800,10 +2800,10 @@ test("defers a budget reminder in quiet hours, shows it once and mutes it", asyn
   expect(calls).toHaveLength(1);
 });
 
-test("routes a wealth:// add link into the record form without writing", async () => {
+test("routes a pennygrid:// add link into the record form without writing", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,
     storage: { ...ONBOARDED },
-    urlScheme: "wealth://add?kind=transfer&amount=42.5&description=%E4%BB%8E%E9%93%BE%E6%8E%A5",
+    urlScheme: "pennygrid://add?kind=transfer&amount=42.5&description=%E4%BB%8E%E9%93%BE%E6%8E%A5",
     locale: "zh-CN",
   });
   await app.waitFor("id:record-amount");
@@ -2850,7 +2850,7 @@ async function openSyncJoin(app: AppHandle) {
   }
 }
 
-test("exports and restores an encrypted .wealth backup", async () => {
+test("exports and restores an encrypted .pennygrid backup", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await postOpening(app, "987654.32");
@@ -2881,7 +2881,7 @@ test("exports and restores an encrypted .wealth backup", async () => {
   await openBackup(app);
   const bytes = new TextEncoder().encode(packageText);
   await app.onPick(() => [
-    { name: "wealth-2026-12-13.wealth", type: "application/json", data: bytes },
+    { name: "pennygrid-2026-12-13.pennygrid", type: "application/json", data: bytes },
   ]);
 
   await app.clear("id:backup-import-pass");

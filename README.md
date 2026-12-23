@@ -36,7 +36,7 @@ nsh run app --target web
 See [`app/README.md`](app/README.md) for the screens, documents and how data is
 kept. Release information:
 
-- [Wealth 1.0.0 release notes](docs/release-notes-1.0.0.md)
+- [Pennygrid 1.0.0 release notes](docs/release-notes-1.0.0.md)
 - [Release checklist](docs/release-checklist.md)
 - [Migration drill](docs/v1-migration-drill.md)
 - [Privacy policy](docs/privacy-policy.md)

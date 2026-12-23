@@ -2,13 +2,13 @@
 <!-- A payment-page stand-in for emulator end-to-end tests. It is our own
      package (not a real payment app) and is only installed by e2e.sh. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.mslxl.wealth.capturetest">
+    package="com.mslxl.pennygrid.capturetest">
 
     <application
-        android:label="Wealth Capture Fixture"
+        android:label="Pennygrid Capture Fixture"
         android:debuggable="true">
         <activity
-            android:name="com.mslxl.wealth.capturetest.CaptureFixtureActivity"
+            android:name="com.mslxl.pennygrid.capturetest.CaptureFixtureActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

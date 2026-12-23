@@ -1,4 +1,4 @@
-package com.mslxl.wealth.capture;
+package com.mslxl.pennygrid.capture;
 
 import android.app.PendingIntent;
 import android.content.Intent;
@@ -27,7 +27,7 @@ public class CaptureTileService extends TileService {
 
     @Override
     public void onClick() {
-        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse("wealth://screenshot"));
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse("pennygrid://screenshot"));
         view.setPackage(getPackageName());
         view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         // Android 14 no longer accepts a raw Intent here.

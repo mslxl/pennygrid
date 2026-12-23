@@ -169,7 +169,7 @@ fn derive_passphrase(passphrase: &str, salt: &[u8]) -> Result<[u8; 32], String> 
     Ok(key)
 }
 
-/// Wraps the random key of one `.wealth` file under a passphrase:
+/// Wraps the random key of one `.pennygrid` file under a passphrase:
 /// `x1.<salt>.<nonce>.<ciphertext>`. The salt is per file, so the same
 /// passphrase never derives the same key twice.
 pub(crate) fn wrap_passphrase(key: &[u8; 32], passphrase: &str) -> Result<String, String> {
@@ -193,7 +193,7 @@ pub(crate) fn wrap_passphrase(key: &[u8; 32], passphrase: &str) -> Result<String
     ))
 }
 
-/// Opens a passphrase-wrapped `.wealth` key.
+/// Opens a passphrase-wrapped `.pennygrid` key.
 pub(crate) fn unwrap_passphrase(passphrase: &str, wrapped: &str) -> Result<[u8; 32], String> {
     let mut parts = wrapped.split('.');
     if parts.next() != Some("x1") {

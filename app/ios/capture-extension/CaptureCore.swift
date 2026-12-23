@@ -30,7 +30,7 @@ enum CaptureFailure: LocalizedError {
 }
 
 enum BYOKKeychain {
-    private static let service = "com.mslxl.wealth.ios.byok"
+    private static let service = "com.mslxl.pennygrid.ios.byok"
     private static let account = "config"
 
     static func load() -> BYOKConfig? {
@@ -193,7 +193,7 @@ enum BYOKCloud {
 }
 
 enum CaptureLink {
-    /// The same wealth:// link the Android helper uses. base64url keeps the URL
+    /// The same pennygrid:// link the Android helper uses. base64url keeps the URL
     /// safe for OpenURLIntent and the app's URL handler.
     static func make(texts: [String], capturedAt: String, cloud: [String: Any]?) throws -> URL {
         let snapshot: [String: Any] = [
@@ -212,7 +212,7 @@ enum CaptureLink {
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-        guard let url = URL(string: "wealth://capture?payload=\(encoded)") else {
+        guard let url = URL(string: "pennygrid://capture?payload=\(encoded)") else {
             throw CaptureFailure.badAnswer(String(localized: "error.linkFailed"))
         }
         return url

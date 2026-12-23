@@ -1,13 +1,13 @@
 # Google Play Accessibility Service Compliance Statement
 
-This document is a draft statement submitted with the package when Wealth is submitted for review, corresponding to the "accessibility capture auto-recording" feature. For implementation details, see
+This document is a draft statement submitted with the package when Pennygrid is submitted for review, corresponding to the "accessibility capture auto-recording" feature. For implementation details, see
 [android-capture.md](android-capture.md).
 
 ## Purpose
 
-Wealth's accessibility service (`com.mslxl.wealth.capture.CaptureService`) does only one thing: after the user
+Pennygrid's accessibility service (`com.mslxl.pennygrid.capture.CaptureService`) does only one thing: after the user
 **actively enables** it, it reads the **success-page text** of a payment app selected by the user, generates a
-pending-confirmation recording candidate, and hands it to Wealth for the user to verify. It does not operate any
+pending-confirmation recording candidate, and hands it to Pennygrid for the user to verify. It does not operate any
 app on the user's behalf.
 
 The service is not an accessibility tool (`android:isAccessibilityTool="false"`) and does not meet the exemption
@@ -27,7 +27,7 @@ intrusive. The accessibility API is the only way to let users verify a payment w
   exits, nothing is written.
 - **Does not perform actions.** The service does not tap, type, scroll, or go back, nor does it trigger payments or
   transfers.
-- **Does not impersonate.** The service declares itself under this app's own package name `com.mslxl.wealth` and
+- **Does not impersonate.** The service declares itself under this app's own package name `com.mslxl.pennygrid` and
   does not use the package names of system components, payment apps, or other vendors. The allowlist matches by
   **exact package name**, without fuzzy or prefix matching.
 - **Does not read sensitive fields.** It skips `isPassword` nodes; it reads only text and content descriptions, does
@@ -37,15 +37,15 @@ intrusive. The accessibility API is the only way to let users verify a payment w
   or "Transaction Successful". Chats, bill lists, in-progress payment, and failure pages are not
   processed.
 - **Does not access the network or write to disk.** The service itself does not access the network or write files;
-  the snapshot is handed to Wealth only through a `wealth://capture` intent explicitly targeting this app's
-  package name (`setPackage("com.mslxl.wealth")`), bypassing the system chooser, and is not received by other
+  the snapshot is handed to Pennygrid only through a `pennygrid://capture` intent explicitly targeting this app's
+  package name (`setPackage("com.mslxl.pennygrid")`), bypassing the system chooser, and is not received by other
   apps.
 
 ## Data Flow and Retention
 
 ```
 Payment app success page text
-  → wealth://capture intent explicitly targeting this app (text only; no disk writes, no screenshots/accounts/passwords)
+  → pennygrid://capture intent explicitly targeting this app (text only; no disk writes, no screenshots/accounts/passwords)
   → deterministic rules in this app (offline, no model calls)
   → on-device pending-confirmation queue (nsh Storage)
   → user confirmation → local book (Loro, optional user-owned sync)
@@ -80,7 +80,7 @@ and still require user confirmation.
   that no actions are performed.
 - Privacy policy: explains local processing of accessibility-capture data, the manual copy process of the cloud
   fallback, and the retention period.
-- Test package note: `com.mslxl.wealth.capturetest` is a test page bundled with the app, installed only in emulator
+- Test package note: `com.mslxl.pennygrid.capturetest` is a test page bundled with the app, installed only in emulator
   test scripts, not distributed with the official package, and not part of any real payment app.
 
 ## Points Requiring Re-review When Changed

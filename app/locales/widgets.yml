@@ -296,91 +296,76 @@ widgets:
     hidden:
       en: Amounts hidden
       zh: 金额已隐藏
-    fallback:
-      recorded:
-        en: Logged
-        zh: 已记
-      used:
-        en: Used
-        zh: 已用
-      saved:
-        en: Saved
-        zh: 已存
-      hidden:
-        en: Amounts hidden
-        zh: 金额已隐藏
+    stale:
+      en: "Updated %{day}"
+      zh: "更新于 %{day}"
+    empty:
+      en: Nothing to show yet.
+      zh: 还没有可显示的内容。
     networth:
       change:
         en: "This month %{change} · last 90 days"
         zh: "本月 %{change} · 近 90 日"
     daily:
-      today:
-        en: "Today's spending %{amount}"
-        zh: "今日支出 %{amount}"
-      month:
-        en: "This month's spending %{expense} · income %{income}"
-        zh: "本月支出 %{expense} · 收入 %{income}"
+      detail:
+        en: "Spent on %{day} · month %{expense} · income %{income}"
+        zh: "%{day} 支出 · 本月支出 %{expense} · 收入 %{income}"
+      hidden:
+        en: "Spent on %{day}"
+        zh: "%{day} 支出"
     month:
-      balance:
-        en: "%{month} · Balance %{amount}"
-        zh: "%{month} · 结余 %{amount}"
       detail:
-        en: "Income %{income} · Spending %{expense}"
-        zh: "收入 %{income} · 支出 %{expense}"
+        en: "%{month} balance · income %{income} · spending %{expense}"
+        zh: "%{month} 结余 · 收入 %{income} · 支出 %{expense}"
+      hidden:
+        en: "%{month} balance"
+        zh: "%{month} 结余"
     budget:
-      empty:
-        en: No budgets yet.
-        zh: 还没有预算。
-      used:
-        en: "%{name} · %{percent}% used"
-        zh: "%{name} · 已用 %{percent}%"
+      until:
+        en: "until %{day}"
+        zh: "至 %{day}"
       detail:
-        en: "%{used} / %{limit} · %{days} days left"
-        zh: "%{used} / %{limit} · 剩 %{days} 天"
+        en: "%{used} / %{limit} · %{until}"
+        zh: "%{used} / %{limit} · %{until}"
+    heatmap:
+      detail:
+        en: "Last %{months} months"
+        zh: "近 %{months} 个月"
     recent:
-      total:
-        en: "Last %{days} days · %{total}"
-        zh: "近 %{days} 天 · %{total}"
+      title:
+        en: "Last %{days} days"
+        zh: "最近 %{days} 天"
+      detail:
+        en: "Spending over %{days} days to %{day}"
+        zh: "截至 %{day} 的 %{days} 天支出"
     monthbars:
       title:
         en: "%{month} · Daily spending"
         zh: "%{month} · 每日支出"
     card:
-      empty:
-        en: No credit card bills yet.
-        zh: 还没有信用卡账单。
-      dueIn:
-        en: "%{name} · %{days} days left"
-        zh: "%{name} · 还有 %{days} 天"
-      overdue:
-        en: "%{name} · Due"
-        zh: "%{name} · 已到期"
+      due:
+        en: "Due %{day}"
+        zh: "%{day} 还款"
       detail:
         en: "%{status} · %{amount} · Interest-free until %{date}"
         zh: "%{status} · %{amount} · 免息至 %{date}"
+      hidden:
+        en: "%{status} · Interest-free until %{date}"
+        zh: "%{status} · 免息至 %{date}"
     invest:
-      empty:
-        en: No investment accounts yet.
-        zh: 还没有投资账户。
-      value:
-        en: "%{name} · %{value}"
-        zh: "%{name} · %{value}"
       detail:
-        en: "Unrealized %{amount} · %{holdings}"
-        zh: "未实现 %{amount} · %{holdings}"
-      priceAsOf:
-        en: "Prices as of %{date}"
-        zh: "价格截至 %{date}"
+        en: "Unrealized %{amount} · %{rest}"
+        zh: "未实现 %{amount} · %{rest}"
+      hidden:
+        en: "%{holdings} · prices as of %{date}"
+        zh: "%{holdings} · 价格截至 %{date}"
     noHoldings:
       en: No holdings
       zh: 无持仓
     goal:
-      empty:
-        en: No goals yet.
-        zh: 还没有目标。
-      progress:
-        en: "%{name} · %{percent}%"
-        zh: "%{name} · %{percent}%"
+      months:
+        en: "%{months} months"
+        zh: "%{months} 个月"
       detail:
-        en: "%{current} / %{target} · %{months} months"
-        zh: "%{current} / %{target} · %{months} 个月"
+        en: "%{current} / %{target} · %{months}"
+        zh: "%{current} / %{target} · %{months}"

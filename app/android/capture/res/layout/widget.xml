@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One layout for every widget; WidgetRenderer hides the parts a face lacks.
+     Charts are alpha-only bitmaps tinted here, so they follow dark mode. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    style="@style/WidgetRoot">
+
+    <TextView
+        android:id="@+id/widget_title"
+        style="@style/WidgetTitle"
+        android:text="@string/app_label" />
+    <TextView
+        android:id="@+id/widget_headline"
+        style="@style/WidgetHeadline"
+        android:text="••••" />
+    <ImageView
+        android:id="@+id/widget_chart"
+        style="@style/WidgetChart"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/widget_progress"
+        style="@style/WidgetProgress"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/widget_progress_alert"
+        style="@style/WidgetProgress"
+        android:tint="@color/widget_alert"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/widget_detail"
+        style="@style/WidgetDetail" />
+    <TextView
+        android:id="@+id/widget_stale"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:visibility="gone"
+        android:ellipsize="end"
+        android:textColor="@color/widget_muted"
+        android:textSize="11sp" />
+</LinearLayout>

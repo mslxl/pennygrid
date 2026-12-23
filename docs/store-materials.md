@@ -1,6 +1,6 @@
 # Store Materials and Submission Notes
 
-Applies to Wealth 1.0.0 (build 1). The copy can be pasted directly into App Store Connect and
+Applies to Pennygrid 1.0.0 (build 1). The copy can be pasted directly into App Store Connect and
 Google Play Console; fields with `<...>` are filled in by the publisher according to the actual
 account. The privacy policy text is in [privacy-policy.md](privacy-policy.md), and the
 accessibility service description is in
@@ -8,7 +8,7 @@ accessibility service description is in
 
 ## Basic Information
 
-- App name: **Wealth**
+- App name: **Pennygrid** (Simplified Chinese: **拾格**)
 - Subtitle (App Store, ≤30 characters): **Local-first double-entry bookkeeping and investment ledger**
 - Short description (Google Play, ≤80 characters): **Local-first double-entry bookkeeping, investment holdings, and net worth, with encrypted sync and accessibility capture.**
 - Category: Finance
@@ -22,7 +22,7 @@ accessibility service description is in
 
 ## Full Description
 
-Wealth is a local-first personal finance ledger that brings everyday record-keeping, investment
+Pennygrid is a local-first personal finance ledger that brings everyday record-keeping, investment
 holdings, and net worth into a single set of double-entry books.
 
 - **One book, everything derived**: Expenses, income, transfers, transactions, and adjustments
@@ -30,7 +30,7 @@ holdings, and net worth into a single set of double-entry books.
   net worth are derived from the activity list, not stored as a separate balance.
 - **Local-first**: There is no account system, and the book stays on the device by default;
   optional direct device-to-device sync is end-to-end encrypted. You can restore on a new device
-  with a recovery code and encrypted `.wealth` backups.
+  with a recovery code and encrypted `.pennygrid` backups.
 - **Investment and net worth**: Stocks, funds, bonds, options, short selling, dividends, fees, and
   taxes, with manual prices or read-only broker sync; cost basis, corporate actions, and
   investment performance are presented separately.
@@ -112,7 +112,7 @@ amounts; use demo ledger data.
   connect to the network; pages only generate pending-confirmation records, which are posted only
   after the user taps "Confirm record". Review path: Import → Accessibility capture →
   Enable system accessibility service → Open the test page. The in-repo
-  `com.mslxl.wealth.capturetest` is only an automated test fixture and is not distributed with
+  `com.mslxl.pennygrid.capturetest` is only an automated test fixture and is not distributed with
   the release build.
 - **iOS screenshot record-keeping**: Receives images actively captured by the user via App
   Intents / Shortcuts, and runs Vision OCR on-device; BYOK cloud parsing is off by default and

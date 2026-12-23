@@ -8,6 +8,9 @@
 /app/android/capture.aar
 /app/android/capture-test.jar
 
+# What go-task has already built
+/.task/
+
 # Local environment and signing material
 .env
 .env.*

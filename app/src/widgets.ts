@@ -4,20 +4,21 @@
 // reads the Loro document or reaches the network. The ledger stays the only
 // writer.
 //
-// The ten widgets below are the catalog from the widget research ticket. nsh
-// 0.7.2 has no WidgetKit/AppWidget/App Group bridge, so the same catalog is
-// rendered in the app's gallery; the snapshot format is what a future native
-// widget renderer would read.
+// The ten widgets below are the catalog from the widget research ticket. The
+// gallery previews them in the app, and the system's own widgets draw the same
+// `faces` out of the envelope: app/android/capture (AppWidget) and
+// app/apple/widgets (WidgetKit).
 
 import { locale, signal } from "nsh";
 import { Storage } from "./storage";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "./i18n-runtime";
 import { Wealth } from "wealth-native";
-import { secureGet, secureSet } from "./security";
+import { lockEnabled, secureGet, secureSet } from "./security";
 import type { Budget, CreditCardBill, Goal, Holding, Snapshot } from "wealth-native";
 import { consumptionBetween, dailySpending } from "./reports";
-import { money, netWorthReport, shown, today } from "./state";
+import { netWorthReport, shown, today } from "./state";
+import { buildWidgetFaces, type WidgetFace } from "./widgetFaces";
 
 const INSTANCES_KEY = "wealth.widget.instances";
 const KEY_KEY = "wealth.widget.key";
@@ -233,12 +234,6 @@ export interface WidgetConfig {
   updatedAt: string;
 }
 
-export interface WidgetAmount {
-  currency: string;
-  scale: number;
-  minor: number;
-}
-
 export interface WidgetSnapshot {
   version: 1;
   bookId: string;
@@ -247,6 +242,12 @@ export interface WidgetSnapshot {
   baseScale: number;
   locale: string;
   generatedAt: string;
+  /** The calendar day the numbers are for, and what a widget adds once that
+   * day is over. */
+  day: string;
+  staleNote: string;
+  /** The app lock is on: the faces carry no amounts, whatever a widget asks. */
+  amountsHidden: boolean;
   lastSyncAt: string;
   priceAsOf: string;
   netWorth: {
@@ -311,6 +312,7 @@ export interface WidgetSnapshot {
     currency: string;
     scale: number;
   }[];
+  faces: WidgetFace[];
 }
 
 export interface WidgetRefreshStatus {
@@ -490,7 +492,7 @@ export function buildWidgetSnapshot(book: Snapshot): WidgetSnapshot {
   const monthNw = reportNetWorth(shiftMonths(day, -1), day);
   const spark = reportNetWorth(shiftDay(day, -89), day);
 
-  return {
+  const data: Omit<WidgetSnapshot, "faces"> = {
     version: 1,
     bookId: book.bookId,
     bookName: book.bookName,
@@ -498,6 +500,9 @@ export function buildWidgetSnapshot(book: Snapshot): WidgetSnapshot {
     baseScale: book.baseScale,
     locale: locale(),
     generatedAt: new Date().toISOString(),
+    day,
+    staleNote: t("widgets.preview.stale", { day: day.slice(5) }),
+    amountsHidden: lockEnabled(),
     lastSyncAt: new Date().toISOString(),
     priceAsOf: latestPriceDay(book.holdings),
     netWorth: {
@@ -535,6 +540,15 @@ export function buildWidgetSnapshot(book: Snapshot): WidgetSnapshot {
     cards: book.creditCards.map(cardSnapshot),
     portfolios: portfolioSnapshots(book),
     goals: book.goals.map(goalSnapshot),
+  };
+  const faces = buildWidgetFaces(data, day);
+  return {
+    ...data,
+    // Outside the app nothing asks for the PIN, so a locked install seals no
+    // readable amounts into the faces at all.
+    faces: data.amountsHidden
+      ? faces.map((face) => ({ ...face, headline: face.hiddenHeadline, detail: face.hiddenDetail }))
+      : faces,
   };
 }
 
@@ -697,7 +711,7 @@ export async function loadWidgetSnapshot(bookId: string): Promise<WidgetSnapshot
     if (!sealed) return null;
     const key = await widgetKey();
     const snapshot = JSON.parse(Wealth.widgetOpen(key, sealed)) as WidgetSnapshot;
-    if (snapshot.version !== 1 || snapshot.bookId !== bookId) return null;
+    if (snapshot.version !== 1 || snapshot.bookId !== bookId || !snapshot.faces) return null;
     widgetSnapshots.set({ ...widgetSnapshots(), [bookId]: snapshot });
     return snapshot;
   } catch {
@@ -710,16 +724,15 @@ export function previewSnapshot(config: WidgetConfig): WidgetSnapshot | null {
   return widgetSnapshots()[config.bookId] ?? null;
 }
 
-/** Formats a snapshot amount, or `null` when the instance hides it. */
-export function visibleMoney(
-  amount: WidgetAmount,
-  config: WidgetConfig,
-): string | null {
-  if (!config.showAmounts) return null;
-  if (config.lockScreen && !config.lockScreenAmounts) return null;
-  return money(amount.minor, amount.scale, amount.currency);
+/** The face an instance shows: its scope, or the first one there is. */
+export function widgetFace(config: WidgetConfig, snapshot: WidgetSnapshot): WidgetFace | null {
+  const faces = snapshot.faces.filter((face) => face.widgetId === config.widgetId);
+  const { budgetId, cardAccountId, portfolioId, goalId, days, months } = config.scope;
+  const scopeId = budgetId ?? cardAccountId ?? portfolioId ?? goalId ?? String(days ?? months ?? "");
+  return faces.find((face) => face.scopeId === scopeId) ?? faces[0] ?? null;
 }
 
-export function amountText(amount: WidgetAmount): string {
-  return money(amount.minor, amount.scale, amount.currency);
+/** Whether an instance shows amounts where it is placed. */
+export function showsAmounts(config: WidgetConfig): boolean {
+  return config.showAmounts && (!config.lockScreen || config.lockScreenAmounts);
 }

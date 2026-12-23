@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// A macOS harness for the code the App Intents extension runs. It proves the
-/// on-device OCR and the wealth:// payload without needing Shortcuts.
+/// on-device OCR and the pennygrid:// payload without needing Shortcuts.
 @main
 struct SelfTest {
     static func main() throws {

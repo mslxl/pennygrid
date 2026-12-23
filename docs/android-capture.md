@@ -1,13 +1,13 @@
 # Android Accessibility Capture Auto-Recording
 
 An Android entry channel built on "accessibility capture + local deterministic rules + user confirmation". It is not silent, fully automatic:
-pages only become pending-confirmation records, and are written to the book only after the user taps "Confirm record" in Wealth.
+pages only become pending-confirmation records, and are written to the book only after the user taps "Confirm record" in Pennygrid.
 
 ## Composition
 
 | Part | Location | Purpose |
 | --- | --- | --- |
-| Accessibility service | `app/android/capture/` (built into `app/android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Wealth via a `wealth://` link targeting this app's own package name |
+| Accessibility service | `app/android/capture/` (built into `app/android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Pennygrid via a `pennygrid://` link targeting this app's own package name |
 | Local rules | `app/ext/wealth-native/src/capture.rs` | Deterministically parses page text into amount, currency, merchant, date, category hint, and confidence |
 | Pending-confirmation inbox | `app/src/capture.tsx`, mounted on the "Import" page | Shows candidate records with editable fields and confirm/ignore; stored in local `Storage`, never in Loro |
 | Cloud fallback | The same inbox | Off by default; generates requests only for unknown/low-confidence pages, which the user copies to an AI and pastes the JSON back from; no automatic network access |
@@ -17,19 +17,19 @@ pages only become pending-confirmation records, and are written to the book only
 ```
 Payment app success page
   → CaptureService (AccessibilityService, this app's package name, no impersonation)
-  → explicit VIEW intent: wealth://capture?payload=<base64url(JSON)> (text only, never written to disk)
+  → explicit VIEW intent: pennygrid://capture?payload=<base64url(JSON)> (text only, never written to disk)
   → UrlScheme.on("open") → Wealth.captureParse (Rust deterministic rules)
   → Storage pending-confirmation queue (on device)
   → user confirmation → signed post_expense / post_income commands → Loro book
 ```
 
-The service uses `setPackage("com.mslxl.wealth")` to send the link only to itself, so other apps that
+The service uses `setPackage("com.mslxl.pennygrid")` to send the link only to itself, so other apps that
 registered the `wealth` scheme cannot receive it. The link is also used for desktop debugging and automated tests; the URL is untrusted input, the Rust side enforces a 256 KiB
 limit and validates field by field, and the service truncates overlong pages at 64 KiB to avoid exceeding binder transaction limits.
 
 ## Whitelist and "no package-name impersonation"
 
-The service reads the following apps by **exact package name** only, and the service itself declares `com.mslxl.wealth`:
+The service reads the following apps by **exact package name** only, and the service itself declares `com.mslxl.pennygrid`:
 
 - Alipay `com.eg.android.AlipayGphone`
 - WeChat `com.tencent.mm`
@@ -85,9 +85,9 @@ and `android.libraries` in `nsh.json` merges it into the APK. Sources and resour
 - Headless end-to-end: `nsh test --filter "read payment"`, `--filter "repeats"`,
   `--filter "cloud fallback"`. Covers "not written before confirmation, written after confirmation, no duplication on repeats, cloud off by default".
 - Android device/emulator: `task test-android-capture` (or
-  `bash app/android/capture/e2e.sh`). The script reinstalls Wealth (clearing app data on the
+  `bash app/android/capture/e2e.sh`). The script reinstalls Pennygrid (clearing app data on the
   emulator), builds and installs a **test page belonging to this app itself** (package name
-  `com.mslxl.wealth.capturetest`, not any real payment app), enables the accessibility service, and verifies that a pending-confirmation
+  `com.mslxl.pennygrid.capturetest`, not any real payment app), enables the accessibility service, and verifies that a pending-confirmation
   record appears, the ledger list is unchanged before confirmation, and the ledger entry appears after confirmation. Test page sources are in `app/android/capture/fixture/`,
   and build artifacts go to a temporary directory, not distributed with the release package. On Android 13+, if "Restricted settings" prevents enabling the
   accessibility service of a sideloaded app, you must first allow the app manually in system settings.

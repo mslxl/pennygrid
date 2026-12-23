@@ -360,12 +360,12 @@ export function createBook(name: string): string | null {
   }
 }
 
-/** Writes the passphrase-protected `.wealth` package. */
+/** Writes the passphrase-protected `.pennygrid` package. */
 export function exportWealthPackage(passphrase: string): string {
   return Wealth.exportWealth(passphrase);
 }
 
-/** Opens a `.wealth` package and replaces the local ledger with it. */
+/** Opens a `.pennygrid` package and replaces the local ledger with it. */
 export function importWealthPackage(
   passphrase: string,
   recoveryPhrase: string,

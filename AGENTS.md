@@ -1,6 +1,6 @@
 # Backward compatibility
 
-During development, target the current version of Wealth. Unless the user explicitly requests backward compatibility, skip migrations, fallbacks, and special cases for older app versions, stored data, and internal APIs. Update callers and test fixtures to use the current format.
+During development, target the current version of Pennygrid. Unless the user explicitly requests backward compatibility, skip migrations, fallbacks, and special cases for older app versions, stored data, and internal APIs. Update callers and test fixtures to use the current format.
 
 # Git commits
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check on an emulator (or a connected device):
-#   1. installs Wealth and the fixture payment page (our own package),
+#   1. installs Pennygrid and the fixture payment page (our own package),
 #   2. enables the accessibility service,
 #   3. opens the fixture's success page,
 #   4. asserts the page becomes a pending record, the ledger stays unchanged,
@@ -10,17 +10,17 @@
 # involved. From the repo root, run:
 #   task test-android-capture
 #
-# The script reinstalls Wealth, so emulator app data is cleared first.
+# The script reinstalls Pennygrid, so emulator app data is cleared first.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$root/../../.." && pwd)"
-apk="${1:-$repo/app/.nsh/out/Wealth.apk}"
+apk="${1:-$repo/app/.nsh/out/Pennygrid.apk}"
 adb="${ADB:-adb}"
-package="com.mslxl.wealth"
-service="$package/com.mslxl.wealth.capture.CaptureService"
+package="com.mslxl.pennygrid"
+service="$package/com.mslxl.pennygrid.capture.CaptureService"
 activity="$package/com.longbridge.nsh.AppActivity"
-fixture_package="com.mslxl.wealth.capturetest"
+fixture_package="com.mslxl.pennygrid.capturetest"
 fixture_apk="${TMPDIR:-/tmp}/wealth-capture-fixture.apk"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 
@@ -132,7 +132,7 @@ echo "Opening the fixture success page…"
 "$adb" shell am force-stop "$fixture_package"
 "$adb" shell am start -W -n "$fixture_package/.CaptureFixtureActivity" >/dev/null
 
-echo "Waiting for the service to hand the page to Wealth…"
+echo "Waiting for the service to hand the page to Pennygrid…"
 sleep 3
 "$adb" shell am start -n "$activity" >/dev/null
 tap_text "导入"
