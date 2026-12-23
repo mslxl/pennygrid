@@ -43,7 +43,7 @@ export function isCnOpenFund(item: Instrument): boolean {
   return item.instrumentType === "fund" && item.currency === "CNY" && /^\d{6}$/.test(item.ticker.trim());
 }
 
-/** Maps a Wealth instrument to a Yahoo Finance v8 chart symbol, or null when
+/** Maps an instrument to a Yahoo Finance v8 chart symbol, or null when
  * unsupported (options, bonds, an exchange not known here). */
 export function yahooSymbol(item: Instrument): string | null {
   const ticker = item.ticker.trim().toUpperCase();

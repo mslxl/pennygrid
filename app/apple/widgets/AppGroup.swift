@@ -8,7 +8,7 @@ enum AppGroup {
     /// SideStore and AltStore sign with their own team and rename the group;
     /// they leave the name they registered in the Info.plist.
     static var folder: URL? {
-        let name = "group.com.mslxl.wealth"
+        let name = "group.com.mslxl.pennygrid"
         let renamed = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String])?
             .first { $0.hasPrefix(name) }
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: renamed ?? name)

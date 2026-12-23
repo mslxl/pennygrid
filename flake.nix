@@ -162,7 +162,7 @@
         }
       );
 
-      # `nix run .#web` builds the static site in app/.nsh/out/Wealth, with the
+      # `nix run .#web` builds the static site in app/.nsh/out/Pennygrid, with the
       # same toolchain as the dev shell.
       apps = forAllSystems (
         system:

@@ -88,7 +88,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
       chart: "none",
       values: [],
       alert: false,
-      link: "wealth://search",
+      link: "pennygrid://search",
     },
     {
       widgetId: "widget.month",
@@ -106,7 +106,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
       chart: "none",
       values: [],
       alert: false,
-      link: "wealth://search",
+      link: "pennygrid://search",
     },
     ...data.budgets.map((budget): WidgetFace => {
       const until = t("widgets.preview.budget.until", { day: monthDay(budget.periodEnd) });
@@ -126,7 +126,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
         chart: "progress",
         values: [budget.usedPercent],
         alert: budget.usedPercent >= 100,
-        link: `wealth://budget/${encodeURIComponent(budget.id)}`,
+        link: `pennygrid://budget/${encodeURIComponent(budget.id)}`,
       };
     }),
     ...HEATMAP_MONTHS.map((months): WidgetFace => {
@@ -144,7 +144,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
         chart: "heatmap",
         values: percentages(days),
         alert: false,
-        link: "wealth://search",
+        link: "pennygrid://search",
       };
     }),
     ...RECENT_DAYS.map((count): WidgetFace => {
@@ -162,7 +162,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
         chart: "bars",
         values: percentages(rows),
         alert: false,
-        link: "wealth://search",
+        link: "pennygrid://search",
       };
     }),
     {
@@ -177,7 +177,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
       chart: "bars",
       values: percentages(data.monthDaily.map((row) => row.expenseMinor)),
       alert: false,
-      link: "wealth://search",
+      link: "pennygrid://search",
     },
     ...data.cards.map((card): WidgetFace => {
       const headline = t("widgets.preview.card.due", { day: monthDay(card.dueOn) });
@@ -198,7 +198,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
         chart: "none",
         values: [],
         alert: false,
-        link: `wealth://card/${encodeURIComponent(card.accountId)}`,
+        link: `pennygrid://card/${encodeURIComponent(card.accountId)}`,
       };
     }),
     ...data.portfolios.map((portfolio): WidgetFace => {
@@ -219,7 +219,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
         chart: "none",
         values: [],
         alert: false,
-        link: `wealth://portfolio/${encodeURIComponent(portfolio.accountId)}`,
+        link: `pennygrid://portfolio/${encodeURIComponent(portfolio.accountId)}`,
       };
     }),
     ...data.goals.map((goal): WidgetFace => {
@@ -240,7 +240,7 @@ export function buildWidgetFaces(data: Omit<WidgetSnapshot, "faces">, day: strin
         chart: "progress",
         values: [goal.progressPercent],
         alert: false,
-        link: `wealth://goal/${encodeURIComponent(goal.id)}`,
+        link: `pennygrid://goal/${encodeURIComponent(goal.id)}`,
       };
     }),
   ];

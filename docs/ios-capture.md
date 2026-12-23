@@ -9,7 +9,7 @@ written to the book only when the user taps "Confirm posting".
 
 | Part | Location | Purpose |
 | --- | --- | --- |
-| App Intents extension | `app/ios/capture-extension/` | `Wealth 截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `wealth://` link; `Wealth 配置 AI` stores the endpoint/model/Key in the Keychain |
+| App Intents extension | `app/ios/capture-extension/` | `拾格截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `pennygrid://` link; `拾格配置 AI` stores the endpoint/model/Key in the Keychain |
 | OCR, Keychain, and cloud calls | `CaptureCore.swift` | Runs in the same process as the extension: screenshot bytes never leave the device, and cloud requests are sent on the app's behalf by the App Intent |
 | Pending-confirmation inbox | `app/src/capture.tsx`, mounted on the Importpage | Decodes `{kind, snapshot, cloud}` and enqueues after passing the Rust gate; confirm/ignore both happen on the device |
 | Deterministic rules and cloud gate | `app/ext/wealth-native/src/capture.rs` | `ios.shortcut` is fixed to `iOS 截图` / `ios.ocr`, always requires BYOK, and local confidence is pushed down |
@@ -22,7 +22,7 @@ Shortcuts "Take Screenshot" / Control Center / Siri
   → CaptureScreenshotIntent (App Intents extension)
   → Vision VNRecognizeTextRequest (on device)
   → optional: BYOKCloud.parse (the extension calls the user's OpenAI-compatible endpoint directly)
-  → OpenURLIntent: wealth://capture?payload=<base64url(JSON)>
+  → OpenURLIntent: pennygrid://capture?payload=<base64url(JSON)>
        { kind: "ios.ocr", snapshot: { package: "ios.shortcut", texts, ... }, cloud?: {...} }
   → UrlScheme.on("open") → receiveLink
   → Wealth.captureParse (Rust) → if needed Wealth.captureApplyCloud (revalidated in Rust)
@@ -37,14 +37,14 @@ fallback, apply only to the `ios.ocr` pending-confirmation record, and have thei
 
 ## Shortcut configuration
 
-1. Run **Wealth 配置 AI** (`ConfigureBYOKIntent`) once in Shortcuts:
+1. Run **拾格配置 AI** (`ConfigureBYOKIntent`) once in Shortcuts:
    - Enter the full `/chat/completions` URL for the endpoint, such as a self-hosted gateway or an OpenAI-compatible service;
    - The model name is saved together with the endpoint;
    - The Key is stored in the Keychain. Running it again with the Key left empty clears the configuration, after which only local candidates are kept and no network is used.
-2. Create a new shortcut: **Take Screenshot** → **Wealth 截图记账**, passing the screenshot from
+2. Create a new shortcut: **Take Screenshot** → **拾格截图记账**, passing the screenshot from
    the previous step to the "Screenshot" parameter.
 3. You can add this shortcut to Control Center (Settings → Control Center → Shortcuts), or run it from
-   Shortcuts, Siri, or the share sheet; after it runs, Wealth opens the pending-confirmation record on the Importpage.
+   Shortcuts, Siri, or the share sheet; after it runs, Pennygrid opens the pending-confirmation record on the Importpage.
 
 When AI is not configured, the extension makes no network requests, and the screenshot still becomes a
 local candidate; in the inbox the user can use "Copy Cloud Recognition Request" to hand the same OCR text to their own AI manually and paste the JSON back.
@@ -64,7 +64,7 @@ local candidate; in the inbox the user can use "Copy Cloud Recognition Request" 
 
 - Screenshot bytes are handed to Vision only within the extension process; they are not uploaded or written to disk, and the link contains no image.
 - The extension sends the OCR text to the user's own configured `endpoint` (`http` is allowed for LAN models; `https` is recommended). It accesses no other network.
-- The BYOK Key is stored in the Keychain: service `com.mslxl.wealth.ios.byok`, account `config`,
+- The BYOK Key is stored in the Keychain: service `com.mslxl.pennygrid.ios.byok`, account `config`,
   `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`; the TSX app never reads the Key.
 - Cloud requests are sent on the app's behalf by the App Intent extension; the app itself needs neither network permission nor the Key.
 - The pending-confirmation queue lives in `Storage` (on device) and does not enter the shared book; before confirmation it does not appear in the activity list.
@@ -73,7 +73,7 @@ local candidate; in the inbox the user can use "Copy Cloud Recognition Request" 
 
 ```sh
 task build-ios-intents     # build the simulator/device .appex, Metadata.appintents, and the macOS test harness
-task build-ios             # unsigned device IPA: nsh package app --target ios, zipped as Payload/Wealth.app
+task build-ios             # unsigned device IPA: nsh package app --target ios, zipped as Payload/Pennygrid.app
 task build-ios-simulator   # simulator app: nsh package app --target ios-simulator (places the .appex into PlugIns)
 task build-ios -- --serve  # after building, host the IPA and a SideStore source.json on the LAN (optional --port N)
 task build-ios -- --watch  # rebuild the IPA when app sources change (combine with --serve to refresh the hosted files)
@@ -88,7 +88,7 @@ The extension has no Xcode project; `build.sh` compiles directly with `swiftc` a
 - `const-protocols.json` lists the App Intents protocols; compilation generates
   `<source>.swiftconstvalues` (valid only for the compile task, hence `-c` first and then linking);
 - Metadata is written to `CaptureIntents.appex/Metadata.appintents/`, which is how Shortcuts discovers the two intents;
-- `nsh` copies the whole `.appex` into `Wealth.app/PlugIns/` and performs an ad-hoc signature for the simulator.
+- `nsh` copies the whole `.appex` into `Pennygrid.app/PlugIns/` and performs an ad-hoc signature for the simulator.
 
 ## Verification
 
@@ -99,15 +99,15 @@ The extension has no Xcode project; `build.sh` compiles directly with `swiftc` a
   `applies an iOS App Intent cloud answer only to the OCR screenshot` covers
   "the cloud answer applies only to this screenshot" and "nothing is written to the activity list before confirmation"; pending confirmation, confirmation, and deduplication are covered by the same test group.
 - OCR/link harness: `build/capture-selftest` draws a payment page on macOS, runs Vision OCR with the same
-  `CaptureCore.swift`, and prints the `wealth://` link; the `ocr <png>` mode is also used to
+  `CaptureCore.swift`, and prints the `pennygrid://` link; the `ocr <png>` mode is also used to
   read simulator screenshots.
 - Simulator end to end: `task test-ios-capture`. The script builds the extension and app, packages the simulator app, installs it on
   a booted iPhone simulator, runs the harness to generate a link, delivers it with `simctl openurl`, then takes a screenshot and uses
   Vision OCR to assert that `待确认记录（1）`, `好味道餐厅`, and `iOS 截图` appear.
   - A headless simulator has no touch API, and the first time iOS opens a custom scheme from another process it shows the
-    "Open in “Wealth”?" prompt. The script pre-writes approval in LaunchServices:
+    "Open in “Pennygrid”?" prompt. The script pre-writes approval in LaunchServices:
     the `com.apple.launchservices.schemeapproval` entry
-    `com.apple.CoreSimulator.CoreSimulatorBridge-->wealth = com.mslxl.wealth`.
+    `com.apple.CoreSimulator.CoreSimulatorBridge-->pennygrid = com.mslxl.pennygrid`.
   - Tapping the confirm button is covered by `nsh test` and the Android simulator tests; the iOS simulator is only verified up to
     the appearance of the pending-confirmation record.
 

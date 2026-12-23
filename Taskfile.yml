@@ -45,12 +45,12 @@ tasks:
       - bash {{.app}}/dev/run.sh --target android {{.CLI_ARGS}}
 
   build-web:
-    desc: A static site in app/.nsh/out/Wealth
+    desc: A static site in app/.nsh/out/Pennygrid
     cmds:
       - nsh package {{.app}} --target web
 
   build-ios:
-    desc: "Build an unsigned iOS device IPA into app/.nsh/out/Wealth-unsigned.ipa. Add `-- --serve [--port N]` to host it and a SideStore source manifest on the LAN, `-- --watch` to rebuild on source changes, or both together"
+    desc: "Build an unsigned iOS device IPA into app/.nsh/out/Pennygrid-unsigned.ipa. Add `-- --serve [--port N]` to host it and a SideStore source manifest on the LAN, `-- --watch` to rebuild on source changes, or both together"
     cmds:
       - bash app/ios/build-ios-ipa.sh
       - |
@@ -82,8 +82,8 @@ tasks:
         if $watch; then
           if $serve; then
             python3 app/ios/serve-source.py \
-              --ipa app/.nsh/out/Wealth-unsigned.ipa \
-              --app app/.nsh/out/ios-device/Wealth.app \
+              --ipa app/.nsh/out/Pennygrid-unsigned.ipa \
+              --app app/.nsh/out/ios-device/Pennygrid.app \
               --port "$port" &
             server_pid=$!
             trap 'kill "$server_pid" 2>/dev/null || true' EXIT
@@ -94,8 +94,8 @@ tasks:
           fi
         elif $serve; then
           python3 app/ios/serve-source.py \
-            --ipa app/.nsh/out/Wealth-unsigned.ipa \
-            --app app/.nsh/out/ios-device/Wealth.app \
+            --ipa app/.nsh/out/Pennygrid-unsigned.ipa \
+            --app app/.nsh/out/ios-device/Pennygrid.app \
             --port "$port"
         fi
 
@@ -107,7 +107,7 @@ tasks:
       - cd {{.app}} && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer nsh package --target ios-simulator
 
   build-android:
-    desc: Build the Android APK (includes the capture and widget AAR) into app/.nsh/out/Wealth.apk
+    desc: Build the Android APK (includes the capture and widget AAR) into app/.nsh/out/Pennygrid.apk
     cmds:
       - task: build-capture-aar
       - cd {{.app}} && nsh package --target android
@@ -118,7 +118,7 @@ tasks:
       - bash app/android/capture/build.sh
 
   build-macos:
-    desc: "Build the macOS app with its widgets into app/.nsh/out/macos/Wealth.app, signed for this Mac only. Pass `-- --sign \"Developer ID Application: …\"` to distribute it"
+    desc: "Build the macOS app with its widgets into app/.nsh/out/macos/Pennygrid.app, signed for this Mac only. Pass `-- --sign \"Developer ID Application: …\"` to distribute it"
     cmds:
       - DEVELOPER_DIR="$(xcode-select -p)" bash app/apple/widgets/build.sh macos
       - cd {{.app}} && nsh package --target macos -o .nsh/out/macos {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--sign -{{end}}

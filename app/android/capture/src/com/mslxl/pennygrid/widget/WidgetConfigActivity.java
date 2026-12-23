@@ -1,4 +1,4 @@
-package com.mslxl.wealth.widget;
+package com.mslxl.pennygrid.widget;
 
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
@@ -11,7 +11,7 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import com.mslxl.wealth.capture.R;
+import com.mslxl.pennygrid.capture.R;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONObject;

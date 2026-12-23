@@ -240,7 +240,7 @@ function decodePayload(value: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** Handles `wealth://capture?payload=...` from the Android helper, the iOS
+/** Handles `pennygrid://capture?payload=...` from the Android helper, the iOS
  * App Intent, desktop debugging and tests. Returns whether the link was a
  * capture link. The URL is untrusted: the Rust parser bounds it, and every
  * record still waits for an explicit confirmation. */
@@ -251,7 +251,7 @@ export async function handleCaptureLink(url: string, reveal: () => void): Promis
   } catch {
     return false;
   }
-  if (parsed.protocol !== "wealth:" || parsed.host !== "capture") return false;
+  if (parsed.protocol !== "pennygrid:" || parsed.host !== "capture") return false;
   const payload = parsed.searchParams.get("payload");
   if (!payload) {
     captureNotice.set(t("capture.notice.linkNoPayload"));

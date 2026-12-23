@@ -1,7 +1,7 @@
 // The widget gallery, reminder settings and shortcut entries. Everything on
 // this screen is app-side and read-only: a preview opens the sealed snapshot,
 // a reminder only opens a confirm page or finishes a local-only action, and a
-// shortcut is the same `wealth://` link on every platform.
+// shortcut is the same `pennygrid://` link on every platform.
 
 import { effect, locale, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
@@ -313,9 +313,9 @@ function ShortcutCard() {
     <View testID="shortcut-card" class="gap-2 rounded-(--radius) border border-border bg-muted/20 p-3">
       <Text class="text-sm font-semibold text-foreground">{t("widgets.shortcut.title")}</Text>
       <View class="flex-row flex-wrap gap-2">
-        <Button label={t("widgets.shortcut.add")} variant="ghost" testID="link-add" onPress={() => routeUrl("wealth://add")} />
-        <Button label={t("widgets.shortcut.screenshot")} variant="ghost" testID="link-screenshot" onPress={() => routeUrl("wealth://screenshot")} />
-        <Button label={t("widgets.shortcut.search")} variant="ghost" testID="link-search" onPress={() => routeUrl("wealth://search")} />
+        <Button label={t("widgets.shortcut.add")} variant="ghost" testID="link-add" onPress={() => routeUrl("pennygrid://add")} />
+        <Button label={t("widgets.shortcut.screenshot")} variant="ghost" testID="link-screenshot" onPress={() => routeUrl("pennygrid://screenshot")} />
+        <Button label={t("widgets.shortcut.search")} variant="ghost" testID="link-search" onPress={() => routeUrl("pennygrid://search")} />
       </View>
     </View>
   );

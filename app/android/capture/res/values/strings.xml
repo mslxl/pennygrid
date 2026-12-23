@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_label">Wealth</string>
-    <string name="capture_service_label">Wealth capture</string>
-    <string name="capture_service_description">Reads the success-page text of the payment app you choose and creates a pending record. Nothing is written to the ledger until you confirm it in Wealth. It does not tap, type, or read password fields.</string>
+    <string name="app_label">Pennygrid</string>
+    <string name="capture_service_label">Pennygrid capture</string>
+    <string name="capture_service_description">Reads the success-page text of the payment app you choose and creates a pending record. Nothing is written to the ledger until you confirm it in Pennygrid. It does not tap, type, or read password fields.</string>
     <string name="tile_label">Capture expense</string>
-    <string name="share_target_label">Wealth record</string>
+    <string name="share_target_label">Pennygrid record</string>
     <string name="shortcut_add_short">Record</string>
-    <string name="shortcut_add_long">Open Wealth to record a transaction</string>
+    <string name="shortcut_add_long">Open Pennygrid to record a transaction</string>
     <string name="shortcut_screenshot_short">Capture expense</string>
-    <string name="shortcut_screenshot_long">Open Wealth\'s expense capture</string>
+    <string name="shortcut_screenshot_long">Open Pennygrid\'s expense capture</string>
     <string name="shortcut_search_short">Search</string>
-    <string name="shortcut_search_long">Open Wealth\'s activity list</string>
+    <string name="shortcut_search_long">Open Pennygrid\'s activity list</string>
     <string name="widget_networth">Net worth</string>
     <string name="widget_daily">Daily</string>
     <string name="widget_month">Monthly summary</string>
@@ -25,8 +25,8 @@
     <string name="widget_config_amounts">Show amounts</string>
     <string name="widget_config_locked">The app lock is on, so widgets hide amounts.</string>
     <string name="widget_config_done">Done</string>
-    <string name="widget_missing">Open Wealth once to fill this widget.</string>
-    <string name="widget_encrypted">Local encryption is on. Open Wealth to see this.</string>
+    <string name="widget_missing">Open Pennygrid once to fill this widget.</string>
+    <string name="widget_encrypted">Local encryption is on. Open Pennygrid to see this.</string>
     <string name="widget_empty">Nothing to show yet.</string>
     <!-- What the launcher's widget picker shows: made-up figures. -->
     <string name="widget_sample_networth_headline" formatted="false">$128,460.00</string>

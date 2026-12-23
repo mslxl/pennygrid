@@ -124,7 +124,7 @@ CSV, the positions and any warnings. Give the institution an `accountSync` kind 
 - There are two providers: Alpaca (Trading API) and IBKR (Flex Web Service). Both use the
   official API, not unofficial scraping.
 - Alpaca API Keys themselves have no read-only scope; this app only sends GET requests,
-  but the key should still be kept safe—generate a dedicated one for Wealth and rotate it
+  but the key should still be kept safe—generate a dedicated one for Pennygrid and rotate it
   regularly.
 - Only US stock/ETF fills, dividends, interest, fees, and cash are handled; options and
   cryptocurrency fills are skipped.

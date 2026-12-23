@@ -1,4 +1,4 @@
-package com.mslxl.wealth.widget;
+package com.mslxl.pennygrid.widget;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -13,7 +13,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
-import com.mslxl.wealth.capture.R;
+import com.mslxl.pennygrid.capture.R;
 import java.time.LocalDate;
 import java.util.List;
 import org.json.JSONArray;

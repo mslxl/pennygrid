@@ -25,9 +25,9 @@
 "Due date and statement" = "还款日与本期账单";
 "Market value, unrealized P/L and top holdings" = "市值、未实现盈亏与主要持仓";
 "Progress, saved and target" = "进度、已存与目标";
-"Local encryption is on. Open Wealth to see this." = "已开启本机加密，请在 Wealth 中查看。";
+"Local encryption is on. Open Pennygrid to see this." = "已开启本机加密，请在拾格中查看。";
 "Nothing to show yet." = "还没有可显示的内容。";
-"Open Wealth once to fill this widget." = "打开一次 Wealth 以显示内容。";
+"Open Pennygrid once to fill this widget." = "打开一次拾格以显示内容。";
 "$128,460.00" = "¥128,460.00";
 "This month 2.4% · last 90 days" = "本月 2.4% · 近 90 日";
 "$86.50" = "¥86.50";

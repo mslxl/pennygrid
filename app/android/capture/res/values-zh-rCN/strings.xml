@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_label">Wealth</string>
-    <string name="capture_service_label">Wealth 读屏助手</string>
-    <string name="capture_service_description">读取你选择的支付应用的成功页面文字，生成一条待确认记录；只有你在 Wealth 中确认后才会写入账本。不点击、不输入、不读取密码字段。</string>
+    <string name="app_label">拾格</string>
+    <string name="capture_service_label">拾格读屏助手</string>
+    <string name="capture_service_description">读取你选择的支付应用的成功页面文字，生成一条待确认记录；只有你在拾格中确认后才会写入账本。不点击、不输入、不读取密码字段。</string>
     <string name="tile_label">截图记账</string>
-    <string name="share_target_label">Wealth 记一笔</string>
+    <string name="share_target_label">拾格记一笔</string>
     <string name="shortcut_add_short">记一笔</string>
-    <string name="shortcut_add_long">打开 Wealth 记一笔</string>
+    <string name="shortcut_add_long">打开拾格记一笔</string>
     <string name="shortcut_screenshot_short">截图记账</string>
-    <string name="shortcut_screenshot_long">打开 Wealth 的截图记账入口</string>
+    <string name="shortcut_screenshot_long">打开拾格的截图记账入口</string>
     <string name="shortcut_search_short">搜索</string>
-    <string name="shortcut_search_long">打开 Wealth 的流水列表</string>
+    <string name="shortcut_search_long">打开拾格的流水列表</string>
     <string name="widget_networth">净资产</string>
     <string name="widget_daily">每日信息</string>
     <string name="widget_month">月度汇总</string>
@@ -25,8 +25,8 @@
     <string name="widget_config_amounts">显示金额</string>
     <string name="widget_config_locked">已开启应用锁，组件会隐藏金额。</string>
     <string name="widget_config_done">完成</string>
-    <string name="widget_missing">打开一次 Wealth 以显示内容。</string>
-    <string name="widget_encrypted">已开启本机加密，请在 Wealth 中查看。</string>
+    <string name="widget_missing">打开一次拾格以显示内容。</string>
+    <string name="widget_encrypted">已开启本机加密，请在拾格中查看。</string>
     <string name="widget_empty">还没有可显示的内容。</string>
     <!-- What the launcher's widget picker shows: made-up figures. -->
     <string name="widget_sample_networth_headline" formatted="false">¥128,460.00</string>

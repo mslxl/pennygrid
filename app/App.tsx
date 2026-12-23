@@ -192,14 +192,13 @@ function App() {
 }
 
 // Register the scheme listener before the first mount so a cold start from a
-// wealth:// link cannot deliver the URL before anyone listens. Links only pick
+// pennygrid:// link cannot deliver the URL before anyone listens. Links only pick
 // a screen; the ledger, reminders and widgets still wait for the unlock.
 startLinks();
 
 const windowProps: WindowProps = {
   id: "main",
-  title: "Wealth",
   defaultSize: { width: 1080, height: 760 },
 };
 
-mount(() => <Window {...windowProps}>{App}</Window>);
+mount(() => <Window {...windowProps} title={t("app.name")}>{App}</Window>);

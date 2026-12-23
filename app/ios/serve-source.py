@@ -113,7 +113,7 @@ def build_manifest(app_dir: Path, ipa: Path, base_url: str, icon_name: str) -> d
         info = plistlib.load(f)
 
     bundle_id = info["CFBundleIdentifier"]
-    name = info.get("CFBundleDisplayName") or info.get("CFBundleName") or "Wealth"
+    name = info.get("CFBundleDisplayName") or info.get("CFBundleName") or "Pennygrid"
     version = info.get("CFBundleShortVersionString", "1.0.0")
     build = str(info.get("CFBundleVersion", "1"))
     min_os = info.get("MinimumOSVersion", "15.0")

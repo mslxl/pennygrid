@@ -14,11 +14,11 @@ backup:
     en: "Backup passphrase, at least 8 characters"
     zh: "备份口令，至少 8 位"
   exportButton:
-    en: "Export .wealth"
-    zh: "导出 .wealth"
+    en: "Export .pennygrid"
+    zh: "导出 .pennygrid"
   manualSave:
-    en: "To save manually, copy the whole ciphertext below into a .wealth file. It contains no plaintext amounts."
-    zh: "手动保存：复制下面整段密文，存成 .wealth 文件。内容不含金额明文。"
+    en: "To save manually, copy the whole ciphertext below into a .pennygrid file. It contains no plaintext amounts."
+    zh: "手动保存：复制下面整段密文，存成 .pennygrid 文件。内容不含金额明文。"
   copyButton:
     en: "Copy backup ciphertext"
     zh: "复制备份密文"
@@ -32,14 +32,14 @@ backup:
     en: "Or a 24-word recovery code"
     zh: "或 24 个单词的恢复码"
   chooseFile:
-    en: "Choose a .wealth file"
-    zh: "选择 .wealth 文件"
+    en: "Choose a .pennygrid file"
+    zh: "选择 .pennygrid 文件"
   pasteLabel:
     en: "Or paste backup ciphertext:"
     zh: "或粘贴备份密文："
   pastePlaceholder:
-    en: "Paste the whole .wealth ciphertext"
-    zh: "粘贴整段 .wealth 密文"
+    en: "Paste the whole .pennygrid ciphertext"
+    zh: "粘贴整段 .pennygrid 密文"
   restorePasteButton:
     en: "Restore from pasted text"
     zh: "从粘贴内容恢复"
@@ -119,14 +119,14 @@ backup:
     en: "Backup passphrase must be at least 8 characters"
     zh: "备份口令至少 8 个字符"
   copiedClipboard:
-    en: "Encrypted backup copied to the clipboard; paste it into a .wealth file"
-    zh: "已把加密备份复制到剪贴板；请粘贴保存为 .wealth 文件"
+    en: "Encrypted backup copied to the clipboard; paste it into a .pennygrid file"
+    zh: "已把加密备份复制到剪贴板；请粘贴保存为 .pennygrid 文件"
   savedAndCopied:
     en: "Backup saved to %{path}; the contents were also copied to the clipboard"
     zh: "备份已保存到 %{path}，内容也复制到了剪贴板"
   shareTitle:
-    en: "Wealth encrypted backup"
-    zh: "Wealth 加密备份"
+    en: "Pennygrid encrypted backup"
+    zh: "拾格加密备份"
   exported:
     en: "Exported encrypted backup to %{path}"
     zh: "已导出加密备份 %{path}"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.mslxl.wealth.capture">
+    package="com.mslxl.pennygrid.capture">
 
     <application>
         <!-- nsh concatenates library manifests instead of running the Android
@@ -23,14 +23,14 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="wealth" />
+                <data android:scheme="pennygrid" />
             </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
         <service
-            android:name="com.mslxl.wealth.capture.CaptureTileService"
+            android:name="com.mslxl.pennygrid.capture.CaptureTileService"
             android:exported="true"
             android:icon="@android:drawable/ic_menu_camera"
             android:label="@string/tile_label"
@@ -40,7 +40,7 @@
             </intent-filter>
         </service>
         <activity
-            android:name="com.mslxl.wealth.capture.ShareActivity"
+            android:name="com.mslxl.pennygrid.capture.ShareActivity"
             android:exported="true"
             android:label="@string/share_target_label"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
@@ -53,7 +53,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name="com.mslxl.wealth.capture.CaptureService"
+            android:name="com.mslxl.pennygrid.capture.CaptureService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true"
             android:label="@string/capture_service_label">
@@ -68,7 +68,7 @@
              leaves in its storage; WidgetRefreshProvider redraws them when the
              app writes a new one. -->
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$NetWorth"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$NetWorth"
             android:exported="false"
             android:label="@string/widget_networth">
             <intent-filter>
@@ -79,7 +79,7 @@
                 android:resource="@xml/widget_networth" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Daily"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Daily"
             android:exported="false"
             android:label="@string/widget_daily">
             <intent-filter>
@@ -90,7 +90,7 @@
                 android:resource="@xml/widget_daily" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Month"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Month"
             android:exported="false"
             android:label="@string/widget_month">
             <intent-filter>
@@ -101,7 +101,7 @@
                 android:resource="@xml/widget_month" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Budget"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Budget"
             android:exported="false"
             android:label="@string/widget_budget">
             <intent-filter>
@@ -112,7 +112,7 @@
                 android:resource="@xml/widget_budget" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Heatmap"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Heatmap"
             android:exported="false"
             android:label="@string/widget_heatmap">
             <intent-filter>
@@ -123,7 +123,7 @@
                 android:resource="@xml/widget_heatmap" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Recent"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Recent"
             android:exported="false"
             android:label="@string/widget_recent">
             <intent-filter>
@@ -134,7 +134,7 @@
                 android:resource="@xml/widget_recent" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$MonthBars"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$MonthBars"
             android:exported="false"
             android:label="@string/widget_monthbars">
             <intent-filter>
@@ -145,7 +145,7 @@
                 android:resource="@xml/widget_monthbars" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Card"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Card"
             android:exported="false"
             android:label="@string/widget_card">
             <intent-filter>
@@ -156,7 +156,7 @@
                 android:resource="@xml/widget_card" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Invest"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Invest"
             android:exported="false"
             android:label="@string/widget_invest">
             <intent-filter>
@@ -167,7 +167,7 @@
                 android:resource="@xml/widget_invest" />
         </receiver>
         <receiver
-            android:name="com.mslxl.wealth.widget.WealthWidget$Goal"
+            android:name="com.mslxl.pennygrid.widget.WealthWidget$Goal"
             android:exported="false"
             android:label="@string/widget_goal">
             <intent-filter>
@@ -178,7 +178,7 @@
                 android:resource="@xml/widget_goal" />
         </receiver>
         <activity
-            android:name="com.mslxl.wealth.widget.WidgetConfigActivity"
+            android:name="com.mslxl.pennygrid.widget.WidgetConfigActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:label="@string/widget_config_title"
@@ -188,8 +188,8 @@
             </intent-filter>
         </activity>
         <provider
-            android:name="com.mslxl.wealth.widget.WidgetRefreshProvider"
-            android:authorities="com.mslxl.wealth.widget.refresh"
+            android:name="com.mslxl.pennygrid.widget.WidgetRefreshProvider"
+            android:authorities="com.mslxl.pennygrid.widget.refresh"
             android:exported="false" />
     </application>
 </manifest>

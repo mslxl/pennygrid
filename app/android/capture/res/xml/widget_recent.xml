@@ -9,7 +9,7 @@
     android:resizeMode="horizontal|vertical"
     android:initialLayout="@layout/widget"
     android:previewLayout="@layout/widget_preview_recent"
-    android:configure="com.mslxl.wealth.widget.WidgetConfigActivity"
+    android:configure="com.mslxl.pennygrid.widget.WidgetConfigActivity"
     android:widgetFeatures="reconfigurable|configuration_optional"
     android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen" />

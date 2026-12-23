@@ -9,8 +9,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-IPA = ROOT / "app/.nsh/out/Wealth-unsigned.ipa"
-APP = ROOT / "app/.nsh/out/ios-device/Wealth.app"
+IPA = ROOT / "app/.nsh/out/Pennygrid-unsigned.ipa"
+APP = ROOT / "app/.nsh/out/ios-device/Pennygrid.app"
 SERVE_SCRIPT = ROOT / "app/ios/serve-source.py"
 BUILD_SCRIPT = ROOT / "app/ios/build-ios-ipa.sh"
 

@@ -1,12 +1,12 @@
-"intent.capture.title" = "Wealth 截图记账";
-"intent.capture.description" = "在本机 OCR 一张支付截图，用你配置的 AI 解析后打开 Wealth 确认；不会自动记账。";
-"intent.add.title" = "Wealth 记一笔";
-"intent.add.description" = "打开 Wealth 的记一笔表单；不会自动记账。";
-"intent.openCapture.title" = "Wealth 截图记账";
-"intent.openCapture.description" = "打开 Wealth 的截图记账入口；截图仍要你确认后才写入。";
-"intent.search.title" = "Wealth 搜索流水";
-"intent.search.description" = "打开 Wealth 的流水列表。";
-"intent.byok.title" = "Wealth 配置 AI";
+"intent.capture.title" = "拾格截图记账";
+"intent.capture.description" = "在本机 OCR 一张支付截图，用你配置的 AI 解析后打开拾格确认；不会自动记账。";
+"intent.add.title" = "拾格记一笔";
+"intent.add.description" = "打开拾格的记一笔表单；不会自动记账。";
+"intent.openCapture.title" = "拾格截图记账";
+"intent.openCapture.description" = "打开拾格的截图记账入口；截图仍要你确认后才写入。";
+"intent.search.title" = "拾格搜索流水";
+"intent.search.description" = "打开拾格的流水列表。";
+"intent.byok.title" = "拾格配置 AI";
 "intent.byok.description" = "保存兼容 OpenAI 的接口地址、模型和 API Key 到 Keychain；Key 为空时清除配置。";
 "param.screenshot" = "截图";
 "param.endpoint" = "接口地址";
@@ -15,7 +15,7 @@
 "shortcut.add.title" = "记一笔";
 "shortcut.capture.title" = "截图记账";
 "shortcut.search.title" = "搜索";
-"dialog.byok.cleared" = "已清除 Wealth 的 AI 配置，截图记账只保留本地候选。";
+"dialog.byok.cleared" = "已清除拾格的 AI 配置，截图记账只保留本地候选。";
 "dialog.byok.saved" = "已存入 Keychain；截图记账会用 %@ 解析。";
 "error.noImage" = "截图无法读取";
 "error.noText" = "截图里没有可识别的文字";
@@ -30,5 +30,5 @@
 "error.badKind" = "kind 必须是 expense 或 income";
 "error.missingAmount" = "缺少金额";
 "error.missingDescription" = "缺少说明";
-"error.linkFailed" = "无法生成 wealth:// 链接";
+"error.linkFailed" = "无法生成 pennygrid:// 链接";
 "error.modelEmpty" = "模型不能为空";

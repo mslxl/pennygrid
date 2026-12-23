@@ -35,7 +35,7 @@ mkdir -p "$stage/r-src" "$stage/r-classes" "$stage/classes"
 awk '
   { fields[$2] = fields[$2] "        public static int " $3 ";\n" }
   END {
-    print "package com.mslxl.wealth.capture;\npublic final class R {"
+    print "package com.mslxl.pennygrid.capture;\npublic final class R {"
     for (type in fields) printf "    public static final class %s {\n%s    }\n", type, fields[type]
     print "}"
   }' "$root/R.txt" > "$stage/r-src/R.java"

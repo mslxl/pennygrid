@@ -1,11 +1,11 @@
-# Encrypted .wealth, four-level deletion, and Owner transfer
+# Encrypted .pennygrid, four-level deletion, and Owner transfer
 
 This document explains the `wealth-export-v1` backup package, the four levels
 of local data lifecycle deletion, and the ACL revision and epoch rotation when
 an Owner transfers ownership. They share the same Profile / Book / ACL
 document and do not introduce a second book.
 
-## Encrypted .wealth
+## Encrypted .pennygrid
 
 The export entry point is the "Backup and data lifecycle" card at the end of
 Settings; the native interface is
@@ -39,7 +39,7 @@ Book's AES-256-GCM header all pass is the local document replaced. Therefore
 corrupted, tampered, wrong-passphrase, or wrong-recovery-code input never
 results in a half-import.
 
-Export writes first to `${dataDir}/backups/wealth-<date>.wealth`, then opens
+Export writes first to `${dataDir}/backups/pennygrid-<date>.pennygrid`, then opens
 the system share sheet; when sharing is unavailable, it copies the ciphertext
 to the clipboard. On the web, where there is no local data directory, it
 copies directly. The UI shows the entire ciphertext and a "Copy backup
@@ -140,7 +140,7 @@ card:
 
 - Rust: `cargo test` 164/164. New coverage:
   - passphrase sealing / wrong passphrase / short passphrase;
-  - `.wealth` round trip, no plaintext amounts or descriptions, no
+  - `.pennygrid` round trip, no plaintext amounts or descriptions, no
     `root_secret`;
   - opening a passphrase-less backup with a recovery code;
   - Owner transfer's ACL revision, epoch +1, old Owner demotion and loss of
@@ -164,7 +164,7 @@ card:
 
 ## Limitations
 
-- `.wealth` is a complete recovery package, not a lightweight "export just one
+- `.pennygrid` is a complete recovery package, not a lightweight "export just one
   book" format; it contains key material such as device private keys and must
   be kept like key material.
 - Remote deletion relies on sync or manually passing the tombstone / leave

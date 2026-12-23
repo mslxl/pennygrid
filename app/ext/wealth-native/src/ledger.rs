@@ -70,7 +70,7 @@ const CAT_DIVIDEND_INCOME: &str = "cat-dividend-income";
 const CAT_INVESTMENT_TAX: &str = "cat-investment-tax";
 const CAT_INTEREST_INCOME: &str = "cat-interest";
 const FX_SCALE: i64 = 100_000_000;
-const DEFAULT_RELAY_URL: &str = "relay.wealth.app:8787";
+const DEFAULT_RELAY_URL: &str = "pennygrid-relay.mslxl.com:8787";
 const RELAY_CAPABILITY_DAYS: u64 = 30;
 const FX_SCALE_DIGITS: i64 = 8;
 const CREATED_AT: &str = "2026-12-07";
@@ -7697,7 +7697,7 @@ impl Ledger {
         Ok(())
     }
 
-    /// Writes one passphrase-protected `.wealth` package. The payload is the
+    /// Writes one passphrase-protected `.pennygrid` package. The payload is the
     /// same three-document snapshot Storage keeps, sealed under a random key;
     /// that key is wrapped under the recovery root and, when given, an
     /// independent passphrase. No recovery words, relay token or plaintext
@@ -7725,7 +7725,7 @@ impl Ledger {
         .to_string())
     }
 
-    /// Opens a `.wealth` package and replaces every local document with it.
+    /// Opens a `.pennygrid` package and replaces every local document with it.
     /// The passphrase opens the file key directly; without one the recovery
     /// phrase derives the root that wraps it. The inner snapshot's ACL
     /// signatures and Book ciphertext are verified before anything is
@@ -7737,7 +7737,7 @@ impl Ledger {
         raw: &str,
     ) -> Result<Snapshot, String> {
         let value: Value =
-            serde_json::from_str(raw).map_err(|error| format!("不是 .wealth 备份：{error}"))?;
+            serde_json::from_str(raw).map_err(|error| format!("不是 .pennygrid 备份：{error}"))?;
         if value.get("format").and_then(Value::as_str) != Some(EXPORT_FORMAT) {
             return Err("不是 wealth 加密备份".into());
         }

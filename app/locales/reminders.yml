@@ -76,8 +76,8 @@ reminders:
       zh: 1 小时后再提醒
   test:
     title:
-      en: Wealth test reminder
-      zh: Wealth 测试提醒
+      en: Pennygrid test reminder
+      zh: 拾格测试提醒
     body:
       en: Notifications work; amounts are hidden from reminders by default.
       zh: 通知可以显示；金额默认不会出现在提醒里。

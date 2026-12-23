@@ -53,9 +53,9 @@ Before a widget is placed, the pickers show samples with made-up figures: always
 
 ### Android
 
-`app/android/capture` (package `com.mslxl.wealth.widget`), part of `capture.aar`:
+`app/android/capture` (package `com.mslxl.pennygrid.widget`), part of `capture.aar`:
 
-- `SnapshotStore` reads the envelopes straight from nsh's `files/nsh/<package>/storage.json`. If nsh moves that file, the widgets show "Open Wealth once"; recheck it when upgrading nsh.
+- `SnapshotStore` reads the envelopes straight from nsh's `files/nsh/<package>/storage.json`. If nsh moves that file, the widgets show "Open Pennygrid once"; recheck it when upgrading nsh.
 - `WidgetRefreshProvider` watches that file while the App's process lives and redraws after each save. `updatePeriodMillis` (30 minutes) covers the change of day.
 - `WealthWidget` has one receiver class per widget, `WidgetRenderer` draws it, `WidgetConfigActivity` is the settings dialog.
 - If a host places a widget on the lock screen, its amounts are hidden.
@@ -66,9 +66,9 @@ New resources must be added to `R.txt`; `build.sh` compiles against it.
 
 `app/apple/widgets` is one WidgetKit extension for both (iOS 18+, macOS 14+), listed in `nsh.json` `ios.extensions` / `macos.extensions`. `task build-ios`, `build-ios-simulator`, `dev-ios` and `build-macos` build it first.
 
-- **iOS**: `app/src/storage.ts` passes every change of a `wealth.widget.*` value to `Wealth.widgetPublish`, which writes the still-sealed values to the app group `group.com.mslxl.wealth` and reloads the timelines. The Swift side (`Publish.swift`) is linked into `wealth-native` by its `build.rs`. A device build needs provisioning profiles for the App and the extension that both grant the group.
+- **iOS**: `app/src/storage.ts` passes every change of a `wealth.widget.*` value to `Wealth.widgetPublish`, which writes the still-sealed values to the app group `group.com.mslxl.pennygrid` and reloads the timelines. The Swift side (`Publish.swift`) is linked into `wealth-native` by its `build.rs`. A device build needs provisioning profiles for the App and the extension that both grant the group.
 - **Unsigned IPA**: `build-ios-ipa.sh` signs ad hoc only so that the entitlements name the group; SideStore registers and renames it when it signs again, and `AppGroup.swift` looks the new name up in `ALTAppGroups`.
-- **macOS**: the App is not sandboxed and the extension must be, so an entitlement lets the extension read `~/Library/Application Support/com.mslxl.wealth/` and nothing is copied. The Mac App Store does not accept that entitlement; a store build would need an app group.
+- **macOS**: the App is not sandboxed and the extension must be, so an entitlement lets the extension read `~/Library/Application Support/com.mslxl.pennygrid/` and nothing is copied. The Mac App Store does not accept that entitlement; a store build would need an app group.
 
 ## Five local-only reminders
 
@@ -94,18 +94,18 @@ Settings and deduplication state are stored in `wealth.reminders.settings` and `
 
 ## Shortcut entry points and deep links
 
-All use `wealth://` deep links, routed inside the App by `links.ts`:
+All use `pennygrid://` deep links, routed inside the App by `links.ts`:
 
 | Link | Destination |
 | --- | --- |
-| `wealth://add?amount=&description=&account=&kind=` | Record (prefilled, not written) |
-| `wealth://capture?payload=<base64url>` | Pending-confirmation record from accessibility capture/sharing |
-| `wealth://screenshot` | Screenshot record entry point (import page) |
-| `wealth://search` | Activity list |
-| `wealth://budget/<id>`, `goal/<id>`, `plan/<id>`, `loan/<id>` | Corresponding object on the plan page |
-| `wealth://card/<accountId>` | Account details on the home page |
-| `wealth://portfolio/<id>` | Investment portfolio |
-| `wealth://plan-review` | Catch-up review |
+| `pennygrid://add?amount=&description=&account=&kind=` | Record (prefilled, not written) |
+| `pennygrid://capture?payload=<base64url>` | Pending-confirmation record from accessibility capture/sharing |
+| `pennygrid://screenshot` | Screenshot record entry point (import page) |
+| `pennygrid://search` | Activity list |
+| `pennygrid://budget/<id>`, `goal/<id>`, `plan/<id>`, `loan/<id>` | Corresponding object on the plan page |
+| `pennygrid://card/<accountId>` | Account details on the home page |
+| `pennygrid://portfolio/<id>` | Investment portfolio |
+| `pennygrid://plan-review` | Catch-up review |
 
 All links only navigate or prefill; writing still requires user confirmation inside the App.
 
@@ -113,7 +113,7 @@ All links only navigate or prefill; writing still requires user confirmation ins
 
 `app/android/capture.aar` adds three kinds of entry points to the manifest:
 
-- **QS tile** `CaptureTileService`: a tap opens `wealth://screenshot`; it does not take a screenshot or capture the screen. The tile reports `STATE_INACTIVE` in `onStartListening`; since Android 14 it uses a `PendingIntent` to call `startActivityAndCollapse`.
+- **QS tile** `CaptureTileService`: a tap opens `pennygrid://screenshot`; it does not take a screenshot or capture the screen. The tile reports `STATE_INACTIVE` in `onStartListening`; since Android 14 it uses a `PendingIntent` to call `startActivityAndCollapse`.
 - **Share target** `ShareActivity`: `ACTION_SEND` text is converted into the same text snapshot as accessibility capture, while images open the screenshot entry point; it only generates pending-confirmation records and does not write to the book.
 - **Static shortcuts** `res/xml/shortcuts.xml`: Record / Screenshot record / Search, all `ACTION_VIEW` with explicit package names.
 
@@ -123,8 +123,8 @@ nsh 0.7.2 only **concatenates** the AAR manifest into the APK and does not perfo
 
 `app/ios/capture-extension` is an App Intents extension:
 
-- `CaptureScreenshotIntent`: on-device Vision OCR + optional BYOK, opens `wealth://capture`.
-- `AddRecordIntent` / `OpenCaptureIntent` / `SearchRecordsIntent`: open `wealth://add`, `wealth://screenshot`, `wealth://search`.
+- `CaptureScreenshotIntent`: on-device Vision OCR + optional BYOK, opens `pennygrid://capture`.
+- `AddRecordIntent` / `OpenCaptureIntent` / `SearchRecordsIntent`: open `pennygrid://add`, `pennygrid://screenshot`, `pennygrid://search`.
 - `ConfigureBYOKIntent`: stores the endpoint/model/Key in the extension's Keychain.
 - `WealthShortcuts` registers Siri/Spotlight/Shortcuts phrases for the three entry points; on iOS 18 a "Shortcuts" control can be added to Control Center to run them.
 

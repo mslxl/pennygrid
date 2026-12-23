@@ -1,4 +1,4 @@
-package com.mslxl.wealth.capture;
+package com.mslxl.pennygrid.capture;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
@@ -19,10 +19,10 @@ import java.util.Locale;
 
 /**
  * Reads payment result pages in the apps the user explicitly enabled and hands
- * a text-only snapshot to the main app through its own wealth:// link.
+ * a text-only snapshot to the main app through its own pennygrid:// link.
  *
  * It never clicks, types, scrolls or reads sensitive credential fields, and it does not
- * disguise its package: this service runs as com.mslxl.wealth with its own
+ * disguise its package: this service runs as com.mslxl.pennygrid with its own
  * accessibility-service declaration. The main app turns the snapshot into a
  * pending record; nothing becomes a ledger entry until the user confirms it.
  */
@@ -47,7 +47,7 @@ public class CaptureService extends AccessibilityService {
             "com.yitong.mbank.psbc",
             // The app's own fixture for emulator end-to-end tests. It is not a
             // payment app and ships only in the test script.
-            "com.mslxl.wealth.capturetest"
+            "com.mslxl.pennygrid.capturetest"
     };
 
     /** A success page is the only page this service treats as a payment. */
@@ -182,7 +182,7 @@ public class CaptureService extends AccessibilityService {
                 snapshot.toString().getBytes(StandardCharsets.UTF_8),
                 Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
         Intent view = new Intent(Intent.ACTION_VIEW,
-                Uri.parse("wealth://capture?payload=" + payload));
+                Uri.parse("pennygrid://capture?payload=" + payload));
         view.setPackage(getPackageName());
         view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(view);

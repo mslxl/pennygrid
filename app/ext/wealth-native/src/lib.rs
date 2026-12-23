@@ -697,14 +697,14 @@ impl Wealth {
         ledger::import_update(&saved)
     }
 
-    /// Writes a passphrase-protected `.wealth` package. The payload contains
+    /// Writes a passphrase-protected `.pennygrid` package. The payload contains
     /// Profile, Book and ACL plus their key material, encrypted under a random
     /// key wrapped by the recovery root (and the passphrase when given).
     pub fn export_wealth(passphrase: String) -> Result<String, String> {
         ledger::export_wealth(&passphrase)
     }
 
-    /// Opens a `.wealth` package with a passphrase or the 24-word recovery
+    /// Opens a `.pennygrid` package with a passphrase or the 24-word recovery
     /// code and replaces the local ledger with it.
     pub fn import_wealth(
         passphrase: String,

@@ -1,4 +1,4 @@
-package com.mslxl.wealth.widget;
+package com.mslxl.pennygrid.widget;
 
 import android.content.Context;
 import android.content.SharedPreferences;

@@ -77,7 +77,7 @@ if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
     "$root/build/iphoneos/CaptureIntents.appex" "$root/build/constvals-device"
 fi
 
-# A macOS harness for the same OCR and wealth:// payload code, used by e2e.sh.
+# A macOS harness for the same OCR and pennygrid:// payload code, used by e2e.sh.
 mkdir -p "$root/build"
 swiftc -parse-as-library -O \
   -module-name CaptureSelfTest \

@@ -322,7 +322,7 @@ export function Shell() {
         <GlassLayer round="rounded-(--radius)" />
         <View class="gap-1">
           <Text class={`mb-3 text-lg font-semibold text-foreground ${rail() ? "text-center" : "px-3"}`}>
-            {rail() ? "W" : "Wealth"}
+            {t(rail() ? "app.shortName" : "app.name")}
           </Text>
           <View class="mb-3">
             <SideItem testID="tab-record" primary stacked={rail()} icon="record" label={t("app.nav.record")} active={recordOpen()} onPress={() => recordOpen() ? recordOpen.set(false) : openRecord()} />

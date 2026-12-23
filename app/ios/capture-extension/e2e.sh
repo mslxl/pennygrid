@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # iOS end-to-end: build the App Intents extension, package the simulator app,
-# run the OCR harness on a generated payment page, deliver its wealth:// link to
+# run the OCR harness on a generated payment page, deliver its pennygrid:// link to
 # the running app, then OCR the simulator screenshot and assert the page became
 # one pending record. Confirmation itself is covered by `nsh test` and the
 # Android emulator test, where a tap can be scripted.
@@ -29,14 +29,14 @@ selftest="$root/build/capture-selftest"
 
 echo "Packaging the simulator app…"
 (cd "$repo" && nsh package app --target ios-simulator -o "$root/build/app" >/dev/null)
-app="$root/build/app/Wealth.app"
+app="$root/build/app/Pennygrid.app"
 [[ -d "$app/PlugIns/CaptureIntents.appex" ]] || {
   echo "packaged app is missing PlugIns/CaptureIntents.appex" >&2
   exit 1
 }
 
 url="$("$selftest" 2>/dev/null | tail -1)"
-[[ "$url" == wealth://capture?payload=* ]] || {
+[[ "$url" == pennygrid://capture?payload=* ]] || {
   echo "OCR harness did not produce a capture link" >&2
   exit 1
 }
@@ -63,21 +63,21 @@ for runtime in data.values():
 fi
 xcrun simctl bootstatus "$udid" -b >/dev/null
 
-echo "Installing and opening Wealth…"
-xcrun simctl uninstall "$udid" com.mslxl.wealth >/dev/null 2>&1 || true
+echo "Installing and opening Pennygrid…"
+xcrun simctl uninstall "$udid" com.mslxl.pennygrid >/dev/null 2>&1 || true
 xcrun simctl install "$udid" "$app"
-# iOS asks "Open in Wealth?" the first time a custom scheme arrives from
+# iOS asks "Open in Pennygrid?" the first time a custom scheme arrives from
 # another process. There is no touch API for a headless simulator, so record
 # the approval LaunchServices would write after tapping Open. The sender name
 # is the one `simctl openurl` uses.
 xcrun simctl spawn "$udid" defaults write \
   com.apple.launchservices.schemeapproval \
-  "com.apple.CoreSimulator.CoreSimulatorBridge-->wealth" \
-  -string com.mslxl.wealth
-xcrun simctl launch "$udid" com.mslxl.wealth >/dev/null
+  "com.apple.CoreSimulator.CoreSimulatorBridge-->pennygrid" \
+  -string com.mslxl.pennygrid
+xcrun simctl launch "$udid" com.mslxl.pennygrid >/dev/null
 sleep 3
 
-echo "Delivering the OCR result through wealth://…"
+echo "Delivering the OCR result through pennygrid://…"
 xcrun simctl openurl "$udid" "$url"
 sleep 3
 shot="$root/build/e2e-screenshot.png"

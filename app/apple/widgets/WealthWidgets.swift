@@ -33,12 +33,12 @@ struct FaceProvider<Intent: FaceIntent>: AppIntentTimelineProvider {
     private func entry(_ intent: Intent, store: SnapshotStore, at date: Date) -> FaceEntry {
         let content: FaceEntry.Content
         if store.encrypted {
-            content = .note("Local encryption is on. Open Wealth to see this.")
+            content = .note("Local encryption is on. Open Pennygrid to see this.")
         } else if let (book, face) = store.face(widgetId, choice: intent.face) {
             let stale = book.day != Self.day.string(from: date)
             content = face.map { .face($0, staleNote: stale ? book.staleNote : nil) } ?? .note("Nothing to show yet.")
         } else {
-            content = .note("Open Wealth once to fill this widget.")
+            content = .note("Open Pennygrid once to fill this widget.")
         }
         return FaceEntry(
             date: date, content: content,

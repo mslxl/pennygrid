@@ -197,8 +197,8 @@ capture:
       en: "I understand; turn on the screen-reading helper"
       zh: "我已了解，去开启读屏助手"
     iosHint:
-      en: "In Shortcuts, run \"Wealth Configure AI\" once (enter an OpenAI-compatible endpoint, model and key; the key is stored in Keychain), then combine \"Take Screenshot\" and \"Wealth Screenshot Capture\" into a shortcut. Screenshots and Vision OCR happen on this device; only the OCR text is sent to the endpoint you configure. Without configuration, only the local candidate is kept and nothing goes online."
-      zh: "在「快捷指令」中先运行一次「Wealth 配置 AI」（填兼容 OpenAI 的接口地址、模型和 Key，Key 存 Keychain），再把「截屏」和「Wealth 截图记账」组成快捷指令。 截图与 Vision OCR 都在本机完成，只有 OCR 文字会发送到你配置的接口；未配置时只保留本地候选，不联网。"
+      en: "In Shortcuts, run \"Pennygrid Configure AI\" once (enter an OpenAI-compatible endpoint, model and key; the key is stored in Keychain), then combine \"Take Screenshot\" and \"Pennygrid Screenshot Capture\" into a shortcut. Screenshots and Vision OCR happen on this device; only the OCR text is sent to the endpoint you configure. Without configuration, only the local candidate is kept and nothing goes online."
+      zh: "在「快捷指令」中先运行一次「拾格配置 AI」（填兼容 OpenAI 的接口地址、模型和 Key，Key 存 Keychain），再把「截屏」和「拾格截图记账」组成快捷指令。 截图与 Vision OCR 都在本机完成，只有 OCR 文字会发送到你配置的接口；未配置时只保留本地候选，不联网。"
     openShortcuts:
       en: "Open Shortcuts"
       zh: "打开快捷指令"

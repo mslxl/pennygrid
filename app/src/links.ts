@@ -1,4 +1,4 @@
-// The app's one `wealth://` router. Widgets, Android shortcuts, the iOS App
+// The app's one `pennygrid://` router. Widgets, Android shortcuts, the iOS App
 // Intent and notifications all use the same links, so an entry point can never
 // drift from the screen the app actually has. Links are untrusted input: the
 // router recognises a fixed set of hosts and ignores everything else.
@@ -49,7 +49,7 @@ export function routeUrl(url: string): void {
   } catch {
     return;
   }
-  if (parsed.protocol !== "wealth:") return;
+  if (parsed.protocol !== "pennygrid:") return;
   const host = parsed.host.toLowerCase();
   const segment = parsed.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
 
@@ -162,7 +162,7 @@ export function routeTarget(target: ReminderTarget): void {
   }
 }
 
-/** Listens for every `wealth://` link once. */
+/** Listens for every `pennygrid://` link once. */
 export function startLinks(): void {
   if (started) return;
   started = true;

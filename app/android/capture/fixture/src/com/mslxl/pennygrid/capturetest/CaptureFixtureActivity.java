@@ -1,4 +1,4 @@
-package com.mslxl.wealth.capturetest;
+package com.mslxl.pennygrid.capturetest;
 
 import android.app.Activity;
 import android.os.Bundle;
