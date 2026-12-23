@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_label">Wealth</string>
     <string name="capture_service_label">Wealth 读屏助手</string>
     <string name="capture_service_description">读取你选择的支付应用的成功页面文字，生成一条待确认记录；只有你在 Wealth 中确认后才会写入账本。不点击、不输入、不读取密码字段。</string>
     <string name="tile_label">截图记账</string>
@@ -10,4 +11,45 @@
     <string name="shortcut_screenshot_long">打开 Wealth 的截图记账入口</string>
     <string name="shortcut_search_short">搜索</string>
     <string name="shortcut_search_long">打开 Wealth 的流水列表</string>
+    <string name="widget_networth">净资产</string>
+    <string name="widget_daily">每日信息</string>
+    <string name="widget_month">月度汇总</string>
+    <string name="widget_budget">预算</string>
+    <string name="widget_heatmap">消费热力图</string>
+    <string name="widget_recent">最近 X 天</string>
+    <string name="widget_monthbars">月度柱状</string>
+    <string name="widget_card">信用卡免息期</string>
+    <string name="widget_invest">投资组合</string>
+    <string name="widget_goal">目标进度</string>
+    <string name="widget_config_title">组件设置</string>
+    <string name="widget_config_amounts">显示金额</string>
+    <string name="widget_config_locked">已开启应用锁，组件会隐藏金额。</string>
+    <string name="widget_config_done">完成</string>
+    <string name="widget_missing">打开一次 Wealth 以显示内容。</string>
+    <string name="widget_encrypted">已开启本机加密，请在 Wealth 中查看。</string>
+    <string name="widget_empty">还没有可显示的内容。</string>
+    <!-- What the launcher's widget picker shows: made-up figures. -->
+    <string name="widget_sample_networth_headline" formatted="false">¥128,460.00</string>
+    <string name="widget_sample_networth_detail" formatted="false">本月 2.4% · 近 90 日</string>
+    <string name="widget_sample_daily_headline" formatted="false">¥86.50</string>
+    <string name="widget_sample_daily_detail" formatted="false">12-22 支出 · 本月支出 ¥3,240.00 · 收入 ¥12,000.00</string>
+    <string name="widget_sample_month_headline" formatted="false">¥8,760.00</string>
+    <string name="widget_sample_month_detail" formatted="false">2026-12 结余 · 收入 ¥12,000.00 · 支出 ¥3,240.00</string>
+    <string name="widget_sample_budget_name" formatted="false">餐饮</string>
+    <string name="widget_sample_budget_headline" formatted="false">72%</string>
+    <string name="widget_sample_budget_detail" formatted="false">¥1,440.00 / ¥2,000.00 · 至 12-31</string>
+    <string name="widget_sample_heatmap_detail" formatted="false">近 3 个月</string>
+    <string name="widget_sample_recent_name" formatted="false">最近 7 天</string>
+    <string name="widget_sample_recent_headline" formatted="false">¥612.40</string>
+    <string name="widget_sample_recent_detail" formatted="false">截至 12-22 的 7 天支出</string>
+    <string name="widget_sample_monthbars_headline" formatted="false">¥3,240.00</string>
+    <string name="widget_sample_monthbars_detail" formatted="false">2026-12 · 每日支出</string>
+    <string name="widget_sample_card_name" formatted="false">信用卡</string>
+    <string name="widget_sample_card_headline" formatted="false">12-28 还款</string>
+    <string name="widget_sample_card_detail" formatted="false">¥1,234.00 · 免息至 2026-12-28</string>
+    <string name="widget_sample_invest_headline" formatted="false">¥45,280.00</string>
+    <string name="widget_sample_invest_detail" formatted="false">未实现 ¥3,120.00 · AAPL / VOO</string>
+    <string name="widget_sample_goal_name" formatted="false">旅行基金</string>
+    <string name="widget_sample_goal_headline" formatted="false">64%</string>
+    <string name="widget_sample_goal_detail" formatted="false">¥6,400.00 / ¥10,000.00 · 5 个月</string>
 </resources>

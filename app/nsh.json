@@ -60,6 +60,9 @@
     "application": true
   },
   "ios": {
+    "entitlements": {
+      "com.apple.security.application-groups": ["group.com.mslxl.wealth"]
+    },
     "infoPlist": {
       "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server."
     },
@@ -75,6 +78,26 @@
       {
         "path": "ios/capture-extension/build/iphoneos/CaptureIntents.appex",
         "simulatorPath": "ios/capture-extension/build/iphonesimulator/CaptureIntents.appex"
+      },
+      {
+        "path": "apple/widgets/build/iphoneos/WealthWidgets.appex",
+        "simulatorPath": "apple/widgets/build/iphonesimulator/WealthWidgets.appex",
+        "entitlements": {
+          "com.apple.security.application-groups": ["group.com.mslxl.wealth"]
+        }
+      }
+    ]
+  },
+  "macos": {
+    "extensions": [
+      {
+        "path": "apple/widgets/build/macosx/WealthWidgets.appex",
+        "entitlements": {
+          "com.apple.security.app-sandbox": true,
+          "com.apple.security.temporary-exception.files.home-relative-path.read-only": [
+            "/Library/Application Support/com.mslxl.wealth/"
+          ]
+        }
       }
     ]
   },

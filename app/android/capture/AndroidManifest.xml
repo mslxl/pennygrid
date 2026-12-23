@@ -64,5 +64,132 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/capture_service" />
         </service>
+        <!-- Home-screen widgets. They only draw the sealed snapshot the app
+             leaves in its storage; WidgetRefreshProvider redraws them when the
+             app writes a new one. -->
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$NetWorth"
+            android:exported="false"
+            android:label="@string/widget_networth">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_networth" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Daily"
+            android:exported="false"
+            android:label="@string/widget_daily">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Month"
+            android:exported="false"
+            android:label="@string/widget_month">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Budget"
+            android:exported="false"
+            android:label="@string/widget_budget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_budget" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Heatmap"
+            android:exported="false"
+            android:label="@string/widget_heatmap">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_heatmap" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Recent"
+            android:exported="false"
+            android:label="@string/widget_recent">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_recent" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$MonthBars"
+            android:exported="false"
+            android:label="@string/widget_monthbars">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_monthbars" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Card"
+            android:exported="false"
+            android:label="@string/widget_card">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_card" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Invest"
+            android:exported="false"
+            android:label="@string/widget_invest">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_invest" />
+        </receiver>
+        <receiver
+            android:name="com.mslxl.wealth.widget.WealthWidget$Goal"
+            android:exported="false"
+            android:label="@string/widget_goal">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_goal" />
+        </receiver>
+        <activity
+            android:name="com.mslxl.wealth.widget.WidgetConfigActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_config_title"
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="com.mslxl.wealth.widget.WidgetRefreshProvider"
+            android:authorities="com.mslxl.wealth.widget.refresh"
+            android:exported="false" />
     </application>
 </manifest>

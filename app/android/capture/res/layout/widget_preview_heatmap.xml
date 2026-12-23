@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/WidgetRoot">
+
+    <TextView
+        style="@style/WidgetTitle"
+        android:text="@string/widget_heatmap" />
+    <ImageView
+        style="@style/WidgetChart"
+        android:src="@drawable/widget_sample_heatmap" />
+    <TextView
+        style="@style/WidgetDetail"
+        android:text="@string/widget_sample_heatmap_detail" />
+</LinearLayout>

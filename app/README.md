@@ -53,6 +53,7 @@ src/
   backup.tsx             encrypted backup, deletion and ownership transfer
   security-view.tsx      PIN, biometrics and local encryption
   widgets-view.tsx       widgets and notification settings
+  widgetFaces.ts         what each widget says, for the app and the native widgets
   links.ts               `wealth://` routes and shortcuts
 ext/wealth-native/
   src/lib.rs             the `Wealth` native module

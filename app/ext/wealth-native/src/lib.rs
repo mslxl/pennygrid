@@ -252,6 +252,12 @@ impl Wealth {
         widget::open(&key, &sealed)
     }
 
+    /// Hands the home-screen widgets the stored widget values, a JSON object
+    /// of `Storage` keys, as they are: still sealed.
+    pub fn widget_publish(values_json: String) -> Result<(), String> {
+        widget::publish(&values_json)
+    }
+
     /// Sets up a 6-digit app-lock PIN. Returns the salt, verifier and wrapped
     /// local data key that `Storage` keeps; the PIN itself is never stored.
     pub fn security_setup(pin: String) -> Result<PinSetup, String> {

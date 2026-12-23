@@ -21,6 +21,7 @@ WATCH_PATHS = [
     ROOT / "app/locales",
     ROOT / "app/ext",
     ROOT / "app/ios/capture-extension",
+    ROOT / "app/apple/widgets",
     ROOT / "app/nsh.json",
     ROOT / "app/theme.json",
 ]

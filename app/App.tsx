@@ -24,6 +24,7 @@ import {
   checkIdle,
   enteredBackground,
   enteredForeground,
+  lockEnabled,
   locked,
   localEncryption,
   securityReady,
@@ -127,6 +128,13 @@ function App() {
     }
     if (book.instruments.length > 0) void loadPriceHistory(returnInstruments(book));
     if (reminderSettingsLoaded()) setTimeout(() => void evaluateReminders(), 0);
+  });
+  // A widget's text is written in the app's language and leaves amounts out
+  // while the app lock is on, so either change needs a new snapshot.
+  effect(() => {
+    void language();
+    void lockEnabled();
+    if (portfolio() && !loading() && !locked()) scheduleWidgetRefresh();
   });
   // Lock transitions follow the actual phase change, not every re-run of an
   // effect that also reads the ledger and lock state.

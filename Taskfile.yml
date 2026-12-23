@@ -34,6 +34,7 @@ tasks:
     cmds:
       - task: build-ios-intents
       - task: ios-simulator
+      - task: build-ios-widgets
       - bash {{.app}}/dev/run.sh --target ios {{.CLI_ARGS}}
 
   dev-android:
@@ -99,24 +100,46 @@ tasks:
         fi
 
   build-ios-simulator:
-    desc: Build the iOS simulator app with its App Intents extension
+    desc: Build the iOS simulator app with its App Intents and widget extensions
     cmds:
       - task: build-ios-intents
+      - task: build-ios-widgets
       - cd {{.app}} && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer nsh package --target ios-simulator
 
   build-android:
-    desc: Build the Android APK (includes the capture AAR) into app/.nsh/out/Wealth.apk
+    desc: Build the Android APK (includes the capture and widget AAR) into app/.nsh/out/Wealth.apk
     cmds:
       - task: build-capture-aar
       - cd {{.app}} && nsh package --target android
 
   build-capture-aar:
-    desc: Build the accessibility-service bridge AAR merged into the Android package
+    desc: Build the accessibility-service bridge and home-screen widget AAR merged into the Android package
     cmds:
       - bash app/android/capture/build.sh
 
+  build-macos:
+    desc: "Build the macOS app with its widgets into app/.nsh/out/macos/Wealth.app, signed for this Mac only. Pass `-- --sign \"Developer ID Application: …\"` to distribute it"
+    cmds:
+      - DEVELOPER_DIR="$(xcode-select -p)" bash app/apple/widgets/build.sh macos
+      - cd {{.app}} && nsh package --target macos -o .nsh/out/macos {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--sign -{{end}}
+
+  build-ios-widgets:
+    desc: Build the WidgetKit extension merged into the iOS app
+    sources:
+      - app/apple/widgets/*.*
+      - app/apple/widgets/*.lproj/*
+    generates:
+      - app/apple/widgets/build/iphonesimulator/WealthWidgets.appex/WealthWidgets
+    cmds:
+      - DEVELOPER_DIR="$(xcode-select -p)" bash app/apple/widgets/build.sh ios
+
   build-ios-intents:
     desc: Build the App Intents extension (Vision OCR + BYOK) merged into the iOS app
+    sources:
+      - app/ios/capture-extension/*.*
+      - app/ios/capture-extension/*.lproj/*
+    generates:
+      - app/ios/capture-extension/build/iphonesimulator/CaptureIntents.appex/CaptureIntents
     cmds:
       - DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/build.sh
 

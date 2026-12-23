@@ -79,12 +79,51 @@ function profileStorage(prefix: string, fresh: boolean): StorageModule {
   };
 }
 
+const WIDGET_KEY = "wealth.widget.";
+
+/** `Storage` on iOS and macOS, where the system's widgets learn of a change
+ * only from the app. Sitting under every write, it also covers sealing the
+ * values again and erasing them. */
+function widgetStorage(inner: StorageModule): StorageModule {
+  const publish = async () => {
+    const keys = (await inner.keys()).filter((key) => key.startsWith(WIDGET_KEY));
+    const values = await Promise.all(keys.map(async (key) => [key, await inner.getItem(key)] as const));
+    try {
+      Wealth.widgetPublish(JSON.stringify(Object.fromEntries(values.filter(([, value]) => value !== null))));
+    } catch (reason) {
+      // Widgets are a copy: the app's own save has succeeded.
+      console.warn(String(reason));
+    }
+  };
+  return {
+    getItem: (key) => inner.getItem(key),
+    setItem: async (key, value) => {
+      await inner.setItem(key, value);
+      if (key.startsWith(WIDGET_KEY)) await publish();
+    },
+    removeItem: async (key) => {
+      await inner.removeItem(key);
+      if (key.startsWith(WIDGET_KEY)) await publish();
+    },
+    keys: () => inner.keys(),
+    clear: async () => {
+      await inner.clear();
+      await publish();
+    },
+    on: (...args: Parameters<StorageModule["on"]>) => inner.on(...args),
+  };
+}
+
+const hasWidgetKit = process.platform === "ios" || process.platform === "macos";
+
 /** The app's key-value storage, as `nsh`'s `Storage`. */
 export const Storage: StorageModule = devDataDir
   ? folderStorage()
   : devProfile
     ? profileStorage(`dev-${devProfile}:`, devProfileFresh)
-    : SystemStorage;
+    : hasWidgetKit
+      ? widgetStorage(SystemStorage)
+      : SystemStorage;
 
 /** A file under `dataDir` (`attachments/…`). */
 export async function readDataFile(path: string): Promise<Uint8Array> {

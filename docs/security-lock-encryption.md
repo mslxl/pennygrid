@@ -31,7 +31,7 @@ The settings record itself is plaintext JSON under `wealth.security.settings`: `
 - Off by default, configured per device. Enabling it requires being unlocked (with the DEK in memory); it walks the app data in `Storage` other than the settings record, rewrites each plaintext value into `l1` ciphertext one by one, then records `localEncryption: true`.
 - Disabling it requires verifying the PIN again (even if currently unlocked). After verification the `l1` values are decrypted and written back as plaintext, then the disabled state is recorded. Before disabling the app lock, local encryption must be disabled first; otherwise after a restart there is no PIN to open the DEK.
 - With local encryption enabled, `secureGet` / `secureSet` are the only read/write entry points; a write from a locked session without a DEK throws an error and never falls back to plaintext. Cross-window sync values from `Storage.on("change")` are decrypted before being imported.
-- After local encryption is enabled, widget snapshots become the original `w1` envelope wrapped in `l1` (two layers of encryption); the read path is unaffected.
+- After local encryption is enabled, widget snapshots become the original `w1` envelope wrapped in `l1` (two layers of encryption). The App reads them as before; home-screen widgets cannot, and say so. With only the app lock on, widgets stay but show no amounts.
 - The recovery code does not contain the local encryption key: restoring on a new device recovers the E2EE identity and the book, while the DEK for local at-rest encryption stays on the original device. If the PIN is forgotten, the only option is to erase local data and rebuild from the recovery code.
 
 ## E2EE Is Unaffected
