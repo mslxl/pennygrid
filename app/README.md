@@ -161,7 +161,7 @@ Android SDK/NDK, and Xcode for iOS.
 
 ## Running a relay
 
-`task build-relay RELAY_IMAGE=…` builds the image (`ext/wealth-native/Dockerfile`).
+`task build-relay -- IMAGE[:TAG]` builds the image (`ext/wealth-native/Dockerfile`).
 The relay speaks plain HTTP on port 8787 and needs a reverse proxy with a
 certificate in front; do not publish its own port to the internet.
 

@@ -12,7 +12,6 @@ set: [pipefail]
 
 vars:
   app: app
-  RELAY_TAG: '{{.RELAY_TAG | default "latest"}}'
 
 tasks:
   default:
@@ -145,20 +144,23 @@ tasks:
       - DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/build.sh
 
   build-relay:
-    desc: "Build the relay image for this machine as RELAY_IMAGE (required). Arguments after `--` go to `docker buildx build`"
-    requires:
-      vars: [RELAY_IMAGE]
+    desc: "Build the relay image for this machine: `-- IMAGE[:TAG]`. Arguments after the image go to `docker buildx build`"
+    preconditions:
+      - sh: '{{if .CLI_ARGS}}true{{else}}false{{end}}'
+        msg: "Name the image: task build-relay -- IMAGE[:TAG]"
     cmds:
-      - docker buildx build --load -t {{.RELAY_IMAGE}}:{{.RELAY_TAG}} {{.CLI_ARGS}} {{.app}}/ext/wealth-native
+      # The image is the first argument, so it is what `-t` takes.
+      - docker buildx build --load -t {{.CLI_ARGS}} {{.app}}/ext/wealth-native
 
   push-relay:
-    desc: "Build the relay image for x86 and ARM servers and push it to RELAY_IMAGE (required) in an OCI registry (`docker login` first). Override with RELAY_TAG or RELAY_PLATFORMS"
-    requires:
-      vars: [RELAY_IMAGE]
+    desc: "Build the relay image for x86 and ARM servers and push it to an OCI registry (`docker login` first): `-- REGISTRY/IMAGE[:TAG]`. Arguments after the image go to `docker buildx build`; RELAY_PLATFORMS overrides the platforms"
+    preconditions:
+      - sh: '{{if .CLI_ARGS}}true{{else}}false{{end}}'
+        msg: "Name the image: task push-relay -- REGISTRY/IMAGE[:TAG]"
     vars:
       PLATFORMS: '{{.RELAY_PLATFORMS | default "linux/amd64,linux/arm64"}}'
     cmds:
-      - docker buildx build --push --platform {{.PLATFORMS}} -t {{.RELAY_IMAGE}}:{{.RELAY_TAG}} {{.CLI_ARGS}} {{.app}}/ext/wealth-native
+      - docker buildx build --push --platform {{.PLATFORMS}} -t {{.CLI_ARGS}} {{.app}}/ext/wealth-native
 
   test:
     desc: Headless tests on the real Loro document
