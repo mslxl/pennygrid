@@ -104,7 +104,7 @@ function SettingBody(props: { id: string }) {
   const row = () => ALL_ROWS.find((item) => item.id === props.id);
   return (
     <PushedPage title={t(row()?.label ?? "")} backTestID="setting-back" onBack={() => settingOpen.set(null)}>
-      <Scroll class="flex-1">
+      <Scroll class="flex-1" keyboardShouldPersistTaps="handled">
         <View class="gap-4 p-5 pb-10">{row()?.body()}</View>
       </Scroll>
     </PushedPage>
@@ -187,7 +187,7 @@ function SettingsSplit() {
           </Each>
         </View>
       </Scroll>
-      <Scroll class="flex-1">
+      <Scroll class="flex-1" keyboardShouldPersistTaps="handled">
         <View class="gap-4 p-6">
           <Text class="text-xl font-semibold text-foreground">
             {t(ALL_ROWS.find((item) => item.id === current())?.label ?? "")}

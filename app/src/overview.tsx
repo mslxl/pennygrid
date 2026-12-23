@@ -4351,7 +4351,7 @@ export function RelayCard() {
 
         <View class="h-px w-full bg-border" />
         <Text class="text-sm font-medium text-foreground">{t("overview.relay.provider")}</Text>
-        <View class="flex-row gap-2">
+        <View class="flex-row flex-wrap gap-2">
           <Button
             testID="relay-provider-official"
             label={t("overview.relay.official")}
@@ -4381,11 +4381,13 @@ export function RelayCard() {
           testID="relay-url"
           value={url()}
           placeholder={t("overview.relay.urlPlaceholder")}
+          autoCapitalize="none"
+          autoCorrect={false}
           onChange={(event) => relayUrlDraft.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
 
-        <View class="flex-row gap-2">
+        <View class="flex-row flex-wrap gap-2">
           <Button
             testID="relay-save"
             label={t("overview.relay.save")}
