@@ -75,7 +75,7 @@ const transferRole = signal("editor");
 const transferMessage = signal<string | null>(null);
 const inviteInput = signal("");
 const inviteRole = signal("editor");
-const syncMessage = signal<string | null>(null);
+export const syncMessage = signal<string | null>(null);
 const bookName = signal("");
 const bookMessage = signal<string | null>(null);
 const crossFrom = signal("");
@@ -4125,9 +4125,71 @@ function inviteKindLabel(kind: string): string {
   }
 }
 
+/** Takes an invitation code, shows what it is for, and joins that book. */
+export function JoinForm(props: { onJoined?: () => void }) {
+  const preview = () => invitePreview();
+  return (
+    <View class="gap-3">
+      <Input
+        testID="sync-invite-input"
+        value={inviteInput()}
+        placeholder={t("overview.sync.invitePlaceholder")}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        onChange={(event) => {
+          inviteInput.set(event.value);
+          invitePreview.set(null);
+          syncMessage.set(null);
+        }}
+        class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+      />
+      <Button
+        testID="sync-preview"
+        label={t("overview.sync.previewInvite")}
+        disabled={inviteInput().trim() === ""}
+        onPress={() => {
+          const message = previewSync(inviteInput());
+          syncMessage.set(message);
+        }}
+      />
+      <If when={preview() !== null}>
+        <View testID="sync-preview-info" class="gap-2 rounded-(--radius) border border-border px-3 py-2">
+          <Text class="text-sm font-medium text-foreground">
+            {t("overview.sync.previewHeader", {
+              kind: inviteKindLabel(preview()?.kind ?? ""),
+              role: roleLabel(preview()?.role ?? ""),
+            })}
+          </Text>
+          <Text class="text-sm text-foreground">
+            {t("overview.sync.bookName", { name: preview()?.bookName ?? "" })}
+          </Text>
+          <If when={!(preview()?.canJoin ?? false)}>
+            <Text testID="sync-preview-message" class="text-xs text-down">
+              {lt(preview()?.message ?? "")}
+            </Text>
+          </If>
+          <Button
+            testID="sync-join"
+            label={t("overview.sync.joinAction")}
+            disabled={!(preview()?.canJoin ?? false)}
+            onPress={() => {
+              syncMessage.set(t("overview.sync.joining"));
+              const message = joinSync(inviteInput());
+              syncMessage.set(message ?? t("overview.sync.joined"));
+              if (message === null) {
+                inviteInput.set("");
+                props.onJoined?.();
+              }
+            }}
+          />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export function SyncCard() {
   const status = () => syncStatus();
-  const preview = () => invitePreview();
   const role = () => shown().acl.role;
   const owner = () => role() === "owner";
   const member = () => role() === "editor" || role() === "viewer";
@@ -4227,57 +4289,7 @@ export function SyncCard() {
         <Text class="text-xs text-muted-foreground">
           {t("overview.sync.joinDetail")}
         </Text>
-        <Input
-          testID="sync-invite-input"
-          value={inviteInput()}
-          placeholder={t("overview.sync.invitePlaceholder")}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          onChange={(event) => {
-            inviteInput.set(event.value);
-            invitePreview.set(null);
-            syncMessage.set(null);
-          }}
-          class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-        />
-        <Button
-          testID="sync-preview"
-          label={t("overview.sync.previewInvite")}
-          disabled={inviteInput().trim() === ""}
-          onPress={() => {
-            const message = previewSync(inviteInput());
-            syncMessage.set(message);
-          }}
-        />
-        <If when={preview() !== null}>
-          <View testID="sync-preview-info" class="gap-2 rounded-(--radius) border border-border px-3 py-2">
-            <Text class="text-sm font-medium text-foreground">
-              {t("overview.sync.previewHeader", {
-                kind: inviteKindLabel(preview()?.kind ?? ""),
-                role: roleLabel(preview()?.role ?? ""),
-              })}
-            </Text>
-            <Text class="text-sm text-foreground">
-              {t("overview.sync.bookName", { name: preview()?.bookName ?? "" })}
-            </Text>
-            <If when={!(preview()?.canJoin ?? false)}>
-              <Text testID="sync-preview-message" class="text-xs text-down">
-                {lt(preview()?.message ?? "")}
-              </Text>
-            </If>
-            <Button
-              testID="sync-join"
-              label={t("overview.sync.joinAction")}
-              disabled={!(preview()?.canJoin ?? false)}
-              onPress={() => {
-                syncMessage.set(t("overview.sync.joining"));
-                const message = joinSync(inviteInput());
-                syncMessage.set(message ?? t("overview.sync.joined"));
-                if (message === null) inviteInput.set("");
-              }}
-            />
-          </View>
-        </If>
+        <JoinForm />
 
         <If when={(status()?.peers.length ?? 0) > 0}>
           <View class="h-px w-full bg-border" />

@@ -515,7 +515,7 @@ impl Store {
     }
 
     /// The active devices of the book's active members.
-    fn active_devices(&self) -> Result<Vec<Device>, String> {
+    pub(super) fn active_devices(&self) -> Result<Vec<Device>, String> {
         let view = self.verify_acl()?;
         Ok(view
             .members

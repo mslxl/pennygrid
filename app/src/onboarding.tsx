@@ -1,11 +1,12 @@
 // The first-run guide, after Wealthfolio's: a logo and step dots on top, one
 // step at a time in the middle, back/continue fixed at the bottom. Three
-// steps: how to start (a new book or an import), preferences (language, the
-// common currencies and an optional opening balance), and appearance. A book that already has entries
-// never sees it.
+// steps: how to start (a new book, an import, or the book of another device),
+// then preferences (language, the common currencies and an optional opening
+// balance) or, for another device's book, its invitation code, and appearance.
+// A book that already has entries never sees it.
 
 import { DefaultDisplayCurrency } from "./accountCurrencies";
-import { createMotion, effect, safeArea, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { createMotion, effect, platform, safeArea, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Storage } from "./storage";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
@@ -14,7 +15,7 @@ import { Icon, IconBadge } from "./icons";
 import { language } from "./i18n";
 import { LanguageChoices } from "./language";
 import { openSetting, tab } from "./links";
-import { AccountForm, accountFormBack, accountFormCanBack, accountFormTitle, OpeningForm } from "./overview";
+import { AccountForm, accountFormBack, accountFormCanBack, accountFormTitle, JoinForm, OpeningForm, syncMessage } from "./overview";
 import { CommonCurrencyChips, CurrencyWindow } from "./pickers";
 import { localizeStarterNames, shown } from "./state";
 import { Action, AppWindow, layout } from "./ui";
@@ -22,13 +23,17 @@ import { Action, AppWindow, layout } from "./ui";
 const DONE_KEY = "wealth.onboarding";
 const STEPS = 3;
 
+type Start = "fresh" | "import" | "sync";
+
 /** Whether the guide was finished; `null` until the saved answer is read. */
 export const onboardingDone = signal<boolean | null>(null);
 const step = signal(1);
-const start = signal<"fresh" | "import">("fresh");
+const start = signal<Start>("fresh");
 /** Past the first step: an opening balance saved in the guide puts entries in
  * the book, and must not end it. */
 const underway = signal(false);
+/** The book is another device's now; there is no way back to a new one. */
+const joined = signal(false);
 /** The new account's form is open over the guide. */
 const addingAccount = signal(false);
 
@@ -87,18 +92,21 @@ function StepFrame(props: { subtitle: string; children: JSX.Element }) {
 }
 
 function ChoiceCard(props: {
-  id: "fresh" | "import";
+  id: Start;
   icon: string;
   color: string;
   features: string[];
 }) {
   const selected = () => start() === props.id;
+  // On a phone only the chosen one is open, so that all of them fit.
+  const open = () => selected() || layout() !== "compact";
   return (
     <View
       role="button"
       testID={`onboarding-start-${props.id}`}
       onPress={() => start.set(props.id)}
-      class="flex-1 gap-4 rounded-2xl border-2 bg-card p-5 active:opacity-90"
+      class="gap-4 rounded-2xl border-2 bg-card p-5 active:opacity-90"
+      classList={{ "flex-1": layout() !== "compact" }}
       style={{ borderColor: selected() ? token("primary") : token("border"), minWidth: 260 }}
     >
       <View class="flex-row items-center gap-3">
@@ -108,19 +116,23 @@ function ChoiceCard(props: {
           <Text class="text-sm text-muted-foreground">{t(`onboarding.start.${props.id}.subtitle`)}</Text>
         </View>
       </View>
-      <View class="rounded-(--radius) px-3 py-2" style={{ backgroundColor: `${props.color.slice(0, 7)}1f` }}>
-        <Text class="text-sm" style={{ color: props.color }}>{t(`onboarding.start.${props.id}.badge`)}</Text>
-      </View>
-      <View class="gap-2.5">
-        <Each of={props.features} key={(feature) => feature}>
-          {(feature) => (
-            <View class="flex-row items-center gap-2.5">
-              <Icon size="sm" name="check" color={props.color} />
-              <Text class="text-sm text-foreground">{t(`onboarding.start.${props.id}.features.${feature()}`)}</Text>
-            </View>
-          )}
-        </Each>
-      </View>
+      <If when={open()}>
+        <View class="gap-4">
+          <View class="rounded-(--radius) px-3 py-2" style={{ backgroundColor: `${props.color.slice(0, 7)}1f` }}>
+            <Text class="text-sm" style={{ color: props.color }}>{t(`onboarding.start.${props.id}.badge`)}</Text>
+          </View>
+          <View class="gap-2.5">
+            <Each of={props.features} key={(feature) => feature}>
+              {(feature) => (
+                <View class="flex-row items-center gap-2.5">
+                  <Icon size="sm" name="check" color={props.color} />
+                  <Text class="flex-1 text-sm text-foreground">{t(`onboarding.start.${props.id}.features.${feature()}`)}</Text>
+                </View>
+              )}
+            </Each>
+          </View>
+        </View>
+      </If>
     </View>
   );
 }
@@ -128,9 +140,12 @@ function ChoiceCard(props: {
 function StepStart() {
   return (
     <StepFrame subtitle={t("onboarding.start.subtitle")}>
-      <View class="w-full gap-5" classList={{ "flex-row": layout() !== "compact" }}>
+      <View class="w-full gap-5" classList={{ "flex-row flex-wrap": layout() !== "compact" }}>
         <ChoiceCard id="fresh" icon="record" color={token("chart-2")} features={["record", "capture", "plans", "networth"]} />
         <ChoiceCard id="import" icon="import" color={token("chart-1")} features={["qianji", "wallets", "broker", "dedupe"]} />
+        <If when={platform.os !== "web"}>
+          <ChoiceCard id="sync" icon="sync" color={token("chart-3")} features={["devices", "shared", "direct"]} />
+        </If>
       </View>
       <Text class="text-center text-xs text-muted-foreground">{t("onboarding.start.footnote")}</Text>
     </StepFrame>
@@ -160,6 +175,32 @@ function StepPreferences() {
   );
 }
 
+function StepJoin() {
+  return (
+    <StepFrame subtitle={t("onboarding.join.subtitle")}>
+      <View testID="onboarding-join" class="w-full gap-4" style={{ maxWidth: 520 }}>
+        <View class="gap-1.5">
+          <Text class="text-sm text-foreground">{t("onboarding.join.open")}</Text>
+          <Text class="text-sm text-foreground">{t("onboarding.join.invite")}</Text>
+          <Text class="text-sm text-foreground">{t("onboarding.join.code")}</Text>
+        </View>
+        <JoinForm onJoined={onJoined} />
+        <If when={syncMessage() !== null}>
+          <Text testID="onboarding-join-message" class="text-sm text-foreground">{syncMessage() ?? ""}</Text>
+        </If>
+      </View>
+    </StepFrame>
+  );
+}
+
+/** The book is there: the guide only has the looks left to ask about, and does
+ * not come back if it is left now. */
+function onJoined() {
+  joined.set(true);
+  void Storage.setItem(DONE_KEY, "done");
+  step.set(3);
+}
+
 function StepAppearance() {
   return (
     <StepFrame subtitle={t("onboarding.appearance.subtitle")}>
@@ -170,6 +211,7 @@ function StepAppearance() {
 }
 
 export function Onboarding() {
+  const canBack = () => step() > 1 && !joined();
   // The book was made before its language could be picked here.
   effect(() => {
     const next = language();
@@ -184,23 +226,31 @@ export function Onboarding() {
         <Text class="text-lg font-semibold text-foreground">{t("onboarding.welcome")}</Text>
         <Dots />
       </View>
-      <Scroll class="flex-1">
+      <Scroll class="flex-1" keyboardShouldPersistTaps="handled">
         <View class="items-center px-6 py-8">
           <If when={step() === 1}><StepStart /></If>
-          <If when={step() === 2}><StepPreferences /></If>
+          <If when={step() === 2 && start() !== "sync"}><StepPreferences /></If>
+          <If when={step() === 2 && start() === "sync"}><StepJoin /></If>
           <If when={step() === 3}><StepAppearance /></If>
         </View>
       </Scroll>
       <View class="flex-row items-center justify-between border-t border-border px-6 pt-4" style={{ paddingBottom: Math.max(16, safeArea().bottom) }}>
-        <View style={{ opacity: step() > 1 ? 1 : 0 }}>
-          <Action testID="onboarding-back" label={t("onboarding.back")} onPress={() => step.set(Math.max(1, step() - 1))} />
+        <View style={{ opacity: canBack() ? 1 : 0 }}>
+          <Action testID="onboarding-back" label={t("onboarding.back")} onPress={() => {
+            if (canBack()) step.set(step() - 1);
+          }} />
         </View>
         <If
           when={step() === STEPS}
-          else={<Action primary testID="onboarding-next" label={t("onboarding.next")} onPress={() => {
-            underway.set(true);
-            step.set(step() + 1);
-          }} />}
+          else={
+            // Joining is what leads on from the code.
+            <If when={step() === 1 || start() !== "sync"}>
+              <Action primary testID="onboarding-next" label={t("onboarding.next")} onPress={() => {
+                underway.set(true);
+                step.set(step() + 1);
+              }} />
+            </If>
+          }
         >
           <Action primary testID="onboarding-finish" icon="check" label={t("onboarding.finish")} onPress={finish} />
         </If>

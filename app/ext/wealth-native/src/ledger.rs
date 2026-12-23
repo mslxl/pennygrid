@@ -630,9 +630,10 @@ impl Store {
     }
 
     /// Puts the names a new book started with (its own and its cash account's)
-    /// in the app's language, unless the user gave them others.
+    /// in the app's language, unless the user gave them others. A book other
+    /// devices have too is no longer a new one.
     fn localize_starter_names(&mut self) -> Result<bool, String> {
-        if !self.can_write() {
+        if !self.can_write() || self.active_devices()?.len() > 1 {
             return Ok(false);
         }
         self.prepare_write()?;
@@ -30964,6 +30965,13 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         ledger.sign_rest().unwrap();
         assert!(ledger.localize_starter_names().unwrap());
         assert_eq!(ledger.signatures.version(), ledger.book.oplog_vv());
+
+        // A book others have too keeps its names.
+        ledger.add_local_member("张三", ROLE_EDITOR).unwrap();
+        let book = ledger.book.get_map(BOOK_ROOT);
+        account_map(&book, "acc-cash").unwrap().insert("name", CASH_NAMES[1]).unwrap();
+        ledger.sign_rest().unwrap();
+        assert!(!ledger.localize_starter_names().unwrap());
     }
 
     #[test]

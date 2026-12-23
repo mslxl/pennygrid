@@ -622,6 +622,44 @@ test("switches roles, enforces write access and rotates the book key", async () 
   await app.waitUntil(() => app.texts().some((text) => text.startsWith("AES-256-GCM · epoch 2")));
 });
 
+test("joins another device's book from the first-run guide", async () => {
+  const first = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await first.waitFor("净资产");
+  await postOpening(first, "100");
+  await goSetting(first, "sync");
+  await first.press("id:sync-start");
+  await first.waitUntil(() => first.texts().some((text) => INVITE_CODE.test(text)));
+  const invite = first.texts().find((text) => INVITE_CODE.test(text)) ?? "";
+
+  const second = await open("./App.tsx", { width: 390, height: 844, platform: "ios", storage: {}, locale: "en-US" });
+  await second.waitFor("id:onboarding");
+  expect((second.layout("id:onboarding-start-sync")?.y ?? Infinity) < 640).toBe(true);
+  await second.press("id:onboarding-start-sync");
+  await second.press("id:onboarding-next");
+  await second.waitFor("id:onboarding-join");
+  // Only joining leads on, and one can still go back and choose otherwise.
+  expect(second.shows("id:onboarding-next")).toBe(false);
+  await second.press("id:onboarding-back");
+  await second.press("id:onboarding-next");
+  await second.type("id:sync-invite-input", invite);
+  await second.press("id:sync-preview");
+  await second.waitFor("id:sync-preview-info");
+  await second.press("id:sync-join");
+  await second.waitFor("id:onboarding-finish");
+  await second.press("id:onboarding-finish");
+  await second.waitFor("¥100.00");
+  await second.waitUntil(() => second.storage()["wealth.onboarding"] === "done");
+  // The book keeps the name its owner sees.
+  await tab(first, "home");
+  expect(first.texts()).toContain("¥100.00");
+});
+
+test("offers no joining in the first-run guide on the web", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, platform: "web", storage: {}, locale: "zh-CN" });
+  await app.waitFor("id:onboarding-start-import");
+  expect(app.shows("id:onboarding-start-sync")).toBe(false);
+});
+
 test("pairs two devices over the LAN and converges their edits", async () => {
   const first = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await first.waitFor("净资产");
