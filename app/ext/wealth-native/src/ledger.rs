@@ -18,7 +18,9 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use base64::Engine as _;
 use bip39::Mnemonic;
-use loro::{CommitOptions, ExportMode, LoroDoc, LoroMap, LoroMapValue, LoroValue};
+use loro::{
+    CommitOptions, ExportMode, LoroDoc, LoroMap, LoroMapValue, LoroValue, VersionVector,
+};
 use nsh_core::element::{EngineId, engine_id};
 use p256::ecdsa::{
     Signature, SigningKey, VerifyingKey,
@@ -28,7 +30,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+mod replica;
+pub(crate) use replica::*;
+
+use crate::history::Signatures;
 use crate::import;
+use crate::ledger_file::{self, SavedBook, SavedLedger};
 use crate::performance::{self, DailyPoint};
 use crate::plan;
 use crate::relay_proto::{
@@ -54,7 +61,7 @@ const BOOK_ROOT: &str = "book";
 const ACL_ROOT: &str = "acl";
 
 const PROFILE_ID: &str = "local-profile";
-const BOOK_ID: &str = "book-main";
+pub(crate) const BOOK_ID: &str = "book-main";
 const DEVICE_ID: &str = "local-device";
 const OWNER_ID: &str = "local-user";
 const BASE_CURRENCY: &str = "CNY";
@@ -70,7 +77,7 @@ const CAT_DIVIDEND_INCOME: &str = "cat-dividend-income";
 const CAT_INVESTMENT_TAX: &str = "cat-investment-tax";
 const CAT_INTEREST_INCOME: &str = "cat-interest";
 const FX_SCALE: i64 = 100_000_000;
-const DEFAULT_RELAY_URL: &str = "pennygrid-relay.mslxl.com:8787";
+const DEFAULT_RELAY_URL: &str = "https://pennygrid-relay.mslxl.com";
 const RELAY_CAPABILITY_DAYS: u64 = 30;
 const FX_SCALE_DIGITS: i64 = 8;
 const CREATED_AT: &str = "2026-12-07";
@@ -224,7 +231,7 @@ impl LocalIdentity {
         let root = root_signing_key(entropy)?;
         let (device_key, public_key) = generate_device_key()?;
         Ok(Self {
-            user_id: user_id_for(&root),
+            user_id: user_id_for(root.verifying_key()),
             root_secret: base64_encode(entropy),
             device_id: device_id.to_string(),
             device_name: device_name.to_string(),
@@ -314,8 +321,8 @@ fn generate_device_key() -> Result<(SigningKey, String), String> {
     Err("a device key could not be generated".into())
 }
 
-fn user_id_for(root: &SigningKey) -> String {
-    let digest = Sha256::digest(root.verifying_key().to_sec1_bytes());
+pub(crate) fn user_id_for(root: &VerifyingKey) -> String {
+    let digest = Sha256::digest(root.to_sec1_bytes());
     format!("user-{}", hex(&digest[..12]))
 }
 
@@ -400,6 +407,8 @@ pub(crate) struct Bootstrap {
     pub recovery_confirmed: bool,
     pub acl: String,
     pub book: crypto::EncryptedBook,
+    /// Who wrote the Book's history: `history::Signatures`, base64.
+    pub signatures: String,
     pub devices: Vec<PeerDevice>,
     /// The current epoch key, sent inside the encrypted pairing session so a
     /// member (who does not hold the owner root) can open the Book.
@@ -416,6 +425,9 @@ pub(crate) struct Bootstrap {
     pub relay_provider: String,
     #[serde(default)]
     pub relay_url: String,
+    /// The user's other device has the relay on; so does this one then.
+    #[serde(default)]
+    pub relay_enabled: bool,
     /// The per-user relay secret that seals epoch keys to this user.
     #[serde(default)]
     pub relay_secret: String,
@@ -433,6 +445,8 @@ pub(crate) struct Store {
     profile: LoroDoc,
     book: LoroDoc,
     acl: LoroDoc,
+    /// Who wrote which part of `book`'s history.
+    signatures: Signatures,
     book_id: String,
     quotes: PriceHistories,
     pair_quotes: PairPriceHistories,
@@ -444,6 +458,7 @@ impl Store {
             profile: LoroDoc::new(),
             book: LoroDoc::new(),
             acl: LoroDoc::new(),
+            signatures: Signatures::default(),
             book_id: BOOK_ID.into(),
             quotes: BTreeMap::new(),
             pair_quotes: BTreeMap::new(),
@@ -611,7 +626,8 @@ impl Store {
             &public_key,
             &secret_key,
             &root_secret,
-        )
+        )?;
+        self.sign_rest()
     }
 
     /// Adds the internal clearing account a cross-book transfer posts
@@ -633,6 +649,10 @@ impl Store {
     /// Puts the names a new book started with (its own and its cash account's)
     /// in the app's language, unless the user gave them others.
     fn localize_starter_names(&mut self) -> Result<bool, String> {
+        if !self.can_write() {
+            return Ok(false);
+        }
+        self.prepare_write()?;
         let book = self.book.get_map(BOOK_ROOT);
         let mut renamed = false;
         commit_message(&self.book, "Name starter book");
@@ -642,7 +662,7 @@ impl Store {
         if let Some(meta) = book.get("meta").and_then(ValueExt::map) {
             renamed |= localize_name(&meta, FIRST_BOOK_NAMES)?;
         }
-        self.book.commit();
+        self.sign_rest()?;
         // The Profile's list of books has the name too.
         let summary = self
             .profile
@@ -786,6 +806,20 @@ impl Store {
         }
         self.profile.commit();
         Ok(())
+    }
+
+    /// Adds what every book has and an older one may lack, on a device that may
+    /// write in it, and signs what has no signature yet.
+    fn complete_book(&mut self) -> Result<(), String> {
+        self.ensure_identity()?;
+        self.ensure_acl()?;
+        if !self.can_write() {
+            return Ok(());
+        }
+        self.prepare_write()?;
+        self.ensure_default_categories()?;
+        self.ensure_clearing_account()?;
+        self.sign_rest()
     }
 
     /// Gives an older book the categories added since it was made. Idempotent;
@@ -2392,6 +2426,7 @@ impl Store {
             profile: probe_profile,
             book: LoroDoc::new(),
             acl: remote_acl,
+            signatures: Signatures::default(),
             book_id: self.book_id.clone(),
             quotes: BTreeMap::new(),
             pair_quotes: BTreeMap::new(),
@@ -2434,131 +2469,12 @@ impl Store {
         Ok(true)
     }
 
-    /// The current Book as the encrypted envelope peers exchange.
+    /// The Book's signed history as the encrypted envelope a joining device
+    /// starts from.
     fn encrypted_book(&self) -> Result<crypto::EncryptedBook, String> {
         let (epoch, key_id, key) = self.current_epoch_key()?;
-        let book = self
-            .book
-            .export(ExportMode::Snapshot)
-            .map_err(|error| error.to_string())?;
+        let book = self.book_update(&VersionVector::new())?.update;
         crypto::encrypt_book(&book, &key, &self.book_id, epoch, &key_id)
-    }
-
-    /// Full signed envelopes for every command, so a peer can verify and apply
-    /// the commands instead of trusting arbitrary derived state.
-    pub(crate) fn command_envelopes(&self) -> Vec<Value> {
-        let value = self.book.get_deep_value();
-        let mut commands: Vec<Value> = value
-            .as_map()
-            .and_then(|root| root.get(BOOK_ROOT))
-            .and_then(LoroValue::as_map)
-            .and_then(|book| book.get("commands"))
-            .and_then(LoroValue::as_map)
-            .map(|commands| {
-                commands
-                    .iter()
-                    .filter_map(|(id, value)| {
-                        let map = value.as_map()?;
-                        let signature = string_of(Some(map), "signature")?;
-                        let payload = map.get("payload")?;
-                        Some(json!({
-                            "command_id": id,
-                            "book_id": string_of(Some(map), "book_id").unwrap_or_default(),
-                            "device_id": string_of(Some(map), "device_id").unwrap_or_default(),
-                            "issued_at": string_of(Some(map), "issued_at").unwrap_or_default(),
-                            "acl_rev": int_of(Some(map), "acl_rev"),
-                            "payload": serde_json::to_value(payload).unwrap_or(Value::Null),
-                            "signature": signature,
-                        }))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        commands.sort_by(|left, right| {
-            int_of_value(left, "acl_rev")
-                .cmp(&int_of_value(right, "acl_rev"))
-                .then_with(|| {
-                    string_of_value(left, "issued_at").cmp(&string_of_value(right, "issued_at"))
-                })
-                .then_with(|| {
-                    string_of_value(left, "command_id").cmp(&string_of_value(right, "command_id"))
-                })
-        });
-        commands
-    }
-
-    /// Applies the commands a peer sent, skipping the ones already present.
-    /// Every command is signature- and role-checked first; a command id that
-    /// exists with different content is a conflict.
-    pub(crate) fn apply_remote_commands(&mut self, incoming: &[Value]) -> Result<usize, String> {
-        self.ensure_identity()?;
-        self.ensure_acl()?;
-        let acl = self.verify_acl()?;
-        let commands = self
-            .book
-            .get_map(BOOK_ROOT)
-            .ensure_mergeable_map("commands")
-            .map_err(|error| error.to_string())?;
-
-        let mut pending: Vec<Value> = Vec::new();
-        for raw in incoming {
-            let command: CommandEnvelope = serde_json::from_value(raw.clone())
-                .map_err(|error| format!("invalid command: {error}"))?;
-            if command.command_id.trim().is_empty()
-                || command.device_id.trim().is_empty()
-                || command.issued_at.trim().is_empty()
-                || command.book_id != self.book_id
-            {
-                return Err("a synced command is malformed".into());
-            }
-            if command.acl_rev < 1 || command.acl_rev > acl.rev {
-                return Err("a synced command names an unknown ACL revision".into());
-            }
-            if let Some(record) = commands.get(&command.command_id) {
-                if command_record_conflicts(&record.get_deep_value(), &command) {
-                    return Err(format!(
-                        "command {} conflicts with the one already applied",
-                        command.command_id
-                    ));
-                }
-                continue;
-            }
-            self.verify_signature(&command)?;
-            let signer = self
-                .device(&command.device_id)
-                .ok_or("a synced command is signed by an unknown device")?;
-            let role = acl
-                .role_for_device_at(&signer.user_id, &command.device_id, command.acl_rev)
-                .ok_or("a synced command is signed by a device with no active role")?;
-            if role == ROLE_VIEWER {
-                return Err("a synced command comes from a viewer".into());
-            }
-            pending.push(raw.clone());
-        }
-        if pending.is_empty() {
-            return Ok(0);
-        }
-
-        let mut applied = 0;
-        while !pending.is_empty() {
-            let mut retry = Vec::new();
-            let before = pending.len();
-            for raw in pending {
-                match self.execute_signed_inner(&raw.to_string(), true) {
-                    Ok(()) => applied += 1,
-                    Err(error) => retry.push((raw, error)),
-                }
-            }
-            if retry.len() == before {
-                let error = retry
-                    .first()
-                    .map(|(_, error)| error.clone())
-                    .unwrap_or_else(|| "a synced command could not be applied".into());
-                return Err(error);
-            }
-            pending = retry.into_iter().map(|(raw, _)| raw).collect();
-        }
-        Ok(applied)
     }
 
     /// Provider/address/token and per-book relay secrets are local to this
@@ -2633,14 +2549,17 @@ impl Store {
     }
 
     fn relay_container_id(&self) -> Result<String, String> {
-        let id = if self.relay_mode()? == "shared" {
-            self.book_id.clone()
-        } else {
-            self.relay_mailbox()?
-        };
+        if self.relay_mode()? == "shared" {
+            return self.relay_shared_mailbox();
+        }
+        let id = self.relay_mailbox()?;
         // A development build's copy of a book (restored from a backup) has
         // its own mailbox, so it never meets the released app's at the relay.
         Ok(if crate::dev::on() { format!("dev-{id}") } else { id })
+    }
+
+    fn relay_shared_mailbox(&self) -> Result<String, String> {
+        Ok(relay_proto::shared_mailbox(&self.verify_acl()?.owner_user_id, &self.book_id))
     }
 
     fn relay_book_secret(&self) -> Option<[u8; 32]> {
@@ -2671,6 +2590,25 @@ impl Store {
             .map_err(|error| error.to_string())?;
         self.profile.commit();
         Ok(secret)
+    }
+
+    /// The token this device's books are kept under at a relay. It is made when
+    /// a device pairs, relay or not: devices that each made their own when
+    /// they turned the relay on later would never meet there.
+    fn ensure_relay_token(&mut self) -> Result<String, String> {
+        let existing = self.relay_string("token");
+        if !existing.is_empty() {
+            return Ok(existing);
+        }
+        let token = relay_proto::random_token()?;
+        commit_message(&self.profile, "Create relay token");
+        self.profile
+            .get_map(PROFILE_ROOT)
+            .ensure_mergeable_map("relay")
+            .and_then(|relay| relay.insert("token", token.as_str()))
+            .map_err(|error| error.to_string())?;
+        self.profile.commit();
+        Ok(token)
     }
 
     fn relay_peer_secret(&self, user_id: &str) -> Option<[u8; 32]> {
@@ -2711,23 +2649,15 @@ impl Store {
         serde_json::from_str(&self.relay_book_string("capability")).ok()
     }
 
+    /// The key of this book's owner. Whoever is not the owner got it in the
+    /// pairing bootstrap; the owner's user id is a hash of it.
     fn relay_owner_public_key(&self) -> Result<String, String> {
+        if self.verify_acl()?.owner_user_id != read_identity(&self.profile).user_id {
+            return Ok(self.relay_book_string("owner_public_key"));
+        }
         let root = profile_root_secret(&self.profile).ok_or("资料没有恢复根")?;
         let key = root_signing_key(&root)?;
-        Ok(base64_encode(
-            key.verifying_key().to_sec1_point(false).as_bytes(),
-        ))
-    }
-
-    /// A member holds its own recovery root, not the owner's, so it must keep
-    /// the owner relay public key that arrived in the pairing bootstrap.
-    fn relay_owner_public_key_or_stored(&self) -> Result<String, String> {
-        let stored = self.relay_string("owner_public_key");
-        if stored.is_empty() {
-            self.relay_owner_public_key()
-        } else {
-            Ok(stored)
-        }
+        Ok(base64_encode(key.verifying_key().to_sec1_point(false).as_bytes()))
     }
 
     /// A fresh Owner-signed capability. `subject_device` empty makes it a
@@ -2745,7 +2675,7 @@ impl Store {
         let identity = read_identity(&self.profile);
         let now = relay_proto::now_secs();
         let body = RelayCapabilityBody {
-            book_id: self.book_id.clone(),
+            book_id: self.relay_shared_mailbox()?,
             subject_user_id: subject_user_id.into(),
             subject_device_id: subject_device
                 .map(|(id, _)| id.to_string())
@@ -2782,7 +2712,7 @@ impl Store {
             let capability = self
                 .relay_stored_capability()
                 .ok_or("这台设备还没有 relay capability；请与所有者重新配对")?;
-            if capability.body.book_id != self.book_id
+            if capability.body.book_id != self.relay_shared_mailbox()?
                 || capability.body.subject_user_id != identity.user_id
                 || capability.body.role != role
             {
@@ -2809,7 +2739,7 @@ impl Store {
         let root = profile_root_secret(&self.profile).ok_or("只有所有者能注册共享账本 relay")?;
         let key = root_signing_key(&root)?;
         let public_key = base64_encode(key.verifying_key().to_sec1_point(false).as_bytes());
-        let message = relay_proto::owner_proof_bytes(&self.book_id, &public_key, challenge)?;
+        let message = relay_proto::owner_proof_bytes(&self.relay_shared_mailbox()?, &public_key, challenge)?;
         Ok((
             public_key,
             relay_proto::sign_bytes(&key.to_bytes(), &message)?,
@@ -2849,21 +2779,60 @@ impl Store {
         })
     }
 
-    fn relay_package(&self) -> Result<RelayPackage, String> {
+    /// The next package for the relay, and what to remember once the relay has
+    /// it. It continues the last one unless `whole` asks for everything, as a
+    /// new epoch key does: a member who joined after it cannot open the rest.
+    /// `None` when there is nothing new.
+    fn relay_package(&self, whole: bool) -> Result<Option<(RelayPackage, RelaySent)>, String> {
         let (epoch, key_id, key) = self.current_epoch_key()?;
-        let identity = read_identity(&self.profile);
-        let payload = RelayPayload {
-            acl: Some(self.acl_exchange()?),
-            commands: self.command_envelopes(),
+        let acl = self.acl_exchange()?;
+        let last: Option<RelaySent> = serde_json::from_str(&self.relay_book_string("sent")).ok();
+        // The relay drops what is older than its retention, and a device that
+        // was away as long would miss it: everything goes again before that.
+        let retention = match self.relay_int("retention_days") {
+            0 => relay_proto::FREE_RETENTION_DAYS as i64,
+            days => days,
+        } as u64;
+        let now = relay_proto::now_secs();
+        let last = last.filter(|last| {
+            !whole
+                && last.key_id == key_id
+                && last.count < RELAY_PACKAGES_PER_WHOLE
+                && now.saturating_sub(last.whole_at) < retention * 24 * 60 * 60 / 2
+        });
+        let known = match &last {
+            Some(last) => base64_decode(&last.version)
+                .and_then(|bytes| VersionVector::decode(&bytes).ok())
+                .ok_or("the relay record is damaged")?,
+            None => VersionVector::new(),
         };
-        relay_proto::seal_package(
-            &payload,
+        let update = self.book_update(&known)?;
+        if update.update.is_empty() && last.as_ref().is_some_and(|last| last.acl_rev == acl.rev) {
+            return Ok(None);
+        }
+        let mut sent = RelaySent {
+            id: String::new(),
+            key_id: key_id.clone(),
+            acl_rev: acl.rev,
+            version: base64_encode(&self.signatures.version().encode()),
+            count: last.as_ref().map_or(0, |last| last.count) + 1,
+            whole_at: last.as_ref().map_or(now, |last| last.whole_at),
+        };
+        let package = relay_proto::seal_package(
+            &RelayPayload {
+                acl: Some(acl),
+                update: base64_encode(&update.update),
+                signatures: base64_encode(&update.signatures),
+            },
             &key,
             &self.relay_container_id()?,
-            &identity.device_id,
+            &read_identity(&self.profile).device_id,
             epoch,
             &key_id,
-        )
+            last.as_ref().map_or("", |last| last.id.as_str()),
+        )?;
+        sent.id = package.id.clone();
+        Ok(Some((package, sent)))
     }
 
     /// The owner's current epoch key and user capability, sealed separately
@@ -2880,6 +2849,7 @@ impl Store {
         }
         let (epoch, key_id, key) = self.current_epoch_key()?;
         let acl = self.acl_exchange()?;
+        let mailbox = self.relay_shared_mailbox()?;
         let mut packages = Vec::new();
         for (user_id, member) in &view.members {
             if member.status != MEMBER_ACTIVE {
@@ -2901,7 +2871,7 @@ impl Store {
                     capability: Some(capability),
                 },
                 &secret,
-                &self.book_id,
+                &mailbox,
                 user_id,
                 epoch,
                 &key_id,
@@ -2910,13 +2880,45 @@ impl Store {
         Ok(packages)
     }
 
+    fn relay_origin(&self) -> RelayOrigin {
+        serde_json::from_str(&self.relay_book_string("origin")).unwrap_or_default()
+    }
+
+    /// Whether what this device remembers of a mailbox is of this one.
+    fn relay_same_origin(&self, url: &str, container: &str) -> bool {
+        let origin = self.relay_origin();
+        origin.url == url && origin.container == container
+    }
+
+    /// What the keys last given to the members depend on; they are given again
+    /// when it changes, and every week, before the relay drops them.
+    fn relay_keys_mark(&self) -> Result<String, String> {
+        let view = self.verify_acl()?;
+        let week = relay_proto::now_secs() / (7 * 24 * 60 * 60);
+        Ok(format!("{}|{}|{week}", view.key_id, view.rev))
+    }
+
+    fn relay_set_book(&mut self, key: &str, value: &str) -> Result<(), String> {
+        commit_message(&self.profile, "Record relay progress");
+        let book_id = self.book_id.clone();
+        self.profile
+            .get_map(PROFILE_ROOT)
+            .ensure_mergeable_map("relay")
+            .and_then(|relay| relay.ensure_mergeable_map("books"))
+            .and_then(|books| books.ensure_mergeable_map(&book_id))
+            .and_then(|book| book.insert(key, value))
+            .map_err(|error| error.to_string())?;
+        self.profile.commit();
+        Ok(())
+    }
+
     fn relay_cursor(&self) -> u64 {
         self.relay_book_value()
             .and_then(|value| value.get("cursor").and_then(Value::as_u64))
             .unwrap_or(0)
     }
 
-    fn relay_set_cursor(&mut self, cursor: u64) -> Result<(), String> {
+    fn relay_set_cursor(&mut self, cursor: u64, sent: Option<&RelaySent>) -> Result<(), String> {
         commit_message(&self.profile, "Advance relay cursor");
         let profile = self.profile.get_map(PROFILE_ROOT);
         let relay = profile
@@ -2930,6 +2932,11 @@ impl Store {
             .map_err(|error| error.to_string())?;
         book.insert("cursor", json!(cursor))
             .map_err(|error| error.to_string())?;
+        if let Some(sent) = sent {
+            let sent = serde_json::to_string(sent).map_err(|error| error.to_string())?;
+            book.insert("sent", sent)
+                .map_err(|error| error.to_string())?;
+        }
         self.profile.commit();
         Ok(())
     }
@@ -2979,7 +2986,9 @@ impl Store {
         relay
             .insert("devices", json!(devices))
             .map_err(|error| error.to_string())?;
-        if connected {
+        // The background looks all the time; that alone is not worth a write.
+        let last = self.relay_string("last_sync").parse().unwrap_or(0u64);
+        if connected && relay_proto::now_secs().saturating_sub(last) > 60 * 60 {
             relay
                 .insert("last_sync", relay_proto::now_secs().to_string())
                 .map_err(|error| error.to_string())?;
@@ -3007,16 +3016,9 @@ impl Store {
             url.trim().to_string()
         };
         if enabled && url.is_empty() {
-            return Err("请填写自托管 relay 的地址（host:port）".into());
+            return Err("请填写自托管 relay 的地址".into());
         }
-        let token = {
-            let existing = self.relay_string("token");
-            if existing.is_empty() {
-                relay_proto::random_token()?
-            } else {
-                existing
-            }
-        };
+        let token = self.ensure_relay_token()?;
         self.ensure_relay_book_secret()?;
         commit_message(&self.profile, "Configure relay");
         let profile = self.profile.get_map(PROFILE_ROOT);
@@ -3110,13 +3112,15 @@ impl Store {
             connected: self.relay_bool("connected"),
             message: self.relay_string("message"),
             last_sync: self.relay_string("last_sync"),
-            transport: "TCP relay · 端到端加密".into(),
+            transport: "HTTPS relay · 端到端加密".into(),
         })
     }
 
     fn relay_apply_key_package(&mut self, package: &RelayKeyPackage) -> Result<bool, String> {
         let identity = read_identity(&self.profile);
-        if package.book_id != self.book_id || package.target_user_id != identity.user_id {
+        if package.book_id != self.relay_container_id()?
+            || package.target_user_id != identity.user_id
+        {
             return Ok(false);
         }
         let secret = self
@@ -3128,12 +3132,12 @@ impl Store {
             changed |= self.apply_acl_exchange(acl)?;
         }
         if let Some(capability) = &payload.capability {
-            let owner_key = self.relay_string("owner_public_key");
+            let owner_key = self.relay_owner_public_key()?;
             if !owner_key.is_empty() {
                 relay_proto::verify_capability(capability, &owner_key)
                     .map_err(|_| "relay 下发的 capability 签名无效".to_string())?;
             }
-            if capability.body.book_id == self.book_id
+            if capability.body.book_id == self.relay_shared_mailbox()?
                 && capability.body.subject_user_id == identity.user_id
                 && relay_proto::now_secs() <= capability.body.not_after
             {
@@ -3157,17 +3161,39 @@ impl Store {
         Ok(changed)
     }
 
-    fn relay_apply_package(&mut self, package: &RelayPackage) -> Result<usize, String> {
-        let (_, key) = self.epoch_key(&package.key_id)?;
-        let payload = relay_proto::open_package(package, &key)?;
-        let mut applied = 0;
-        if let Some(acl) = &payload.acl {
-            if self.apply_acl_exchange(acl)? {
-                applied += 1;
-            }
+    fn relay_apply_package(&mut self, package: &RelayPackage) -> Result<RelayTaken, String> {
+        let view = self.verify_acl()?;
+        let listed = view
+            .members
+            .iter()
+            .find(|(_, member)| member.devices.contains_key(&package.device_id));
+        if listed.is_some_and(|(user, _)| view.role_for_device(user, &package.device_id).is_none())
+        {
+            return Ok(RelayTaken::Skipped); // It was revoked.
         }
-        applied += self.apply_remote_commands(&payload.commands)?;
-        Ok(applied)
+        let key = match self.epoch_key(&package.key_id) {
+            Ok((_, key)) => key,
+            // From before this member joined. The book it started from had it,
+            // and the device sends everything again under the current key.
+            Err(_) if package.epoch < view.epoch => return Ok(RelayTaken::Skipped),
+            // The key may still come.
+            Err(_) => return Ok(RelayTaken::Waiting),
+        };
+        // Whoever has no key made it, or it is damaged: it never will open.
+        let Ok(payload) = relay_proto::open_package(package, &key) else {
+            return Ok(RelayTaken::Skipped);
+        };
+        let acl_changed = match &payload.acl {
+            Some(acl) => self.apply_acl_exchange(acl)?,
+            None => false,
+        };
+        let decode = |text: &str| base64_decode(text).ok_or("a relay update is not base64");
+        let update = BookUpdate {
+            update: decode(&payload.update)?,
+            signatures: decode(&payload.signatures)?,
+        };
+        let changed = self.apply_book_update(&update)? || acl_changed;
+        Ok(if changed { RelayTaken::Applied } else { RelayTaken::Skipped })
     }
 
     /// Adopts the relay fields a pairing bootstrap carried. The token and URL
@@ -3209,9 +3235,10 @@ impl Store {
                 )
                 .map_err(|error| error.to_string())?;
         }
-        if relay.get("owner_public_key").is_none() && !data.relay_owner_public_key.is_empty() {
+        // Only between devices of one user; a member decides for itself.
+        if data.relay_enabled && !data.root_secret.is_empty() {
             relay
-                .insert("owner_public_key", data.relay_owner_public_key.as_str())
+                .insert("enabled", json!(true))
                 .map_err(|error| error.to_string())?;
         }
         let books = relay
@@ -3224,13 +3251,18 @@ impl Store {
             book.insert("secret", data.relay_secret.as_str())
                 .map_err(|error| error.to_string())?;
         }
+        if !data.relay_owner_public_key.is_empty() {
+            book.insert("owner_public_key", data.relay_owner_public_key.as_str())
+                .map_err(|error| error.to_string())?;
+        }
         if !data.relay_capability.is_empty() {
             if !data.relay_owner_public_key.is_empty() {
                 let capability: RelayCapability = serde_json::from_str(&data.relay_capability)
                     .map_err(|_| "relay capability 格式无效".to_string())?;
                 relay_proto::verify_capability(&capability, &data.relay_owner_public_key)
                     .map_err(|_| "relay capability 的 Owner 签名无效".to_string())?;
-                if capability.body.book_id != book_id {
+                let mailbox = &capability.body.book_id;
+                if !relay_proto::mailbox_belongs_to(mailbox, &data.relay_owner_public_key) {
                     return Err("relay capability 属于另一个账本".into());
                 }
             }
@@ -3259,19 +3291,21 @@ impl Store {
         } else {
             self.relay_capability()?
         };
-        let owner_public_key = self.relay_owner_public_key_or_stored()?;
+        let owner_public_key = self.relay_owner_public_key()?;
         Ok(Bootstrap {
             root_secret: base64_encode(&root_secret),
             user_id: identity.user_id,
             recovery_confirmed: identity.recovery_confirmed,
             acl: acl.snapshot,
             book: self.encrypted_book()?,
+            signatures: base64_encode(&self.signatures.encode()?),
             devices: acl.devices,
             book_key: base64_encode(&book_key),
             role,
-            relay_token: self.relay_string("token"),
+            relay_token: self.ensure_relay_token()?,
             relay_provider: self.relay_string("provider"),
             relay_url: self.relay_string("url"),
+            relay_enabled: self.relay_bool("enabled"),
             relay_secret: base64_encode(&relay_secret),
             relay_capability: serde_json::to_string(&capability)
                 .map_err(|error| error.to_string())?,
@@ -3292,19 +3326,21 @@ impl Store {
         let (_, _, book_key) = self.current_epoch_key()?;
         let relay_secret = self.ensure_relay_peer_secret(&peer.user_id)?;
         let capability = self.relay_capability_for(&peer.user_id, None, role)?;
-        let owner_public_key = self.relay_owner_public_key_or_stored()?;
+        let owner_public_key = self.relay_owner_public_key()?;
         Ok(Bootstrap {
             root_secret: String::new(),
             user_id: owner_user_id,
             recovery_confirmed: false,
             acl: acl.snapshot,
             book: self.encrypted_book()?,
+            signatures: base64_encode(&self.signatures.encode()?),
             devices: acl.devices,
             book_key: base64_encode(&book_key),
             role: role.into(),
-            relay_token: self.relay_string("token"),
+            relay_token: self.ensure_relay_token()?,
             relay_provider: self.relay_string("provider"),
             relay_url: self.relay_string("url"),
+            relay_enabled: self.relay_bool("enabled"),
             relay_secret: base64_encode(&relay_secret),
             relay_capability: serde_json::to_string(&capability)
                 .map_err(|error| error.to_string())?,
@@ -3325,6 +3361,19 @@ impl Store {
         let mut data = self.bootstrap_data()?;
         data.role = role;
         Ok(data)
+    }
+
+    /// The signatures under the Book a bootstrap carries. Its command records
+    /// are not opened one by one: the device that sent it checked them.
+    fn check_bootstrap(&self, book: &LoroDoc, data: &Bootstrap) -> Result<Signatures, String> {
+        let signatures = base64_decode(&data.signatures)
+            .ok_or("the bootstrap signatures are not base64")?;
+        self.check_history(
+            book,
+            &VersionVector::new(),
+            &Signatures::decode(&signatures)?,
+            |_| Ok(()),
+        )
     }
 
     fn epoch_entry(&self, key_id: &str) -> Option<(i64, String)> {
@@ -3467,10 +3516,11 @@ impl Store {
         acl.import(&base64_decode(&data.acl).ok_or("the bootstrap ACL is not base64")?)
             .map_err(|error| error.to_string())?;
 
-        let probe = Store {
+        let mut probe = Store {
             profile,
             book: LoroDoc::new(),
             acl,
+            signatures: Signatures::default(),
             book_id: data.book.book_id.clone(),
             quotes: BTreeMap::new(),
             pair_quotes: BTreeMap::new(),
@@ -3511,7 +3561,8 @@ impl Store {
             &data.book.key_id,
         )?;
         let book = LoroDoc::new();
-        book.import(&plaintext).map_err(|error| error.to_string())?;
+        import_all(&book, vec![plaintext])?;
+        probe.signatures = probe.check_bootstrap(&book, data)?;
 
         // The book's real name and currency came with its meta.
         let book_value = book.get_deep_value();
@@ -3549,10 +3600,9 @@ impl Store {
         Self::adopt_relay_bootstrap(&probe.profile, data, &data.book.book_id)?;
         self.profile = probe.profile;
         self.acl = probe.acl;
+        self.signatures = probe.signatures;
         self.book = book;
-        self.ensure_default_categories()?;
-        self.ensure_identity()?;
-        self.ensure_acl()?;
+        self.complete_book()?;
         self.snapshot()
     }
 
@@ -3595,6 +3645,7 @@ impl Store {
             profile,
             book: LoroDoc::new(),
             acl,
+            signatures: Signatures::default(),
             book_id: data.book.book_id.clone(),
             quotes: BTreeMap::new(),
             pair_quotes: BTreeMap::new(),
@@ -3626,7 +3677,8 @@ impl Store {
             &data.book.key_id,
         )?;
         let book = LoroDoc::new();
-        book.import(&plaintext).map_err(|error| error.to_string())?;
+        import_all(&book, vec![plaintext])?;
+        probe.signatures = probe.check_bootstrap(&book, data)?;
         let book_value = book.get_deep_value();
         let meta = book_value
             .as_map()
@@ -3666,10 +3718,9 @@ impl Store {
 
         self.profile = probe.profile;
         self.acl = probe.acl;
+        self.signatures = probe.signatures;
         self.book = book;
-        self.ensure_default_categories()?;
-        self.ensure_identity()?;
-        self.ensure_acl()?;
+        self.complete_book()?;
         self.snapshot()
     }
 
@@ -3733,6 +3784,7 @@ impl Store {
                 profile: profile_doc,
                 book: LoroDoc::new(),
                 acl: acl_doc,
+                signatures: Signatures::default(),
                 book_id: encrypted.book_id.clone(),
                 quotes: BTreeMap::new(),
                 pair_quotes: BTreeMap::new(),
@@ -4207,18 +4259,18 @@ impl Store {
     /// state, device signature and current ACL revision.
     #[cfg(test)]
     fn execute_signed(&mut self, raw: &str) -> Result<Snapshot, String> {
-        self.execute_signed_inner(raw, false)?;
+        self.execute_signed_inner(raw)?;
         self.snapshot()
     }
 
-    /// Applies one command without rebuilding the UI snapshot. Sync applies
-    /// many commands in a batch and only the final state is read.
-    /// Applies one signed command, or leaves the Book as it was: a command can
-    /// be refused after it wrote some of its rows, and Loro has no rollback.
-    fn execute_signed_inner(&mut self, raw: &str, allow_old_acl: bool) -> Result<(), String> {
+    /// Applies one command without rebuilding the UI snapshot, or leaves the
+    /// Book as it was: a command can be refused after it wrote some of its
+    /// rows, and Loro has no rollback.
+    fn execute_signed_inner(&mut self, raw: &str) -> Result<(), String> {
+        self.prepare_write()?;
         self.book.commit();
         let before = self.book.state_frontiers();
-        let applied = self.apply_signed(raw, allow_old_acl);
+        let applied = self.apply_signed(raw);
         if applied.is_err() {
             self.book.commit();
             if self.book.state_frontiers() != before {
@@ -4226,13 +4278,13 @@ impl Store {
                 self.book
                     .revert_to(&before)
                     .map_err(|error| error.to_string())?;
-                self.book.commit();
+                self.sign_rest()?;
             }
         }
         applied
     }
 
-    fn apply_signed(&mut self, raw: &str, allow_old_acl: bool) -> Result<(), String> {
+    fn apply_signed(&mut self, raw: &str) -> Result<(), String> {
         let command: CommandEnvelope =
             serde_json::from_str(raw).map_err(|error| format!("invalid command: {error}"))?;
         if command.command_id.trim().is_empty() {
@@ -4257,10 +4309,7 @@ impl Store {
         }
         self.verify_signature(&command)?;
         let acl = self.verify_acl()?;
-        if command.acl_rev < 1 || command.acl_rev > acl.rev {
-            return Err("the command was signed for another ACL revision".into());
-        }
-        if !allow_old_acl && command.acl_rev != acl.rev {
+        if command.acl_rev != acl.rev {
             return Err("the command was signed for another ACL revision".into());
         }
         let signer = self
@@ -5285,8 +5334,7 @@ impl Store {
             )
             .map_err(|error| error.to_string())?;
         self.note_device_command(&command.device_id, &command.issued_at)?;
-        self.book.commit();
-        Ok(())
+        self.sign_history(command.acl_rev)
     }
 
     /// Records that a device signed an accepted command. This is the audit
@@ -5319,6 +5367,14 @@ impl Store {
         if device.status != DEVICE_ACTIVE {
             return Err("the signing device was replaced".into());
         }
+        self.verify_command(command)
+    }
+
+    /// Verifies that a registered device, active or not, signed the envelope.
+    fn verify_command(&self, command: &CommandEnvelope) -> Result<(), String> {
+        let device = self
+            .device(&command.device_id)
+            .ok_or("the signing device is not registered")?;
         let public = base64_decode(&device.public_key).ok_or("the device key is corrupt")?;
         let verifying_key =
             VerifyingKey::from_sec1_bytes(&public).map_err(|_| "the device key is corrupt")?;
@@ -5365,11 +5421,15 @@ impl Store {
             .and_then(|map| map.get(BOOK_ROOT))
             .and_then(LoroValue::as_map)
             .map(|book| {
-                ["transactions", "commands"].iter().any(|key| {
-                    book.get(*key)
-                        .and_then(LoroValue::as_map)
-                        .is_some_and(|container| !container.is_empty())
-                })
+                let part = |key: &str| book.get(key).and_then(LoroValue::as_map);
+                // The app itself writes the day's exchange rates into every
+                // book, a new one too.
+                part("transactions").is_some_and(|rows| !rows.is_empty())
+                    || part("commands").is_some_and(|commands| {
+                        commands.values().any(|command| {
+                            string_of(command.as_map(), "type").as_deref() != Some("set_fx_rate")
+                        })
+                    })
             })
             .unwrap_or(false)
     }
@@ -5462,6 +5522,7 @@ impl Store {
         self.profile.commit();
 
         self.adopt_owner(&user_id)?;
+        self.sign_rest()?;
         self.snapshot()
     }
 
@@ -5469,6 +5530,7 @@ impl Store {
     /// device this is a fresh book; on the same device it keeps the old data.
     fn adopt_owner(&mut self, user_id: &str) -> Result<(), String> {
         let book = self.book.get_map(BOOK_ROOT);
+        self.prepare_write()?;
         commit_message(&self.book, "Adopt recovered identity");
         if let Some(meta) = book.get("meta").and_then(ValueExt::map) {
             meta.insert("owner_user_id", user_id)
@@ -5573,6 +5635,8 @@ impl Store {
         root_secret: &[u8],
     ) -> Result<(), String> {
         self.acl = LoroDoc::new();
+        // The new ACL admits none of the devices that signed until now.
+        self.signatures = Signatures::default();
         commit_message(&self.acl, "Create ACL");
         {
             let acl = self.acl.get_map(ACL_ROOT);
@@ -5674,7 +5738,13 @@ impl Store {
         value["device_id"] = json!(active);
         value["acl_rev"] = json!(rev);
         let signed = self.sign(&value.to_string())?;
-        self.execute_signed_inner(&signed, false)
+        self.execute_signed_inner(&signed)
+    }
+
+    #[cfg(test)]
+    fn command_count(&self) -> usize {
+        let commands = self.book.get_map(BOOK_ROOT).get("commands").and_then(ValueExt::map);
+        commands.map_or(0, |commands| commands.len())
     }
 
     #[cfg(test)]
@@ -5879,6 +5949,25 @@ fn health_book(
                         "冲正这条流水，或从其他设备同步缺失的记录。".into(),
                     );
                 }
+            }
+            // One device reversed the expense while another recorded this.
+            let reversed = |id: &str| {
+                let row = transactions.get(id).and_then(LoroValue::as_map);
+                string_of(row, "reversed_by").is_some_and(|by| !by.is_empty())
+            };
+            if string_of(Some(transaction), "recovers").is_some_and(|expense| reversed(&expense))
+                && !reversed(transaction_id)
+            {
+                push_health(
+                    issues,
+                    book_id,
+                    "balance",
+                    "warning",
+                    format!("transaction-{transaction_id}-recovers-reversed"),
+                    "退款或报销对应的支出已冲正".into(),
+                    format!("流水 {transaction_id} 仍计入收入，但它对应的支出已被冲正。"),
+                    "如果这笔钱没有收到，冲正这条退款或报销。".into(),
+                );
             }
 
             let legs = postings_by_tx
@@ -7077,9 +7166,8 @@ fn verify_acl_signature(public_key: &str, payload: &Value, signature: &str) -> R
 }
 
 fn merge_doc(into: &LoroDoc, from: &LoroDoc) -> Result<(), String> {
-    let update = from
-        .export(ExportMode::Snapshot)
-        .map_err(|error| error.to_string())?;
+    into.commit();
+    let update = export_since(from, Some(&into.oplog_vv()))?;
     into.import(&update).map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -7116,9 +7204,11 @@ pub(crate) fn instance_key() -> InstanceKey {
 
 /// A book this install keeps but does not currently show. Its Profile is the
 /// Ledger's single shared Profile; only the Book and ACL documents differ.
+#[derive(Default)]
 pub(crate) struct ShelvedBook {
     book: LoroDoc,
     acl: LoroDoc,
+    signatures: Signatures,
     quotes: PriceHistories,
     pair_quotes: PairPriceHistories,
 }
@@ -7129,6 +7219,46 @@ pub(crate) struct ShelvedBook {
 pub(crate) struct Ledger {
     active: Store,
     shelved: BTreeMap<String, ShelvedBook>,
+    /// What the ledger files hold, once they were read or written.
+    stored: Option<Versions>,
+    /// What they will hold when the file `next_file` made is written.
+    storing: Option<Versions>,
+}
+
+/// How far each document's history goes.
+#[derive(Debug, Clone, PartialEq)]
+struct Versions {
+    profile: VersionVector,
+    books: BTreeMap<String, BookVersions>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct BookVersions {
+    book: VersionVector,
+    acl: VersionVector,
+    signatures: VersionVector,
+}
+
+impl Versions {
+    /// Whether these documents are later states of `earlier`'s. They are not
+    /// when a backup, another identity or a deletion took their place.
+    fn continue_from(&self, earlier: &Versions) -> bool {
+        self.profile.includes_vv(&earlier.profile)
+            && earlier.books.iter().all(|(id, earlier)| {
+                self.books.get(id).is_some_and(|now| {
+                    now.book.includes_vv(&earlier.book) && now.acl.includes_vv(&earlier.acl)
+                })
+            })
+    }
+}
+
+/// The next file to write, and whether it takes the place of the others.
+pub(crate) struct NextFile {
+    pub bytes: Vec<u8>,
+    /// It holds everything.
+    pub whole: bool,
+    /// The others are of documents this ledger no longer has.
+    pub replaces: bool,
 }
 
 impl Deref for Ledger {
@@ -7150,7 +7280,24 @@ impl Ledger {
         Self {
             active: Store::new(),
             shelved: BTreeMap::new(),
+            stored: None,
+            storing: None,
         }
+    }
+
+    /// Makes `book` the active one and returns the one it replaces.
+    fn swap_active(&mut self, book_id: String, book: ShelvedBook) -> (String, ShelvedBook) {
+        let active = &mut self.active;
+        (
+            std::mem::replace(&mut active.book_id, book_id),
+            ShelvedBook {
+                book: std::mem::replace(&mut active.book, book.book),
+                acl: std::mem::replace(&mut active.acl, book.acl),
+                signatures: std::mem::replace(&mut active.signatures, book.signatures),
+                quotes: std::mem::replace(&mut active.quotes, book.quotes),
+                pair_quotes: std::mem::replace(&mut active.pair_quotes, book.pair_quotes),
+            },
+        )
     }
 
     /// Switches the active book. The Profile (identity, device keys and book
@@ -7163,26 +7310,12 @@ impl Ledger {
             .shelved
             .remove(book_id)
             .ok_or("the book is not on this install")?;
-        let old_id = std::mem::replace(&mut self.active.book_id, book_id.to_string());
-        let old_book = std::mem::replace(&mut self.active.book, target.book);
-        let old_acl = std::mem::replace(&mut self.active.acl, target.acl);
-        let old_quotes = std::mem::take(&mut self.active.quotes);
-        let old_pair_quotes = std::mem::take(&mut self.active.pair_quotes);
-        self.active.quotes = target.quotes;
-        self.active.pair_quotes = target.pair_quotes;
-        self.shelved.insert(
-            old_id,
-            ShelvedBook {
-                book: old_book,
-                acl: old_acl,
-                quotes: old_quotes,
-                pair_quotes: old_pair_quotes,
-            },
-        );
+        let (old_id, old) = self.swap_active(book_id.to_string(), target);
+        self.shelved.insert(old_id, old);
         self.active.touch_active_book()?;
         // An invite names one book; keeping it alive across a switch would let
         // a peer pair into the wrong document.
-        crate::sync::reset_current();
+        crate::sync::drop_invite();
         self.snapshot()
     }
 
@@ -7198,24 +7331,12 @@ impl Ledger {
             return Err("a book needs a name".into());
         }
         let book_id = new_book_id()?;
-        let old_id = self.active.book_id.clone();
-        let old_book = std::mem::replace(&mut self.active.book, LoroDoc::new());
-        let old_acl = std::mem::replace(&mut self.active.acl, LoroDoc::new());
-        let old_quotes = std::mem::take(&mut self.active.quotes);
-        let old_pair_quotes = std::mem::take(&mut self.active.pair_quotes);
-        self.shelved.insert(
-            old_id,
-            ShelvedBook {
-                book: old_book,
-                acl: old_acl,
-                quotes: old_quotes,
-                pair_quotes: old_pair_quotes,
-            },
-        );
-        self.active.book_id = book_id;
+        let (old_id, old) = self.swap_active(book_id, ShelvedBook::default());
+        self.shelved.insert(old_id, old);
         self.active.create_book_docs(name)?;
         self.active.write_book_summary(name, ROLE_OWNER)?;
-        crate::sync::reset_current();
+        self.active.touch_active_book()?;
+        crate::sync::drop_invite();
         self.snapshot()
     }
 
@@ -7323,28 +7444,10 @@ impl Ledger {
             .shelved
             .remove(book_id)
             .ok_or("the book is not on this install")?;
-        let old_id = std::mem::replace(&mut self.active.book_id, book_id.to_string());
-        let old_book = std::mem::replace(&mut self.active.book, target.book);
-        let old_acl = std::mem::replace(&mut self.active.acl, target.acl);
-        let old_quotes = std::mem::take(&mut self.active.quotes);
-        let old_pair_quotes = std::mem::take(&mut self.active.pair_quotes);
-        self.active.quotes = target.quotes;
-        self.active.pair_quotes = target.pair_quotes;
+        let (old_id, old) = self.swap_active(book_id.to_string(), target);
         let result = act(&mut self.active);
-        let new_book = std::mem::replace(&mut self.active.book, old_book);
-        let new_acl = std::mem::replace(&mut self.active.acl, old_acl);
-        let new_quotes = std::mem::replace(&mut self.active.quotes, old_quotes);
-        let new_pair_quotes = std::mem::replace(&mut self.active.pair_quotes, old_pair_quotes);
-        self.active.book_id = old_id;
-        self.shelved.insert(
-            book_id.to_string(),
-            ShelvedBook {
-                book: new_book,
-                acl: new_acl,
-                quotes: new_quotes,
-                pair_quotes: new_pair_quotes,
-            },
-        );
+        let (_, target) = self.swap_active(old_id, old);
+        self.shelved.insert(book_id.to_string(), target);
         result
     }
 
@@ -7360,6 +7463,7 @@ impl Ledger {
             profile: self.active.profile.clone(),
             book: LoroDoc::new(),
             acl: book.acl.clone(),
+            signatures: Signatures::default(),
             book_id: book_id.to_string(),
             quotes: BTreeMap::new(),
             pair_quotes: BTreeMap::new(),
@@ -7395,7 +7499,7 @@ impl Ledger {
                 "payload": payload,
             });
             let signed = store.sign(&command.to_string())?;
-            store.execute_signed_inner(&signed, false)
+            store.execute_signed_inner(&signed)
         })
     }
 
@@ -7457,6 +7561,7 @@ impl Ledger {
             profile: self.active.profile.clone(),
             book: target.book.clone(),
             acl: target.acl.clone(),
+            signatures: Signatures::default(),
             book_id: to_book_id.to_string(),
             quotes: BTreeMap::new(),
             pair_quotes: BTreeMap::new(),
@@ -7534,38 +7639,111 @@ impl Ledger {
         self.snapshot()
     }
 
-    fn export(&self) -> Result<String, String> {
-        self.active.verify_acl()?;
-        let profile = self
-            .active
-            .profile
-            .export(ExportMode::Snapshot)
-            .map_err(|error| error.to_string())?;
-        let mut books = vec![book_export_entry(
-            &self.active.profile,
-            &self.active.acl,
-            &self.active.book,
-            &self.active.book_id,
-        )?];
-        for (book_id, shelved) in &self.shelved {
-            books.push(book_export_entry(
-                &self.active.profile,
-                &shelved.acl,
-                &shelved.book,
-                book_id,
-            )?);
+    /// The active book and the ones on the shelf, by id.
+    fn book_parts(&self) -> BTreeMap<&str, (&LoroDoc, &LoroDoc, &Signatures)> {
+        let active = &self.active;
+        let mut parts: BTreeMap<&str, _> = self
+            .shelved
+            .iter()
+            .map(|(id, book)| (id.as_str(), (&book.book, &book.acl, &book.signatures)))
+            .collect();
+        parts.insert(&active.book_id, (&active.book, &active.acl, &active.signatures));
+        parts
+    }
+
+    fn versions(&self) -> Versions {
+        Versions {
+            profile: self.active.profile.oplog_vv(),
+            books: self
+                .book_parts()
+                .into_iter()
+                .map(|(id, (book, acl, signatures))| {
+                    let versions = BookVersions {
+                        book: book.oplog_vv(),
+                        acl: acl.oplog_vv(),
+                        signatures: signatures.version(),
+                    };
+                    (id.to_string(), versions)
+                })
+                .collect(),
         }
+    }
+
+    /// Every document whole, or what is new in them after `since`; the books
+    /// encrypted.
+    fn saved(&self, since: Option<&Versions>) -> Result<SavedLedger, String> {
+        let now = self.versions();
+        let mut books = Vec::new();
+        for (id, (book, acl, signatures)) in self.book_parts() {
+            let since = match since {
+                Some(since) if since.books.get(id) == now.books.get(id) => continue,
+                Some(since) => since.books.get(id),
+                None => None,
+            };
+            books.push(saved_book(&self.active.profile, acl, book, signatures, id, since)?);
+        }
+        Ok(SavedLedger {
+            profile: export_since(&self.active.profile, since.map(|since| &since.profile))?,
+            books,
+        })
+    }
+
+    /// What the ledger files still lack, as one more file; everything when
+    /// `whole` asks for it or the files hold other documents. `None` when they
+    /// lack nothing. It counts as stored after `file_written`.
+    fn next_file(&mut self, whole: bool) -> Result<Option<NextFile>, String> {
+        let now = self.versions();
+        let replaces = self
+            .stored
+            .as_ref()
+            .is_some_and(|stored| !now.continue_from(stored));
+        let since = self.stored.as_ref().filter(|_| !whole && !replaces);
+        if since == Some(&now) {
+            return Ok(None);
+        }
+        let file = NextFile {
+            bytes: ledger_file::encode(&self.saved(since)?)?,
+            whole: since.is_none(),
+            replaces,
+        };
+        self.storing = Some(now);
+        Ok(Some(file))
+    }
+
+    /// The file `next_file` made is on the disk.
+    fn file_written(&mut self) {
+        if let Some(stored) = self.storing.take() {
+            self.stored = Some(stored);
+        }
+    }
+
+    /// The documents as text: what a `.pennygrid` backup carries, and what
+    /// `Storage` keeps on a host without files.
+    fn export(&self) -> Result<String, String> {
+        let saved = self.saved(None)?;
+        let books: Vec<Value> = saved
+            .books
+            .into_iter()
+            .map(|book| {
+                let mut envelope = book.envelope;
+                envelope.ciphertext = base64_encode(&book.ciphertext);
+                json!({
+                    "book": envelope,
+                    "acl": base64_encode(&book.acl),
+                    "signatures": base64_encode(&book.signatures),
+                })
+            })
+            .collect();
         Ok(json!({
             "schema": 3,
             "active_book_id": self.active.book_id,
-            "profile": base64_encode(&profile),
+            "profile": base64_encode(&saved.profile),
             "books": books,
         })
         .to_string())
     }
 
-    /// Rebuilds every book in fresh documents before replacing the open
-    /// ledger, so a tampered book cannot half-import.
+    /// Opens what `export` made.
     fn import(&mut self, raw: &str) -> Result<(), String> {
         let value: Value =
             serde_json::from_str(raw).map_err(|error| format!("not a ledger snapshot: {error}"))?;
@@ -7573,126 +7751,130 @@ impl Ledger {
         if schema < 3 {
             let mut active = Store::new();
             active.import(raw)?;
+            *self = Ledger::new();
             self.active = active;
-            self.shelved.clear();
             return Ok(());
         }
-        let profile = value
-            .get("profile")
-            .and_then(Value::as_str)
-            .ok_or("snapshot has no profile")?;
-        let profile_doc = LoroDoc::new();
-        profile_doc
-            .import(&base64_decode(profile).ok_or("profile is not base64")?)
+        let (active_book_id, saved) = parse_export(&value)?;
+        self.restore(Some(&active_book_id), &[saved])
+    }
+
+    /// Merges what `export` made in another window. One of another identity
+    /// (the profile was replaced) takes over.
+    fn merge_export(&mut self, raw: &str) -> Result<(), String> {
+        let value: Value =
+            serde_json::from_str(raw).map_err(|error| format!("not a ledger snapshot: {error}"))?;
+        let (_, saved) = parse_export(&value)?;
+        let theirs = LoroDoc::new();
+        theirs
+            .import(&saved.profile)
             .map_err(|error| error.to_string())?;
-        let entries = value
-            .get("books")
-            .and_then(Value::as_array)
-            .ok_or("snapshot has no books")?;
-        if entries.is_empty() {
-            return Err("snapshot has no books".into());
+        let root = profile_root_secret(&self.active.profile);
+        if root.is_none() || root != profile_root_secret(&theirs) {
+            return self.import(raw);
         }
-        let active_book_id = value
-            .get("active_book_id")
-            .and_then(Value::as_str)
-            .ok_or("snapshot has no active book")?;
-        let mut active: Option<Store> = None;
-        let mut shelved = BTreeMap::new();
-        for entry in entries {
-            let encrypted: crypto::EncryptedBook =
-                serde_json::from_value(entry.get("book").cloned().ok_or("a book is missing")?)
-                    .map_err(|error| format!("a book is not an encrypted envelope: {error}"))?;
-            let acl_text = entry
-                .get("acl")
-                .and_then(Value::as_str)
-                .ok_or("a book has no ACL")?;
-            let acl_doc = LoroDoc::new();
-            acl_doc
-                .import(&base64_decode(acl_text).ok_or("an ACL is not base64")?)
-                .map_err(|error| error.to_string())?;
+        self.merge(&[saved])
+    }
+
+    /// Reads saved parts, in any order, on top of copies of the open documents
+    /// or on their own, so a damaged one cannot half-open.
+    fn read_parts(
+        &self,
+        onto_open: bool,
+        parts: &[SavedLedger],
+    ) -> Result<(LoroDoc, BTreeMap<String, ShelvedBook>), String> {
+        let profile = if onto_open { self.active.profile.fork() } else { LoroDoc::new() };
+        import_all(&profile, parts.iter().map(|part| part.profile.clone()).collect())?;
+        let mut by_book: BTreeMap<&str, Vec<&SavedBook>> = BTreeMap::new();
+        for book in parts.iter().flat_map(|part| &part.books) {
+            by_book.entry(&book.envelope.book_id).or_default().push(book);
+        }
+        let open = self.book_parts();
+        let mut books = BTreeMap::new();
+        for (book_id, saved) in by_book {
+            let open = open.get(book_id).filter(|_| onto_open);
+            let (book, acl) = open.map_or_else(
+                || (LoroDoc::new(), LoroDoc::new()),
+                |(book, acl, _)| (book.fork(), acl.fork()),
+            );
+            import_all(&acl, saved.iter().map(|saved| saved.acl.clone()).collect())?;
             let probe = Store {
-                profile: profile_doc.clone(),
-                book: LoroDoc::new(),
-                acl: acl_doc,
-                book_id: encrypted.book_id.clone(),
-                quotes: BTreeMap::new(),
-                pair_quotes: BTreeMap::new(),
+                profile: profile.clone(),
+                acl,
+                book_id: book_id.to_string(),
+                ..Store::new()
             };
             probe.verify_acl()?;
-            let (epoch, key) = probe.epoch_key(&encrypted.key_id)?;
-            let plaintext = crypto::decrypt_book(
-                &encrypted,
-                &key,
-                &encrypted.book_id,
-                epoch,
-                &encrypted.key_id,
-            )?;
-            let book = LoroDoc::new();
-            book.import(&plaintext).map_err(|error| error.to_string())?;
-            let book_id = encrypted.book_id.clone();
-            if book_id == active_book_id {
-                active = Some(Store {
-                    profile: profile_doc.clone(),
-                    book,
-                    acl: probe.acl,
+            let mut signatures = Signatures::default();
+            let mut updates = Vec::new();
+            for saved in saved {
+                let envelope = &saved.envelope;
+                let (epoch, key) = probe.epoch_key(&envelope.key_id)?;
+                updates.push(crypto::open_book(
+                    envelope,
+                    &saved.ciphertext,
+                    &key,
                     book_id,
-                    quotes: BTreeMap::new(),
-                    pair_quotes: BTreeMap::new(),
-                });
-            } else {
-                shelved.insert(
-                    book_id,
-                    ShelvedBook {
-                        book,
-                        acl: probe.acl,
-                        quotes: BTreeMap::new(),
-                        pair_quotes: BTreeMap::new(),
-                    },
-                );
+                    epoch,
+                    &envelope.key_id,
+                )?);
+                signatures.extend(Signatures::decode(&saved.signatures)?);
             }
+            import_all(&book, updates)?;
+            let read = ShelvedBook { book, acl: probe.acl, signatures, ..Default::default() };
+            books.insert(book_id.to_string(), read);
         }
-        let Some(mut active) = active else {
-            return Err("the active book is missing".into());
-        };
-        active.profile = profile_doc;
-        self.active = active;
-        self.shelved = shelved;
+        Ok((profile, books))
+    }
+
+    /// Opens saved parts in place of the open ledger. The Profile names the
+    /// active book, unless `active_book_id` does.
+    fn restore(
+        &mut self,
+        active_book_id: Option<&str>,
+        parts: &[SavedLedger],
+    ) -> Result<(), String> {
+        let (profile, mut books) = self.read_parts(false, parts)?;
+        let active_book_id = active_book_id
+            .map(str::to_string)
+            .or_else(|| map_string(&profile.get_map(PROFILE_ROOT), "active_book_id"))
+            .ok_or("the ledger names no active book")?;
+        let active = books
+            .remove(&active_book_id)
+            .ok_or("the active book is missing")?;
+        *self = Ledger::new();
+        self.active.profile = profile;
+        self.swap_active(active_book_id, active);
+        self.shelved = books;
         Ok(())
     }
 
-    /// Merges a snapshot another window stored into the open documents, so
-    /// neither side's changes are lost. It is rebuilt and verified on its own
-    /// first. One of another identity (the profile was replaced) takes over.
-    fn merge(&mut self, raw: &str) -> Result<(), String> {
-        let mut incoming = Ledger::new();
-        incoming.import(raw)?;
-        let root = profile_root_secret(&self.active.profile);
-        if root.is_none() || root != profile_root_secret(&incoming.active.profile) {
-            *self = incoming;
-            return Ok(());
-        }
-        merge_doc(&self.active.profile, &incoming.active.profile)?;
-        let active = ShelvedBook {
-            book: incoming.active.book,
-            acl: incoming.active.acl,
-            quotes: incoming.active.quotes,
-            pair_quotes: incoming.active.pair_quotes,
-        };
-        for (book_id, theirs) in incoming
-            .shelved
-            .into_iter()
-            .chain([(incoming.active.book_id, active)])
-        {
-            let (book, acl) = if book_id == self.active.book_id {
-                (&self.active.book, &self.active.acl)
-            } else if let Some(ours) = self.shelved.get(&book_id) {
-                (&ours.book, &ours.acl)
+    /// Merges saved parts another window wrote into the open documents, so
+    /// neither side's changes are lost.
+    fn merge(&mut self, parts: &[SavedLedger]) -> Result<(), String> {
+        let (profile, books) = self.read_parts(true, parts)?;
+        let nothing_unsaved = self.stored.as_ref() == Some(&self.versions());
+        merge_doc(&self.active.profile, &profile)?;
+        let merged: Vec<String> = books.keys().cloned().collect();
+        for (book_id, theirs) in books {
+            let (book, acl, signatures) = if book_id == self.active.book_id {
+                let active = &mut self.active;
+                (&active.book, &active.acl, &mut active.signatures)
+            } else if let Some(ours) = self.shelved.get_mut(&book_id) {
+                (&ours.book, &ours.acl, &mut ours.signatures)
             } else {
                 self.shelved.insert(book_id, theirs);
                 continue;
             };
             merge_doc(acl, &theirs.acl)?;
             merge_doc(book, &theirs.book)?;
+            signatures.extend(theirs.signatures);
+        }
+        if nothing_unsaved {
+            self.stored = Some(self.versions());
+        }
+        for book_id in merged {
+            self.with_book(&book_id, Store::settle)?;
         }
         Ok(())
     }
@@ -7780,11 +7962,10 @@ impl Ledger {
         let plaintext = crypto::open(&file_key, EXPORT_AAD, data)?;
         let payload =
             String::from_utf8(plaintext).map_err(|_| "备份内容不是 UTF-8".to_string())?;
+        let stored = self.stored.take();
         self.import(&payload)?;
-        self.active.ensure_default_categories()?;
-        self.active.ensure_clearing_account()?;
-        self.active.ensure_identity()?;
-        self.active.ensure_acl()?;
+        self.stored = stored;
+        self.active.complete_book()?;
         self.snapshot()
     }
 
@@ -7979,7 +8160,9 @@ impl Ledger {
                 Ok(())
             })?;
         }
+        let stored = self.stored.take();
         *self = Ledger::new();
+        self.stored = stored;
         self.seed()?;
         self.snapshot()
     }
@@ -7994,18 +8177,10 @@ impl Ledger {
                     .shelved
                     .remove(&next_id)
                     .ok_or("the next book is missing")?;
-                self.active.book = target.book;
-                self.active.acl = target.acl;
-                self.active.quotes = target.quotes;
-                self.active.pair_quotes = target.pair_quotes;
-                self.active.book_id = next_id;
+                self.swap_active(next_id, target);
                 self.active.touch_active_book()?;
             } else {
-                self.active.book = LoroDoc::new();
-                self.active.acl = LoroDoc::new();
-                self.active.quotes.clear();
-                self.active.pair_quotes.clear();
-                self.active.book_id = new_book_id()?;
+                self.swap_active(new_book_id()?, ShelvedBook::default());
                 let name = starter_name(REPLACEMENT_BOOK_NAMES);
                 self.active.create_book_docs(name)?;
                 self.active.write_book_summary(name, ROLE_OWNER)?;
@@ -8018,40 +8193,95 @@ impl Ledger {
         }
         self.active.forget_book_summary(book_id)?;
         self.active.forget_relay_book(book_id)?;
-        crate::sync::reset_current();
+        crate::sync::drop_invite();
         Ok(())
     }
 }
 
-/// One book as the encrypted Storage value holds it: ciphertext plus its
-/// signed ACL. Unwrapped keys never leave the ACL/Profile.
-fn book_export_entry(
+/// Reads what `Ledger::export` made: the active book's id and the documents.
+fn parse_export(value: &Value) -> Result<(String, SavedLedger), String> {
+    let bytes = |value: &Value, key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .and_then(base64_decode)
+            .ok_or_else(|| format!("the snapshot has no readable {key}"))
+    };
+    let mut books = Vec::new();
+    for entry in value
+        .get("books")
+        .and_then(Value::as_array)
+        .ok_or("snapshot has no books")?
+    {
+        let mut envelope: crypto::EncryptedBook =
+            serde_json::from_value(entry.get("book").cloned().ok_or("a book is missing")?)
+                .map_err(|error| format!("a book is not an encrypted envelope: {error}"))?;
+        books.push(SavedBook {
+            ciphertext: base64_decode(&std::mem::take(&mut envelope.ciphertext))
+                .ok_or("the book ciphertext is not base64")?,
+            acl: bytes(entry, "acl")?,
+            // One from before histories were signed is signed when it opens.
+            signatures: match entry.get("signatures") {
+                Some(_) => bytes(entry, "signatures")?,
+                None => Vec::new(),
+            },
+            envelope,
+        });
+    }
+    let active_book_id = value
+        .get("active_book_id")
+        .and_then(Value::as_str)
+        .ok_or("snapshot has no active book")?;
+    let profile = bytes(value, "profile")?;
+    Ok((active_book_id.to_string(), SavedLedger { profile, books }))
+}
+
+/// A document whole, or what is new in it after `since`.
+fn export_since(doc: &LoroDoc, since: Option<&VersionVector>) -> Result<Vec<u8>, String> {
+    doc.export(since.map_or(ExportMode::Snapshot, ExportMode::updates))
+        .map_err(|error| error.to_string())
+}
+
+/// Imports snapshots and updates in any order; together they must be complete.
+fn import_all(doc: &LoroDoc, updates: Vec<Vec<u8>>) -> Result<(), String> {
+    let status = doc
+        .import_batch(&updates)
+        .map_err(|error| error.to_string())?;
+    if status.pending.is_some() {
+        return Err("part of the ledger is missing".into());
+    }
+    Ok(())
+}
+
+/// One book as it is stored: ciphertext plus its signed ACL. Unwrapped keys
+/// never leave the ACL/Profile.
+fn saved_book(
     profile: &LoroDoc,
     acl: &LoroDoc,
     book: &LoroDoc,
+    signatures: &Signatures,
     book_id: &str,
-) -> Result<Value, String> {
+    since: Option<&BookVersions>,
+) -> Result<SavedBook, String> {
     let probe = Store {
         profile: profile.clone(),
-        book: book.clone(),
         acl: acl.clone(),
         book_id: book_id.to_string(),
-        quotes: BTreeMap::new(),
-        pair_quotes: BTreeMap::new(),
+        ..Store::new()
     };
-    probe.verify_acl()?;
     let (epoch, key_id, key) = probe.current_epoch_key()?;
-    let plaintext = book
-        .export(ExportMode::Snapshot)
-        .map_err(|error| error.to_string())?;
-    let encrypted = crypto::encrypt_book(&plaintext, &key, book_id, epoch, &key_id)?;
-    let acl = acl
-        .export(ExportMode::Snapshot)
-        .map_err(|error| error.to_string())?;
-    Ok(json!({
-        "book": encrypted,
-        "acl": base64_encode(&acl),
-    }))
+    let plaintext = export_since(book, since.map(|since| &since.book))?;
+    let (envelope, ciphertext) = crypto::seal_book(&plaintext, &key, book_id, epoch, &key_id)?;
+    let new_signatures = match since {
+        Some(since) => signatures.since(&since.signatures).encode()?,
+        None => signatures.encode()?,
+    };
+    Ok(SavedBook {
+        envelope,
+        ciphertext,
+        acl: export_since(acl, since.map(|since| &since.acl))?,
+        signatures: new_signatures,
+    })
 }
 
 fn new_book_id() -> Result<String, String> {
@@ -8169,10 +8399,26 @@ pub(crate) fn load(saved: &str) -> Result<Snapshot, String> {
         *store = Ledger::new();
         store.seed()?;
     }
-    store.ensure_default_categories()?;
-    store.ensure_clearing_account()?;
-    store.ensure_identity()?;
-    store.ensure_acl()?;
+    complete(&mut store)
+}
+
+fn decode_files(files: &[Vec<u8>]) -> Result<Vec<SavedLedger>, String> {
+    files.iter().map(|file| ledger_file::decode(file)).collect()
+}
+
+/// Opens the ledger files. If they fail verification that is an error, never a
+/// fresh ledger.
+pub(crate) fn load_files(files: &[Vec<u8>]) -> Result<Snapshot, String> {
+    let mut store = store();
+    store.restore(None, &decode_files(files)?)?;
+    store.stored = Some(store.versions());
+    complete(&mut store)
+}
+
+/// Merges ledger files another window wrote.
+pub(crate) fn merge_files(files: &[Vec<u8>]) -> Result<Snapshot, String> {
+    let mut store = store();
+    store.merge(&decode_files(files)?)?;
     store.snapshot()
 }
 
@@ -8182,6 +8428,20 @@ pub(crate) fn localize_starter_names() -> Result<Option<Snapshot>, String> {
         return Ok(None);
     }
     store.snapshot().map(Some)
+}
+
+pub(crate) fn next_file(whole: bool) -> Result<Option<NextFile>, String> {
+    store().next_file(whole)
+}
+
+pub(crate) fn file_written() {
+    store().file_written();
+}
+
+/// Adds what every ledger has and an older one may lack.
+fn complete(ledger: &mut Ledger) -> Result<Snapshot, String> {
+    ledger.complete_book()?;
+    ledger.snapshot()
 }
 
 pub(crate) fn current() -> Result<Snapshot, String> {
@@ -8247,7 +8507,7 @@ pub(crate) fn sign(raw: &str) -> Result<String, String> {
 
 pub(crate) fn dispatch(raw: &str) -> Result<Snapshot, String> {
     let mut store = store();
-    store.execute_signed_inner(raw, false)?;
+    store.execute_signed_inner(raw)?;
     store.snapshot()
 }
 
@@ -8318,57 +8578,6 @@ pub(crate) fn record_invite_audit_for(
     with_store(instance, |store| store.record_invite_audit(action, detail))
 }
 
-/// The active epoch key as a peer session may carry it. The session itself is
-/// already encrypted and authenticated; the peer still checks the key against
-/// the ACL's commitment before storing it.
-pub(crate) fn book_key_for(instance: InstanceKey) -> Result<(i64, String, String), String> {
-    with_store(instance, |store| {
-        let (epoch, key_id, key) = store.current_epoch_key()?;
-        Ok((epoch, key_id, base64_encode(&key)))
-    })
-}
-
-/// Stores an epoch key another device sent over a paired session. The key must
-/// be the one the current signed ACL commits to, so a peer cannot inject a
-/// key of its own.
-pub(crate) fn install_book_key_for(
-    instance: InstanceKey,
-    epoch: i64,
-    key_id: &str,
-    encoded: &str,
-) -> Result<bool, String> {
-    with_store(instance, |store| {
-        let key = base64_decode(encoded)
-            .filter(|key| key.len() == 32)
-            .ok_or("the shared book key is malformed")?;
-        let key: [u8; 32] = key.try_into().expect("a 32-byte key");
-        let Some((acl_epoch, commitment)) = store.epoch_entry(key_id) else {
-            return Err("the shared book key is not in the ACL".into());
-        };
-        if acl_epoch != epoch || commitment != crypto::key_commitment(&key) {
-            return Err("the shared book key does not match the ACL".into());
-        }
-        if Store::profile_book_key(&store.profile, key_id) == Some(key) {
-            return Ok(false);
-        }
-        Store::write_profile_book_key(&store.profile, epoch, key_id, &key)?;
-        Ok(true)
-    })
-}
-
-pub(crate) fn device_is_active_for(instance: InstanceKey, device_id: &str) -> Result<bool, String> {
-    with_store(instance, |store| {
-        let view = store.verify_acl()?;
-        Ok(view.members.values().any(|member| {
-            member.status == MEMBER_ACTIVE
-                && member
-                    .devices
-                    .get(device_id)
-                    .is_some_and(|device| device.status == DEVICE_ACTIVE)
-        }))
-    })
-}
-
 pub(crate) fn switch_book(book_id: &str) -> Result<Snapshot, String> {
     store().switch_book(book_id)
 }
@@ -8412,12 +8621,8 @@ pub(crate) fn export_update() -> Result<String, String> {
 
 pub(crate) fn import_update(raw: &str) -> Result<Snapshot, String> {
     let mut store = store();
-    store.merge(raw)?;
-    store.ensure_default_categories()?;
-    store.ensure_clearing_account()?;
-    store.ensure_identity()?;
-    store.ensure_acl()?;
-    store.snapshot()
+    store.merge_export(raw)?;
+    complete(&mut store)
 }
 
 pub(crate) fn export_wealth(passphrase: &str) -> Result<String, String> {
@@ -9737,7 +9942,7 @@ fn run_import_command(
         },
     });
     let signed = store.sign(&command.to_string())?;
-    store.execute_signed_inner(&signed, false)
+    store.execute_signed_inner(&signed)
 }
 
 fn commit_import_to_store(
@@ -10462,68 +10667,60 @@ pub(crate) fn book_has_data_for(instance: InstanceKey) -> Result<bool, String> {
     with_store(instance, |store| Ok(store.book_has_data()))
 }
 
-pub(crate) fn pair_peer(instance: InstanceKey, device: &PeerDevice) -> Result<Snapshot, String> {
-    with_store(instance, |store| store.pair_device(device))
-}
-
-pub(crate) fn pair_member(
-    instance: InstanceKey,
-    device: &PeerDevice,
-    role: &str,
-) -> Result<Snapshot, String> {
-    with_store(instance, |store| store.pair_member(device, role))
-}
-
-pub(crate) fn pair_member_device(
-    instance: InstanceKey,
-    device: &PeerDevice,
-) -> Result<Snapshot, String> {
-    with_store(instance, |store| store.pair_member_device(device))
-}
-
 pub(crate) fn member_device_ready_for(instance: InstanceKey) -> Result<bool, String> {
     with_store(instance, |store| store.latest_acl_state_is_defined())
 }
 
-pub(crate) fn acl_exchange_for(instance: InstanceKey) -> Result<AclExchange, String> {
-    with_store(instance, |store| store.acl_exchange())
+/// How many packages of one device build on each other at the relay before it
+/// sends everything again and the relay drops them.
+const RELAY_PACKAGES_PER_WHOLE: u32 = 200;
+
+/// The last package the relay took from this device, and what it knew then.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RelaySent {
+    id: String,
+    key_id: String,
+    acl_rev: i64,
+    version: String,
+    count: u32,
+    /// When everything was last sent whole.
+    #[serde(default)]
+    whole_at: u64,
 }
 
-pub(crate) fn apply_acl_for(instance: InstanceKey, exchange: &AclExchange) -> Result<bool, String> {
-    with_store(instance, |store| store.apply_acl_exchange(exchange))
+/// What became of a package from the relay.
+enum RelayTaken {
+    Applied,
+    /// Nothing new, or nothing for this device.
+    Skipped,
+    /// It may be of use later, so the relay is asked for it again.
+    Waiting,
 }
 
-pub(crate) fn commands_for(instance: InstanceKey) -> Result<Vec<Value>, String> {
-    with_store(instance, |store| Ok(store.command_envelopes()))
+/// How an exchange ended, and whether the relay has more waiting.
+pub(crate) struct RelayProgress {
+    /// Why a package did not apply; the others did.
+    pub failed: Option<String>,
+    pub more: bool,
 }
 
-pub(crate) fn apply_commands_for(
-    instance: InstanceKey,
-    commands: &[Value],
-) -> Result<usize, String> {
-    with_store(instance, |store| store.apply_remote_commands(commands))
-}
-
-pub(crate) fn bootstrap_for(instance: InstanceKey) -> Result<Bootstrap, String> {
-    with_store(instance, |store| store.bootstrap_data())
-}
-
-pub(crate) fn member_bootstrap_for(
-    instance: InstanceKey,
-    role: &str,
-    peer: &PeerDevice,
-) -> Result<Bootstrap, String> {
-    with_store(instance, |store| store.member_bootstrap_data(role, peer))
-}
-
-pub(crate) fn member_device_bootstrap_for(instance: InstanceKey) -> Result<Bootstrap, String> {
-    with_store(instance, |store| store.member_device_bootstrap_data())
+/// The mailbox the cursor and the last package of a book belong to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct RelayOrigin {
+    url: String,
+    container: String,
+    mailbox: String,
 }
 
 /// Everything a relay exchange uploads before the server's challenge is
 /// known. The package id stays fixed, so the later device proof covers the
 /// exact bytes this material describes.
 pub(crate) struct RelayMaterial {
+    pub book_id: String,
+    /// The mailbox this continues with, or empty when it starts over.
+    pub mailbox: String,
+    keys_mark: String,
+    sent: Option<RelaySent>,
     pub url: String,
     pub token: String,
     pub mode: String,
@@ -10533,6 +10730,37 @@ pub(crate) struct RelayMaterial {
     pub package: Option<RelayPackage>,
     pub key_packages: Vec<RelayKeyPackage>,
     pub capability: Option<RelayCapability>,
+    pub files: relay_proto::RelayFileRequest,
+}
+
+/// What the background run needs to exchange attachments with the relay.
+pub(crate) struct RelayFilePlan {
+    pub material: RelayMaterial,
+    pub key: [u8; 32],
+    pub files: Vec<String>,
+}
+
+pub(crate) fn relay_files_for(
+    instance: InstanceKey,
+    book_id: &str,
+) -> Result<RelayFilePlan, String> {
+    let mut material = relay_material_with(instance, book_id, None)?;
+    // Only attachments, no packages.
+    material.after = u64::MAX;
+    with_book_store(instance, book_id, |store| {
+        Ok(RelayFilePlan {
+            material,
+            key: store.current_epoch_key()?.2,
+            files: store.attachment_files().into_iter().collect(),
+        })
+    })
+}
+
+pub(crate) fn relay_note_for(instance: InstanceKey, message: &str) -> Result<(), String> {
+    with_store(instance, |store| {
+        let (usage, devices) = (store.relay_int("usage_bytes"), store.relay_int("devices"));
+        store.relay_record(true, message, usage as u64, devices as u64)
+    })
 }
 
 pub(crate) struct RelayProofs {
@@ -10552,8 +10780,21 @@ pub(crate) fn relay_configure_for(
     })
 }
 
-pub(crate) fn relay_material_for(instance: InstanceKey) -> Result<RelayMaterial, String> {
-    with_store(instance, |store| {
+pub(crate) fn relay_material_for(
+    instance: InstanceKey,
+    book_id: &str,
+    whole: bool,
+) -> Result<RelayMaterial, String> {
+    relay_material_with(instance, book_id, Some(whole))
+}
+
+/// Without `whole` it carries no packages, only what proves who asks.
+fn relay_material_with(
+    instance: InstanceKey,
+    book_id: &str,
+    whole: Option<bool>,
+) -> Result<RelayMaterial, String> {
+    with_book_store(instance, book_id, |store| {
         if !store.relay_bool("enabled") {
             return Err("relay 尚未开启".into());
         }
@@ -10570,12 +10811,16 @@ pub(crate) fn relay_material_for(instance: InstanceKey) -> Result<RelayMaterial,
             .role_for_device(&identity.user_id, &identity.device_id)
             .unwrap_or("none")
             .to_string();
-        let package = if role == ROLE_VIEWER {
-            None
-        } else {
-            Some(store.relay_package()?)
+        // At another relay or mailbox everything starts over.
+        let starts_over = whole == Some(true) || !store.relay_same_origin(&url, &container_id);
+        let whole = whole.map(|whole| whole || starts_over);
+        let (package, sent) = match whole {
+            Some(whole) if role != ROLE_VIEWER => store.relay_package(whole)?.unzip(),
+            _ => (None, None),
         };
-        let key_packages = if mode == "shared" {
+        let keys_mark = store.relay_keys_mark()?;
+        let keys_due = starts_over || store.relay_book_string("keys_mark") != keys_mark;
+        let key_packages = if mode == "shared" && whole.is_some() && keys_due {
             store.relay_key_packages()?
         } else {
             Vec::new()
@@ -10586,15 +10831,20 @@ pub(crate) fn relay_material_for(instance: InstanceKey) -> Result<RelayMaterial,
             None
         };
         Ok(RelayMaterial {
+            book_id: store.book_id.clone(),
+            mailbox: if starts_over { String::new() } else { store.relay_origin().mailbox },
+            keys_mark,
+            sent,
             url,
             token,
             mode,
             container_id,
             role,
-            after: store.relay_cursor(),
+            after: if starts_over { 0 } else { store.relay_cursor() },
             package,
             key_packages,
             capability,
+            files: Default::default(),
         })
     })
 }
@@ -10604,7 +10854,7 @@ pub(crate) fn relay_proofs_for(
     challenge: &str,
     material: &RelayMaterial,
 ) -> Result<RelayProofs, String> {
-    with_store(instance, |store| {
+    with_book_store(instance, &material.book_id, |store| {
         let (owner_public_key, owner_proof) =
             if material.mode == "shared" && material.role == ROLE_OWNER {
                 store.relay_owner_proof(challenge)?
@@ -10615,6 +10865,7 @@ pub(crate) fn relay_proofs_for(
             material.package.as_ref(),
             &material.key_packages,
             material.after,
+            &material.files,
         )?;
         let proof = if material.mode == "shared" {
             Some(store.relay_device_proof(challenge, &material.container_id, &payload_hash)?)
@@ -10629,56 +10880,103 @@ pub(crate) fn relay_proofs_for(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn relay_apply_reply_for(
     instance: InstanceKey,
-    packages: &[RelayPackage],
-    key_packages: &[RelayKeyPackage],
-    cursor: u64,
-    usage_bytes: u64,
-    devices: u64,
-    quota_bytes: u64,
-    retention_days: u64,
-    max_devices: u64,
-) -> Result<Snapshot, String> {
-    with_store(instance, |store| {
-        let container = store.relay_container_id()?;
+    material: &RelayMaterial,
+    reply: &relay_proto::RelayReply,
+) -> Result<RelayProgress, String> {
+    with_book_store(instance, &material.book_id, |store| {
+        // The relay holds the upload whatever becomes of the download.
+        let origin = RelayOrigin {
+            url: material.url.clone(),
+            container: material.container_id.clone(),
+            mailbox: reply.mailbox.clone(),
+        };
+        store.relay_set_cursor(material.after, material.sent.as_ref())?;
+        store.relay_set_book(
+            "origin",
+            &serde_json::to_string(&origin).map_err(|error| error.to_string())?,
+        )?;
+        if !material.key_packages.is_empty() {
+            store.relay_set_book("keys_mark", &material.keys_mark)?;
+        }
         let mut applied = 0;
-        for package in key_packages {
-            if store.relay_apply_key_package(package)? {
-                applied += 1;
+        // One package that fails must not keep the others away. Such a one is
+        // asked for again; its sender may replace it meanwhile.
+        let mut failed = None;
+        for package in &reply.key_packages {
+            match store.relay_apply_key_package(package) {
+                Ok(true) => applied += 1,
+                Ok(false) => {}
+                Err(error) => failed = Some(error),
             }
         }
-        for package in packages {
-            if package.book_id != container {
+        for package in &reply.packages {
+            if package.book_id != material.container_id {
                 return Err("relay 返回了另一个账本的密文包".into());
             }
-            applied += store.relay_apply_package(package)?;
+            match store.relay_apply_package(package) {
+                Ok(RelayTaken::Applied) => applied += 1,
+                Ok(RelayTaken::Skipped) => {}
+                Ok(RelayTaken::Waiting) => {
+                    failed.get_or_insert_with(|| "relay 上有暂时打不开的同步包".into());
+                }
+                Err(error) => failed = Some(error),
+            }
         }
-        store.relay_set_cursor(cursor)?;
+        if failed.is_none() {
+            store.relay_set_cursor(reply.cursor, None)?;
+        }
         commit_message(&store.profile, "Record relay quota");
         let profile = store.profile.get_map(PROFILE_ROOT);
         let relay = profile
             .ensure_mergeable_map("relay")
             .map_err(|error| error.to_string())?;
         relay
-            .insert("quota_bytes", json!(quota_bytes))
+            .insert("quota_bytes", json!(reply.quota_bytes))
             .map_err(|error| error.to_string())?;
         relay
-            .insert("retention_days", json!(retention_days))
+            .insert("retention_days", json!(reply.retention_days))
             .map_err(|error| error.to_string())?;
         relay
-            .insert("max_devices", json!(max_devices))
+            .insert("max_devices", json!(reply.max_devices))
             .map_err(|error| error.to_string())?;
         store.profile.commit();
-        let message = if applied == 0 {
+        let failed = failed.map(|error| format!("relay 有同步包未能应用，稍后重试: {error}"));
+        let message = if let Some(message) = &failed {
+            message.clone()
+        } else if applied == 0 {
             "relay 已连接；没有新的变更".to_string()
         } else {
             format!("relay 补课完成；应用了 {applied} 项变更")
         };
-        store.relay_record(true, &message, usage_bytes, devices)?;
-        store.snapshot()
+        store.relay_record(true, &message, reply.usage_bytes, reply.devices)?;
+        Ok(RelayProgress { more: reply.more, failed })
     })
+}
+
+fn with_book_store<R>(
+    instance: InstanceKey,
+    book_id: &str,
+    act: impl FnOnce(&mut Store) -> Result<R, String>,
+) -> Result<R, String> {
+    store_slot(instance)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .with_book(book_id, act)
+}
+
+pub(crate) fn active_book_for(instance: InstanceKey) -> Result<String, String> {
+    with_store(instance, |store| Ok(store.book_id.clone()))
+}
+
+pub(crate) fn relay_enabled_for(instance: InstanceKey) -> bool {
+    with_store(instance, |store| Ok(store.relay_bool("enabled"))).unwrap_or(false)
+}
+
+/// How far the Profile goes: whether the relay's state changed.
+pub(crate) fn profile_mark_for(instance: InstanceKey) -> Result<VersionVector, String> {
+    with_store(instance, |store| Ok(store.profile.oplog_vv()))
 }
 
 pub(crate) fn relay_fail_for(instance: InstanceKey, message: &str) {
@@ -14590,6 +14888,13 @@ fn materialize_occurrences(
         ] {
             occurrence
                 .insert(key, value)
+                .map_err(|error| error.to_string())?;
+        }
+        if item.action == "skip" {
+            // Kept apart from the status, which a device that posts the same
+            // occurrence at the same time may win.
+            occurrence
+                .insert("skipped_by", device_id)
                 .map_err(|error| error.to_string())?;
         }
         for (key, value) in [("plan_rev", json!(plan_rev)), ("sequence", json!(sequence))] {
@@ -24060,31 +24365,6 @@ fn string_of(map: Option<&LoroMapValue>, key: &str) -> Option<String> {
         .map(|value| value.to_string())
 }
 
-/// Whether a stored command record contradicts an incoming envelope with the
-/// same id. Records from before commands kept their payload cannot be
-/// compared; they are treated as already applied.
-fn command_record_conflicts(record: &LoroValue, command: &CommandEnvelope) -> bool {
-    let Some(map) = record.as_map() else {
-        return true;
-    };
-    let Some(signature) = string_of(Some(map), "signature") else {
-        return false;
-    };
-    if signature != command.signature {
-        return true;
-    }
-    let payload = map
-        .get("payload")
-        .and_then(|value| serde_json::to_value(value).ok());
-    payload
-        .map(|value| canonical_value(&value))
-        .is_some_and(|value| value != canonical_value(&command.payload))
-}
-
-fn int_of_value(value: &Value, key: &str) -> i64 {
-    value.get(key).and_then(Value::as_i64).unwrap_or(0)
-}
-
 fn string_of_value(value: &Value, key: &str) -> String {
     value
         .get(key)
@@ -24527,9 +24807,9 @@ mod tests {
         theirs.dispatch(&account("cmd-theirs")).unwrap();
 
         // An older copy of the same ledger takes nothing away.
-        ours.merge(&stored).unwrap();
+        ours.merge_export(&stored).unwrap();
         assert!(ours.snapshot().unwrap().accounts.iter().any(|item| item.id == "acc-cmd-ours"));
-        ours.merge(&theirs.export().unwrap()).unwrap();
+        ours.merge_export(&theirs.export().unwrap()).unwrap();
         let accounts = ours.snapshot().unwrap().accounts;
         assert!(accounts.iter().any(|item| item.id == "acc-cmd-ours"));
         assert!(accounts.iter().any(|item| item.id == "acc-cmd-theirs"));
@@ -25198,7 +25478,7 @@ mod tests {
         assert!(account_map(&store.book.get_map(BOOK_ROOT), "acc-wallet").is_err());
 
         let signed = store.sign(&create).unwrap();
-        assert!(store.execute_signed_inner(&signed, true).is_err());
+        assert!(store.execute_signed_inner(&signed).is_err());
         store.dispatch(&command("wallet", json!({
             "type": "create_account", "name": "微信", "kind": "wallet", "subtype": "wechat",
             "currency": "CNY",
@@ -26041,11 +26321,20 @@ mod tests {
         (owner, sibling)
     }
 
+    /// `store` asks `from` for what it lacks, as the sync node does.
+    fn pull(store: &mut Store, from: &Store) -> Result<bool, String> {
+        let (reply, _) = from.book_reply(&store.book_pull()?)?;
+        store.apply_book_reply(&reply)
+    }
+
+    /// Exchanges until both hold the same; returns how many commands arrived.
     fn sync_both(left: &mut Store, right: &mut Store) -> usize {
-        let left_commands = left.command_envelopes();
-        let right_commands = right.command_envelopes();
-        let applied = right.apply_remote_commands(&left_commands).unwrap();
-        applied + left.apply_remote_commands(&right_commands).unwrap()
+        let before = left.command_count() + right.command_count();
+        pull(right, left).unwrap();
+        pull(left, right).unwrap();
+        // What `left` settled, if anything.
+        pull(right, left).unwrap();
+        left.command_count() + right.command_count() - before
     }
 
     #[test]
@@ -26463,62 +26752,282 @@ mod tests {
         assert_eq!(sibling_snapshot.totals.net_worth_minor, 1602);
     }
 
+    fn expense(amount: i64) -> Value {
+        json!({
+            "type": "post_expense",
+            "account_id": "acc-cash",
+            "category_id": "cat-food",
+            "amount_minor": amount,
+            "currency": "CNY",
+            "occurred_on": "2026-12-08",
+        })
+    }
+
+    fn run(store: &mut Store, id: &str, payload: Value) {
+        store.dispatch_quiet(&command(id, payload)).unwrap();
+    }
+
+    /// Both replicas hold one history, not two that look alike.
+    fn assert_same_book(left: &Store, right: &Store) {
+        assert_eq!(left.book.oplog_vv(), right.book.oplog_vv());
+        assert_eq!(left.book.get_deep_value(), right.book.get_deep_value());
+        assert_eq!(left.signatures, right.signatures);
+        let errors: Vec<_> = left
+            .health_report()
+            .issues
+            .into_iter()
+            .filter(|issue| issue.severity == "error")
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
     #[test]
-    fn synced_commands_reject_forgeries_conflicts_and_viewers() {
+    fn a_new_book_with_the_days_rates_is_still_empty() {
+        let mut store = Store::new();
+        store.seed_for_test().unwrap();
+        run(
+            &mut store,
+            "cmd-rate",
+            json!({
+                "type": "set_fx_rate", "from_currency": "USD", "to_currency": "CNY",
+                "rate_scaled": 700_000_000, "occurred_on": "2026-12-08",
+            }),
+        );
+        assert!(!store.book_has_data());
+        run(&mut store, "cmd-lunch", expense(1));
+        assert!(store.book_has_data());
+    }
+
+    #[test]
+    fn paired_devices_exchange_only_what_is_new() {
         let (mut owner, mut sibling) = paired_stores();
-        owner
-            .dispatch(&command("cmd-sync-1", opening_payload(100)))
-            .unwrap();
-        let commands = owner.command_envelopes();
-        sibling.apply_remote_commands(&commands).unwrap();
+        for index in 0..100 {
+            run(&mut owner, &format!("cmd-{index}"), expense(1));
+        }
+        sync_both(&mut owner, &mut sibling);
+        assert_same_book(&owner, &sibling);
 
-        // The same command id with a changed payload is a conflict.
-        let mut forged = commands[0].clone();
-        forged["payload"]["amount_minor"] = json!(999);
-        assert!(
-            sibling
-                .apply_remote_commands(&[forged])
-                .unwrap_err()
-                .contains("conflict")
+        run(&mut sibling, "cmd-new", expense(5));
+        let (reply, behind) = sibling.book_reply(&owner.book_pull().unwrap()).unwrap();
+        assert!(!behind);
+        let size = serde_json::to_vec(&reply).unwrap().len();
+        let whole = sibling.book_update(&VersionVector::new()).unwrap().update.len();
+        assert!(size * 3 < whole, "{size} bytes for one change of {whole}");
+        assert!(owner.apply_book_reply(&reply).unwrap());
+        assert_same_book(&owner, &sibling);
+        assert!(!owner.apply_book_reply(&reply).unwrap());
+    }
+
+    #[test]
+    fn concurrent_edits_of_one_transaction_end_the_same_everywhere() {
+        let (mut owner, mut sibling) = paired_stores();
+        run(&mut owner, "cmd-lunch", expense(10));
+        sync_both(&mut owner, &mut sibling);
+        let edit = |amount: i64| {
+            json!({
+                "type": "update_transaction",
+                "transaction_id": "tx-cmd-lunch",
+                "amount_minor": amount,
+            })
+        };
+        run(&mut owner, "cmd-a-before", expense(1));
+        run(&mut owner, "cmd-a", edit(30));
+        run(&mut sibling, "cmd-b", edit(40));
+        sync_both(&mut owner, &mut sibling);
+        assert_same_book(&owner, &sibling);
+        let total = owner.snapshot().unwrap().totals.net_worth_minor;
+        assert!(total == -31 || total == -41, "{total}");
+    }
+
+    #[test]
+    fn a_reversal_wins_over_a_concurrent_edit() {
+        let (mut owner, mut sibling) = paired_stores();
+        run(&mut owner, "cmd-lunch", expense(10));
+        sync_both(&mut owner, &mut sibling);
+        run(
+            &mut owner,
+            "cmd-reverse",
+            json!({
+                "type": "reverse_transaction",
+                "transaction_id": "tx-cmd-lunch",
+                "occurred_on": "2026-12-08",
+            }),
         );
-
-        // A payload changed without a new signature fails signature checking.
-        let mut tampered = commands[0].clone();
-        tampered["command_id"] = json!("cmd-sync-forged");
-        tampered["payload"]["amount_minor"] = json!(999);
-        assert!(sibling.apply_remote_commands(&[tampered]).is_err());
-
-        // A viewer can sign locally, but no peer accepts the write.
-        let added = owner.add_local_member("只读", ROLE_VIEWER).unwrap();
-        sibling
-            .apply_acl_exchange(&owner.acl_exchange().unwrap())
-            .unwrap();
-        let viewer_device = added
-            .acl
-            .members
-            .iter()
-            .find(|member| member.name == "只读")
-            .and_then(|member| member.devices.first())
-            .unwrap()
-            .id
-            .clone();
-        owner.switch_device(&viewer_device).unwrap();
-        let mut viewer_command: Value = serde_json::from_str(&command_with(
-            BOOK_ID,
-            &viewer_device,
-            "cmd-viewer-sync",
-            opening_payload(5),
-        ))
-        .unwrap();
-        viewer_command["acl_rev"] = json!(owner.verify_acl().unwrap().rev);
-        let viewer_command = owner.sign(&viewer_command.to_string()).unwrap();
-        let viewer_command: Value = serde_json::from_str(&viewer_command).unwrap();
-        assert!(
-            sibling
-                .apply_remote_commands(&[viewer_command])
-                .unwrap_err()
-                .contains("viewer")
+        run(
+            &mut sibling,
+            "cmd-edit",
+            json!({
+                "type": "update_transaction",
+                "transaction_id": "tx-cmd-lunch",
+                "amount_minor": 40,
+                "category_id": "cat-transport",
+            }),
         );
+        sync_both(&mut owner, &mut sibling);
+        assert_same_book(&owner, &sibling);
+        assert_eq!(owner.snapshot().unwrap().totals.net_worth_minor, 0);
+        // The two go on as before.
+        run(&mut owner, "cmd-next", expense(3));
+        run(&mut sibling, "cmd-next-too", expense(4));
+        sync_both(&mut owner, &mut sibling);
+        assert_same_book(&owner, &sibling);
+        assert_eq!(sibling.snapshot().unwrap().totals.net_worth_minor, -7);
+    }
+
+    #[test]
+    fn a_refund_of_an_expense_reversed_meanwhile_is_reported() {
+        let (mut owner, mut sibling) = paired_stores();
+        run(&mut owner, "cmd-lunch", expense(10));
+        sync_both(&mut owner, &mut sibling);
+        run(
+            &mut owner,
+            "cmd-reverse",
+            json!({
+                "type": "reverse_transaction",
+                "transaction_id": "tx-cmd-lunch",
+                "occurred_on": "2026-12-08",
+            }),
+        );
+        run(
+            &mut sibling,
+            "cmd-refund",
+            json!({
+                "type": "post_refund",
+                "expense_id": "tx-cmd-lunch",
+                "account_id": "acc-cash",
+                "amount_minor": 4,
+                "currency": "CNY",
+                "occurred_on": "2026-12-08",
+            }),
+        );
+        sync_both(&mut owner, &mut sibling);
+        assert_same_book(&owner, &sibling);
+        let issues = sibling.health_report().issues;
+        assert!(issues.iter().any(|issue| issue.title == "退款或报销对应的支出已冲正"), "{issues:?}");
+    }
+
+    #[test]
+    fn a_transaction_reversed_on_two_devices_is_reversed_once() {
+        let (mut owner, mut sibling) = paired_stores();
+        run(&mut owner, "cmd-lunch", expense(10));
+        sync_both(&mut owner, &mut sibling);
+        for (store, id) in [(&mut owner, "cmd-ra"), (&mut sibling, "cmd-rb")] {
+            run(
+                store,
+                id,
+                json!({
+                    "type": "reverse_transaction",
+                    "transaction_id": "tx-cmd-lunch",
+                    "occurred_on": "2026-12-08",
+                }),
+            );
+        }
+        sync_both(&mut owner, &mut sibling);
+        assert_same_book(&owner, &sibling);
+        let snapshot = owner.snapshot().unwrap();
+        assert_eq!(snapshot.totals.net_worth_minor, 0);
+        assert_eq!(snapshot.transactions.len(), 2);
+    }
+
+    #[test]
+    fn a_revoked_member_keeps_its_history_for_others() {
+        let (mut owner, mut member) = join_member(ROLE_EDITOR);
+        run(&mut member, "cmd-member", expense(7));
+        sync_both(&mut owner, &mut member);
+        let user = member.snapshot().unwrap().identity.user_id;
+        owner.revoke_member(&user).unwrap();
+
+        // A device that joins now starts from history the member wrote.
+        let mut sibling = Store::new();
+        sibling.seed_with_device("device-b", "第二台").unwrap();
+        let device = sibling.device("device-b").unwrap();
+        owner.pair_device(&PeerDevice::from(device)).unwrap();
+        sibling.install_bootstrap(&owner.bootstrap_data().unwrap()).unwrap();
+        assert_same_book(&owner, &sibling);
+        assert_eq!(sibling.snapshot().unwrap().totals.net_worth_minor, -7);
+
+        // What it writes from now on is refused.
+        member.apply_acl_exchange(&owner.acl_exchange().unwrap()).unwrap();
+        assert!(member.dispatch_quiet(&command("cmd-late", expense(9))).is_err());
+        assert!(!member.can_write());
+    }
+
+    /// The update `from` would send, after `change` altered it.
+    fn altered(
+        store: &mut Store,
+        from: &Store,
+        change: impl FnOnce(&mut BookUpdate),
+    ) -> Result<bool, String> {
+        let mut update = from.book_update(&store.signatures.version()).unwrap();
+        change(&mut update);
+        let before = store.book.oplog_vv();
+        let result = store.apply_book_update(&update);
+        if result.is_err() {
+            assert_eq!(store.book.oplog_vv(), before, "a refused update left a trace");
+        }
+        result
+    }
+
+    #[test]
+    fn updates_reject_forgeries_and_viewers() {
+        let (mut owner, mut sibling) = paired_stores();
+        run(&mut owner, "cmd-1", expense(100));
+
+        // Nothing signed, and signatures of something else.
+        let refused = altered(&mut sibling, &owner, |update| update.signatures.clear());
+        assert!(refused.unwrap_err().contains("not signed"));
+        let mut other = owner.book.fork();
+        other.set_peer_id(owner.book.peer_id()).unwrap();
+        other.get_map(BOOK_ROOT).ensure_mergeable_map("tags").unwrap().insert("x", 1).unwrap();
+        other.commit();
+        let forged = other.export(ExportMode::updates(&sibling.book.oplog_vv())).unwrap();
+        assert!(altered(&mut sibling, &owner, |update| update.update = forged).is_err());
+        other = LoroDoc::new();
+        other.get_map("elsewhere").insert("x", 1).unwrap();
+        other.commit();
+        let stray = other.export(ExportMode::all_updates()).unwrap();
+        assert!(altered(&mut sibling, &owner, |update| update.update = stray).is_err());
+
+        // A device's own key does not let it write outside the rules.
+        let honest = (owner.book.fork(), owner.signatures.clone());
+        let rev = owner.verify_acl().unwrap().rev;
+        let cheats: [(&str, fn(&LoroMap)); 4] = [
+            ("outside", |_| {}),
+            ("removes part", |book| book.delete("postings").unwrap()),
+            ("cannot be changed", |book| {
+                let commands = book.ensure_mergeable_map("commands").unwrap();
+                commands.delete("cmd-1").unwrap();
+            }),
+            ("signature is invalid", |book| {
+                let commands = book.ensure_mergeable_map("commands").unwrap();
+                let mut record =
+                    serde_json::to_value(commands.get("cmd-1").unwrap().get_deep_value()).unwrap();
+                record["payload"]["amount_minor"] = json!(1);
+                commands.insert("cmd-1", record).unwrap();
+            }),
+        ];
+        for (reason, cheat) in cheats {
+            owner.book = honest.0.fork();
+            owner.signatures = honest.1.clone();
+            if reason == "outside" {
+                owner.book.get_map("elsewhere").insert("x", 1).unwrap();
+            }
+            cheat(&owner.book.get_map(BOOK_ROOT));
+            owner.sign_history(rev).unwrap();
+            let refused = altered(&mut sibling, &owner, |_| {}).unwrap_err();
+            assert!(refused.contains(reason), "{reason}: {refused}");
+        }
+        owner.book = honest.0;
+        owner.signatures = honest.1;
+        assert!(altered(&mut sibling, &owner, |_| {}).unwrap());
+        assert_same_book(&owner, &sibling);
+
+        // A viewer can sign, but no peer accepts what it wrote.
+        let (mut owner, mut viewer) = join_member(ROLE_VIEWER);
+        assert!(viewer.dispatch_quiet(&command("cmd-v", expense(5))).is_err());
+        viewer.book.get_map(BOOK_ROOT).ensure_mergeable_map("tags").unwrap().insert("x", 1).unwrap();
+        viewer.sign_history(viewer.verify_acl().unwrap().rev).unwrap();
+        assert!(altered(&mut owner, &viewer, |_| {}).unwrap_err().contains("viewer"));
     }
 
     #[test]
@@ -26602,6 +27111,106 @@ mod tests {
         assert_eq!(restored.snapshot().unwrap().totals.net_worth_minor, 100);
         let travel = restored.switch_book(&travel_id).unwrap();
         assert_eq!(travel.totals.net_worth_minor, 50);
+
+    }
+
+    /// Opens files as the app does, in the order given.
+    fn open_files(files: &[Vec<u8>]) -> Result<Ledger, String> {
+        let mut ledger = Ledger::new();
+        ledger.restore(None, &decode_files(files)?)?;
+        ledger.stored = Some(ledger.versions());
+        Ok(ledger)
+    }
+
+    fn write_next(ledger: &mut Ledger, whole: bool) -> Option<NextFile> {
+        let file = ledger.next_file(whole).unwrap();
+        ledger.file_written();
+        file
+    }
+
+    #[test]
+    fn each_save_adds_a_small_file_and_any_order_opens() {
+        let mut ledger = Ledger::new();
+        ledger.seed_for_test().unwrap();
+        for index in 0..100 {
+            run(&mut ledger, &format!("cmd-{index}"), expense(1));
+        }
+        let first = write_next(&mut ledger, false).unwrap();
+        assert!(first.whole && !first.replaces);
+        assert!(write_next(&mut ledger, false).is_none());
+        let mut files = vec![first.bytes];
+
+        run(&mut ledger, "cmd-main", expense(5));
+        // A write that failed is made up for by the next one.
+        ledger.next_file(false).unwrap().unwrap();
+        let next = write_next(&mut ledger, false).unwrap();
+        assert!(!next.whole);
+        assert!(next.bytes.len() * 3 < files[0].len(), "{} bytes", next.bytes.len());
+        files.push(next.bytes);
+        let travel_id = ledger.create_book("旅行").unwrap().book_id;
+        ledger
+            .dispatch(&command_with(&travel_id, DEVICE_ID, "cmd-travel", opening_payload(50)))
+            .unwrap();
+        files.push(write_next(&mut ledger, false).unwrap().bytes);
+        ledger.rotate_epoch().unwrap();
+        run_in(&mut ledger, &travel_id, "cmd-travel-2", expense(8));
+        files.push(write_next(&mut ledger, false).unwrap().bytes);
+
+        for _ in 0..files.len() {
+            files.rotate_left(1);
+            let mut opened = open_files(&files).unwrap();
+            assert_eq!(opened.versions(), ledger.versions());
+            assert_eq!(opened.snapshot().unwrap().totals.net_worth_minor, 42);
+            let main = opened.switch_book(BOOK_ID).unwrap();
+            assert_eq!(main.totals.net_worth_minor, -105);
+        }
+
+        // One file with everything opens on its own; a missing, cut or changed
+        // file is an error, not an older ledger.
+        let whole = write_next(&mut ledger, true).unwrap();
+        assert!(whole.whole && !whole.replaces);
+        assert_eq!(open_files(&[whole.bytes.clone()]).unwrap().versions(), ledger.versions());
+        assert!(open_files(&files[1..]).is_err());
+        for end in [0, 7, 30, whole.bytes.len() / 2, whole.bytes.len() - 1] {
+            assert!(open_files(&[whole.bytes[..end].to_vec()]).is_err());
+        }
+        let mut changed = ledger.saved(None).unwrap();
+        changed.books[0].ciphertext[0] ^= 1;
+        assert!(ledger.merge(&[changed]).is_err());
+
+        // A deleted book is not left behind in an older file.
+        ledger.delete_local_book(&travel_id).unwrap();
+        let after = write_next(&mut ledger, false).unwrap();
+        assert!(after.whole && after.replaces);
+        assert_eq!(open_files(&[after.bytes]).unwrap().snapshot().unwrap().books.len(), 1);
+    }
+
+    fn run_in(ledger: &mut Ledger, book_id: &str, id: &str, payload: Value) {
+        ledger.with_book(book_id, |store| {
+            store.dispatch_quiet(&command_with(book_id, DEVICE_ID, id, payload))
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn two_windows_add_files_without_losing_each_other() {
+        let mut one = Ledger::new();
+        one.seed_for_test().unwrap();
+        run(&mut one, "cmd-lunch", expense(10));
+        let first = write_next(&mut one, false).unwrap().bytes;
+        let mut two = open_files(&[first.clone()]).unwrap();
+        run(&mut one, "cmd-one", expense(1));
+        run(&mut two, "cmd-two", expense(2));
+        let from_one = write_next(&mut one, false).unwrap().bytes;
+        let from_two = write_next(&mut two, false).unwrap().bytes;
+        one.merge(&decode_files(&[from_two.clone()]).unwrap()).unwrap();
+        two.merge(&decode_files(&[from_one.clone()]).unwrap()).unwrap();
+        // Neither writes the other's change again.
+        assert!(one.next_file(false).unwrap().is_none());
+        assert_same_book(&one, &two);
+        let opened = open_files(&[from_two, first, from_one]).unwrap();
+        assert_same_book(&opened, &one);
+        assert_eq!(opened.snapshot().unwrap().totals.net_worth_minor, -13);
     }
 
     #[test]
@@ -26930,6 +27539,14 @@ mod tests {
         let address = server.address();
         std::thread::spawn(move || server.serve());
 
+        // Every install's first book has the same id; two owners at one relay
+        // must not meet.
+        for _ in 0..2 {
+            shared_book_through(address.clone());
+        }
+    }
+
+    fn shared_book_through(address: String) {
         let mut owner = Store::new();
         owner.seed_for_test().unwrap();
         owner.relay_configure("custom", &address, true).unwrap();
@@ -31642,6 +32259,18 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         restored.seed_for_test().unwrap();
         let snapshot = restored.import_wealth("", &phrase, &package).unwrap();
         assert_eq!(snapshot.totals.net_worth_minor, 42_000);
+    }
+
+    /// Another device refuses history that carries no signature.
+    #[test]
+    fn localized_starter_names_are_signed() {
+        let mut ledger = Ledger::new();
+        ledger.seed_for_test().unwrap();
+        let book = ledger.book.get_map(BOOK_ROOT);
+        account_map(&book, "acc-cash").unwrap().insert("name", CASH_NAMES[1]).unwrap();
+        ledger.sign_rest().unwrap();
+        assert!(ledger.localize_starter_names().unwrap());
+        assert_eq!(ledger.signatures.version(), ledger.book.oplog_vv());
     }
 
     #[test]

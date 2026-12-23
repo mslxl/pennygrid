@@ -32,6 +32,37 @@ csv = "1"
 encoding_rs = "0.8"
 base64 = "0.22"
 
+serde_bytes = "0.11"
+
+# Direct sync between devices. The web has no sockets to listen on.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libp2p = { version = "0.56", default-features = false, features = [
+    "cbor",
+    "ecdsa",
+    "macros",
+    "noise",
+    "ping",
+    "request-response",
+    "tcp",
+    "tokio",
+    "yamux",
+] }
+# To the relay. 3.6 builds rustls on aws-lc-rs instead of the `ring` libp2p
+# already brings, which would add a C library for every platform.
+ureq = { version = "~3.5.2", default-features = false, features = ["rustls"] }
+spake2 = { version = "0.4", features = ["getrandom"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+# Finding them: the system's Bonjour on Apple platforms, this elsewhere.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))'.dependencies]
+mdns-sd = "0.23"
+
+[dev-dependencies]
+mdns-sd = "0.23"
+
 # wasm-bindgen pinned to the version the web runtime links (nsh 0.7.2,
 # 0.2.129). Loro's dependencies otherwise resolve 0.2.130.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -11,7 +11,7 @@ import { Keyboard, Picker, safeArea, Scroll, signal, Text, token, View } from "n
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { dataDir, writeDataFile } from "./storage";
-import type { Account, Attachment, Transaction } from "wealth-native";
+import { Wealth, type Account, type Attachment, type Transaction } from "wealth-native";
 import {
   apply,
   canWrite,
@@ -173,14 +173,16 @@ async function addAttachments(): Promise<void> {
       return;
     }
     const added: Attachment[] = [];
-    for (const [index, item] of picked.entries()) {
+    for (const item of picked) {
       if (!item.file) {
         formError.set(t("record.error.attachmentTooLarge", { name: item.name }));
         continue;
       }
       const extension = /\.([A-Za-z0-9]{1,10})$/.exec(item.name)?.[1]?.toLowerCase();
-      const file = `attachments/${Date.now().toString(36)}-${index}${extension ? `.${extension}` : ""}`;
-      await writeDataFile(file, new Uint8Array(await item.file.arrayBuffer()));
+      const bytes = new Uint8Array(await item.file.arrayBuffer());
+      const file = Wealth.attachmentName(bytes, extension ?? "");
+      if ([...attachments(), ...added].some((other) => other.file === file)) continue;
+      await writeDataFile(file, bytes);
       added.push({ name: (item.name || file).slice(0, 120), file });
     }
     attachments.set([...attachments(), ...added]);

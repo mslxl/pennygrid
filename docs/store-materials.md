@@ -87,9 +87,9 @@ amounts; use demo ledger data.
   third-party crash SDKs.
 - **Deletion**: The app provides four levels of deletion; uninstalling deletes on-device data.
   Relay ciphertext is retained in a 30-day offline queue or cleaned up when the book is deleted.
-- **Encryption in transit note**: The sync payload itself is end-to-end encrypted. When the
-  official relay provides services externally, TLS must be terminated at the front-end proxy;
-  for self-hosted relays, the transport layer is the operator's responsibility. Before
+- **Encryption in transit note**: The sync payload itself is end-to-end encrypted. The
+  app connects to a relay on the internet only over HTTPS, terminated at a front-end proxy;
+  plain HTTP is possible only to a self-hosted relay on a private network. Before
   submission, confirm that TLS is enabled in production, then check "Encrypted in transit".
 
 ## App Store App Privacy

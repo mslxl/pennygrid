@@ -112,12 +112,12 @@ The Android APK's actually declared permissions (`apkanalyzer manifest permissio
 ## 5. Log and Crash Information Review
 
 - `grep -rn "println!|eprintln!|console\." app/ext/wealth-native/src app/src`:
-  - In production code, only `relay_server.rs` outputs `relay connection: <error>` when a connection fails
+  - In production code, only `relay_server.rs` outputs `relay: <error>` when it cannot store data
     (it contains no request content or packet bytes);
   - The three `console.warn` calls in `state.ts` output only the error reason, not commands or amounts;
   - All other `println!` calls are in tests or release benchmarks.
-- The relay stores only ciphertext: `cargo test relay_state_on_disk` asserts that the on-disk state contains
-  `sealed` and not the plaintext amount `998877`; the existing
+- The relay stores only ciphertext: `cargo test relay_state_on_disk` asserts that nothing on disk contains
+  the plaintext amount `998877`; the existing
   `shared_relay_verifies_capabilities_and_stores_only_ciphertext` asserts that retrieved packets contain no
   amounts.
 - The app does not integrate a third-party crash-reporting SDK; platform crash logs contain only the stack
@@ -132,10 +132,8 @@ RC:
 - Google Play account, Android upload key, and Play App Signing.
 - Apple Developer Team, distribution certificate, App Store Connect app record.
 - Public HTTPS addresses for the privacy policy and support pages.
-- If the official relay is enabled: production address, certificates, and TLS termination. Sync payloads
-  are already end-to-end encrypted, but the official relay's external service must have TLS provided by a
-  front proxy; otherwise, state this truthfully in the store form, or switch to supporting self-hosted
-  relays only.
+- If the official relay is enabled: production address, certificate, and TLS termination by a front
+  proxy. The app refuses plain HTTP to a relay on the internet.
 - The release owner reviews prices, age ratings, and contact information in the store copy.
 
 ## 7. Sign-Off

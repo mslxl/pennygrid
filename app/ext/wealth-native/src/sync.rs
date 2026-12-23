@@ -1,42 +1,89 @@
-//! Direct device-to-device sync on the local network. A device with the book
-//! shows an invitation carrying its LAN address, a one-time secret and a short
-//! SAS; another install connects to it, proves it knows the secret, receives
-//! the signed ACL and the book ciphertext inside that encrypted session, and
-//! then both sides exchange signed commands and ACL revisions over the same
-//! TCP socket. An owner sibling also receives the user root; a member keeps
-//! its own identity and receives only the book key. No relay is involved.
+//! Direct sync between the devices of a book, over libp2p on the local network.
 //!
-//! The AES-GCM session key comes from the invitation secret and both nonces;
-//! every frame carries a sequence number in its associated data, so a frame
-//! cannot be reordered or replayed on the connection. Commands are still
-//! verified individually by `ledger`, against the device key and ACL revision.
+//! A device's libp2p identity is the P-256 key its ACL entry names, so the
+//! Noise handshake already proves which device is on the other end, and a
+//! revoked one is turned away. To let a new device in, one that has the book
+//! shows a short code: the end of its local address and a few random digits.
+//! The new device connects there and both prove with SPAKE2 that they know the
+//! code, bound to their network identities, so nobody can guess it offline or
+//! stand in between; a few wrong tries end the invitation. Then the new device
+//! receives the signed ACL and the Book. An owner sibling also receives the
+//! user root; a member keeps its own identity and receives only the book key.
+//!
+//! From then on the devices find each other as they announce
+//! themselves (`discovery`), or at the address they last had, whenever both run. Pairing is
+//! for good: the ACL names the devices, not where they are. While they are not
+//! on one network the relay, if it is on, takes turns by itself (`relay_turn`). Each asks for what it lacks by naming how far
+//! its copy goes, and the other answers with a Loro update and its signatures
+//! (`history`), checked before it is imported. A device that changed says so,
+//! and the others ask again. No relay is involved.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use libp2p::futures::StreamExt;
+use libp2p::identity::{Keypair, PublicKey, ecdsa};
+use libp2p::multiaddr::Protocol;
+use libp2p::request_response::{self, OutboundRequestId, ProtocolSupport, ResponseChannel, cbor};
+use libp2p::swarm::dial_opts::{DialOpts, PeerCondition};
+use libp2p::swarm::{ConnectionId, NetworkBehaviour, SwarmEvent};
+use libp2p::{Multiaddr, PeerId, StreamProtocol, Swarm, SwarmBuilder, noise, ping, tcp, yamux};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
+use spake2::{Ed25519Group, Identity, Password, Spake2};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::discovery::Discovery;
 use crate::ledger::{
-    self, AclExchange, Bootstrap, InstanceKey, PeerDevice, base64_decode, base64_encode, hex,
-    instance_key,
+    self, Bootstrap, BookPull, BookReply, InstanceKey, PeerDevice, SyncBook, SyncMarks,
+    base64_decode, instance_key,
 };
 use crate::{InvitePreview, SyncPeer, SyncStatus, crypto, dev};
 
 /// Development builds speak their own protocol, so they never pair or sync
 /// with the released app.
-fn protocol() -> &'static str {
-    if dev::on() { "wealth-sync-v1-dev" } else { "wealth-sync-v1" }
+fn protocol() -> StreamProtocol {
+    StreamProtocol::new(if dev::on() { "/wealth-dev/sync/2" } else { "/wealth/sync/2" })
 }
+
+/// Where a device listens if it can, so a short code need not say the port.
+/// Several, for installs that share a machine.
+fn ports() -> std::ops::Range<u16> {
+    if dev::on() { 47830..47846 } else { 47810..47826 }
+}
+
+const TRANSPORT: &str = "LAN · libp2p";
 const INVITE_TTL: Duration = Duration::from_secs(10 * 60);
-const SESSION_IDLE: Duration = Duration::from_millis(350);
-const RECONNECT_DELAY: Duration = Duration::from_secs(2);
-const HELLO_TIMEOUT: Duration = Duration::from_secs(15);
+/// How often the node looks for changes made in the app.
+const TICK: Duration = Duration::from_millis(350);
+/// A device that does not answer for this long is gone: it changed networks or
+/// sleeps, and its connection would look alive for minutes.
+const PING: Duration = Duration::from_secs(10);
+const REDIAL: Duration = Duration::from_secs(5);
+/// Asks again without being told of a change, in case a word was lost.
+const REPULL: Duration = Duration::from_secs(60);
+/// How long to look for the device that shows a code.
+const FIND_TIMEOUT: Duration = Duration::from_secs(8);
+/// Wrong codes an invitation survives.
+const MAX_TRIES: u8 = 5;
+const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long an unknown device may stay connected without joining.
+/// How often the relay is asked: soon after a change here, often while a device
+/// may only be reachable there, rarely when all are connected.
+const RELAY_SOON: Duration = Duration::from_millis(1500);
+const RELAY_POLL: Duration = Duration::from_secs(20);
+const RELAY_IDLE: Duration = Duration::from_secs(10 * 60);
+/// Longer than any wait here: the device slept, and its sockets may be gone.
+const SLEPT: u64 = 10;
+const STRANGER_TTL: Duration = Duration::from_secs(20);
+/// A node whose window no longer asks for the status ends, so another window
+/// of the same install can take over.
+const ABANDONED: Duration = Duration::from_secs(120);
+const MAX_REPLY_BYTES: u64 = 256 * 1024 * 1024;
 
 const ROLE_OWNER: &str = "owner";
 const ROLE_EDITOR: &str = "editor";
@@ -45,124 +92,117 @@ const DEVICE_INVITE: &str = "device";
 const MEMBER_INVITE: &str = "member";
 const MEMBER_DEVICE_INVITE: &str = "member-device";
 
-/// The invite a first device shows. The secret is a bearer credential for one
-/// pairing; it travels in this JSON, which the user carries to the other
-/// device, and is never written to the ledger. `sas` is a short code both
-/// screens show so the people pairing can compare them out of band.
+/// What an invitation is for. A device learns it once it proved the code.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Invite {
-    v: i64,
+struct Offer {
     kind: String,
+    role: String,
     book_id: String,
     book_name: String,
-    hosts: Vec<String>,
-    port: u16,
-    secret: String,
-    server_device_id: String,
-    server_public_key: String,
     expires_at: u64,
-    #[serde(default)]
-    role: String,
-    #[serde(default)]
-    sas: String,
-    /// Made by a development build.
-    dev: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Hello {
-    protocol: String,
-    mode: String,
-    book_id: String,
-    nonce: String,
-    proof: String,
-    #[serde(default)]
-    device: Option<PeerDevice>,
+enum Request {
+    /// A new device starts SPAKE2 with the code it was given.
+    Hello {
+        #[serde(with = "serde_bytes")]
+        message: Vec<u8>,
+    },
+    /// It shows that it came to the same key.
+    Confirm {
+        #[serde(with = "serde_bytes")]
+        proof: Vec<u8>,
+    },
+    /// It accepts what it was offered.
+    Join { device: PeerDevice },
+    /// What the sender lacks of a book. `port` is where it listens.
+    Pull { pull: BookPull, port: u16 },
+    /// The sender's copy of a book changed.
+    Changed { book_id: String },
+    /// An attachment the book names and the sender lacks.
+    File { book_id: String, file: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct HelloReply {
-    ok: bool,
-    #[serde(default)]
-    error: String,
-    #[serde(default)]
-    nonce: String,
-    #[serde(default)]
-    proof: String,
-    #[serde(default)]
-    server: Option<PeerDevice>,
-    #[serde(default)]
-    acl_rev: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Frame {
-    seq: u64,
-    data: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum Message {
-    Bootstrap {
-        bootstrap: Box<Bootstrap>,
+enum Reply {
+    Hello {
+        #[serde(with = "serde_bytes")]
+        message: Vec<u8>,
+        #[serde(with = "serde_bytes")]
+        proof: Vec<u8>,
     },
-    Commands {
-        commands: Vec<Value>,
+    Offer { offer: Offer },
+    Joined { bootstrap: Box<Bootstrap> },
+    Book { reply: Box<BookReply> },
+    /// The attachment, `None` when it is not here either.
+    File {
+        #[serde(with = "serde_bytes")]
+        bytes: Option<Vec<u8>>,
     },
-    Acl {
-        exchange: Box<AclExchange>,
-    },
-    AclAck {
-        rev: i64,
-    },
-    BookKey {
-        epoch: i64,
-        key_id: String,
-        key: String,
-    },
-    Rejected {
-        error: String,
-    },
+    Noted,
+    Refused { error: String },
 }
 
 struct InviteState {
-    code: Invite,
-    secret: [u8; 32],
+    offer: Offer,
+    code: String,
     expires: Instant,
+    /// Devices that started with a code and did not show it was right.
+    tries: u8,
+    sessions: HashMap<PeerId, Session>,
     used_by: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-struct PeerState {
-    device_id: String,
-    name: String,
-    address: String,
-    direction: String,
-    connected: bool,
+/// SPAKE2 with one device: the key, and whether the device has it too.
+struct Session {
+    key: Vec<u8>,
+    confirmed: bool,
 }
 
+/// When the relay is asked next. The app's looking at the status drives it, so
+/// it rests while the app does.
+#[derive(Default)]
+struct RelayTurns {
+    busy: bool,
+    next: Option<Instant>,
+    marks: SyncMarks,
+    hosts: Vec<String>,
+    fails: u32,
+    /// The time of day of the last look, which goes on while a phone sleeps.
+    looked: u64,
+}
+
+#[derive(Default)]
 struct ServiceState {
     port: u16,
-    listening: bool,
+    /// The addresses this device listens on.
+    hosts: Vec<String>,
     invite: Option<InviteState>,
     revoked: bool,
-    peers: BTreeMap<String, PeerState>,
+    peers: BTreeMap<String, SyncPeer>,
     message: String,
     received: u64,
-    resume: Option<Resume>,
+    /// When the app last asked for the status, and last looked for peers.
+    asked: Option<Instant>,
+    looked: Option<Instant>,
+    paired: bool,
+    relay: RelayTurns,
+    /// Tests take the local network away.
+    #[cfg(test)]
+    no_lan: bool,
+    /// The way to the running node.
+    orders: Option<UnboundedSender<Order>>,
 }
 
-#[derive(Debug, Clone)]
-struct Resume {
-    address: String,
-    book_id: String,
-    secret: [u8; 32],
-    server_device_id: String,
-    server_public_key: String,
-    local_device_id: String,
-    local_public_key: String,
-    expires: Instant,
+type Joined = Result<(Box<Bootstrap>, String), String>;
+
+enum Order {
+    /// Finds the device that shows a code.
+    Find { code: Code, done: mpsc::Sender<Result<Offer, String>> },
+    /// Joins what the device found last offers.
+    Join { device: PeerDevice, done: mpsc::Sender<Joined> },
+    Stop,
 }
 
 struct Service {
@@ -171,23 +211,7 @@ struct Service {
 }
 
 impl Service {
-    fn new(instance: InstanceKey) -> Self {
-        Self {
-            instance,
-            state: Mutex::new(ServiceState {
-                port: 0,
-                listening: false,
-                invite: None,
-                revoked: false,
-                peers: BTreeMap::new(),
-                message: String::new(),
-                received: 0,
-                resume: None,
-            }),
-        }
-    }
-
-    fn state(&self) -> std::sync::MutexGuard<'_, ServiceState> {
+    fn state(&self) -> MutexGuard<'_, ServiceState> {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -197,46 +221,38 @@ impl Service {
         self.state().message = message.into();
     }
 
-    fn note_peer(&self, device: &PeerDevice, address: &str, direction: &str, connected: bool) {
-        let mut state = self.state();
-        let entry = state
-            .peers
-            .entry(device.id.clone())
-            .or_insert_with(|| PeerState {
-                device_id: device.id.clone(),
-                name: device.name.clone(),
-                address: address.to_string(),
-                direction: direction.to_string(),
-                connected,
-            });
-        entry.name = device.name.clone();
-        entry.address = address.to_string();
-        entry.direction = direction.to_string();
-        entry.connected = connected;
-        state.message = if connected {
-            format!("已直连 {}", entry.name)
-        } else {
-            "等待另一台设备加入".into()
-        };
-    }
-
     fn bump(&self) {
         self.state().received += 1;
     }
+
+    fn running(&self) -> bool {
+        self.state()
+            .orders
+            .as_ref()
+            .is_some_and(|orders| !orders.is_closed())
+    }
+
+    fn order(&self, order: Order) -> Result<(), String> {
+        self.state()
+            .orders
+            .as_ref()
+            .and_then(|orders| orders.send(order).ok())
+            .ok_or_else(|| "局域网同步没有运行".into())
+    }
 }
 
-fn services() -> &'static Mutex<HashMap<InstanceKey, Arc<Service>>> {
+fn services() -> MutexGuard<'static, HashMap<InstanceKey, Arc<Service>>> {
     static SERVICES: OnceLock<Mutex<HashMap<InstanceKey, Arc<Service>>>> = OnceLock::new();
-    SERVICES.get_or_init(|| Mutex::new(HashMap::new()))
+    SERVICES
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn service_for(instance: InstanceKey) -> Arc<Service> {
-    let mut services = services()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    services
+    services()
         .entry(instance)
-        .or_insert_with(|| Arc::new(Service::new(instance)))
+        .or_insert_with(|| Arc::new(Service { instance, state: Mutex::default() }))
         .clone()
 }
 
@@ -244,84 +260,159 @@ fn current_service() -> Arc<Service> {
     service_for(instance_key())
 }
 
-/// Forgets the sync service of the app instance being reset. Its listener
-/// keeps running until the process ends, but no new call can reach it.
+/// Ends the sync service of the app instance being reset.
 pub(crate) fn reset_current() {
-    services()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .remove(&instance_key());
+    let service = services().remove(&instance_key());
+    if let Some(service) = service {
+        let _ = service.order(Order::Stop);
+    }
 }
 
-/// A short code the two screens show; comparing it out of band confirms the
-/// invitation was not altered before it was carried to the other device.
-fn invite_sas(
-    secret: &[u8],
-    book_id: &str,
-    server_device_id: &str,
-    role: &str,
-    port: u16,
-    expires_at: u64,
-) -> String {
+/// Tells the app that something arrived, by whatever way.
+pub(crate) fn arrived(instance: InstanceKey) {
+    service_for(instance).bump();
+}
+
+/// Drops the current invitation; the paired devices stay connected.
+pub(crate) fn drop_invite() {
+    if let Some(service) = services().get(&instance_key()) {
+        service.state().invite = None;
+    }
+}
+
+/// Letters and digits that are not mistaken for each other (Crockford's).
+const CODE_DIGITS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// An invitation as the user types it: eight digits, 16 bits of the device's
+/// address and 24 random ones; after an `@`, where the device is when it is
+/// not on the same network.
+#[derive(Debug, Clone, PartialEq)]
+struct Code {
+    digits: String,
+    host: [u8; 2],
+    at: Option<(IpAddr, Option<u16>)>,
+}
+
+fn make_code(host: Ipv4Addr) -> Result<String, String> {
+    let [_, _, high, low] = host.octets();
+    let [a, b, c] = crypto::random_bytes::<3>()?;
+    let bits = u64::from_be_bytes([0, 0, 0, high, low, a, b, c]);
+    let digits: String = (0..8)
+        .rev()
+        .map(|place| CODE_DIGITS[(bits >> (place * 5)) as usize & 31] as char)
+        .collect();
+    Ok(format!("{}-{}", &digits[..4], &digits[4..]))
+}
+
+fn parse_code(text: &str) -> Result<Code, String> {
+    const WRONG: &str = "邀请码格式不正确";
+    let (code, at) = match text.split_once('@') {
+        Some((code, at)) => (code, Some(at.trim())),
+        None => (text, None),
+    };
+    let mut digits = String::new();
+    let mut bits = 0u64;
+    for c in code.chars().filter(|c| !c.is_whitespace() && *c != '-') {
+        let c = match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            c => c,
+        };
+        let value = CODE_DIGITS.iter().position(|digit| *digit as char == c).ok_or(WRONG)?;
+        bits = (bits << 5) | value as u64;
+        digits.push(c);
+        if digits.len() > 8 {
+            return Err(WRONG.into());
+        }
+    }
+    if digits.len() != 8 {
+        return Err(WRONG.into());
+    }
+    let at = match at {
+        None => None,
+        Some(at) => Some(match at.parse::<std::net::SocketAddr>() {
+            Ok(address) => (address.ip(), Some(address.port())),
+            Err(_) => (at.parse().map_err(|_| WRONG)?, None),
+        }),
+    };
+    let [.., high, low, _, _, _] = bits.to_be_bytes();
+    Ok(Code { digits, host: [high, low], at })
+}
+
+impl Code {
+    /// Where the device may be: there, or at the end the code names of each
+    /// network this device is in. The same machine comes first.
+    fn addresses(&self, own: &[String]) -> Vec<Multiaddr> {
+        let mut hosts: Vec<IpAddr> = Vec::new();
+        if let Some((host, port)) = self.at {
+            if let Some(port) = port {
+                return vec![address_of(host, port)];
+            }
+            hosts.push(host);
+        } else {
+            for own in own.iter().filter_map(|host| host.parse::<Ipv4Addr>().ok()) {
+                let host = if own.is_loopback() {
+                    own
+                } else {
+                    let [a, b, ..] = own.octets();
+                    Ipv4Addr::new(a, b, self.host[0], self.host[1])
+                };
+                if !hosts.contains(&host.into()) {
+                    hosts.push(host.into());
+                }
+            }
+        }
+        hosts
+            .into_iter()
+            .flat_map(|host| {
+                // Another device is asked at one port only, never searched.
+                let tried = if host.is_loopback() { ports().len() } else { 1 };
+                ports().take(tried).map(move |port| address_of(host, port))
+            })
+            .collect()
+    }
+
+    fn password(&self) -> Password {
+        Password::new(format!("wealth-pair-v3|{}", self.digits))
+    }
+}
+
+/// The address other devices most likely reach this one at: the way to the
+/// internet unless a VPN or a proxy is on it, else a home network's.
+fn best_host(hosts: &[String]) -> Ipv4Addr {
+    let route = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|socket| {
+            socket.connect("8.8.8.8:80")?;
+            socket.local_addr()
+        })
+        .ok()
+        .map(|address| address.ip().to_string());
+    hosts
+        .iter()
+        .filter_map(|text| Some((text, text.parse::<Ipv4Addr>().ok()?)))
+        .min_by_key(|(text, host)| {
+            let network = match host.octets() {
+                [192, 168, ..] => 1,
+                [10, ..] => 2,
+                _ if host.is_private() => 3,
+                _ if host.is_loopback() => 5,
+                _ => 4,
+            };
+            if network < 4 && Some(*text) == route.as_ref() { 0 } else { network }
+        })
+        .map_or(Ipv4Addr::LOCALHOST, |(_, host)| host)
+}
+
+/// Shows that one side came to the key, each in its own way.
+fn key_proof(key: &[u8], side: &str) -> Vec<u8> {
     let mut hasher = Sha256::new();
-    hasher.update(b"wealth-invite-sas-v1");
-    hasher.update(secret);
-    hasher.update(book_id.as_bytes());
-    hasher.update(server_device_id.as_bytes());
-    hasher.update(role.as_bytes());
-    hasher.update(port.to_be_bytes());
-    hasher.update(expires_at.to_be_bytes());
-    let digest = hasher.finalize();
-    let number = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
-    format!("{:03} {:03}", number / 1000, number % 1000)
+    hasher.update(b"wealth-pair-proof-v3|");
+    hasher.update(side.as_bytes());
+    hasher.update(key);
+    hasher.finalize().to_vec()
 }
 
-/// Reads and checks the parts of an invitation that do not touch the local
-/// ledger: version, kind, role, expiry, secret, SAS and book id.
-fn parse_invite(code: &str) -> Result<(Invite, [u8; 32]), String> {
-    let mut invite: Invite =
-        serde_json::from_str(code.trim()).map_err(|_| "邀请码格式不正确".to_string())?;
-    if invite.v != 1 {
-        return Err("邀请码版本不受支持".into());
-    }
-    match invite.kind.as_str() {
-        DEVICE_INVITE => {
-            if invite.role.is_empty() {
-                invite.role = ROLE_OWNER.into();
-            }
-        }
-        MEMBER_INVITE | MEMBER_DEVICE_INVITE => {
-            if invite.role != ROLE_EDITOR && invite.role != ROLE_VIEWER {
-                return Err("邀请码的成员角色无效".into());
-            }
-        }
-        _ => return Err("邀请码类型不受支持".into()),
-    }
-    if invite.expires_at <= unix_now() {
-        return Err("邀请码已过期".into());
-    }
-    if invite.dev != dev::on() {
-        return Err("开发模式和正式版不能互相同步".into());
-    }
-    let secret = base64_decode(&invite.secret)
-        .filter(|secret| secret.len() == 32)
-        .ok_or("邀请码的秘密部分无效")?;
-    let secret: [u8; 32] = secret.try_into().unwrap();
-    let expected = invite_sas(
-        &secret,
-        &invite.book_id,
-        &invite.server_device_id,
-        &invite.role,
-        invite.port,
-        invite.expires_at,
-    );
-    if !same_bytes(expected.as_bytes(), invite.sas.as_bytes()) {
-        return Err("邀请码的确认码不匹配".into());
-    }
-    Ok((invite, secret))
-}
-
-/// Starts the LAN listener (once per engine) and makes a fresh one-time
+/// Starts the node and makes a fresh one-time
 /// invitation for another device of the same user.
 pub(crate) fn start() -> Result<SyncStatus, String> {
     let instance = instance_key();
@@ -330,7 +421,7 @@ pub(crate) fn start() -> Result<SyncStatus, String> {
         return Err("只有所有者设备可以配对另一台设备".into());
     }
     let service = service_for(instance);
-    ensure_listener(&service)?;
+    ensure_running(&service)?;
     make_invite(&service, DEVICE_INVITE, ROLE_OWNER)
 }
 
@@ -345,7 +436,7 @@ pub(crate) fn start_member(role: &str) -> Result<SyncStatus, String> {
         return Err("成员角色只能是编辑者或只读".into());
     }
     let service = service_for(instance);
-    ensure_listener(&service)?;
+    ensure_running(&service)?;
     make_invite(&service, MEMBER_INVITE, role)
 }
 
@@ -361,54 +452,30 @@ pub(crate) fn start_member_device() -> Result<SyncStatus, String> {
     }
     let role = snapshot.acl.role.clone();
     let service = service_for(instance);
-    ensure_listener(&service)?;
+    ensure_running(&service)?;
     make_invite(&service, MEMBER_DEVICE_INVITE, &role)
 }
 
 fn make_invite(service: &Arc<Service>, kind: &str, role: &str) -> Result<SyncStatus, String> {
     let snapshot = ledger::snapshot_for(service.instance)?;
-    let device = snapshot
-        .identity
-        .devices
-        .iter()
-        .find(|device| device.id == snapshot.identity.device_id)
-        .ok_or("the active device is not registered")?
-        .clone();
-    let secret = crypto::random_bytes::<32>()?;
-    let expires_at = unix_now() + INVITE_TTL.as_secs();
-    let expires = Instant::now() + INVITE_TTL;
-    let port = service.state().port;
-    let sas = invite_sas(
-        &secret,
-        &snapshot.book_id,
-        &device.id,
-        role,
-        port,
-        expires_at,
-    );
-    let invite = Invite {
-        v: 1,
-        kind: kind.into(),
-        book_id: snapshot.book_id.clone(),
-        book_name: snapshot.book_name.clone(),
-        hosts: local_hosts(),
-        port,
-        secret: base64_encode(&secret),
-        server_device_id: device.id.clone(),
-        server_public_key: device.public_key.clone(),
-        expires_at,
-        role: role.into(),
-        sas,
-        dev: dev::on(),
+    let hosts = service.state().hosts.clone();
+    let invite = InviteState {
+        offer: Offer {
+            kind: kind.into(),
+            role: role.into(),
+            book_id: snapshot.book_id,
+            book_name: snapshot.book_name,
+            expires_at: unix_now() + INVITE_TTL.as_secs(),
+        },
+        code: make_code(best_host(&hosts))?,
+        expires: Instant::now() + INVITE_TTL,
+        tries: 0,
+        sessions: HashMap::new(),
+        used_by: None,
     };
     {
         let mut state = service.state();
-        state.invite = Some(InviteState {
-            code: invite,
-            secret,
-            expires,
-            used_by: None,
-        });
+        state.invite = Some(invite);
         state.revoked = false;
         state.message = match kind {
             MEMBER_INVITE => "邀请已生成，等待成员加入".into(),
@@ -434,7 +501,7 @@ pub(crate) fn revoke() -> Result<SyncStatus, String> {
         let kind = state
             .invite
             .as_ref()
-            .map(|invite| invite.code.kind.clone())
+            .map(|invite| invite.offer.kind.clone())
             .ok_or("当前没有可撤销的邀请")?;
         state.invite = None;
         state.revoked = true;
@@ -447,53 +514,66 @@ pub(crate) fn revoke() -> Result<SyncStatus, String> {
     Ok(status(&service))
 }
 
+/// Finds the device that shows a code and returns what it offers.
+fn find(service: &Arc<Service>, code: &str) -> Result<Offer, String> {
+    let code = parse_code(code)?;
+    ensure_running(service)?;
+    let (done, found) = mpsc::channel();
+    service.order(Order::Find { code, done })?;
+    found
+        .recv_timeout(JOIN_TIMEOUT)
+        .map_err(|_| "等待配对超时".to_string())?
+}
+
 /// Shows what an invitation is for without joining.
 pub(crate) fn preview(code: &str) -> Result<InvitePreview, String> {
-    let (invite, _) = parse_invite(code)?;
     let instance = instance_key();
-    let local = ledger::snapshot_for(instance)?;
-    let has_data = ledger::book_has_data_for(instance)?;
-    let book_matches = local.book_id == invite.book_id;
-    let message = if !book_matches {
-        "邀请码属于另一个账本"
-    } else if has_data {
-        "只有空账本可以加入共享账本"
-    } else {
-        "确认两台设备上的确认码一致后再加入"
+    let offer = find(&service_for(instance), code)?;
+    let message = match can_join(instance, &offer) {
+        Ok(()) => String::new(),
+        Err(error) => error,
     };
     Ok(InvitePreview {
-        kind: invite.kind,
-        role: invite.role,
-        book_name: invite.book_name,
-        sas: invite.sas,
-        expires_at: invite.expires_at as i64,
-        can_join: book_matches && !has_data,
-        message: message.into(),
+        kind: offer.kind,
+        role: offer.role,
+        book_name: offer.book_name,
+        expires_at: offer.expires_at as i64,
+        can_join: message.is_empty(),
+        message,
     })
+}
+
+fn can_join(instance: InstanceKey, offer: &Offer) -> Result<(), String> {
+    if ledger::snapshot_for(instance)?.book_id != offer.book_id {
+        return Err("邀请码属于另一个账本".into());
+    }
+    if ledger::book_has_data_for(instance)? {
+        return Err("只有空账本可以加入共享账本".into());
+    }
+    Ok(())
 }
 
 /// Joins the book an invitation names. The joining install must still be
 /// empty; after pairing its local documents are replaced by the peer's.
 pub(crate) fn join(code: &str) -> Result<crate::Snapshot, String> {
     let instance = instance_key();
-    let (invite, secret) = parse_invite(code)?;
+    let service = service_for(instance);
+    let offer = find(&service, code)?;
+    can_join(instance, &offer)?;
     let local = ledger::snapshot_for(instance)?;
-    if local.book_id != invite.book_id {
-        return Err("邀请码属于另一个账本".into());
-    }
-    if ledger::book_has_data_for(instance)? {
-        return Err("只有空账本可以加入共享账本".into());
-    }
     let device = local
         .identity
         .devices
-        .iter()
+        .into_iter()
         .find(|device| device.id == local.identity.device_id)
-        .ok_or("the active device is not registered")?
-        .clone();
-    let address = connect_invite(&invite)?;
-    let (mut stream, key, peer_rev) = pair_stream(&address, &invite, &secret, &device)?;
-    let bootstrap = read_bootstrap(&mut stream, &key)?;
+        .map(PeerDevice::from)
+        .ok_or("the active device is not registered")?;
+    let (done, joined) = mpsc::channel();
+    service.order(Order::Join { device, done })?;
+    let (bootstrap, address) = joined
+        .recv_timeout(JOIN_TIMEOUT)
+        .map_err(|_| "等待配对超时".to_string())??;
+
     let snapshot = if bootstrap.root_secret.is_empty() {
         ledger::install_member_bootstrap_for(instance, &bootstrap)?
     } else {
@@ -502,789 +582,1163 @@ pub(crate) fn join(code: &str) -> Result<crate::Snapshot, String> {
     // Joining replaces the seeded empty local book; it must not survive on
     // the shelf as a phantom the switcher can open.
     ledger::collapse_to_active_for(instance)?;
-
-    let service = service_for(instance);
-    let server = PeerDevice {
-        id: invite.server_device_id.clone(),
-        user_id: String::new(),
-        name: bootstrap
-            .devices
-            .iter()
-            .find(|device| device.id == invite.server_device_id)
-            .map(|device| device.name.clone())
-            .unwrap_or_else(|| "另一台设备".into()),
-        public_key: invite.server_public_key.clone(),
-        status: "active".into(),
-        created_at: String::new(),
-        last_command_at: String::new(),
-        replaced_at: String::new(),
-    };
+    if let Some(host) = address
+        .parse()
+        .ok()
+        .and_then(|address| device_at(&bootstrap.devices, &address))
     {
-        let mut state = service.state();
-        state.resume = Some(Resume {
-            address,
-            book_id: invite.book_id.clone(),
-            secret,
-            server_device_id: invite.server_device_id.clone(),
-            server_public_key: invite.server_public_key.clone(),
-            local_device_id: device.id.clone(),
-            local_public_key: device.public_key.clone(),
-            expires: Instant::now() + INVITE_TTL,
-        });
-        state.message = format!("已加入 {}", invite.book_name);
+        ledger::remember_address_for(instance, &host, &address)?;
     }
-    service.note_peer(&server, "invite", "outgoing", true);
-    let resume_address = service
-        .state()
-        .resume
-        .as_ref()
-        .map(|resume| resume.address.clone())
-        .unwrap_or_default();
-    spawn_client_worker(
-        service.clone(),
-        stream,
-        key,
-        0,
-        1,
-        peer_rev,
-        server,
-        resume_address,
-        invite.book_id.clone(),
-    );
+    service.state().message = format!("已加入 {}", offer.book_name);
     Ok(snapshot)
 }
 
-/// Drops the invitation and reconnect material after a member or device was
-/// revoked. Open sessions close on their own when they notice the ACL change.
+/// The device a libp2p address ends in.
+fn device_at(devices: &[PeerDevice], address: &Multiaddr) -> Option<String> {
+    let peer = address.iter().find_map(|part| match part {
+        Protocol::P2p(peer) => Some(peer),
+        _ => None,
+    })?;
+    devices
+        .iter()
+        .find(|device| peer_id(&device.public_key).is_ok_and(|known| known == peer))
+        .map(|device| device.id.clone())
+}
+
+/// Drops the invitation after a member or device was revoked. The node closes
+/// the revoked device's connection when it notices the ACL change.
 pub(crate) fn membership_changed() {
     let service = current_service();
     let mut state = service.state();
     state.invite = None;
     state.revoked = true;
-    state.resume = None;
     state.message = "成员或设备已撤销".into();
 }
 
-/// What the sync card shows: whether the listener runs, the current invite and
-/// the peers seen. `received` changes when remote data was applied, which is
-/// how the UI knows to refresh its snapshot.
+/// What the sync card shows: whether the node runs, the current invite and the
+/// other devices. `received` changes when remote data was applied, which is
+/// how the UI knows to refresh its snapshot. A book that has other devices
+/// starts the node, so they reconnect without a new invitation.
 pub(crate) fn status_now() -> SyncStatus {
     let service = current_service();
+    let look = {
+        let mut state = service.state();
+        let now = Instant::now();
+        state.asked = Some(now);
+        let look = state.looked.is_none_or(|looked| now - looked > REDIAL);
+        if look {
+            state.looked = Some(now);
+        }
+        look
+    };
+    #[cfg(test)]
+    let lan = !service.state().no_lan;
+    #[cfg(not(test))]
+    let lan = true;
+    if look && !service.running() {
+        let paired = ledger::sync_books_for(service.instance)
+            .is_ok_and(|books| books.iter().any(|book| !book.devices.is_empty()));
+        service.state().paired = paired;
+        if paired && lan {
+            if let Err(error) = ensure_running(&service) {
+                service.error(error);
+            }
+        }
+    }
+    relay_turn(&service);
     status(&service)
 }
 
-fn status(service: &Service) -> SyncStatus {
-    let state = service.state();
-    let invite = state.invite.as_ref();
-    SyncStatus {
-        running: state.listening,
-        invite: invite
-            .map(|invite| serde_json::to_string(&invite.code).unwrap_or_default())
-            .unwrap_or_default(),
-        sas: invite
-            .map(|invite| invite.code.sas.clone())
-            .unwrap_or_default(),
-        invite_kind: invite
-            .map(|invite| invite.code.kind.clone())
-            .unwrap_or_default(),
-        invite_role: invite
-            .map(|invite| invite.code.role.clone())
-            .unwrap_or_default(),
-        peers: state
-            .peers
-            .values()
-            .map(|peer| SyncPeer {
-                device_id: peer.device_id.clone(),
-                name: peer.name.clone(),
-                address: peer.address.clone(),
-                direction: peer.direction.clone(),
-                connected: peer.connected,
-            })
-            .collect(),
-        message: state.message.clone(),
-        received: state.received as i64,
-        transport: "LAN TCP".into(),
+/// Asks the relay in the background when it is time to.
+fn relay_turn(service: &Arc<Service>) {
+    let instance = service.instance;
+    if !service.state().paired || !ledger::relay_enabled_for(instance) {
+        return;
     }
-}
-
-fn ensure_listener(service: &Arc<Service>) -> Result<(), String> {
-    {
-        let state = service.state();
-        if state.listening {
-            return Ok(());
-        }
-    }
-    let listener =
-        TcpListener::bind("0.0.0.0:0").map_err(|error| format!("无法监听局域网端口: {error}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|error| error.to_string())?
-        .port();
+    let Ok(marks) = ledger::sync_marks_for(instance) else {
+        return;
+    };
     {
         let mut state = service.state();
-        state.port = port;
-        state.listening = true;
-        state.message = "等待另一台设备加入".into();
+        let hosts = state.hosts.clone();
+        let turns = &mut state.relay;
+        let (now, time) = (Instant::now(), unix_now());
+        let slept = time.saturating_sub(turns.looked) > SLEPT;
+        turns.looked = time;
+        if slept || turns.hosts != hosts {
+            turns.hosts = hosts;
+            turns.fails = 0;
+            turns.next = Some(now);
+        }
+        if turns.marks != marks {
+            turns.marks = marks;
+            let soon = now + RELAY_SOON;
+            turns.next = Some(turns.next.map_or(soon, |next| next.min(soon)));
+        }
+        if turns.busy || turns.next.is_some_and(|next| next > now) {
+            return;
+        }
+        turns.busy = true;
+        turns.next = None;
     }
     let service = service.clone();
     thread::spawn(move || {
-        for incoming in listener.incoming() {
-            let Ok(stream) = incoming else {
-                break;
-            };
-            let service = service.clone();
-            thread::spawn(move || {
-                if let Err(error) = server_session(service.clone(), stream) {
-                    service.error(format!("连接失败: {error}"));
-                }
+        let before = ledger::profile_mark_for(instance).ok();
+        let books = ledger::sync_marks_for(instance).ok();
+        let done = crate::relay::sync_all(instance);
+        let changed = ledger::profile_mark_for(instance).ok() != before
+            || ledger::sync_marks_for(instance).ok() != books;
+        let mut state = service.state();
+        if changed || done.is_ok() && state.relay.fails > 0 {
+            state.received += 1;
+        }
+        let connected =
+            !state.peers.is_empty() && state.peers.values().all(|peer| peer.connected);
+        let turns = &mut state.relay;
+        turns.busy = false;
+        let pause = match done {
+            Ok(()) => {
+                turns.fails = 0;
+                if connected { RELAY_IDLE } else { RELAY_POLL }
+            }
+            Err(_) => {
+                turns.fails += 1;
+                Duration::from_secs(5 << turns.fails.min(7) >> 1).min(RELAY_IDLE / 2)
+            }
+        };
+        // A change meanwhile may have asked for an earlier turn.
+        let next = Instant::now() + pause;
+        turns.next = Some(turns.next.map_or(next, |asked| asked.min(next)));
+    });
+}
+
+fn status(service: &Service) -> SyncStatus {
+    let running = service.running();
+    let state = service.state();
+    let invite = state.invite.as_ref();
+    SyncStatus {
+        running,
+        paired: state.paired,
+        invite: invite.map(|invite| invite.code.clone()).unwrap_or_default(),
+        invite_address: invite
+            .map(|_| format!("{}:{}", best_host(&state.hosts), state.port))
+            .unwrap_or_default(),
+        invite_kind: invite.map(|invite| invite.offer.kind.clone()).unwrap_or_default(),
+        invite_role: invite.map(|invite| invite.offer.role.clone()).unwrap_or_default(),
+        peers: state.peers.values().cloned().collect(),
+        message: state.message.clone(),
+        received: state.received as i64,
+        transport: TRANSPORT.into(),
+    }
+}
+
+/// The devices of this process that have a node. Two windows of one install
+/// are the same device, and only one of them may speak for it.
+fn nodes() -> MutexGuard<'static, HashSet<String>> {
+    static NODES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    NODES
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Starts the node if it does not run, and waits until it listens.
+fn ensure_running(service: &Arc<Service>) -> Result<(), String> {
+    if service.running() {
+        return Ok(());
+    }
+    let marks = ledger::sync_marks_for(service.instance)?;
+    let secret = ledger::device_secret_for(service.instance)?;
+    if !nodes().insert(marks.device_id.clone()) {
+        return Err("同步正在另一个窗口中运行".into());
+    }
+    let (orders, inbox) = unbounded_channel();
+    {
+        let mut state = service.state();
+        state.asked = Some(Instant::now());
+        state.orders = Some(orders);
+    }
+    let (ready, listening) = mpsc::channel();
+    let node_service = service.clone();
+    let device_id = marks.device_id;
+    thread::spawn(move || {
+        let ran = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())
+            .and_then(|runtime| {
+                runtime.block_on(async {
+                    let mut node = Node::listen(node_service.clone(), &device_id, secret).await?;
+                    let _ = ready.send(Ok(()));
+                    node.run(inbox).await;
+                    Ok(())
+                })
             });
+        {
+            let mut state = node_service.state();
+            state.orders = None;
+            // Whoever ended it, the next look at the status starts it again.
+            state.looked = None;
+            if state.peers.values().any(|peer| peer.connected) {
+                state.message = "等待另一台设备连接".into();
+            }
+            for peer in state.peers.values_mut() {
+                peer.connected = false;
+            }
+        }
+        nodes().remove(&device_id);
+        if let Err(error) = ran {
+            let _ = ready.send(Err(format!("无法监听局域网端口: {error}")));
         }
     });
+    listening
+        .recv_timeout(JOIN_TIMEOUT)
+        .map_err(|_| "无法监听局域网端口: 超时".to_string())??;
+    let mut state = service.state();
+    if state.message.is_empty() {
+        state.message = "等待另一台设备加入".into();
+    }
     Ok(())
 }
 
-fn local_hosts() -> Vec<String> {
-    // Loopback comes first so two installs on one machine (tests, a desktop
-    // and a simulator) pair without touching the network. A real peer device
-    // refuses loopback at once, then tries the advertised LAN address.
-    let mut hosts = vec!["127.0.0.1".to_string()];
-    if let Ok(socket) = UdpSocket::bind("0.0.0.0:0") {
-        if socket.connect("8.8.8.8:80").is_ok() {
-            if let Ok(address) = socket.local_addr() {
-                let host = address.ip().to_string();
-                if !address.ip().is_loopback() && !hosts.contains(&host) {
-                    hosts.push(host);
+#[derive(NetworkBehaviour)]
+struct Behaviour {
+    sync: cbor::Behaviour<Request, Reply>,
+    /// Notices a device that went away without closing its connection.
+    ping: ping::Behaviour,
+}
+
+struct Link {
+    address: Multiaddr,
+    dialed: bool,
+    since: Instant,
+}
+
+/// The search for the device that shows a code.
+struct Finding {
+    code: Code,
+    dials: HashSet<ConnectionId>,
+    /// Devices asked already, each once however many addresses it has.
+    asked: HashSet<PeerId>,
+    hellos: HashMap<OutboundRequestId, (PeerId, Spake2<Ed25519Group>)>,
+    confirms: HashMap<OutboundRequestId, PeerId>,
+    refused: Option<String>,
+    since: Instant,
+    done: mpsc::Sender<Result<Offer, String>>,
+}
+
+/// The device a code led to.
+struct Host {
+    code: Code,
+    peer: PeerId,
+    offer: Offer,
+}
+
+struct Joining {
+    peer: PeerId,
+    id: OutboundRequestId,
+    done: mpsc::Sender<Joined>,
+}
+
+/// One device's libp2p node, on a thread of its own.
+struct Node {
+    service: Arc<Service>,
+    swarm: Swarm<Behaviour>,
+    port: u16,
+    marks: SyncMarks,
+    books: Vec<SyncBook>,
+    /// The other devices the ACLs name, by their libp2p identity.
+    known: HashMap<PeerId, PeerDevice>,
+    links: HashMap<PeerId, Link>,
+    /// Known devices that were asked for their books on this connection.
+    greeted: HashSet<PeerId>,
+    found: HashMap<PeerId, HashSet<Multiaddr>>,
+    /// Requests under way, and whether to ask again after the answer.
+    pulls: HashMap<(PeerId, String), bool>,
+    asked: HashMap<OutboundRequestId, (PeerId, String)>,
+    /// Attachments to get, each with its book; read again when `look` is set.
+    missing: Vec<(String, String)>,
+    look: bool,
+    fetching: HashMap<OutboundRequestId, (PeerId, String)>,
+    /// Devices that do not have an attachment either.
+    lacking: HashSet<(PeerId, String)>,
+    finding: Option<Finding>,
+    host: Option<Host>,
+    joining: Option<Joining>,
+    /// Devices that announced themselves.
+    heard: UnboundedReceiver<(PeerId, Multiaddr)>,
+    discovery: Discovery,
+    dialed: Option<Instant>,
+    pulled: Instant,
+}
+
+impl Node {
+    async fn listen(
+        service: Arc<Service>,
+        device_id: &str,
+        secret: Vec<u8>,
+    ) -> Result<Self, String> {
+        let secret =
+            ecdsa::SecretKey::try_from_bytes(&secret).map_err(|error| error.to_string())?;
+        let mut swarm = SwarmBuilder::with_existing_identity(Keypair::from(ecdsa::Keypair::from(secret)))
+            .with_tokio()
+            .with_tcp(
+                tcp::Config::default().nodelay(true),
+                noise::Config::new,
+                yamux::Config::default,
+            )
+            .map_err(|error| error.to_string())?
+            .with_behaviour(|_| {
+                let codec = cbor::codec::Codec::default().set_response_size_maximum(MAX_REPLY_BYTES);
+                Behaviour {
+                    sync: request_response::Behaviour::with_codec(
+                        codec,
+                        [(protocol(), ProtocolSupport::Full)],
+                        request_response::Config::default().with_request_timeout(REQUEST_TIMEOUT),
+                    ),
+                    ping: ping::Behaviour::new(
+                        ping::Config::new().with_interval(PING).with_timeout(PING),
+                    ),
+                }
+            })
+            .unwrap_or_else(|never| match never {})
+            .with_swarm_config(|config| {
+                config.with_idle_connection_timeout(Duration::from_secs(u32::MAX.into()))
+            })
+            .build();
+
+        // A usual port, so a short code finds this device; the same one across
+        // launches while it is free, so the address others remember stays right.
+        let wanted = ledger::sync_port_for(service.instance)?;
+        let mut port = 0;
+        let usual = ports();
+        let first = Some(wanted).filter(|port| usual.contains(port));
+        for candidate in first.into_iter().chain(usual).chain([0]) {
+            let address = address_of(IpAddr::from([0, 0, 0, 0]), candidate);
+            {
+                // libp2p shares a port with whoever else listens there; another
+                // install on this machine would get this one's connections.
+                static LISTENING: Mutex<()> = Mutex::new(());
+                let _alone = LISTENING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if TcpListener::bind(("0.0.0.0", candidate)).is_err()
+                    || swarm.listen_on(address).is_err()
+                {
+                    continue;
+                }
+            }
+            port = loop {
+                match swarm.select_next_some().await {
+                    SwarmEvent::NewListenAddr { address, .. } => {
+                        break port_of(&address).unwrap_or(0);
+                    }
+                    SwarmEvent::ListenerClosed { .. } | SwarmEvent::ListenerError { .. } => break 0,
+                    _ => {}
+                }
+            };
+            if port != 0 {
+                break;
+            }
+        }
+        if port == 0 {
+            return Err("no free port".into());
+        }
+        if port != wanted {
+            ledger::remember_port_for(service.instance, port)?;
+        }
+        // The other interfaces report themselves right after the first.
+        let settle = tokio::time::sleep(Duration::from_millis(200));
+        tokio::pin!(settle);
+        loop {
+            tokio::select! {
+                _ = &mut settle => break,
+                _ = swarm.select_next_some() => {}
+            }
+        }
+        {
+            let mut state = service.state();
+            state.port = port;
+            state.hosts = hosts_of(swarm.listeners());
+        }
+        let (tell, heard) = unbounded_channel();
+        let discovery = Discovery::start(*swarm.local_peer_id(), tell);
+        discovery.announce(announced(swarm.listeners(), port));
+        Ok(Self {
+            service,
+            swarm,
+            port,
+            marks: SyncMarks { device_id: device_id.into(), ..SyncMarks::default() },
+            books: Vec::new(),
+            known: HashMap::new(),
+            links: HashMap::new(),
+            greeted: HashSet::new(),
+            found: HashMap::new(),
+            pulls: HashMap::new(),
+            asked: HashMap::new(),
+            missing: Vec::new(),
+            look: true,
+            fetching: HashMap::new(),
+            lacking: HashSet::new(),
+            finding: None,
+            host: None,
+            joining: None,
+            heard,
+            discovery,
+            dialed: None,
+            pulled: Instant::now(),
+        })
+    }
+
+    async fn run(&mut self, mut inbox: UnboundedReceiver<Order>) {
+        let mut tick = tokio::time::interval(TICK);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            let waiting = unix_now();
+            tokio::select! {
+                event = self.swarm.select_next_some() => self.on_event(event),
+                order = inbox.recv() => match order {
+                    Some(Order::Find { code, done }) => self.find(code, done),
+                    Some(Order::Join { device, done }) => self.join(device, done),
+                    Some(Order::Stop) | None => return,
+                },
+                Some((peer, address)) = self.heard.recv() => self.on_heard(peer, address),
+                _ = tick.tick() => if !self.on_tick() { return },
+            }
+            // A phone that slept may have lost its sockets without a word.
+            if unix_now().saturating_sub(waiting) > SLEPT {
+                return;
+            }
+        }
+    }
+
+    fn find(&mut self, code: Code, done: mpsc::Sender<Result<Offer, String>>) {
+        if let Some(host) = &self.host {
+            if host.code == code && self.links.contains_key(&host.peer) {
+                let _ = done.send(Ok(host.offer.clone()));
+                return;
+            }
+        }
+        self.host = None;
+        let own = hosts_of(self.swarm.listeners());
+        let mut addresses = code.addresses(&own);
+        if code.at.is_none() {
+            // One that announces itself there, at whatever port.
+            let there = |address: &&Multiaddr| {
+                matches!(host_of(address), Some(IpAddr::V4(host)) if host.octets()[2..] == code.host)
+            };
+            addresses.extend(self.found.values().flatten().filter(there).cloned());
+        }
+        let mut dials = HashSet::new();
+        for address in addresses {
+            // From a port of its own: there may be a connection to it already.
+            let dial =
+                DialOpts::unknown_peer_id().address(address).allocate_new_port().build();
+            let id = dial.connection_id();
+            if self.swarm.dial(dial).is_ok() {
+                dials.insert(id);
+            }
+        }
+        self.finding = Some(Finding {
+            code,
+            dials,
+            asked: HashSet::new(),
+            hellos: HashMap::new(),
+            confirms: HashMap::new(),
+            refused: None,
+            since: Instant::now(),
+            done,
+        });
+        self.check_find();
+    }
+
+    fn say_hello(&mut self, peer: PeerId) {
+        let own = *self.swarm.local_peer_id();
+        let Some(finding) = &mut self.finding else {
+            return;
+        };
+        if !finding.asked.insert(peer) {
+            return;
+        }
+        let (spake, message) = Spake2::<Ed25519Group>::start_a(
+            &finding.code.password(),
+            &Identity::new(&own.to_bytes()),
+            &Identity::new(&peer.to_bytes()),
+        );
+        let request = Request::Hello { message };
+        let id = self.swarm.behaviour_mut().sync.send_request(&peer, request);
+        finding.hellos.insert(id, (peer, spake));
+    }
+
+    /// Takes an answer that belongs to the search; returns any other.
+    fn on_find_reply(&mut self, id: OutboundRequestId, reply: Reply) -> Option<Reply> {
+        let Some(finding) = &mut self.finding else {
+            return Some(reply);
+        };
+        if let Some((peer, spake)) = finding.hellos.remove(&id) {
+            match reply {
+                Reply::Hello { message, proof } => match spake.finish(&message) {
+                    Ok(key) if same_bytes(&key_proof(&key, "host"), &proof) => {
+                        let request = Request::Confirm { proof: key_proof(&key, "guest") };
+                        let id = self.swarm.behaviour_mut().sync.send_request(&peer, request);
+                        finding.confirms.insert(id, peer);
+                    }
+                    _ => finding.refused = Some("邀请码不正确".into()),
+                },
+                Reply::Refused { error } => {
+                    // Other installs nearby have no invitation at all.
+                    if finding.refused.is_none() || error != NO_INVITE {
+                        finding.refused = Some(error);
+                    }
+                }
+                _ => {}
+            }
+        } else if let Some(peer) = finding.confirms.remove(&id) {
+            match reply {
+                Reply::Offer { offer } => {
+                    if let Some(finding) = self.finding.take() {
+                        let _ = finding.done.send(Ok(offer.clone()));
+                        self.host = Some(Host { code: finding.code, peer, offer });
+                    }
+                }
+                Reply::Refused { error } => finding.refused = Some(error),
+                _ => {}
+            }
+        } else {
+            return Some(reply);
+        }
+        self.check_find();
+        None
+    }
+
+    /// Ends the search when nobody is left to ask.
+    fn check_find(&mut self) {
+        let over = self.finding.as_ref().is_some_and(|finding| {
+            finding.confirms.is_empty()
+                && ((finding.dials.is_empty() && finding.hellos.is_empty())
+                    || finding.since.elapsed() > FIND_TIMEOUT)
+        });
+        if over {
+            if let Some(finding) = self.finding.take() {
+                let error = finding.refused.unwrap_or_else(|| {
+                    "找不到显示这个邀请码的设备；请确认两台设备在同一网络".into()
+                });
+                let _ = finding.done.send(Err(error));
+            }
+        }
+    }
+
+    fn join(&mut self, device: PeerDevice, done: mpsc::Sender<Joined>) {
+        match &self.host {
+            Some(host) => {
+                let peer = host.peer;
+                let request = Request::Join { device };
+                let id = self.swarm.behaviour_mut().sync.send_request(&peer, request);
+                self.joining = Some(Joining { peer, id, done });
+            }
+            None => {
+                let _ = done.send(Err("当前没有可用的邀请".into()));
+            }
+        }
+    }
+
+    fn end_join(&mut self, result: Joined) {
+        if let Some(joining) = self.joining.take() {
+            let _ = joining.done.send(result);
+        }
+    }
+
+    /// Whether the node should go on.
+    fn on_tick(&mut self) -> bool {
+        let now = Instant::now();
+        if self.service.state().asked.is_none_or(|asked| now - asked > ABANDONED) {
+            return false;
+        }
+        let Ok(marks) = ledger::sync_marks_for(self.service.instance) else {
+            return false;
+        };
+        // Another identity took over (a backup, a recovery): start again as it.
+        if marks.device_id != self.marks.device_id {
+            return false;
+        }
+        if marks != self.marks {
+            let changed: Vec<String> = marks
+                .books
+                .iter()
+                .filter(|(id, mark)| self.marks.books.get(*id) != Some(mark))
+                .map(|(id, _)| id.clone())
+                .collect();
+            self.marks = marks;
+            self.look = true;
+            self.read_books();
+            for book_id in changed {
+                for peer in self.devices_of(&book_id) {
+                    if self.greeted.contains(&peer) {
+                        let request = Request::Changed { book_id: book_id.clone() };
+                        self.swarm.behaviour_mut().sync.send_request(&peer, request);
+                    }
+                }
+            }
+        }
+        self.check_find();
+        self.greet();
+        if now - self.pulled > REPULL {
+            self.pulled = now;
+            self.greeted.clear();
+            self.lacking.clear();
+            self.look = true;
+        }
+        self.fetch_files();
+        if self.dialed.is_none_or(|dialed| now - dialed > REDIAL) {
+            self.dialed = Some(now);
+            self.redial();
+        }
+        self.show_peers();
+        true
+    }
+
+    /// Reads which devices share which books, and lets go of those that no
+    /// longer do.
+    fn read_books(&mut self) {
+        match ledger::sync_books_for(self.service.instance) {
+            Ok(books) => self.books = books,
+            Err(error) => {
+                self.service.error(error);
+                return;
+            }
+        }
+        let mut known = HashMap::new();
+        for device in self.books.iter().flat_map(|book| &book.devices) {
+            if let Ok(peer) = peer_id(&device.public_key) {
+                known.insert(peer, device.clone());
+            }
+        }
+        for peer in std::mem::take(&mut self.known).into_keys() {
+            if !known.contains_key(&peer) && self.links.contains_key(&peer) {
+                let _ = self.swarm.disconnect_peer_id(peer);
+            }
+        }
+        self.known = known;
+        self.service.state().paired = !self.known.is_empty();
+    }
+
+    fn devices_of(&self, book_id: &str) -> Vec<PeerId> {
+        self.books
+            .iter()
+            .filter(|book| book.book_id == book_id)
+            .flat_map(|book| &book.devices)
+            .filter_map(|device| peer_id(&device.public_key).ok())
+            .collect()
+    }
+
+    /// Asks each connected device for the books it shares, once, and closes
+    /// connections of strangers that did not join.
+    fn greet(&mut self) {
+        let mut new = Vec::new();
+        let mut strangers = Vec::new();
+        let mut guests: HashSet<PeerId> = self
+            .service
+            .state()
+            .invite
+            .as_ref()
+            .map(|invite| invite.sessions.keys().copied().collect())
+            .unwrap_or_default();
+        guests.extend(self.host.as_ref().map(|host| host.peer));
+        for (peer, link) in &self.links {
+            if self.known.contains_key(peer) {
+                if self.greeted.insert(*peer) {
+                    new.push(*peer);
+                }
+            } else if link.since.elapsed() > STRANGER_TTL
+                && !guests.contains(peer)
+            {
+                strangers.push(*peer);
+            }
+        }
+        for peer in strangers {
+            let _ = self.swarm.disconnect_peer_id(peer);
+        }
+        for peer in new {
+            let books: Vec<String> = self.books.iter().map(|book| book.book_id.clone()).collect();
+            for book_id in books {
+                if self.devices_of(&book_id).contains(&peer) {
+                    self.pull(peer, &book_id);
                 }
             }
         }
     }
-    hosts
-}
 
-fn connect_invite(invite: &Invite) -> Result<String, String> {
-    let mut last = String::new();
-    for host in &invite.hosts {
-        let address = format_host(host, invite.port);
-        let socket = address.parse().ok();
-        let timeout = Duration::from_secs(4);
-        let connected = match socket {
-            Some(socket) => TcpStream::connect_timeout(&socket, timeout),
-            None => TcpStream::connect((host.as_str(), invite.port)),
-        };
-        match connected {
-            Ok(stream) => {
-                stream
-                    .set_nodelay(true)
-                    .map_err(|error| error.to_string())?;
-                return Ok(address);
+    fn redial(&mut self) {
+        let remembered = ledger::addresses_for(self.service.instance).unwrap_or_default();
+        for (peer, device) in &self.known {
+            if self.links.contains_key(peer) {
+                continue;
             }
-            Err(error) => last = error.to_string(),
+            let mut addresses: Vec<Multiaddr> =
+                self.found.get(peer).into_iter().flatten().cloned().collect();
+            if let Some(address) = remembered.get(&device.id).and_then(|text| text.parse().ok()) {
+                addresses.push(address);
+            }
+            if !addresses.is_empty() {
+                // It may simply not run now.
+                let _ = self.swarm.dial(
+                    DialOpts::peer_id(*peer)
+                        .condition(PeerCondition::DisconnectedAndNotDialing)
+                        .addresses(addresses)
+                        .build(),
+                );
+            }
         }
     }
-    Err(format!("无法连接到邀请中的设备: {last}"))
-}
 
-fn format_host(host: &str, port: u16) -> String {
-    if host.contains(':') && !host.starts_with('[') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
-}
-
-fn pair_stream(
-    address: &str,
-    invite: &Invite,
-    secret: &[u8; 32],
-    device: &crate::Device,
-) -> Result<(TcpStream, [u8; 32], i64), String> {
-    let mut stream = TcpStream::connect(address).map_err(|error| format!("无法连接: {error}"))?;
-    stream
-        .set_nodelay(true)
-        .map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(HELLO_TIMEOUT))
-        .map_err(|error| error.to_string())?;
-    let nonce = hex(&crypto::random_bytes::<16>()?);
-    let proof = hello_proof(secret, &device.public_key, &nonce);
-    let hello = Hello {
-        protocol: protocol().into(),
-        mode: "pair".into(),
-        book_id: invite.book_id.clone(),
-        nonce: nonce.clone(),
-        proof,
-        device: Some(PeerDevice {
-            id: device.id.clone(),
-            user_id: device.user_id.clone(),
-            name: device.name.clone(),
-            public_key: device.public_key.clone(),
-            status: device.status.clone(),
-            created_at: device.created_at.clone(),
-            last_command_at: device.last_command_at.clone(),
-            replaced_at: device.replaced_at.clone(),
-        }),
-    };
-    write_line(&mut stream, &serde_json::to_string(&hello).unwrap())?;
-    let reply: HelloReply = serde_json::from_str(&read_line(&mut stream)?)
-        .map_err(|error| format!("配对回复无效: {error}"))?;
-    if !reply.ok {
-        return Err(if reply.error.is_empty() {
-            "配对被拒绝".into()
-        } else {
-            reply.error
-        });
-    }
-    let server = reply.server.ok_or("配对回复没有设备信息")?;
-    let expected = server_proof(
-        secret,
-        &device.public_key,
-        &nonce,
-        &reply.nonce,
-        &server.public_key,
-    );
-    if !same_bytes(expected.as_bytes(), reply.proof.as_bytes()) {
-        return Err("配对回复的校验失败".into());
-    }
-    let key = session_key(
-        secret,
-        &nonce,
-        &reply.nonce,
-        &device.public_key,
-        &server.public_key,
-    );
-    Ok((stream, key, reply.acl_rev))
-}
-
-fn read_bootstrap(stream: &mut TcpStream, key: &[u8; 32]) -> Result<Bootstrap, String> {
-    let frame = read_frame(stream, key, 1)?;
-    match frame {
-        Message::Bootstrap { bootstrap } => Ok(*bootstrap),
-        _ => Err("配对没有返回账本".into()),
-    }
-}
-
-fn server_session(service: Arc<Service>, mut stream: TcpStream) -> Result<(), String> {
-    stream
-        .set_nodelay(true)
-        .map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(HELLO_TIMEOUT))
-        .map_err(|error| error.to_string())?;
-    let hello: Hello = serde_json::from_str(&read_line(&mut stream)?)
-        .map_err(|error| format!("配对请求无效: {error}"))?;
-    if hello.protocol != protocol() || hello.book_id != book_id(service.instance)? {
-        return Err("配对协议或账本不匹配".into());
-    }
-    let device = hello.device.clone().ok_or("配对请求没有设备信息")?;
-    let authorized = match authorize(service.clone(), &hello, &device) {
-        Ok(authorized) => authorized,
-        Err(error) => {
-            let reply = HelloReply {
-                ok: false,
-                error: error.clone(),
-                nonce: String::new(),
-                proof: String::new(),
-                server: None,
-                acl_rev: 0,
+    fn show_peers(&self) {
+        let mut state = self.service.state();
+        let before = state.peers.values().filter(|peer| peer.connected).count();
+        state.peers = self
+            .known
+            .iter()
+            .map(|(peer, device)| {
+                let link = self.links.get(peer);
+                let shown = SyncPeer {
+                    device_id: device.id.clone(),
+                    name: device.name.clone(),
+                    address: link
+                        .and_then(|link| host_of(&link.address))
+                        .map(|host| host.to_string())
+                        .unwrap_or_default(),
+                    direction: match link {
+                        Some(link) if link.dialed => "outgoing".into(),
+                        Some(_) => "incoming".into(),
+                        None => String::new(),
+                    },
+                    connected: link.is_some(),
+                };
+                (device.id.clone(), shown)
+            })
+            .collect();
+        let connected: Vec<&SyncPeer> =
+            state.peers.values().filter(|peer| peer.connected).collect();
+        if connected.len() != before {
+            let message = match connected.first() {
+                Some(peer) => format!("已直连 {}", peer.name),
+                None => "等待另一台设备连接".into(),
             };
-            let _ = write_line(&mut stream, &serde_json::to_string(&reply).unwrap());
-            return Err(error);
+            state.message = message;
         }
-    };
-    let nonce = hex(&crypto::random_bytes::<16>()?);
-    let local = ledger::snapshot_for(service.instance)?;
-    let server = local
-        .identity
-        .devices
-        .into_iter()
-        .find(|device| device.id == local.identity.device_id)
-        .map(PeerDevice::from)
-        .ok_or("the local device is not registered")?;
-    let proof = server_proof(
-        &authorized.secret,
-        &device.public_key,
-        &hello.nonce,
-        &nonce,
-        &server.public_key,
-    );
-    let reply = HelloReply {
-        ok: true,
-        error: String::new(),
-        nonce: nonce.clone(),
-        proof,
-        server: Some(server.clone()),
-        acl_rev: authorized.acl_rev,
-    };
-    write_line(&mut stream, &serde_json::to_string(&reply).unwrap())?;
-    let key = session_key(
-        &authorized.secret,
-        &hello.nonce,
-        &nonce,
-        &device.public_key,
-        &server.public_key,
-    );
-    let address = stream
-        .peer_addr()
-        .map(|address| address.to_string())
-        .unwrap_or_default();
+    }
 
-    let mut send_seq = 0;
-    if !authorized.resume {
-        let bootstrap = match authorized.kind.as_str() {
-            MEMBER_INVITE => {
-                ledger::member_bootstrap_for(service.instance, &authorized.role, &device)?
+    fn pull(&mut self, peer: PeerId, book_id: &str) {
+        if let Some(again) = self.pulls.get_mut(&(peer, book_id.to_string())) {
+            *again = true;
+            return;
+        }
+        match ledger::book_pull_for(self.service.instance, book_id) {
+            Ok(pull) => {
+                let request = Request::Pull { pull, port: self.port };
+                let id = self.swarm.behaviour_mut().sync.send_request(&peer, request);
+                self.asked.insert(id, (peer, book_id.to_string()));
+                self.pulls.insert((peer, book_id.to_string()), false);
             }
-            MEMBER_DEVICE_INVITE => ledger::member_device_bootstrap_for(service.instance)?,
-            _ => ledger::bootstrap_for(service.instance)?,
+            Err(error) => self.service.error(error),
+        }
+    }
+
+    /// Asks connected devices for missing attachments, one at a time each.
+    fn fetch_files(&mut self) {
+        if std::mem::take(&mut self.look) {
+            match ledger::missing_files_for(self.service.instance) {
+                Ok(missing) => self.missing = missing,
+                Err(error) => self.service.error(error),
+            }
+        }
+        if self.missing.is_empty() {
+            return;
+        }
+        for peer in self.greeted.iter().copied().collect::<Vec<_>>() {
+            if self.fetching.values().any(|(busy, _)| *busy == peer) {
+                continue;
+            }
+            let next = self.missing.iter().find(|(book_id, file)| {
+                !self.fetching.values().any(|(_, other)| other == file)
+                    && !self.lacking.contains(&(peer, file.clone()))
+                    && self.devices_of(book_id).contains(&peer)
+            });
+            if let Some((book_id, file)) = next.cloned() {
+                let request = Request::File { book_id, file: file.clone() };
+                let id = self.swarm.behaviour_mut().sync.send_request(&peer, request);
+                self.fetching.insert(id, (peer, file));
+            }
+        }
+    }
+
+    fn on_file(&mut self, peer: PeerId, file: String, reply: Reply) {
+        let dir = crate::files::dir_of(self.service.instance);
+        let kept = match (reply, dir) {
+            (Reply::File { bytes: Some(bytes) }, Some(dir)) => {
+                crate::files::receive(&dir, &file, &bytes)
+                    .inspect_err(|error| self.service.error(format!("同步失败: {error}")))
+                    .is_ok()
+            }
+            _ => false,
         };
-        send_message(
-            &mut stream,
-            &key,
-            &mut send_seq,
-            &Message::Bootstrap {
-                bootstrap: Box::new(bootstrap),
+        if kept {
+            self.missing.retain(|(_, other)| *other != file);
+            self.service.bump();
+        } else {
+            self.lacking.insert((peer, file));
+        }
+        self.fetch_files();
+    }
+
+    fn on_heard(&mut self, peer: PeerId, address: Multiaddr) {
+        let addresses = self.found.entry(peer).or_default();
+        // Old ones do not always expire.
+        if addresses.len() >= 8 && !addresses.contains(&address) {
+            addresses.clear();
+        }
+        // The first word from a device is the moment to dial.
+        if addresses.insert(address) && self.known.contains_key(&peer) {
+            self.dialed = None;
+        }
+    }
+
+    fn announce(&self) {
+        self.discovery.announce(announced(self.swarm.listeners(), self.port));
+    }
+
+    fn on_event(&mut self, event: SwarmEvent<BehaviourEvent>) {
+        match event {
+            SwarmEvent::ConnectionEstablished { peer_id, connection_id, endpoint, .. } => {
+                self.links.entry(peer_id).or_insert_with(|| Link {
+                    address: endpoint.get_remote_address().clone(),
+                    dialed: endpoint.is_dialer(),
+                    since: Instant::now(),
+                });
+                if self.finding.as_mut().is_some_and(|find| find.dials.remove(&connection_id)) {
+                    self.say_hello(peer_id);
+                    self.check_find();
+                }
+            }
+            SwarmEvent::ConnectionClosed { peer_id, num_established: 0, .. } => {
+                self.links.remove(&peer_id);
+                self.greeted.remove(&peer_id);
+            }
+            SwarmEvent::OutgoingConnectionError { connection_id, .. } => {
+                if let Some(finding) = &mut self.finding {
+                    finding.dials.remove(&connection_id);
+                }
+                self.check_find();
+            }
+            // A network was joined or left.
+            SwarmEvent::NewListenAddr { .. } | SwarmEvent::ExpiredListenAddr { .. } => {
+                self.service.state().hosts = hosts_of(self.swarm.listeners());
+                self.announce();
+                self.dialed = None;
+            }
+            SwarmEvent::Behaviour(BehaviourEvent::Ping(ping::Event {
+                connection,
+                result: Err(ping::Failure::Timeout | ping::Failure::Other { .. }),
+                ..
+            })) => {
+                self.swarm.close_connection(connection);
+                self.dialed = None;
+            }
+            SwarmEvent::Behaviour(BehaviourEvent::Sync(event)) => self.on_sync(event),
+            _ => {}
+        }
+    }
+
+    fn on_sync(&mut self, event: request_response::Event<Request, Reply>) {
+        match event {
+            request_response::Event::Message { peer, message, .. } => match message {
+                request_response::Message::Request { request, channel, .. } => {
+                    self.on_request(peer, request, channel);
+                }
+                request_response::Message::Response { request_id, response } => {
+                    self.on_reply(request_id, response);
+                }
             },
-        )?;
+            request_response::Event::OutboundFailure { request_id, error, .. } => {
+                if self.joining.as_ref().is_some_and(|joining| joining.id == request_id) {
+                    self.end_join(Err(format!("无法连接: {error}")));
+                } else if let Some(pull) = self.asked.remove(&request_id) {
+                    self.pulls.remove(&pull);
+                } else if let Some(failed) = self.fetching.remove(&request_id) {
+                    self.lacking.insert(failed);
+                } else if let Some(finding) = &mut self.finding {
+                    finding.hellos.remove(&request_id);
+                    finding.confirms.remove(&request_id);
+                    self.check_find();
+                }
+            }
+            _ => {}
+        }
     }
-    service.note_peer(&device, &address, "incoming", true);
-    session_loop(
-        service.clone(),
-        stream,
-        key,
-        send_seq,
-        0,
-        0,
-        device.id.clone(),
-        server,
-        address,
-        hello.book_id.clone(),
-    )
+
+    fn on_request(&mut self, peer: PeerId, request: Request, channel: ResponseChannel<Reply>) {
+        let reply = match request {
+            Request::Hello { message } => {
+                greet_guest(&self.service, *self.swarm.local_peer_id(), peer, &message)
+                    .unwrap_or_else(|error| Reply::Refused { error })
+            }
+            Request::Confirm { proof } => confirm_guest(&self.service, peer, &proof)
+                .map_or_else(|error| Reply::Refused { error }, |offer| Reply::Offer { offer }),
+            Request::Join { device } => {
+                match admit(&self.service, peer, &device) {
+                    Ok(bootstrap) => {
+                        self.service.bump();
+                        Reply::Joined { bootstrap: Box::new(bootstrap) }
+                    }
+                    Err(error) => {
+                        self.service.error(format!("连接失败: {error}"));
+                        Reply::Refused { error }
+                    }
+                }
+            }
+            Request::Pull { pull, port } => self
+                .answer(peer, &pull, port)
+                .unwrap_or_else(|error| Reply::Refused { error }),
+            Request::Changed { book_id } => {
+                if self.devices_of(&book_id).contains(&peer) {
+                    self.lacking.retain(|(other, _)| *other != peer);
+                    self.pull(peer, &book_id);
+                }
+                Reply::Noted
+            }
+            Request::File { book_id, file } => self
+                .device_id(peer, &book_id)
+                .and_then(|_| ledger::attachment_for(self.service.instance, &book_id, &file))
+                .map_or_else(|error| Reply::Refused { error }, |bytes| Reply::File { bytes }),
+        };
+        let _ = self.swarm.behaviour_mut().sync.send_response(channel, reply);
+    }
+
+    /// The device behind a connection, if it is in the book. The ACL decides at
+    /// this moment, not as of the last tick.
+    fn device_id(&self, peer: PeerId, book_id: &str) -> Result<String, String> {
+        ledger::device_in_book_for(self.service.instance, book_id, |public_key| {
+            peer_id(public_key).is_ok_and(|known| known == peer)
+        })?
+        .ok_or_else(|| "这台设备尚未加入当前账本".into())
+    }
+
+    fn answer(&mut self, peer: PeerId, pull: &BookPull, port: u16) -> Result<Reply, String> {
+        let instance = self.service.instance;
+        let device_id = self.device_id(peer, &pull.book_id)?;
+        let (reply, behind) = ledger::book_reply_for(instance, pull)?;
+        if behind {
+            self.pull(peer, &pull.book_id);
+        }
+        if let Some(host) = self.links.get(&peer).and_then(|link| host_of(&link.address)) {
+            let address = address_of(host, port).to_string();
+            if ledger::remember_address_for(instance, &device_id, &address)? {
+                self.service.bump();
+            }
+        }
+        Ok(Reply::Book { reply: Box::new(reply) })
+    }
+
+    fn on_reply(&mut self, id: OutboundRequestId, reply: Reply) {
+        let Some(reply) = self.on_find_reply(id, reply) else {
+            return;
+        };
+        if self.joining.as_ref().is_some_and(|joining| joining.id == id) {
+            let address = self
+                .joining
+                .as_ref()
+                .and_then(|joining| {
+                    let link = self.links.get(&joining.peer)?;
+                    link.address.clone().with_p2p(joining.peer).ok()
+                })
+                .map(|address| address.to_string())
+                .unwrap_or_default();
+            self.end_join(match reply {
+                Reply::Joined { bootstrap } => Ok((bootstrap, address)),
+                Reply::Refused { error } => Err(error),
+                _ => Err("配对没有返回账本".into()),
+            });
+            return;
+        }
+        if let Some((peer, file)) = self.fetching.remove(&id) {
+            return self.on_file(peer, file, reply);
+        }
+        let Some((peer, book_id)) = self.asked.remove(&id) else {
+            return;
+        };
+        let again = self.pulls.remove(&(peer, book_id.clone())).unwrap_or(false);
+        match reply {
+            Reply::Book { reply } if reply.book_id == book_id => {
+                match ledger::apply_book_reply_for(self.service.instance, &reply) {
+                    Ok(true) => self.service.bump(),
+                    Ok(false) => {}
+                    Err(error) => {
+                        self.service.error(format!("同步失败: {error}"));
+                        return;
+                    }
+                }
+            }
+            Reply::Refused { error } => {
+                self.service.error(error);
+                return;
+            }
+            _ => return,
+        }
+        if again {
+            self.pull(peer, &book_id);
+        }
+    }
 }
 
-struct Authorized {
-    secret: [u8; 32],
-    acl_rev: i64,
-    resume: bool,
-    kind: String,
-    role: String,
-}
+const NO_INVITE: &str = "当前没有可用的邀请";
 
-/// Checks the invitation proof. A pairing hello consumes the invitation for
-/// that device; a resume hello is accepted only from a device already paired
-/// while the invitation lives.
-fn authorize(
-    service: Arc<Service>,
-    hello: &Hello,
-    device: &PeerDevice,
-) -> Result<Authorized, String> {
-    let state = service.state();
-    let invite = match state.invite.as_ref() {
-        Some(invite) => invite,
-        None if state.revoked => return Err("邀请已撤销".into()),
-        None => return Err("当前没有可用的邀请".into()),
-    };
-    let secret = invite.secret;
-    let invite_expires = invite.expires;
-    let resume = hello.mode == "resume";
-    let expected = if resume {
-        resume_proof(&secret, &device.id, &hello.nonce)
-    } else {
-        hello_proof(&secret, &device.public_key, &hello.nonce)
-    };
-    if !same_bytes(expected.as_bytes(), hello.proof.as_bytes()) {
-        return Err("邀请校验失败".into());
-    }
-    if Instant::now() > invite.expires || invite.code.expires_at <= unix_now() {
+/// The invitation, if it still stands.
+fn standing(state: &mut ServiceState) -> Result<&mut InviteState, String> {
+    let revoked = state.revoked;
+    let invite = state
+        .invite
+        .as_mut()
+        .ok_or(if revoked { "邀请已撤销" } else { NO_INVITE })?;
+    if Instant::now() > invite.expires {
         return Err("邀请码已过期".into());
     }
-    if !resume {
-        if let Some(used) = &invite.used_by {
-            if used != &device.id {
-                return Err("邀请码已被另一台设备使用".into());
+    if invite.tries >= MAX_TRIES {
+        return Err("输错次数过多，邀请已作废".into());
+    }
+    Ok(invite)
+}
+
+/// Answers a device that says it knows the code. Its try counts until it shows
+/// that it does: this answer already lets it check one guess.
+fn greet_guest(
+    service: &Service,
+    own: PeerId,
+    peer: PeerId,
+    message: &[u8],
+) -> Result<Reply, String> {
+    let mut state = service.state();
+    let invite = standing(&mut state)?;
+    invite.tries += 1;
+    let (spake, answer) = Spake2::<Ed25519Group>::start_b(
+        &parse_code(&invite.code)?.password(),
+        &Identity::new(&peer.to_bytes()),
+        &Identity::new(&own.to_bytes()),
+    );
+    let key = spake.finish(message).map_err(|_| "邀请码不正确")?;
+    let proof = key_proof(&key, "host");
+    invite.sessions.insert(peer, Session { key, confirmed: false });
+    Ok(Reply::Hello { message: answer, proof })
+}
+
+fn confirm_guest(service: &Service, peer: PeerId, proof: &[u8]) -> Result<Offer, String> {
+    let mut state = service.state();
+    let revoked = state.revoked;
+    let invite = state
+        .invite
+        .as_mut()
+        .ok_or(if revoked { "邀请已撤销" } else { NO_INVITE })?;
+    let session = invite.sessions.get_mut(&peer).ok_or("邀请码不正确")?;
+    if !same_bytes(&key_proof(&session.key, "guest"), proof) {
+        return Err("邀请码不正确".into());
+    }
+    if !session.confirmed {
+        session.confirmed = true;
+        invite.tries -= 1;
+    }
+    Ok(invite.offer.clone())
+}
+
+/// Lets a device in that has shown the code. The invitation is used up by the
+/// first one that joins with it.
+fn admit(service: &Service, peer: PeerId, device: &PeerDevice) -> Result<Bootstrap, String> {
+    let (book_id, kind, role) = {
+        let mut state = service.state();
+        let invite = standing(&mut state)?;
+        if !invite.sessions.get(&peer).is_some_and(|session| session.confirmed)
+            || peer_id(&device.public_key)? != peer
+        {
+            return Err("邀请校验失败".into());
+        }
+        if invite.used_by.as_ref().is_some_and(|used| used != &device.id) {
+            return Err("邀请码已被另一台设备使用".into());
+        }
+        let offer = &invite.offer;
+        (offer.book_id.clone(), offer.kind.clone(), offer.role.clone())
+    };
+    let bootstrap = ledger::admit_device_for(service.instance, &book_id, |store| {
+        match kind.as_str() {
+            MEMBER_INVITE => {
+                store.pair_member(device, &role)?;
+                store.member_bootstrap_data(&role, device)
+            }
+            MEMBER_DEVICE_INVITE => {
+                store.pair_member_device(device)?;
+                store.member_device_bootstrap_data()
+            }
+            _ => {
+                store.pair_device(device)?;
+                store.bootstrap_data()
             }
         }
-        let kind = invite.code.kind.clone();
-        let role = invite.code.role.clone();
-        drop(state);
-        let snapshot = match kind.as_str() {
-            MEMBER_INVITE => ledger::pair_member(service.instance, device, &role)?,
-            MEMBER_DEVICE_INVITE => ledger::pair_member_device(service.instance, device)?,
-            _ => ledger::pair_peer(service.instance, device)?,
-        };
-        let acl_rev = snapshot.acl.rev;
-        let mut state = service.state();
-        if let Some(invite) = state.invite.as_mut() {
-            invite.used_by = Some(device.id.clone());
-        }
-        state.resume = Some(Resume {
-            address: String::new(),
-            book_id: hello.book_id.clone(),
-            secret,
-            server_device_id: String::new(),
-            server_public_key: String::new(),
-            local_device_id: device.id.clone(),
-            local_public_key: device.public_key.clone(),
-            expires: invite_expires,
-        });
-        return Ok(Authorized {
-            secret,
-            acl_rev,
-            resume: false,
-            kind,
-            role,
-        });
+    })?;
+    if let Some(invite) = service.state().invite.as_mut() {
+        invite.used_by = Some(device.id.clone());
     }
+    Ok(bootstrap)
+}
 
-    // Resume: the device must still be an active device in the ACL.
-    let snapshot = ledger::snapshot_for(service.instance)?;
-    let paired = snapshot
-        .acl
-        .members
+/// The libp2p identity of a device's public key, as the ACL keeps it.
+fn peer_id(public_key: &str) -> Result<PeerId, String> {
+    let bytes = base64_decode(public_key).ok_or("a device public key is not base64")?;
+    let key = ecdsa::PublicKey::try_from_bytes(&bytes)
+        .map_err(|_| "a device public key is malformed")?;
+    Ok(PublicKey::from(key).to_peer_id())
+}
+
+/// The addresses of this device others can use.
+fn announced<'a>(listeners: impl Iterator<Item = &'a Multiaddr>, port: u16) -> Vec<Multiaddr> {
+    hosts_of(listeners)
         .iter()
-        .flat_map(|member| member.devices.iter())
-        .any(|candidate| candidate.id == device.id && candidate.status == "active");
-    if !paired {
-        return Err("这台设备尚未加入当前账本".into());
-    }
-    Ok(Authorized {
-        secret,
-        acl_rev: snapshot.acl.rev,
-        resume: true,
-        kind: String::new(),
-        role: String::new(),
+        .filter_map(|host| host.parse::<Ipv4Addr>().ok())
+        .filter(|host| !host.is_loopback())
+        .map(|host| address_of(host.into(), port))
+        .collect()
+}
+
+fn address_of(host: IpAddr, port: u16) -> Multiaddr {
+    Multiaddr::from(host).with(Protocol::Tcp(port))
+}
+
+fn host_of(address: &Multiaddr) -> Option<IpAddr> {
+    address.iter().find_map(|part| match part {
+        Protocol::Ip4(host) => Some(host.into()),
+        Protocol::Ip6(host) => Some(host.into()),
+        _ => None,
     })
 }
 
-fn spawn_client_worker(
-    service: Arc<Service>,
-    stream: TcpStream,
-    key: [u8; 32],
-    send_seq: u64,
-    recv_seq: u64,
-    peer_rev: i64,
-    server: PeerDevice,
-    address: String,
-    session_book_id: String,
-) {
-    thread::spawn(move || {
-        let mut session_book_id = session_book_id;
-        let mut current = Some((stream, key, send_seq, recv_seq, peer_rev));
-        loop {
-            let (stream, key, send_seq, recv_seq, peer_rev) = match current.take() {
-                Some(parts) => parts,
-                None => {
-                    let Some(resume) = service.state().resume.clone() else {
-                        return;
-                    };
-                    if Instant::now() > resume.expires {
-                        service.error("邀请码已过期，无法自动重连");
-                        return;
-                    }
-                    thread::sleep(RECONNECT_DELAY);
-                    match resume_stream(&resume) {
-                        Ok((stream, key)) => {
-                            session_book_id = resume.book_id.clone();
-                            (stream, key, 0, 0, 0)
-                        }
-                        Err(error) => {
-                            service.error(format!("重连失败: {error}"));
-                            continue;
-                        }
-                    }
-                }
-            };
-            let result = session_loop(
-                service.clone(),
-                stream,
-                key,
-                send_seq,
-                recv_seq,
-                peer_rev,
-                server.id.clone(),
-                server.clone(),
-                address.clone(),
-                session_book_id.clone(),
-            );
-            service.state().resume.as_mut().map(|resume| {
-                if !address.is_empty() {
-                    resume.address = address.clone();
-                }
-            });
-            if let Err(error) = result {
-                service.error(format!("同步连接结束: {error}"));
-            }
-            current = None;
-        }
-    });
+fn port_of(address: &Multiaddr) -> Option<u16> {
+    address.iter().find_map(|part| match part {
+        Protocol::Tcp(port) => Some(port),
+        _ => None,
+    })
 }
 
-fn resume_stream(resume: &Resume) -> Result<(TcpStream, [u8; 32]), String> {
-    let mut stream = TcpStream::connect(&resume.address)
-        .map_err(|error| format!("无法连接 {}: {error}", resume.address))?;
-    stream
-        .set_nodelay(true)
-        .map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(HELLO_TIMEOUT))
-        .map_err(|error| error.to_string())?;
-    let nonce = hex(&crypto::random_bytes::<16>()?);
-    let hello = Hello {
-        protocol: protocol().into(),
-        mode: "resume".into(),
-        book_id: resume.book_id.clone(),
-        nonce: nonce.clone(),
-        proof: resume_proof(&resume.secret, &resume.local_device_id, &nonce),
-        device: Some(PeerDevice {
-            id: resume.local_device_id.clone(),
-            user_id: String::new(),
-            name: String::new(),
-            public_key: resume.local_public_key.clone(),
-            status: "active".into(),
-            created_at: String::new(),
-            last_command_at: String::new(),
-            replaced_at: String::new(),
-        }),
-    };
-    write_line(&mut stream, &serde_json::to_string(&hello).unwrap())?;
-    let reply: HelloReply = serde_json::from_str(&read_line(&mut stream)?)
-        .map_err(|error| format!("重连回复无效: {error}"))?;
-    if !reply.ok {
-        return Err(reply.error);
-    }
-    let server = reply.server.ok_or("重连回复没有设备信息")?;
-    let expected = server_proof(
-        &resume.secret,
-        &resume.local_public_key,
-        &nonce,
-        &reply.nonce,
-        &resume.server_public_key,
-    );
-    if !same_bytes(expected.as_bytes(), reply.proof.as_bytes())
-        || server.id != resume.server_device_id
-    {
-        return Err("重连回复的校验失败".into());
-    }
-    let key = session_key(
-        &resume.secret,
-        &nonce,
-        &reply.nonce,
-        &resume.local_public_key,
-        &resume.server_public_key,
-    );
-    Ok((stream, key))
-}
-
-/// The two sides pump each other's signed commands and ACL revisions until the
-/// socket closes. Both run the same loop, so either side may edit offline and
-/// catch up when the connection returns.
-fn session_loop(
-    service: Arc<Service>,
-    mut stream: TcpStream,
-    key: [u8; 32],
-    mut send_seq: u64,
-    mut recv_seq: u64,
-    mut peer_acl_rev: i64,
-    peer_device_id: String,
-    _server: PeerDevice,
-    _address: String,
-    session_book_id: String,
-) -> Result<(), String> {
-    stream
-        .set_read_timeout(Some(SESSION_IDLE))
-        .map_err(|error| error.to_string())?;
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
-    let mut sent: HashSet<String> = HashSet::new();
-    let mut sent_key_id = String::new();
-    loop {
-        // A revoked device's socket may still be open; close it before
-        // sending it any newer ACL or key.
-        if !ledger::device_is_active_for(service.instance, &peer_device_id)? {
-            return Err("设备已被撤销".into());
-        }
-        // An invitation belongs to one book. After a switch, the old session
-        // must not receive the new book's ACL or commands.
-        if book_id(service.instance)? != session_book_id {
-            return Err("账本已切换".into());
-        }
-        // The ACL goes first: a command signed by a device the peer only
-        // learns about in this revision would otherwise be rejected before
-        // the revision that admits it arrives.
-        let acl = ledger::acl_exchange_for(service.instance)?;
-        if acl.rev != peer_acl_rev {
-            send_message(
-                &mut stream,
-                &key,
-                &mut send_seq,
-                &Message::Acl {
-                    exchange: Box::new(acl),
-                },
-            )?;
-        }
-        // A member device cannot unwrap the owner-root-wrapped epoch key, so
-        // the key arrives inside this authenticated session instead.
-        let (epoch, key_id, book_key) = ledger::book_key_for(service.instance)?;
-        if key_id != sent_key_id {
-            send_message(
-                &mut stream,
-                &key,
-                &mut send_seq,
-                &Message::BookKey {
-                    epoch,
-                    key_id: key_id.clone(),
-                    key: book_key,
-                },
-            )?;
-            sent_key_id = key_id;
-        }
-
-        let commands = ledger::commands_for(service.instance)?;
-        let fresh: Vec<Value> = commands
-            .into_iter()
-            .filter(|command| {
-                let id = command
-                    .get("command_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                !sent.contains(id)
-            })
-            .collect();
-        if !fresh.is_empty() {
-            for command in &fresh {
-                if let Some(id) = command.get("command_id").and_then(Value::as_str) {
-                    sent.insert(id.to_string());
-                }
-            }
-            send_message(
-                &mut stream,
-                &key,
-                &mut send_seq,
-                &Message::Commands { commands: fresh },
-            )?;
-        }
-
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) => return Ok(()),
-            Ok(_) => {
-                let frame: Frame = serde_json::from_str(line.trim())
-                    .map_err(|error| format!("同步帧无效: {error}"))?;
-                if frame.seq <= recv_seq {
-                    return Err("同步帧被重放或乱序".into());
-                }
-                if frame.seq != recv_seq + 1 {
-                    return Err("同步帧丢失".into());
-                }
-                recv_seq = frame.seq;
-                let aad = frame_aad(frame.seq);
-                let plain = crypto::open(&key, aad.as_bytes(), &frame.data)?;
-                let message: Message = serde_json::from_slice(&plain)
-                    .map_err(|error| format!("同步消息无效: {error}"))?;
-                match message {
-                    Message::Commands { commands } => {
-                        let applied = ledger::apply_commands_for(service.instance, &commands)?;
-                        if applied > 0 {
-                            service.bump();
-                        }
-                    }
-                    Message::Acl { exchange } => {
-                        let applied = ledger::apply_acl_for(service.instance, &exchange)?;
-                        if applied {
-                            service.bump();
-                        }
-                        let local = ledger::acl_exchange_for(service.instance)?;
-                        peer_acl_rev = exchange.rev;
-                        send_message(
-                            &mut stream,
-                            &key,
-                            &mut send_seq,
-                            &Message::AclAck { rev: local.rev },
-                        )?;
-                    }
-                    Message::AclAck { rev } => {
-                        peer_acl_rev = rev;
-                    }
-                    Message::BookKey { epoch, key_id, key } => {
-                        if ledger::install_book_key_for(service.instance, epoch, &key_id, &key)? {
-                            service.bump();
-                        }
-                    }
-                    Message::Bootstrap { .. } => {
-                        return Err("连接中出现了意外的账本引导".into());
-                    }
-                    Message::Rejected { error } => {
-                        service.error(error);
-                    }
-                }
-            }
-            Err(error)
-                if error.kind() == ErrorKind::WouldBlock || error.kind() == ErrorKind::TimedOut =>
-            {
-                continue;
-            }
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-}
-
-fn send_message(
-    stream: &mut TcpStream,
-    key: &[u8; 32],
-    seq: &mut u64,
-    message: &Message,
-) -> Result<(), String> {
-    *seq += 1;
-    let plain = serde_json::to_vec(message).map_err(|error| error.to_string())?;
-    let aad = frame_aad(*seq);
-    let data = crypto::seal(key, aad.as_bytes(), &plain)?;
-    let frame = Frame { seq: *seq, data };
-    write_line(stream, &serde_json::to_string(&frame).unwrap())
-}
-
-fn read_frame(stream: &mut TcpStream, key: &[u8; 32], expected: u64) -> Result<Message, String> {
-    let frame: Frame = serde_json::from_str(&read_line(stream)?)
-        .map_err(|error| format!("同步帧无效: {error}"))?;
-    if frame.seq != expected {
-        return Err("同步帧顺序不正确".into());
-    }
-    let aad = frame_aad(frame.seq);
-    let plain = crypto::open(key, aad.as_bytes(), &frame.data)?;
-    serde_json::from_slice(&plain).map_err(|error| format!("同步消息无效: {error}"))
-}
-
-fn write_line(stream: &mut TcpStream, line: &str) -> Result<(), String> {
-    stream
-        .write_all(line.as_bytes())
-        .and_then(|_| stream.write_all(b"\n"))
-        .and_then(|_| stream.flush())
-        .map_err(|error| error.to_string())
-}
-
-fn read_line(stream: &mut TcpStream) -> Result<String, String> {
-    use std::io::Read as _;
-    let mut line = Vec::new();
-    let mut byte = [0u8; 1];
-    loop {
-        match stream.read(&mut byte) {
-            Ok(0) => break,
-            Ok(_) if byte[0] == b'\n' => break,
-            Ok(_) => line.push(byte[0]),
-            Err(error)
-                if error.kind() == ErrorKind::WouldBlock || error.kind() == ErrorKind::TimedOut =>
-            {
-                return Err("等待配对超时".into());
-            }
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-    let line = String::from_utf8(line).map_err(|_| "同步消息不是 UTF-8".to_string())?;
-    if line.trim().is_empty() {
-        return Err("连接已关闭".into());
-    }
-    Ok(line)
-}
-
-fn book_id(instance: InstanceKey) -> Result<String, String> {
-    Ok(ledger::snapshot_for(instance)?.book_id)
+/// Where another device may reach this one: every IPv4 address it listens on.
+/// The way to the internet does not tell; with a VPN or a proxy on, it is not
+/// the local network's. Loopback comes first so two installs on one machine
+/// (tests, a desktop and a simulator) pair without touching the network.
+fn hosts_of<'a>(listeners: impl Iterator<Item = &'a Multiaddr>) -> Vec<String> {
+    let mut hosts: Vec<Ipv4Addr> = listeners
+        .filter_map(host_of)
+        .filter_map(|host| match host {
+            IpAddr::V4(host) if !host.is_loopback() && !host.is_unspecified() => Some(host),
+            _ => None,
+        })
+        .collect();
+    hosts.sort_by_key(|host| (!host.is_private(), *host));
+    hosts.dedup();
+    std::iter::once(Ipv4Addr::LOCALHOST)
+        .chain(hosts)
+        .map(|host| host.to_string())
+        .collect()
 }
 
 fn unix_now() -> u64 {
@@ -1292,70 +1746,6 @@ fn unix_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0)
-}
-
-fn frame_aad(seq: u64) -> String {
-    format!("wealth-sync-frame-v1|{seq}")
-}
-
-fn digest(parts: &[&[u8]]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    for part in parts {
-        hasher.update(part);
-    }
-    hasher.finalize().into()
-}
-
-fn hello_proof(secret: &[u8; 32], public_key: &str, nonce: &str) -> String {
-    hex(&digest(&[
-        b"wealth-sync-hello-v1",
-        secret,
-        public_key.as_bytes(),
-        nonce.as_bytes(),
-    ]))
-}
-
-fn resume_proof(secret: &[u8; 32], device_id: &str, nonce: &str) -> String {
-    hex(&digest(&[
-        b"wealth-sync-resume-v1",
-        secret,
-        device_id.as_bytes(),
-        nonce.as_bytes(),
-    ]))
-}
-
-fn server_proof(
-    secret: &[u8; 32],
-    client_public_key: &str,
-    client_nonce: &str,
-    server_nonce: &str,
-    server_public_key: &str,
-) -> String {
-    hex(&digest(&[
-        b"wealth-sync-server-v1",
-        secret,
-        client_public_key.as_bytes(),
-        client_nonce.as_bytes(),
-        server_nonce.as_bytes(),
-        server_public_key.as_bytes(),
-    ]))
-}
-
-fn session_key(
-    secret: &[u8; 32],
-    client_nonce: &str,
-    server_nonce: &str,
-    client_public_key: &str,
-    server_public_key: &str,
-) -> [u8; 32] {
-    digest(&[
-        b"wealth-sync-session-v1",
-        secret,
-        client_nonce.as_bytes(),
-        server_nonce.as_bytes(),
-        client_public_key.as_bytes(),
-        server_public_key.as_bytes(),
-    ])
 }
 
 fn same_bytes(left: &[u8], right: &[u8]) -> bool {
@@ -1367,89 +1757,444 @@ fn same_bytes(left: &[u8], right: &[u8]) -> bool {
             == 0
 }
 
-/// Tests run the pairing and command exchange against a real listener on the
-/// loopback interface.
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ledger::hex;
     use serde_json::json;
 
-    fn sample_invite(secret: &[u8; 32], port: u16) -> Invite {
-        let expires_at = unix_now() + 60;
-        Invite {
-            v: 1,
-            kind: DEVICE_INVITE.into(),
-            book_id: "book-main".into(),
-            book_name: "我的账本".into(),
-            hosts: vec!["127.0.0.1".into()],
-            port,
-            secret: base64_encode(secret),
-            server_device_id: "device-a".into(),
-            server_public_key: "pk".into(),
-            expires_at,
-            role: ROLE_OWNER.into(),
-            sas: invite_sas(
-                secret,
-                "book-main",
-                "device-a",
-                ROLE_OWNER,
-                port,
-                expires_at,
-            ),
-            dev: false,
+    #[test]
+    fn a_code_is_short_and_forgives_how_it_is_typed() {
+        let code = make_code(Ipv4Addr::new(192, 168, 101, 199)).unwrap();
+        assert_eq!(code.len(), 9);
+        let parsed = parse_code(&code).unwrap();
+        assert_eq!(parsed.host, [101, 199]);
+        let typed = format!(" {} ", code.to_lowercase().replace('-', " ").replace('0', "o"));
+        assert_eq!(parse_code(&typed).unwrap(), parsed);
+        assert_eq!(parse_code("L0Oi-0000").unwrap().digits, "10010000");
+        for wrong in ["", "1234", "1234-56789", "1234-567U", "1234-5678@", "1234-5678@home"] {
+            assert!(parse_code(wrong).is_err(), "{wrong}");
+        }
+
+        // It leads to the same end in each network this device is in.
+        let own = ["127.0.0.1".to_string(), "192.168.3.4".into(), "192.168.9.9".into()];
+        let addresses = parsed.addresses(&own);
+        assert_eq!(addresses.len(), ports().len() + 1);
+        assert_eq!(host_of(addresses.last().unwrap()), Some([192, 168, 101, 199].into()));
+        let elsewhere = parse_code(&format!("{code}@10.1.2.3:99")).unwrap();
+        assert_eq!(elsewhere.addresses(&own), [address_of([10, 1, 2, 3].into(), 99)]);
+    }
+
+    #[test]
+    fn an_invitation_names_a_home_network_before_a_vpn() {
+        let listeners: Vec<Multiaddr> = ["203.0.113.9", "127.0.0.2", "172.17.0.1", "10.99.0.7"]
+            .into_iter()
+            .map(|host| address_of(host.parse().unwrap(), 1))
+            .collect();
+        let hosts = hosts_of(listeners.iter());
+        assert_eq!(hosts, ["127.0.0.1", "10.99.0.7", "172.17.0.1", "203.0.113.9"]);
+        assert_eq!(best_host(&hosts), Ipv4Addr::new(10, 99, 0, 7));
+    }
+
+    /// The code with this machine's port: other tests have nodes here too.
+    fn code_of(status: SyncStatus) -> String {
+        let port = status.invite_address.rsplit(':').next().unwrap().to_string();
+        format!("{}@127.0.0.1:{port}", status.invite)
+    }
+
+    #[test]
+    fn wrong_and_late_codes_do_not_get_in() {
+        let (host, guest) = (Install::open(""), Install::open(""));
+        let code = host.run(|| code_of(start().unwrap()));
+        let last = if code.as_bytes()[8] == b'0' { "1" } else { "0" };
+        let wrong = format!("{}{last}{}", &code[..8], &code[9..]);
+        let look = |code: &str| {
+            let code = code.to_string();
+            guest.run(move || preview(&code))
+        };
+        // The right code does not use up tries, wrong ones do.
+        for _ in 0..8 {
+            assert!(look(&code).unwrap().can_join);
+        }
+        for _ in 0..MAX_TRIES {
+            assert_eq!(look(&wrong).unwrap_err(), "邀请码不正确");
+        }
+        assert!(look(&code).unwrap_err().contains("作废"));
+
+        let code = host.run(|| code_of(start().unwrap()));
+        host.run(|| {
+            current_service().state().invite.as_mut().unwrap().expires = Instant::now();
+        });
+        assert_eq!(look(&code).unwrap_err(), "邀请码已过期");
+        assert_eq!(guest.run(|| ledger::current().unwrap().acl.members.len()), 1);
+    }
+
+    /// An install of the app: its ledger and node belong to this thread.
+    struct Install {
+        orders: mpsc::Sender<Box<dyn FnOnce() + Send>>,
+    }
+
+    impl Install {
+        fn open(saved: &str) -> Self {
+            let (orders, inbox) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
+            thread::spawn(move || inbox.into_iter().for_each(|order| order()));
+            let install = Self { orders };
+            let saved = saved.to_string();
+            install.run(move || ledger::load(&saved).unwrap());
+            install
+        }
+
+        fn run<R: Send + 'static>(&self, act: impl FnOnce() -> R + Send + 'static) -> R {
+            let (done, result) = mpsc::channel();
+            self.orders.send(Box::new(move || drop(done.send(act())))).unwrap();
+            result.recv().unwrap()
+        }
+
+        fn spend(&self, amount: i64) {
+            self.run(move || {
+                let now = ledger::current().unwrap();
+                let command = json!({
+                    "command_id": format!("cmd-{}-{amount}", now.device_id),
+                    "book_id": now.book_id,
+                    "device_id": now.device_id,
+                    "acl_rev": now.acl.rev,
+                    "issued_at": "2026-12-08T00:00:00Z",
+                    "payload": {
+                        "type": "post_expense",
+                        "account_id": "acc-cash",
+                        "category_id": "cat-food",
+                        "amount_minor": amount,
+                        "currency": "CNY",
+                        "occurred_on": "2026-12-08",
+                    },
+                });
+                ledger::dispatch(&ledger::sign(&command.to_string()).unwrap()).unwrap();
+            });
+        }
+
+        fn worth(&self) -> i64 {
+            self.run(|| ledger::current().unwrap().totals.net_worth_minor)
+        }
+
+        /// Asks for the status as the app does, until `ready`.
+        fn wait(&self, what: &str, ready: impl Fn(&Self, &SyncStatus) -> bool) {
+            let started = Instant::now();
+            loop {
+                let status = self.run(status_now);
+                if ready(self, &status) {
+                    return;
+                }
+                assert!(started.elapsed() < Duration::from_secs(40), "{what}: {status:?}");
+                thread::sleep(Duration::from_millis(100));
+            }
         }
     }
 
     #[test]
-    fn invitation_round_trips_through_json() {
-        let secret = [7u8; 32];
-        let invite = sample_invite(&secret, 4242);
-        let encoded = serde_json::to_string(&invite).unwrap();
-        let decoded: Invite = serde_json::from_str(&encoded).unwrap();
-        assert_eq!(decoded.port, 4242);
-        assert_eq!(base64_decode(&decoded.secret).unwrap(), secret);
-        assert_eq!(decoded.sas, invite.sas);
+    fn devices_pair_sync_reconnect_and_part_over_the_network() {
+        let first = Install::open("");
+        first.spend(100);
+        let invite = first.run(|| code_of(start_member(ROLE_EDITOR).unwrap()));
+        let second = Install::open("");
+        let code = invite.clone();
+        assert_eq!(second.run(move || join(&code).unwrap().totals.net_worth_minor), -100);
+        // The invitation lets in one device.
+        let third = Install::open("");
+        assert!(third.run(move || join(&invite).unwrap_err()).contains("另一台设备使用"));
+
+        first.wait("connected", |_, status| status.peers.iter().any(|peer| peer.connected));
+        second.spend(10);
+        first.wait("the second's change", |first, _| first.worth() == -110);
+        first.spend(5);
+        second.wait("the first's change", |second, _| second.worth() == -115);
+
+        // The second device restarts, having changed something while away, and
+        // the first moved on too. No invitation is needed again.
+        second.spend(1);
+        first.wait("the last change", |first, _| first.worth() == -116);
+        let saved = second.run(|| {
+            let saved = ledger::export_update().unwrap();
+            reset_current();
+            saved
+        });
+        first.wait("the second is gone", |_, status| {
+            status.peers.iter().all(|peer| !peer.connected)
+        });
+        first.spend(7);
+        let second = Install::open(&saved);
+        second.spend(3);
+        second.wait("caught up", |second, _| second.worth() == -126);
+        first.wait("caught up too", |first, _| first.worth() == -126);
+
+        // A revoked member is let go and learns nothing more.
+        let member = second.run(|| ledger::current().unwrap().identity.user_id);
+        first.run(move || {
+            ledger::revoke_member(&member).unwrap();
+            membership_changed();
+        });
+        second.wait("cut off", |_, status| status.peers.iter().all(|peer| !peer.connected));
+        first.spend(9);
+        thread::sleep(Duration::from_secs(7));
+        assert_eq!(second.worth(), -126);
+        assert_eq!(first.worth(), -135);
+    }
+
+    /// A data folder of a test's own, deleted with it.
+    struct Folder(std::path::PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            let id = hex(&crypto::random_bytes::<8>().unwrap());
+            let path = std::env::temp_dir().join(format!("wealth-files-{id}"));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> String {
+            self.0.display().to_string()
+        }
+
+        fn read(&self, file: &str) -> Option<Vec<u8>> {
+            crate::files::read(&self.path(), file).unwrap()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl Install {
+        fn keep_files_in(&self, folder: &Folder) {
+            let path = folder.path();
+            self.run(move || crate::files::set_dir(instance_key(), path));
+        }
+
+        /// Records an expense with a file, as the app does.
+        fn attach(&self, folder: &Folder, id: &str, bytes: &[u8]) -> String {
+            let file = crate::files::attachment_name(bytes, "png");
+            crate::files::write(&folder.path(), &file, bytes).unwrap();
+            let (id, named) = (id.to_string(), file.clone());
+            self.run(move || {
+                let now = ledger::current().unwrap();
+                let command = json!({
+                    "command_id": id,
+                    "book_id": now.book_id,
+                    "device_id": now.device_id,
+                    "acl_rev": now.acl.rev,
+                    "issued_at": "2026-12-08T00:00:00Z",
+                    "payload": {
+                        "type": "post_expense",
+                        "account_id": "acc-cash",
+                        "category_id": "cat-food",
+                        "amount_minor": 1,
+                        "currency": "CNY",
+                        "occurred_on": "2026-12-08",
+                        "attachments": [{ "name": "receipt.png", "file": named }],
+                    },
+                });
+                ledger::dispatch(&ledger::sign(&command.to_string()).unwrap()).unwrap();
+            });
+            file
+        }
     }
 
     #[test]
-    fn a_tampered_or_expired_invitation_is_rejected() {
-        let secret = [7u8; 32];
-        let invite = sample_invite(&secret, 4242);
-        let encoded = serde_json::to_string(&invite).unwrap();
-        let (_, decoded_secret) = parse_invite(&encoded).unwrap();
-        assert_eq!(decoded_secret, secret);
+    fn attachments_follow_over_the_network() {
+        let (one, two) = (Folder::new(), Folder::new());
+        let (first, second) = (Install::open(""), Install::open(""));
+        first.keep_files_in(&one);
+        second.keep_files_in(&two);
+        let photo = vec![7u8; 3 * 1024 * 1024];
+        let before = first.attach(&one, "cmd-photo", &photo);
+        crate::files::write(&one.path(), "attachments/private.png", b"not in the book").unwrap();
+        let invite = first.run(|| code_of(start_member(ROLE_EDITOR).unwrap()));
+        second.run(move || join(&invite).map(drop).unwrap());
+        second.wait("the file from before", |_, _| two.read(&before).as_ref() == Some(&photo));
+        first.run(status_now);
+        let after = second.attach(&two, "cmd-back", b"from the second");
+        first.wait("the file back", |_, _| one.read(&after).is_some());
 
-        // The SAS covers the address, role and expiry, so edits break it.
-        let mut moved: Value = serde_json::from_str(&encoded).unwrap();
-        moved["port"] = json!(4243);
-        assert!(parse_invite(&moved.to_string()).is_err());
-        let mut extended = invite.clone();
-        extended.expires_at += 600;
-        assert!(parse_invite(&serde_json::to_string(&extended).unwrap()).is_err());
-        let mut development = invite.clone();
-        development.dev = true;
-        assert_eq!(
-            parse_invite(&serde_json::to_string(&development).unwrap()).unwrap_err(),
-            "开发模式和正式版不能互相同步"
-        );
-        let mut expired = invite.clone();
-        expired.expires_at = 1;
-        expired.sas = invite_sas(&secret, "book-main", "device-a", ROLE_OWNER, 4242, 1);
-        assert!(parse_invite(&serde_json::to_string(&expired).unwrap()).is_err());
-        let mut wrong_role = invite;
-        wrong_role.kind = MEMBER_INVITE.into();
-        assert!(parse_invite(&serde_json::to_string(&wrong_role).unwrap()).is_err());
+        // Only what the book names is handed out, and never a path elsewhere.
+        for file in ["attachments/private.png", "ledger/0-1.bin", "../secret"] {
+            let handed = first.run(move || {
+                let book = ledger::current().unwrap().book_id;
+                ledger::attachment_for(instance_key(), &book, file).unwrap()
+            });
+            assert_eq!(handed, None, "{file}");
+        }
+        // Content that is not what its name says is refused.
+        let name = crate::files::attachment_name(b"true", "png");
+        assert!(crate::files::receive(&two.path(), &name, b"false").is_err());
+        assert_eq!(two.read(&name), None);
     }
 
     #[test]
-    fn frame_sequence_is_bound_to_the_ciphertext() {
-        let key = [9u8; 32];
-        let aad = frame_aad(3);
-        let sealed = crypto::seal(&key, aad.as_bytes(), b"hello").unwrap();
-        assert_eq!(
-            crypto::open(&key, frame_aad(3).as_bytes(), &sealed).unwrap(),
-            b"hello"
-        );
-        assert!(crypto::open(&key, frame_aad(4).as_bytes(), &sealed).is_err());
+    fn attachments_follow_through_the_relay_to_a_member() {
+        attachments_through_the_relay(|| start_member(ROLE_EDITOR));
+    }
+
+    #[test]
+    fn attachments_follow_through_the_relay_to_the_owners_device() {
+        attachments_through_the_relay(start);
+    }
+
+    fn attachments_through_the_relay(invite: fn() -> Result<SyncStatus, String>) {
+        use crate::relay_server::{RelayConfig, RelayServer};
+        let (one, two, stored) = (Folder::new(), Folder::new(), Folder::new());
+        let server = RelayServer::bind(RelayConfig {
+            listen: "127.0.0.1:0".into(),
+            data_dir: Some(stored.0.clone()),
+            rate_limit_per_min: 1000,
+            ..Default::default()
+        })
+        .unwrap();
+        let address = server.address();
+        thread::spawn(move || server.serve());
+        let (first, second) = (Install::open(""), Install::open(""));
+        first.keep_files_in(&one);
+        second.keep_files_in(&two);
+        let invite = first.run(move || code_of(invite().unwrap()));
+        second.run(move || join(&invite).map(drop).unwrap());
+        // Both turn the relay on only after they paired.
+        let url = address.clone();
+        first.run(move || crate::relay::configure("custom", &url, true).map(drop).unwrap());
+        second.run(move || crate::relay::configure("custom", &address, true).map(drop).unwrap());
+        // From here on they have only the relay.
+        first.run(reset_current);
+        second.run(reset_current);
+
+        let file = first.attach(&one, "cmd-photo", b"a receipt nobody else may read");
+        let sync = || crate::relay::sync_now().map(drop).unwrap();
+        let until = |what: &str, ready: &dyn Fn() -> bool| {
+            let started = Instant::now();
+            while !ready() {
+                assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        first.run(sync);
+        let state = || std::fs::read_to_string(stored.0.join("relay-state.json")).unwrap();
+        until("uploaded", &|| state().contains("\"used_at\""));
+        // One package nobody can open does not keep the rest away.
+        first.run(|| {
+            let mut material =
+                ledger::relay_material_for(instance_key(), ledger::BOOK_ID, true).unwrap();
+            let package = material.package.as_mut().unwrap();
+            package.device_id = "device-stranger".into();
+            package.sealed = "AAAA".into();
+            crate::relay::exchange(instance_key(), &material).unwrap();
+        });
+        second.run(sync);
+        until("downloaded", &|| two.read(&file).is_some());
+        assert_eq!(two.read(&file).unwrap(), b"a receipt nobody else may read");
+        // Nothing moves twice, and the relay has seen neither name nor content.
+        assert_eq!(first.run(|| crate::relay::sync_files(instance_key(), ledger::BOOK_ID).unwrap()), 0);
+        let hash = &file["attachments/".len()..][..64];
+        for entry in std::fs::read_dir(stored.0.join("files")).unwrap() {
+            let entry = entry.unwrap();
+            assert!(!entry.file_name().to_string_lossy().contains(hash));
+            let sealed = base64_decode(&std::fs::read_to_string(entry.path()).unwrap()).unwrap();
+            assert!(!sealed.windows(7).any(|part| part == b"receipt"));
+        }
+        let state = state();
+        assert!(!state.contains(hash) && !state.contains("receipt"));
+    }
+
+    fn paired() -> (Install, Install) {
+        let (first, second) = (Install::open(""), Install::open(""));
+        let invite = first.run(|| code_of(start().unwrap()));
+        second.run(move || join(&invite).map(drop).unwrap());
+        (first, second)
+    }
+
+    fn connected(status: &SyncStatus) -> bool {
+        status.peers.iter().any(|peer| peer.connected)
+    }
+
+    /// Where they were is forgotten; only their announcements are left.
+    #[test]
+    fn devices_that_both_moved_find_each_other_by_announcement() {
+        let (first, second) = paired();
+        first.wait("connected", |_, status| connected(status));
+        second.wait("connected", |_, status| connected(status));
+        for install in [&first, &second] {
+            install.run(|| {
+                let instance = instance_key();
+                for id in ledger::addresses_for(instance).unwrap().into_keys() {
+                    let gone = address_of([192, 0, 2, 1].into(), 9).to_string();
+                    ledger::remember_address_for(instance, &id, &gone).unwrap();
+                }
+                current_service().order(Order::Stop).unwrap();
+            });
+        }
+        second.spend(10);
+        first.wait("the change of the device that moved", |first, _| {
+            second.run(status_now);
+            first.worth() == -10
+        });
+    }
+
+    #[test]
+    fn devices_apart_catch_up_through_the_relay_by_themselves() {
+        use crate::relay_server::{RelayConfig, RelayServer};
+        let (first, second) = paired();
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        for install in [&first, &second] {
+            install.run(move || {
+                let url = format!("127.0.0.1:{port}");
+                crate::relay::configure("custom", &url, true).map(drop).unwrap();
+                current_service().state().no_lan = true;
+                let _ = current_service().order(Order::Stop);
+            });
+        }
+        // No network at all at first; both go on.
+        first.spend(100);
+        second.spend(10);
+        first.run(status_now);
+        second.run(status_now);
+        thread::sleep(Duration::from_secs(1));
+        let serve = move || {
+            let server = RelayServer::bind(RelayConfig {
+                listen: format!("127.0.0.1:{port}"),
+                rate_limit_per_min: 1000,
+                ..Default::default()
+            })
+            .unwrap();
+            thread::spawn(move || server.serve());
+        };
+        serve();
+        first.wait("the second's change", |_, _| {
+            second.run(status_now);
+            first.worth() == -110 && second.worth() == -110
+        });
+        first.spend(1);
+        second.wait("a change while the relay is there", |_, _| {
+            first.run(status_now);
+            second.worth() == -111
+        });
+        assert!(!first.run(|| connected(&status_now())));
+
+        // The relay loses everything, or is replaced; a late device still gets
+        // all of it, though nobody changed anything since.
+        let other = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        first.spend(2);
+        for install in [&first, &second] {
+            install.run(move || {
+                let url = format!("127.0.0.1:{other}");
+                crate::relay::configure("custom", &url, true).map(drop).unwrap();
+            });
+        }
+        let server = RelayServer::bind(RelayConfig {
+            listen: format!("127.0.0.1:{other}"),
+            rate_limit_per_min: 1000,
+            ..Default::default()
+        })
+        .unwrap();
+        thread::spawn(move || server.serve());
+        first.run(|| crate::relay::sync_now().map(drop).unwrap());
+        second.run(|| crate::relay::sync_now().map(drop).unwrap());
+        assert_eq!(second.worth(), -113);
     }
 }

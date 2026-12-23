@@ -133,7 +133,8 @@ card:
 - Shows used ciphertext / quota percentage; when exceeded, the relay pauses new
   ciphertext while P2P direct connections still work;
 - Official hosting, self-hosting, and custom addresses share the same E2EE
-  protocol; the relay can only see the book ID, members and roles, epoch,
+  protocol; the relay can only see a mailbox name derived from the owner and the
+  book, the owner's public key, members and roles, epoch,
   ciphertext size, and time (for personal books it only sees a random email).
 
 ## Tests and verification

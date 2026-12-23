@@ -4138,14 +4138,14 @@ export function SyncCard() {
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("overview.sync.title")}</Text>
           <Text testID="sync-transport" class="text-xs text-muted-foreground">
-            {t("overview.sync.transport", { transport: status()?.transport ?? "LAN TCP" })}
+            {t("overview.sync.transport", { transport: status()?.transport ?? "LAN · libp2p" })}
           </Text>
           <Text testID="sync-message" class="text-sm text-foreground">
-            {syncMessage() ?? status()?.message ?? t("overview.sync.notStarted")}
+            {syncMessage() ?? (lt(status()?.message ?? "") || t("overview.sync.notStarted"))}
           </Text>
         </View>
 
-        <If when={status()?.running ?? false}>
+        <If when={(status()?.invite ?? "") !== ""}>
           <View class="h-px w-full bg-border" />
           <Text testID="sync-invite-kind" class="text-sm font-medium text-foreground">
             {inviteKindLabel(status()?.inviteKind ?? "")}
@@ -4154,18 +4154,15 @@ export function SyncCard() {
             {t("overview.sync.inviteDetail")}
           </Text>
           <View selectable>
-            <Text testID="sync-invite-code" class="text-xs leading-5 text-foreground">
+            <Text testID="sync-invite-code" class="text-3xl font-semibold text-foreground">
               {status()?.invite ?? ""}
             </Text>
           </View>
-          <If when={(status()?.sas ?? "") !== ""}>
-            <Text testID="sync-sas" class="text-sm font-medium text-foreground">
-              {t("overview.sync.sas", { sas: status()?.sas ?? "" })}
+          <View selectable>
+            <Text testID="sync-invite-address" class="text-xs text-muted-foreground">
+              {t("overview.sync.inviteAddress", { code: `${status()?.invite ?? ""}@${status()?.inviteAddress ?? ""}` })}
             </Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.sync.sasDetail")}
-            </Text>
-          </If>
+          </View>
           <Button
             testID="sync-revoke"
             label={t("overview.sync.revokeInvite")}
@@ -4235,6 +4232,8 @@ export function SyncCard() {
           testID="sync-invite-input"
           value={inviteInput()}
           placeholder={t("overview.sync.invitePlaceholder")}
+          autoCapitalize="characters"
+          autoCorrect={false}
           onChange={(event) => {
             inviteInput.set(event.value);
             invitePreview.set(null);
@@ -4262,15 +4261,9 @@ export function SyncCard() {
             <Text class="text-sm text-foreground">
               {t("overview.sync.bookName", { name: preview()?.bookName ?? "" })}
             </Text>
-            <Text testID="sync-preview-sas" class="text-base font-semibold text-foreground">
-              {t("overview.sync.sas", { sas: preview()?.sas ?? "" })}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.sync.sasCheck")}
-            </Text>
             <If when={!(preview()?.canJoin ?? false)}>
               <Text testID="sync-preview-message" class="text-xs text-down">
-                {preview()?.message ?? ""}
+                {lt(preview()?.message ?? "")}
               </Text>
             </If>
             <Button
@@ -4326,7 +4319,7 @@ export function RelayCard() {
   const url = () => relayUrlDraft() ?? relay().url;
   const shared = () => relay().bookMode === "shared";
   const message = () =>
-    relayMessage() ?? relay().message ?? t("overview.relay.notConfigured");
+    relayMessage() ?? (lt(relay().message) || t("overview.relay.notConfigured"));
   const quotaPercent = () =>
     relay().quotaBytes > 0
       ? Math.min(100, Math.round((relay().usageBytes / relay().quotaBytes) * 100))
@@ -4352,6 +4345,7 @@ export function RelayCard() {
           <Text testID="relay-message" class="text-sm text-foreground">
             {message()}
           </Text>
+          <Text class="text-xs text-muted-foreground">{t("overview.relay.detail")}</Text>
         </View>
 
         <View class="h-px w-full bg-border" />

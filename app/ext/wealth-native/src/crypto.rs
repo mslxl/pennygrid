@@ -168,8 +168,22 @@ pub(crate) fn encrypt_book(
     epoch: i64,
     key_id: &str,
 ) -> Result<EncryptedBook, String> {
+    let (mut envelope, ciphertext) = seal_book(plaintext, key, book_id, epoch, key_id)?;
+    envelope.ciphertext = crate::ledger::base64_encode(&ciphertext);
+    Ok(envelope)
+}
+
+/// `encrypt_book` with the ciphertext as raw bytes next to the envelope, whose
+/// own `ciphertext` stays empty.
+pub(crate) fn seal_book(
+    plaintext: &[u8],
+    key: &[u8; 32],
+    book_id: &str,
+    epoch: i64,
+    key_id: &str,
+) -> Result<(EncryptedBook, Vec<u8>), String> {
     let nonce = random_bytes::<12>()?;
-    let mut envelope = EncryptedBook {
+    let envelope = EncryptedBook {
         v: 1,
         alg: "AES-256-GCM".into(),
         book_id: book_id.to_string(),
@@ -188,12 +202,25 @@ pub(crate) fn encrypt_book(
             },
         )
         .map_err(|_| "the book could not be encrypted")?;
-    envelope.ciphertext = crate::ledger::base64_encode(&ciphertext);
-    Ok(envelope)
+    Ok((envelope, ciphertext))
 }
 
 pub(crate) fn decrypt_book(
     envelope: &EncryptedBook,
+    key: &[u8; 32],
+    book_id: &str,
+    epoch: i64,
+    key_id: &str,
+) -> Result<Vec<u8>, String> {
+    let ciphertext = crate::ledger::base64_decode(&envelope.ciphertext)
+        .ok_or("the book ciphertext is not base64")?;
+    open_book(envelope, &ciphertext, key, book_id, epoch, key_id)
+}
+
+/// Opens what `seal_book` made.
+pub(crate) fn open_book(
+    envelope: &EncryptedBook,
+    ciphertext: &[u8],
     key: &[u8; 32],
     book_id: &str,
     epoch: i64,
@@ -210,14 +237,12 @@ pub(crate) fn decrypt_book(
     let nonce: [u8; 12] = nonce
         .try_into()
         .map_err(|_| "the book nonce is malformed")?;
-    let ciphertext = crate::ledger::base64_decode(&envelope.ciphertext)
-        .ok_or("the book ciphertext is not base64")?;
     let aad = book_aad(envelope);
     cipher(key)?
         .decrypt(
             &Nonce::from(nonce),
             Payload {
-                msg: &ciphertext,
+                msg: ciphertext,
                 aad: aad.as_bytes(),
             },
         )

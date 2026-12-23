@@ -46,7 +46,8 @@ export function goBack(): boolean {
 /** Android's back button: the topmost page, else the system's own (leaving
  * the app). Once, at start. */
 export function startBack(): void {
-  BackHandler.on("press", () => goBack());
+  // nsh 0.7.2's web runtime has no `on` here, whatever its types say.
+  BackHandler.on?.("press", () => goBack());
   // Computers: Escape (while no text field takes it) and Mod+[ choose Back
   // in the application menu, beside the standard ones.
   effect(() => {

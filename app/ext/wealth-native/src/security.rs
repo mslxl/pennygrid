@@ -21,6 +21,7 @@ const WRAP_AAD: &[u8] = b"wealth-pin-wrap-v1";
 const LOCAL_AAD: &[u8] = b"wealth-local-v1";
 const EXPORT_AAD: &[u8] = b"wealth-export-passphrase-v1";
 const VERIFY_TOKEN: &[u8] = b"wealth-pin-ok";
+const SEALED_MAGIC: &[u8; 8] = b"WEALTHS1";
 const MIN_PASSPHRASE: usize = 8;
 
 fn key_bytes(key: &str) -> Result<[u8; 32], String> {
@@ -155,6 +156,43 @@ pub(crate) fn open(key: &str, sealed: &str) -> Result<String, String> {
     String::from_utf8(plaintext).map_err(|_| "本地数据不是 UTF-8".into())
 }
 
+/// Seals the ledger file: `WEALTHS1`, the nonce, the ciphertext.
+pub(crate) fn seal_bytes(key: &str, plaintext: &[u8]) -> Result<Vec<u8>, String> {
+    let nonce = crate::crypto::random_bytes::<12>()?;
+    let ciphertext = cipher(&key_bytes(key)?)?
+        .encrypt(
+            &Nonce::from(nonce),
+            Payload {
+                msg: plaintext,
+                aad: LOCAL_AAD,
+            },
+        )
+        .map_err(|_| "本地数据加密失败")?;
+    Ok([SEALED_MAGIC.as_slice(), &nonce, &ciphertext].concat())
+}
+
+/// Whether `seal_bytes` made these bytes.
+pub(crate) fn is_sealed(bytes: &[u8]) -> bool {
+    bytes.starts_with(SEALED_MAGIC)
+}
+
+/// Opens what `seal_bytes` made.
+pub(crate) fn open_bytes(key: &str, sealed: &[u8]) -> Result<Vec<u8>, String> {
+    let (nonce, ciphertext) = sealed
+        .strip_prefix(SEALED_MAGIC)
+        .and_then(|rest| rest.split_first_chunk::<12>())
+        .ok_or("本地数据格式未知")?;
+    cipher(&key_bytes(key)?)?
+        .decrypt(
+            &Nonce::from(*nonce),
+            Payload {
+                msg: ciphertext,
+                aad: LOCAL_AAD,
+            },
+        )
+        .map_err(|_| "本地数据解密失败".into())
+}
+
 /// Derives a backup passphrase key. Unlike the PIN path this accepts any
 /// passphrase, so the export can be opened without the recovery code.
 fn derive_passphrase(passphrase: &str, salt: &[u8]) -> Result<[u8; 32], String> {
@@ -263,6 +301,18 @@ mod tests {
         assert!(!sealed.contains("12345"));
         assert!(!sealed.contains("期初余额"));
         assert_eq!(open(&key, &sealed).unwrap(), value);
+    }
+
+    #[test]
+    fn seals_the_ledger_file_and_rejects_tampering() {
+        let key = new_key().unwrap();
+        let mut sealed = seal_bytes(&key, b"WEALTHL1 secret").unwrap();
+        assert!(is_sealed(&sealed));
+        assert!(!sealed.windows(6).any(|part| part == b"secret"));
+        assert_eq!(open_bytes(&key, &sealed).unwrap(), b"WEALTHL1 secret");
+        assert!(open_bytes(&new_key().unwrap(), &sealed).is_err());
+        *sealed.last_mut().unwrap() ^= 1;
+        assert!(open_bytes(&key, &sealed).is_err());
     }
 
     #[test]

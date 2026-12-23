@@ -1085,14 +1085,11 @@ overview:
       en: "Not started"
       zh: "尚未开启"
     inviteDetail:
-      en: "Take the invite code below to another device. It is valid for ten minutes and pairs only one device."
-      zh: "把下面这段邀请码带到另一台设备。邀请码十分钟内有效，且只能配对一台设备。"
-    sas:
-      en: "Verification code %{sas}"
-      zh: "确认码 %{sas}"
-    sasDetail:
-      en: "The other device should show the same verification code; do not join if they differ."
-      zh: "另一台设备应显示同一确认码；不一致就不要加入。"
+      en: "Enter this code on the other device, on the same network. It is valid for ten minutes and pairs only one device."
+      zh: "在同一网络的另一台设备上输入这个邀请码。十分钟内有效，且只能配对一台设备。"
+    inviteAddress:
+      en: "If it cannot find this device, enter %{code}"
+      zh: "如果找不到这台设备，改为输入 %{code}"
     revokeInvite:
       en: "Revoke invite"
       zh: "撤销邀请"
@@ -1121,11 +1118,11 @@ overview:
       en: "Join shared book"
       zh: "加入共享账本"
     joinDetail:
-      en: "Only works for an empty book. Review the book, role and verification code in the invite, confirm them with the other side, then join."
-      zh: "只适用于空账本。先查看邀请里的账本、角色和确认码，与对方核对后再加入。"
+      en: "Only works for an empty book. Enter the code the other device shows, check the book and your role, then join."
+      zh: "只适用于空账本。输入另一台设备显示的邀请码，看清账本和角色后再加入。"
     invitePlaceholder:
-      en: "Paste invite code"
-      zh: "粘贴邀请码"
+      en: "Invite code, such as K7QM-3XRD"
+      zh: "邀请码，例如 K7QM-3XRD"
     previewInvite:
       en: "View invite"
       zh: "查看邀请"
@@ -1135,12 +1132,9 @@ overview:
     bookName:
       en: "Book %{name}"
       zh: "账本 %{name}"
-    sasCheck:
-      en: "Check the verification code against the inviter's screen; continue only if they match."
-      zh: "请与邀请方屏幕上的确认码核对；一致才继续。"
     joinAction:
-      en: "Codes match, join book"
-      zh: "确认一致，加入账本"
+      en: "Join this book"
+      zh: "加入这个账本"
     joining:
       en: "Joining…"
       zh: "正在加入…"
@@ -1179,6 +1173,9 @@ overview:
     modePersonal:
       en: "Personal book · Relay stores only ciphertext in a random mailbox"
       zh: "个人账本 · relay 只存随机邮箱里的密文"
+    detail:
+      en: "For devices that are not on one network, or not on at the same time. While it is on, changes go and come by themselves. Turn it on, with the same address, on every device."
+      zh: "用于不在同一网络、或不同时在线的设备。启用后改动会自动收发。每台设备都要启用，并填同一个地址。"
     notConfigured:
       en: "Relay not configured"
       zh: "尚未配置 relay"
@@ -1195,8 +1192,8 @@ overview:
       en: "Custom"
       zh: "自定义"
     urlPlaceholder:
-      en: "host:port, e.g. 127.0.0.1:8787"
-      zh: "host:port，例如 127.0.0.1:8787"
+      en: "https://relay.example.com"
+      zh: "https://relay.example.com"
     save:
       en: "Save settings"
       zh: "保存设置"
@@ -1204,8 +1201,8 @@ overview:
       en: "Enable relay"
       zh: "启用 relay"
     syncNow:
-      en: "Catch up now"
-      zh: "立即补课"
+      en: "Sync now"
+      zh: "立即同步"
     disable:
       en: "Turn off relay"
       zh: "关闭 relay"
@@ -1222,8 +1219,8 @@ overview:
       en: "Random mailbox %{prefix}…%{suffix}"
       zh: "随机邮箱 %{prefix}…%{suffix}"
     visibilityShared:
-      en: "Relay can see the book ID, members and roles, epoch, ciphertext size and time; it cannot see amounts."
-      zh: "relay 能看到账本 ID、成员与角色、epoch、密文大小和时间；看不到金额。"
+      en: "Relay can see a mailbox name derived from the book, the owner's public key, member IDs and roles, epoch, ciphertext size and time; it cannot see amounts."
+      zh: "relay 能看到由账本派生的邮箱名、所有者公钥、成员 ID 与角色、epoch、密文大小和时间；看不到金额。"
     visibilityPersonal:
       en: "Relay can see only the random mailbox, ciphertext size and time; it cannot see the book ID, membership or amounts."
       zh: "relay 只能看到随机邮箱、密文大小和时间；看不到账本 ID、成员关系或金额。"
