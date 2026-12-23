@@ -63,7 +63,7 @@ ext/wealth-native/
   src/sync.rs            LAN pairing and sync over libp2p
   src/discovery.rs       announcing and hearing of devices on the LAN
   src/history.rs         signatures over the Book's Loro history
-  src/relay*.rs          optional store-and-forward relay
+  src/relay*.rs          optional relay between two online devices
   src/import.rs          third-party ledger/Alipay/WeChat/broker parsers
   src/plan.rs            plan/occurrence materialization
   src/risk.rs            Risk Lab
@@ -148,26 +148,26 @@ Android SDK/NDK, and Xcode for iOS.
   look at and a one-time secret both sides prove with SPAKE2. Paired devices
   find each other as they announce themselves (`src/discovery.rs`: Bonjour on
   Apple platforms, `mdns-sd` elsewhere) or at their last address; the app never
-  scans the network. Away from each other they catch up through the relay, which runs by
-  itself while the app is open.
-  Shared books are end-to-end encrypted per epoch; an optional relay only stores
-  opaque sealed packages, each continuing the device's previous one.
+  scans the network. While they are not on one network, the optional relay
+  (`src/relay.rs`) carries the same encrypted connection between two devices
+  that are both online; it stores nothing.
 - Attachments are files in `attachments/`, named by the SHA-256 of their content.
   A device asks its peers for those its books name and it lacks, and checks them
-  against their name. Through the relay they go one by one after a sync, sealed
-  like the packages, up to 20 MB each.
+  against their name.
 - `app/nsh.json` uses the id `com.mslxl.pennygrid`; apps with one id share their
   data, so keep it stable across releases.
 
 ## Running a relay
 
 `task build-relay -- IMAGE[:TAG]` builds the image (`ext/wealth-native/Dockerfile`).
-The relay speaks plain HTTP on port 8787 and needs a reverse proxy with a
+The relay connects two devices that are online at the same time and stores
+nothing, so it needs no volume. It speaks plain HTTP and WebSocket on port 8787
+and needs a reverse proxy with a
 certificate in front; do not publish its own port to the internet.
 
 ```
 docker run -d --name wealth-relay --restart unless-stopped \
-  -p 127.0.0.1:8787:8787 -v wealth-relay:/data <image>
+  -p 127.0.0.1:8787:8787 <image>
 ```
 
 Caddy: `relay.example.com { reverse_proxy 127.0.0.1:8787 }`. nginx:
@@ -176,15 +176,18 @@ Caddy: `relay.example.com { reverse_proxy 127.0.0.1:8787 }`. nginx:
 location / {
   proxy_pass http://127.0.0.1:8787;
   proxy_set_header X-Forwarded-For $remote_addr;
-  client_max_body_size 40m;
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_read_timeout 120s;
 }
 ```
 
 The limits per address use the last `X-Forwarded-For` entry. Behind Cloudflare
 that is Cloudflare itself: add `--client-ip-header CF-Connecting-IP`, and accept
 connections from Cloudflare only, or anyone can write that header.
-`https://relay.example.com/health` answers `ok`. `--max-total-bytes` is the disk
-it may fill (20 GiB by default); with `--invite-code CODE` only apps whose relay
+`https://relay.example.com/health` answers `ok`. Two devices only meet
+in the same process, so run one instance. With `--invite-code CODE` only apps whose relay
 address is `https://CODE@relay.example.com` get in. The certificate must be from
 a public authority. `http://` addresses work only on this machine and on private
 networks.

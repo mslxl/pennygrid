@@ -11,12 +11,13 @@
 //! user root; a member keeps its own identity and receives only the book key.
 //!
 //! From then on the devices find each other as they announce
-//! themselves (`discovery`), or at the address they last had, whenever both run. Pairing is
-//! for good: the ACL names the devices, not where they are. While they are not
-//! on one network the relay, if it is on, takes turns by itself (`relay_turn`). Each asks for what it lacks by naming how far
-//! its copy goes, and the other answers with a Loro update and its signatures
-//! (`history`), checked before it is imported. A device that changed says so,
-//! and the others ask again. No relay is involved.
+//! themselves (`discovery`), or at the address they last had, whenever both run.
+//! Pairing is for good: the ACL names the devices, not where they are. While
+//! they are not on one network they meet at the relay, if it is on, and talk
+//! through it just the same (`relay`). Each asks for what it lacks by naming how
+//! far its copy goes, and the other answers with a Loro update and its
+//! signatures (`history`), checked before it is imported. A device that changed
+//! says so, and the others ask again.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
@@ -24,23 +25,26 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use libp2p::core::upgrade::Version;
 use libp2p::futures::StreamExt;
 use libp2p::identity::{Keypair, PublicKey, ecdsa};
 use libp2p::multiaddr::Protocol;
 use libp2p::request_response::{self, OutboundRequestId, ProtocolSupport, ResponseChannel, cbor};
 use libp2p::swarm::dial_opts::{DialOpts, PeerCondition};
 use libp2p::swarm::{ConnectionId, NetworkBehaviour, SwarmEvent};
-use libp2p::{Multiaddr, PeerId, StreamProtocol, Swarm, SwarmBuilder, noise, ping, tcp, yamux};
+use libp2p::{Multiaddr, PeerId, StreamProtocol, Swarm, SwarmBuilder, Transport, noise, ping, tcp, yamux};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::AbortHandle;
 
 use crate::discovery::Discovery;
 use crate::ledger::{
     self, Bootstrap, BookPull, BookReply, InstanceKey, PeerDevice, SyncBook, SyncMarks,
-    base64_decode, instance_key,
+    base64_decode, base64_encode, instance_key,
 };
+use crate::relay::{self, Room, Tunnel, Tunnels};
 use crate::{InvitePreview, SyncPeer, SyncStatus, crypto, dev};
 
 /// Development builds speak their own protocol, so they never pair or sync
@@ -55,6 +59,8 @@ fn ports() -> std::ops::Range<u16> {
     if dev::on() { 47830..47846 } else { 47810..47826 }
 }
 
+/// How a peer connected through the relay is shown.
+const RELAYED: &str = "relay";
 const TRANSPORT: &str = "LAN · libp2p";
 const INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 /// How often the node looks for changes made in the app.
@@ -71,14 +77,12 @@ const FIND_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_TRIES: u8 = 5;
 const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
-/// How long an unknown device may stay connected without joining.
-/// How often the relay is asked: soon after a change here, often while a device
-/// may only be reachable there, rarely when all are connected.
-const RELAY_SOON: Duration = Duration::from_millis(1500);
-const RELAY_POLL: Duration = Duration::from_secs(20);
-const RELAY_IDLE: Duration = Duration::from_secs(10 * 60);
+/// Between tries to reach the relay: the first, and the longest after failures.
+const RELAY_RETRY: Duration = Duration::from_secs(2);
+const RELAY_RETRY_MOST: Duration = Duration::from_secs(60);
 /// Longer than any wait here: the device slept, and its sockets may be gone.
 const SLEPT: u64 = 10;
+/// How long an unknown device may stay connected without joining.
 const STRANGER_TTL: Duration = Duration::from_secs(20);
 /// A node whose window no longer asks for the status ends, so another window
 /// of the same install can take over.
@@ -160,19 +164,6 @@ struct Session {
     confirmed: bool,
 }
 
-/// When the relay is asked next. The app's looking at the status drives it, so
-/// it rests while the app does.
-#[derive(Default)]
-struct RelayTurns {
-    busy: bool,
-    next: Option<Instant>,
-    marks: SyncMarks,
-    hosts: Vec<String>,
-    fails: u32,
-    /// The time of day of the last look, which goes on while a phone sleeps.
-    looked: u64,
-}
-
 #[derive(Default)]
 struct ServiceState {
     port: u16,
@@ -187,7 +178,8 @@ struct ServiceState {
     asked: Option<Instant>,
     looked: Option<Instant>,
     paired: bool,
-    relay: RelayTurns,
+    /// What the relay last said, shown on its card.
+    relay: String,
     /// Tests take the local network away.
     #[cfg(test)]
     no_lan: bool,
@@ -202,6 +194,8 @@ enum Order {
     Find { code: Code, done: mpsc::Sender<Result<Offer, String>> },
     /// Joins what the device found last offers.
     Join { device: PeerDevice, done: mpsc::Sender<Joined> },
+    /// The relay was turned on or off, or is another one.
+    Relay,
     Stop,
 }
 
@@ -268,9 +262,11 @@ pub(crate) fn reset_current() {
     }
 }
 
-/// Tells the app that something arrived, by whatever way.
-pub(crate) fn arrived(instance: InstanceKey) {
-    service_for(instance).bump();
+/// The relay's settings changed.
+pub(crate) fn relay_changed() {
+    let service = current_service();
+    service.state().relay.clear();
+    let _ = service.order(Order::Relay);
 }
 
 /// Drops the current invitation; the paired devices stay connected.
@@ -631,85 +627,17 @@ pub(crate) fn status_now() -> SyncStatus {
         }
         look
     };
-    #[cfg(test)]
-    let lan = !service.state().no_lan;
-    #[cfg(not(test))]
-    let lan = true;
     if look && !service.running() {
         let paired = ledger::sync_books_for(service.instance)
             .is_ok_and(|books| books.iter().any(|book| !book.devices.is_empty()));
         service.state().paired = paired;
-        if paired && lan {
+        if paired {
             if let Err(error) = ensure_running(&service) {
                 service.error(error);
             }
         }
     }
-    relay_turn(&service);
     status(&service)
-}
-
-/// Asks the relay in the background when it is time to.
-fn relay_turn(service: &Arc<Service>) {
-    let instance = service.instance;
-    if !service.state().paired || !ledger::relay_enabled_for(instance) {
-        return;
-    }
-    let Ok(marks) = ledger::sync_marks_for(instance) else {
-        return;
-    };
-    {
-        let mut state = service.state();
-        let hosts = state.hosts.clone();
-        let turns = &mut state.relay;
-        let (now, time) = (Instant::now(), unix_now());
-        let slept = time.saturating_sub(turns.looked) > SLEPT;
-        turns.looked = time;
-        if slept || turns.hosts != hosts {
-            turns.hosts = hosts;
-            turns.fails = 0;
-            turns.next = Some(now);
-        }
-        if turns.marks != marks {
-            turns.marks = marks;
-            let soon = now + RELAY_SOON;
-            turns.next = Some(turns.next.map_or(soon, |next| next.min(soon)));
-        }
-        if turns.busy || turns.next.is_some_and(|next| next > now) {
-            return;
-        }
-        turns.busy = true;
-        turns.next = None;
-    }
-    let service = service.clone();
-    thread::spawn(move || {
-        let before = ledger::profile_mark_for(instance).ok();
-        let books = ledger::sync_marks_for(instance).ok();
-        let done = crate::relay::sync_all(instance);
-        let changed = ledger::profile_mark_for(instance).ok() != before
-            || ledger::sync_marks_for(instance).ok() != books;
-        let mut state = service.state();
-        if changed || done.is_ok() && state.relay.fails > 0 {
-            state.received += 1;
-        }
-        let connected =
-            !state.peers.is_empty() && state.peers.values().all(|peer| peer.connected);
-        let turns = &mut state.relay;
-        turns.busy = false;
-        let pause = match done {
-            Ok(()) => {
-                turns.fails = 0;
-                if connected { RELAY_IDLE } else { RELAY_POLL }
-            }
-            Err(_) => {
-                turns.fails += 1;
-                Duration::from_secs(5 << turns.fails.min(7) >> 1).min(RELAY_IDLE / 2)
-            }
-        };
-        // A change meanwhile may have asked for an earlier turn.
-        let next = Instant::now() + pause;
-        turns.next = Some(turns.next.map_or(next, |asked| asked.min(next)));
-    });
 }
 
 fn status(service: &Service) -> SyncStatus {
@@ -727,6 +655,7 @@ fn status(service: &Service) -> SyncStatus {
         invite_role: invite.map(|invite| invite.offer.role.clone()).unwrap_or_default(),
         peers: state.peers.values().cloned().collect(),
         message: state.message.clone(),
+        relay_message: state.relay.clone(),
         received: state.received as i64,
         transport: TRANSPORT.into(),
     }
@@ -809,6 +738,7 @@ struct Behaviour {
 }
 
 struct Link {
+    connection: ConnectionId,
     address: Multiaddr,
     dialed: bool,
     since: Instant,
@@ -840,6 +770,40 @@ struct Joining {
     done: mpsc::Sender<Joined>,
 }
 
+/// What a device waiting at the relay for another has to say.
+enum AtRelay {
+    Waiting,
+    Met(Tunnel),
+    Failed(String),
+}
+
+/// Waits at the relay until the other device comes, again and again if the
+/// relay cannot be reached.
+async fn wait_at_relay(
+    address: String,
+    room: Room,
+    peer: PeerId,
+    tell: UnboundedSender<(PeerId, AtRelay)>,
+) {
+    let mut pause = RELAY_RETRY;
+    loop {
+        let began = Instant::now();
+        let waiting = || drop(tell.send((peer, AtRelay::Waiting)));
+        match relay::meet(&address, &room, waiting).await {
+            Ok(tunnel) => {
+                let _ = tell.send((peer, AtRelay::Met(tunnel)));
+                return;
+            }
+            Err(error) => drop(tell.send((peer, AtRelay::Failed(error)))),
+        }
+        if began.elapsed() > RELAY_RETRY_MOST {
+            pause = RELAY_RETRY;
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(RELAY_RETRY_MOST);
+    }
+}
+
 /// One device's libp2p node, on a thread of its own.
 struct Node {
     service: Arc<Service>,
@@ -868,6 +832,15 @@ struct Node {
     /// Devices that announced themselves.
     heard: UnboundedReceiver<(PeerId, Multiaddr)>,
     discovery: Discovery,
+    /// The device's own keys, to find the rooms at the relay.
+    keys: (Vec<u8>, String),
+    /// The relay in use, `None` while it is off.
+    relay: Option<String>,
+    /// The devices this one waits for there.
+    waits: HashMap<PeerId, AbortHandle>,
+    tunnels: Tunnels,
+    tell: UnboundedSender<(PeerId, AtRelay)>,
+    at_relay: UnboundedReceiver<(PeerId, AtRelay)>,
     dialed: Option<Instant>,
     pulled: Instant,
 }
@@ -878,15 +851,26 @@ impl Node {
         device_id: &str,
         secret: Vec<u8>,
     ) -> Result<Self, String> {
-        let secret =
-            ecdsa::SecretKey::try_from_bytes(&secret).map_err(|error| error.to_string())?;
-        let mut swarm = SwarmBuilder::with_existing_identity(Keypair::from(ecdsa::Keypair::from(secret)))
+        let key = ecdsa::Keypair::from(
+            ecdsa::SecretKey::try_from_bytes(&secret).map_err(|error| error.to_string())?,
+        );
+        let keys = (secret, base64_encode(&key.public().to_bytes()));
+        let tunnels = Tunnels::default();
+        let mut swarm = SwarmBuilder::with_existing_identity(Keypair::from(key))
             .with_tokio()
             .with_tcp(
                 tcp::Config::default().nodelay(true),
                 noise::Config::new,
                 yamux::Config::default,
             )
+            .map_err(|error| error.to_string())?
+            .with_other_transport(|key| {
+                Ok(tunnels
+                    .clone()
+                    .upgrade(Version::V1Lazy)
+                    .authenticate(noise::Config::new(key)?)
+                    .multiplex(yamux::Config::default()))
+            })
             .map_err(|error| error.to_string())?
             .with_behaviour(|_| {
                 let codec = cbor::codec::Codec::default().set_response_size_maximum(MAX_REPLY_BYTES);
@@ -962,6 +946,7 @@ impl Node {
         let (tell, heard) = unbounded_channel();
         let discovery = Discovery::start(*swarm.local_peer_id(), tell);
         discovery.announce(announced(swarm.listeners(), port));
+        let (tell, at_relay) = unbounded_channel();
         Ok(Self {
             service,
             swarm,
@@ -983,6 +968,12 @@ impl Node {
             joining: None,
             heard,
             discovery,
+            keys,
+            relay: None,
+            waits: HashMap::new(),
+            tunnels,
+            tell,
+            at_relay,
             dialed: None,
             pulled: Instant::now(),
         })
@@ -998,9 +989,11 @@ impl Node {
                 order = inbox.recv() => match order {
                     Some(Order::Find { code, done }) => self.find(code, done),
                     Some(Order::Join { device, done }) => self.join(device, done),
+                    Some(Order::Relay) => self.dialed = None,
                     Some(Order::Stop) | None => return,
                 },
                 Some((peer, address)) = self.heard.recv() => self.on_heard(peer, address),
+                Some((peer, word)) = self.at_relay.recv() => self.on_relay(peer, word),
                 _ = tick.tick() => if !self.on_tick() { return },
             }
             // A phone that slept may have lost its sockets without a word.
@@ -1190,6 +1183,7 @@ impl Node {
         if self.dialed.is_none_or(|dialed| now - dialed > REDIAL) {
             self.dialed = Some(now);
             self.redial();
+            self.look_at_relay();
         }
         self.show_peers();
         true
@@ -1266,10 +1260,95 @@ impl Node {
         }
     }
 
+    fn relayed(&self, peer: &PeerId) -> bool {
+        self.links.get(peer).is_some_and(|link| relay::relayed(&link.address))
+    }
+
+    /// Waits at the relay for each device that is not connected.
+    fn look_at_relay(&mut self) {
+        let relay = ledger::relay_address_for(self.service.instance).unwrap_or_default();
+        if relay != self.relay {
+            for (_, wait) in self.waits.drain() {
+                wait.abort();
+            }
+            for link in self.links.values().filter(|link| relay::relayed(&link.address)) {
+                self.swarm.close_connection(link.connection);
+            }
+            self.relay = relay;
+        }
+        let (known, links) = (&self.known, &self.links);
+        self.waits.retain(|peer, wait| {
+            let needed = known.contains_key(peer) && !links.contains_key(peer);
+            if !needed {
+                wait.abort();
+            }
+            needed
+        });
+        if self.relay.is_none() || !self.known.is_empty() && self.waits.is_empty()
+            && self.known.keys().all(|peer| self.links.contains_key(peer) && !self.relayed(peer))
+        {
+            self.service.state().relay.clear();
+        }
+        let Some(address) = &self.relay else {
+            return;
+        };
+        for (peer, device) in &self.known {
+            if self.links.contains_key(peer) || self.waits.contains_key(peer) {
+                continue;
+            }
+            match Room::between(&self.keys.0, &self.keys.1, &device.public_key) {
+                Ok(room) => {
+                    let wait = wait_at_relay(address.clone(), room, *peer, self.tell.clone());
+                    self.waits.insert(*peer, tokio::spawn(wait).abort_handle());
+                }
+                Err(error) => self.service.error(error),
+            }
+        }
+    }
+
+    fn on_relay(&mut self, peer: PeerId, word: AtRelay) {
+        // One that was called off may have spoken before.
+        if !self.waits.contains_key(&peer) {
+            return;
+        }
+        let message = match word {
+            AtRelay::Waiting => "relay 已连接；等待另一台设备上线".into(),
+            AtRelay::Failed(error) => error,
+            AtRelay::Met(tunnel) => {
+                self.waits.remove(&peer);
+                if !self.links.contains_key(&peer) {
+                    self.enter(peer, tunnel);
+                }
+                "relay 已连接".into()
+            }
+        };
+        self.service.state().relay = message;
+    }
+
+    /// Both devices dial, so one takes the part of the listener.
+    fn enter(&mut self, peer: PeerId, tunnel: Tunnel) {
+        let first = self
+            .known
+            .get(&peer)
+            .is_some_and(|device| self.keys.1 < device.public_key);
+        let mut dial = DialOpts::peer_id(peer)
+            .condition(PeerCondition::Always)
+            .addresses(vec![self.tunnels.add(tunnel)]);
+        if !first {
+            dial = dial.override_role();
+        }
+        let _ = self.swarm.dial(dial.build());
+    }
+
     fn redial(&mut self) {
+        #[cfg(test)]
+        if self.service.state().no_lan {
+            return;
+        }
         let remembered = ledger::addresses_for(self.service.instance).unwrap_or_default();
         for (peer, device) in &self.known {
-            if self.links.contains_key(peer) {
+            // One reached through the relay may be near again.
+            if self.links.contains_key(peer) && !self.relayed(peer) {
                 continue;
             }
             let mut addresses: Vec<Multiaddr> =
@@ -1281,7 +1360,7 @@ impl Node {
                 // It may simply not run now.
                 let _ = self.swarm.dial(
                     DialOpts::peer_id(*peer)
-                        .condition(PeerCondition::DisconnectedAndNotDialing)
+                        .condition(PeerCondition::NotDialing)
                         .addresses(addresses)
                         .build(),
                 );
@@ -1291,7 +1370,11 @@ impl Node {
 
     fn show_peers(&self) {
         let mut state = self.service.state();
-        let before = state.peers.values().filter(|peer| peer.connected).count();
+        let ways = |peers: &BTreeMap<String, SyncPeer>| -> Vec<(String, bool)> {
+            let connected = peers.values().filter(|peer| peer.connected);
+            connected.map(|peer| (peer.device_id.clone(), peer.direction == RELAYED)).collect()
+        };
+        let before = ways(&state.peers);
         state.peers = self
             .known
             .iter()
@@ -1305,6 +1388,7 @@ impl Node {
                         .map(|host| host.to_string())
                         .unwrap_or_default(),
                     direction: match link {
+                        Some(link) if relay::relayed(&link.address) => RELAYED.into(),
                         Some(link) if link.dialed => "outgoing".into(),
                         Some(_) => "incoming".into(),
                         None => String::new(),
@@ -1314,10 +1398,9 @@ impl Node {
                 (device.id.clone(), shown)
             })
             .collect();
-        let connected: Vec<&SyncPeer> =
-            state.peers.values().filter(|peer| peer.connected).collect();
-        if connected.len() != before {
-            let message = match connected.first() {
+        if ways(&state.peers) != before {
+            let message = match state.peers.values().find(|peer| peer.connected) {
+                Some(peer) if peer.direction == RELAYED => format!("已通过 relay 连接 {}", peer.name),
                 Some(peer) => format!("已直连 {}", peer.name),
                 None => "等待另一台设备连接".into(),
             };
@@ -1407,11 +1490,25 @@ impl Node {
     fn on_event(&mut self, event: SwarmEvent<BehaviourEvent>) {
         match event {
             SwarmEvent::ConnectionEstablished { peer_id, connection_id, endpoint, .. } => {
-                self.links.entry(peer_id).or_insert_with(|| Link {
+                let link = Link {
+                    connection: connection_id,
                     address: endpoint.get_remote_address().clone(),
                     dialed: endpoint.is_dialer(),
                     since: Instant::now(),
-                });
+                };
+                let direct = !relay::relayed(&link.address);
+                if !self.links.contains_key(&peer_id) {
+                    self.links.insert(peer_id, link);
+                } else if direct && self.relayed(&peer_id) {
+                    // Near again: go on without the relay, and ask anew for what
+                    // was on its way there.
+                    if let Some(old) = self.links.insert(peer_id, link) {
+                        self.swarm.close_connection(old.connection);
+                    }
+                    self.greeted.remove(&peer_id);
+                } else if !direct {
+                    self.swarm.close_connection(connection_id);
+                }
                 if self.finding.as_mut().is_some_and(|find| find.dials.remove(&connection_id)) {
                     self.say_hello(peer_id);
                     self.check_find();
@@ -1420,6 +1517,7 @@ impl Node {
             SwarmEvent::ConnectionClosed { peer_id, num_established: 0, .. } => {
                 self.links.remove(&peer_id);
                 self.greeted.remove(&peer_id);
+                self.dialed = None;
             }
             SwarmEvent::OutgoingConnectionError { connection_id, .. } => {
                 if let Some(finding) = &mut self.finding {
@@ -1666,7 +1764,7 @@ fn admit(service: &Service, peer: PeerId, device: &PeerDevice) -> Result<Bootstr
         match kind.as_str() {
             MEMBER_INVITE => {
                 store.pair_member(device, &role)?;
-                store.member_bootstrap_data(&role, device)
+                store.member_bootstrap_data(&role)
             }
             MEMBER_DEVICE_INVITE => {
                 store.pair_member_device(device)?;
@@ -2030,78 +2128,6 @@ mod tests {
         assert_eq!(two.read(&name), None);
     }
 
-    #[test]
-    fn attachments_follow_through_the_relay_to_a_member() {
-        attachments_through_the_relay(|| start_member(ROLE_EDITOR));
-    }
-
-    #[test]
-    fn attachments_follow_through_the_relay_to_the_owners_device() {
-        attachments_through_the_relay(start);
-    }
-
-    fn attachments_through_the_relay(invite: fn() -> Result<SyncStatus, String>) {
-        use crate::relay_server::{RelayConfig, RelayServer};
-        let (one, two, stored) = (Folder::new(), Folder::new(), Folder::new());
-        let server = RelayServer::bind(RelayConfig {
-            listen: "127.0.0.1:0".into(),
-            data_dir: Some(stored.0.clone()),
-            rate_limit_per_min: 1000,
-            ..Default::default()
-        })
-        .unwrap();
-        let address = server.address();
-        thread::spawn(move || server.serve());
-        let (first, second) = (Install::open(""), Install::open(""));
-        first.keep_files_in(&one);
-        second.keep_files_in(&two);
-        let invite = first.run(move || code_of(invite().unwrap()));
-        second.run(move || join(&invite).map(drop).unwrap());
-        // Both turn the relay on only after they paired.
-        let url = address.clone();
-        first.run(move || crate::relay::configure("custom", &url, true).map(drop).unwrap());
-        second.run(move || crate::relay::configure("custom", &address, true).map(drop).unwrap());
-        // From here on they have only the relay.
-        first.run(reset_current);
-        second.run(reset_current);
-
-        let file = first.attach(&one, "cmd-photo", b"a receipt nobody else may read");
-        let sync = || crate::relay::sync_now().map(drop).unwrap();
-        let until = |what: &str, ready: &dyn Fn() -> bool| {
-            let started = Instant::now();
-            while !ready() {
-                assert!(started.elapsed() < Duration::from_secs(20), "{what}");
-                thread::sleep(Duration::from_millis(50));
-            }
-        };
-        first.run(sync);
-        let state = || std::fs::read_to_string(stored.0.join("relay-state.json")).unwrap();
-        until("uploaded", &|| state().contains("\"used_at\""));
-        // One package nobody can open does not keep the rest away.
-        first.run(|| {
-            let mut material =
-                ledger::relay_material_for(instance_key(), ledger::BOOK_ID, true).unwrap();
-            let package = material.package.as_mut().unwrap();
-            package.device_id = "device-stranger".into();
-            package.sealed = "AAAA".into();
-            crate::relay::exchange(instance_key(), &material).unwrap();
-        });
-        second.run(sync);
-        until("downloaded", &|| two.read(&file).is_some());
-        assert_eq!(two.read(&file).unwrap(), b"a receipt nobody else may read");
-        // Nothing moves twice, and the relay has seen neither name nor content.
-        assert_eq!(first.run(|| crate::relay::sync_files(instance_key(), ledger::BOOK_ID).unwrap()), 0);
-        let hash = &file["attachments/".len()..][..64];
-        for entry in std::fs::read_dir(stored.0.join("files")).unwrap() {
-            let entry = entry.unwrap();
-            assert!(!entry.file_name().to_string_lossy().contains(hash));
-            let sealed = base64_decode(&std::fs::read_to_string(entry.path()).unwrap()).unwrap();
-            assert!(!sealed.windows(7).any(|part| part == b"receipt"));
-        }
-        let state = state();
-        assert!(!state.contains(hash) && !state.contains("receipt"));
-    }
-
     fn paired() -> (Install, Install) {
         let (first, second) = (Install::open(""), Install::open(""));
         let invite = first.run(|| code_of(start().unwrap()));
@@ -2136,65 +2162,83 @@ mod tests {
         });
     }
 
-    #[test]
-    fn devices_apart_catch_up_through_the_relay_by_themselves() {
+    fn relay_on(port: u16) {
         use crate::relay_server::{RelayConfig, RelayServer};
-        let (first, second) = paired();
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        for install in [&first, &second] {
-            install.run(move || {
-                let url = format!("127.0.0.1:{port}");
-                crate::relay::configure("custom", &url, true).map(drop).unwrap();
-                current_service().state().no_lan = true;
-                let _ = current_service().order(Order::Stop);
-            });
-        }
-        // No network at all at first; both go on.
+        let listen = format!("127.0.0.1:{port}");
+        let server = RelayServer::bind(RelayConfig { listen, ..Default::default() }).unwrap();
+        thread::spawn(move || server.serve());
+    }
+
+    fn free_port() -> u16 {
+        TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    }
+
+    /// Takes the local network away; only the relay is left.
+    fn part(install: &Install, address: String) {
+        install.run(move || {
+            crate::relay::configure("custom", &address, true).map(drop).unwrap();
+            current_service().state().no_lan = true;
+            let _ = current_service().order(Order::Stop);
+        });
+    }
+
+    fn through_relay(status: &SyncStatus) -> bool {
+        status.peers.iter().any(|peer| peer.connected && peer.direction == RELAYED)
+    }
+
+    #[test]
+    fn devices_apart_sync_through_the_relay() {
+        through_the_relay(start);
+    }
+
+    #[test]
+    fn a_member_apart_syncs_through_the_relay() {
+        through_the_relay(|| start_member(ROLE_EDITOR));
+    }
+
+    fn through_the_relay(invite: fn() -> Result<SyncStatus, String>) {
+        let (one, two) = (Folder::new(), Folder::new());
+        let (first, second) = (Install::open(""), Install::open(""));
+        first.keep_files_in(&one);
+        second.keep_files_in(&two);
+        let code = first.run(move || code_of(invite().unwrap()));
+        second.run(move || join(&code).map(drop).unwrap());
+        // The relay is not there at first; both go on.
+        let port = free_port();
+        part(&first, format!("127.0.0.1:{port}"));
+        part(&second, format!("127.0.0.1:{port}"));
         first.spend(100);
         second.spend(10);
-        first.run(status_now);
-        second.run(status_now);
-        thread::sleep(Duration::from_secs(1));
-        let serve = move || {
-            let server = RelayServer::bind(RelayConfig {
-                listen: format!("127.0.0.1:{port}"),
-                rate_limit_per_min: 1000,
-                ..Default::default()
-            })
-            .unwrap();
-            thread::spawn(move || server.serve());
-        };
-        serve();
-        first.wait("the second's change", |_, _| {
+        first.wait("the relay to fail", |_, status| {
             second.run(status_now);
-            first.worth() == -110 && second.worth() == -110
+            !status.relay_message.is_empty()
         });
-        first.spend(1);
-        second.wait("a change while the relay is there", |_, _| {
+        relay_on(port);
+        first.wait("both changes", |_, status| {
+            second.run(status_now);
+            first.worth() == -110 && second.worth() == -110 && through_relay(status)
+        });
+        let photo: Vec<u8> = (0..3_000_000u32).map(|at| (at * 7 % 251) as u8).collect();
+        let file = first.attach(&one, "cmd-photo", &photo);
+        second.wait("the attachment", |_, _| {
             first.run(status_now);
-            second.worth() == -111
+            two.read(&file).as_ref() == Some(&photo)
         });
-        assert!(!first.run(|| connected(&status_now())));
-
-        // The relay loses everything, or is replaced; a late device still gets
-        // all of it, though nobody changed anything since.
-        let other = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        first.spend(2);
+        // Near again, they go on without the relay.
         for install in [&first, &second] {
-            install.run(move || {
-                let url = format!("127.0.0.1:{other}");
-                crate::relay::configure("custom", &url, true).map(drop).unwrap();
+            install.run(|| {
+                current_service().state().no_lan = false;
+                current_service().order(Order::Relay).unwrap();
             });
         }
-        let server = RelayServer::bind(RelayConfig {
-            listen: format!("127.0.0.1:{other}"),
-            rate_limit_per_min: 1000,
-            ..Default::default()
-        })
-        .unwrap();
-        thread::spawn(move || server.serve());
-        first.run(|| crate::relay::sync_now().map(drop).unwrap());
-        second.run(|| crate::relay::sync_now().map(drop).unwrap());
-        assert_eq!(second.worth(), -113);
+        second.wait("a direct connection", |_, status| {
+            let other = first.run(status_now);
+            connected(status) && !through_relay(status) && connected(&other) && !through_relay(&other)
+        });
+        first.spend(1);
+        second.wait("a change after that", |_, _| {
+            first.run(status_now);
+            second.worth() == -112
+        });
     }
 }

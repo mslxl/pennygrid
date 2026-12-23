@@ -1,93 +1,43 @@
-//! A self-hostable relay binary. It stores only ciphertext and token hashes;
-//! point it at a data volume and put a TLS reverse proxy in front; the app
-//! refuses plain HTTP to a relay on the internet.
-
-use std::path::PathBuf;
+//! The standalone relay. See "Running a relay" in app/README.md.
 
 use wealth_native::relay_server::{RelayConfig, RelayServer};
 
+const HELP: &str = "\
+--listen HOST:PORT        bind address (default 127.0.0.1:8787)
+--max-connections N       connections at once (default 4096)
+--max-client-connections N
+                          connections at once from one address (default 128)
+--invite-code CODE        serve only apps whose address is https://CODE@HOST
+--client-ip-header H      header the proxy names the client in
+                          (default: last X-Forwarded-For entry)";
+
 fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        std::process::exit(2);
+    }
+}
+
+fn run() -> Result<(), String> {
     let mut config = RelayConfig::default();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--help" || arg == "-h" {
+            println!("wealth-relay {}\n\n{HELP}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        let mut value = || args.next().ok_or(format!("{arg} needs a value"));
+        let number = |text: String| text.parse().map_err(|_| format!("not a number: {text}"));
         match arg.as_str() {
-            "--listen" => {
-                if let Some(value) = args.next() {
-                    config.listen = value;
-                }
-            }
-            "--data" => {
-                if let Some(value) = args.next() {
-                    config.data_dir = Some(PathBuf::from(value));
-                }
-            }
-            "--official" => config.official = true,
-            "--max-bytes" => {
-                if let Some(value) = args.next().and_then(|value| value.parse().ok()) {
-                    config.max_bytes = value;
-                }
-            }
-            "--max-total-bytes" => {
-                if let Some(value) = args.next().and_then(|value| value.parse().ok()) {
-                    config.max_total_bytes = value;
-                }
-            }
-            "--client-ip-header" => {
-                if let Some(value) = args.next() {
-                    config.client_ip_header = value;
-                }
-            }
-            "--retention-days" => {
-                if let Some(value) = args.next().and_then(|value| value.parse().ok()) {
-                    config.retention_days = value;
-                }
-            }
-            "--max-devices" => {
-                if let Some(value) = args.next().and_then(|value| value.parse().ok()) {
-                    config.max_devices = value;
-                }
-            }
-            "--rate-limit" => {
-                if let Some(value) = args.next().and_then(|value| value.parse().ok()) {
-                    config.rate_limit_per_min = value;
-                }
-            }
-            "--invite-code" => {
-                if let Some(value) = args.next() {
-                    config.invite_code = value;
-                }
-            }
-            "--help" | "-h" => {
-                println!(
-                    "wealth-relay {}\n\n\
-                     --listen HOST:PORT     bind address (default 127.0.0.1:8787)\n\
-                     --data DIR             persist ciphertext and token hashes\n\
-                     --official             label this instance as the official relay\n\
-                     --max-bytes N          free ciphertext quota (default 1 GiB)\n\
-                     --max-total-bytes N    disk for all quotas together (default 20 GiB)\n\
-                     --retention-days N     offline queue lifetime (default 30)\n\
-                     --max-devices N        devices per book (default 10)\n\
-                     --rate-limit N         requests per minute per token (default 120)\n\
-                     --invite-code CODE     serve only apps whose address is https://CODE@HOST\n\
-                     --client-ip-header H   header the proxy names the client in\n\
-                                            (default: last X-Forwarded-For entry)\n",
-                    env!("CARGO_PKG_VERSION")
-                );
-                return;
-            }
-            other => {
-                eprintln!("unknown argument: {other}");
-                std::process::exit(2);
-            }
+            "--listen" => config.listen = value()?,
+            "--max-connections" => config.max_connections = number(value()?)?,
+            "--max-client-connections" => config.max_client_connections = number(value()?)?,
+            "--invite-code" => config.invite_code = value()?,
+            "--client-ip-header" => config.client_ip_header = value()?.to_ascii_lowercase(),
+            _ => return Err(format!("unknown argument: {arg}")),
         }
     }
-    let server = match RelayServer::bind(config) {
-        Ok(server) => server,
-        Err(error) => {
-            eprintln!("{error}");
-            std::process::exit(1);
-        }
-    };
+    let server = RelayServer::bind(config)?;
     println!("wealth-relay listening on {}", server.address());
-    server.serve();
+    server.serve()
 }

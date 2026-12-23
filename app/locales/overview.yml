@@ -1079,8 +1079,11 @@ overview:
       en: "Device direct"
       zh: "设备直连"
     transport:
-      en: "%{transport} · Direct, no relay"
-      zh: "%{transport} · 不经过中继"
+      en: "%{transport}"
+      zh: "%{transport}"
+    throughRelay:
+      en: "Through the relay"
+      zh: "通过中继"
     notStarted:
       en: "Not started"
       zh: "尚未开启"
@@ -1165,20 +1168,17 @@ overview:
         zh: "邀请"
   relay:
     title:
-      en: "Relay and offline catch-up"
-      zh: "中继与离线补课"
-    modeShared:
-      en: "Shared book · Relay verifies the Owner capability"
-      zh: "共享账本 · relay 校验 Owner capability"
-    modePersonal:
-      en: "Personal book · Relay stores only ciphertext in a random mailbox"
-      zh: "个人账本 · relay 只存随机邮箱里的密文"
+      en: "Relay"
+      zh: "中继"
     detail:
-      en: "For devices that are not on one network, or not on at the same time. While it is on, changes go and come by themselves. Turn it on, with the same address, on every device."
-      zh: "用于不在同一网络、或不同时在线的设备。启用后改动会自动收发。每台设备都要启用，并填同一个地址。"
-    notConfigured:
-      en: "Relay not configured"
-      zh: "尚未配置 relay"
+      en: "Connects your devices when they are not on one network. Both must have the app open at the same time. Turn it on, with the same address, on every device."
+      zh: "设备不在同一网络时，通过中继连接。两边要同时打开 App。每台设备都要启用，并填同一个地址。"
+    off:
+      en: "Relay is off; devices on one network still connect directly"
+      zh: "relay 已关闭；同一网络内仍可直连"
+    ready:
+      en: "Relay is on and connects when it is needed"
+      zh: "relay 已启用，需要时自动连接"
     provider:
       en: "Provider"
       zh: "提供方"
@@ -1200,30 +1200,15 @@ overview:
     enable:
       en: "Enable relay"
       zh: "启用 relay"
-    syncNow:
-      en: "Sync now"
-      zh: "立即同步"
     disable:
       en: "Turn off relay"
       zh: "关闭 relay"
     privacyTitle:
-      en: "Privacy and quota"
-      zh: "隐私与额度"
-    tokenNote:
-      en: "Anonymous token %{token} · Stored on this device only"
-      zh: "匿名令牌 %{token} · 只保存在本机"
-    quotaNote:
-      en: "Ciphertext quota %{usage} / %{quota} (%{percent}%) · Offline queue %{days} days · Up to %{devices} devices"
-      zh: "密文额度 %{usage} / %{quota}（%{percent}%）· 离线队列 %{days} 天 · 最多 %{devices} 台设备"
-    mailbox:
-      en: "Random mailbox %{prefix}…%{suffix}"
-      zh: "随机邮箱 %{prefix}…%{suffix}"
-    visibilityShared:
-      en: "Relay can see a mailbox name derived from the book, the owner's public key, member IDs and roles, epoch, ciphertext size and time; it cannot see amounts."
-      zh: "relay 能看到由账本派生的邮箱名、所有者公钥、成员 ID 与角色、epoch、密文大小和时间；看不到金额。"
-    visibilityPersonal:
-      en: "Relay can see only the random mailbox, ciphertext size and time; it cannot see the book ID, membership or amounts."
-      zh: "relay 只能看到随机邮箱、密文大小和时间；看不到账本 ID、成员关系或金额。"
+      en: "Privacy"
+      zh: "隐私"
+    visibility:
+      en: "The relay only passes on the encrypted connection between two devices and stores nothing. It can see their network addresses, when they connect and how much they send, but no names, amounts or members."
+      zh: "relay 只转发两台设备之间的加密连接，不保存任何数据。它能看到设备的网络地址、连接时间和流量大小，看不到名称、金额或成员。"
   defaults:
     opening:
       en: Opening balance

@@ -922,47 +922,35 @@ test("keeps books apart, transfers across them and records audit entries", async
   await second.waitFor("¥70.00");
 });
 
-test("configures a relay, shows ciphertext limits and surfaces transport errors", async () => {
+test("configures a relay and refuses an address that is not safe", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await goSetting(app, "relay");
   await app.waitFor("id:relay-card");
-  expect(app.texts()).toContain("个人账本 · relay 只存随机邮箱里的密文");
 
+  await app.press("id:relay-provider-self-hosted");
+  await app.type("id:relay-url", "http://relay.example.com");
+  await app.press("id:relay-enable");
+  await app.waitFor("公网 relay 必须使用 https://");
+  // Choosing a provider empties the address.
   await app.press("id:relay-provider-self-hosted");
   await app.type("id:relay-url", "127.0.0.1:1");
   await app.press("id:relay-enable");
-  await app.waitFor("id:relay-sync");
-  expect(app.texts().some((text) => text.includes("匿名令牌"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("密文额度"))).toBe(true);
-
-  // A dead endpoint must be visible, not silently ignored.
-  await app.press("id:relay-sync");
-  await app.waitFor("id:relay-message");
-  expect(
-    app
-      .texts()
-      .some(
-        (text) =>
-          text.includes("无法连接 relay") ||
-          text.includes("relay 连接失败") ||
-          text.includes("Connection refused"),
-      ),
-  ).toBe(true);
-
+  await app.waitFor("id:relay-disable");
+  await app.waitFor("relay 已启用，需要时自动连接");
   await app.press("id:relay-disable");
-  await app.waitFor("id:relay-message");
-  expect(app.texts().some((text) => text.includes("relay 已关闭"))).toBe(true);
+  await app.waitFor("relay 已关闭；同一网络内仍可直连");
+  await app.press("id:relay-enable");
+  await app.waitFor("id:relay-disable");
 
-  // The provider, address and anonymous token survive a relaunch.
+  // The settings survive a relaunch.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
   const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
   await second.waitFor("净资产");
   await goSetting(second, "relay");
-  await second.waitFor("id:relay-card");
-  expect(second.texts().some((text) => text.includes("匿名令牌 ••••"))).toBe(true);
-  expect(second.texts().some((text) => text.includes("relay 已关闭"))).toBe(true);
+  await second.waitFor("id:relay-disable");
+  expect(second.texts()).toContain("relay 已启用，需要时自动连接");
 });
 
 // A compact Qianji export: two source books, an expense, an income, and a

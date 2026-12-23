@@ -1,6 +1,6 @@
 # App Lock and Local At-Rest Encryption
 
-This document describes the 6-digit PIN app lock, the amount mask, and optional local at-rest encryption. E2EE and these are two independent tracks: the book is always end-to-end ciphertext before it is sent to the relay, and local at-rest encryption only determines whether this device's local copy (the ledger files and `Storage`) holds a second layer of ciphertext.
+This document describes the 6-digit PIN app lock, the amount mask, and optional local at-rest encryption. E2EE and these are two independent tracks: the book only leaves the device on an end-to-end encrypted connection, and local at-rest encryption only determines whether this device's local copy (the ledger files and `Storage`) holds a second layer of ciphertext.
 
 ## Current State of Biometrics
 

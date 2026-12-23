@@ -35,53 +35,12 @@ export const exact: Record<string, string> = {
   "这台设备尚未加入当前账本": "This device has not joined the current ledger",
   "连接已关闭": "Connection closed",
 
-  // Relay connection errors
-  "relay 没有返回 challenge": "Relay did not return a challenge",
+  // Relay
   "relay 地址为空": "Relay address is empty",
   "relay 地址无效": "Relay address is not valid",
   "公网 relay 必须使用 https://": "A relay on the internet must use https://",
-
-  // Relay protocol version errors
-  "relay 密文版本不受支持": "Relay ciphertext version is not supported",
-  "relay 密钥包版本不受支持": "Relay key package version is not supported",
-
-  // Relay server request and protocol errors
-  "relay 请求不是有效的 JSON": "Relay request is not valid JSON",
-  "relay 同步请求不是有效的 JSON": "Relay sync request is not valid JSON",
-  "relay 令牌无效：需要 256 位随机令牌": "Invalid relay token: a 256-bit random token is required",
-  "relay 邀请码无效，无法注册匿名令牌": "Invalid relay invite code; cannot register an anonymous token",
-  "relay 请求过于频繁，请稍后再试": "Too many relay requests; try again later",
-  "relay challenge 不匹配": "Relay challenge does not match",
-  "relay 账本模式无效": "Relay ledger mode is invalid",
-  "relay 账本模式与已有记录不一致": "Relay ledger mode does not match the existing record",
-  "共享账本首次使用 relay 需要所有者签名": "A shared ledger's first relay use requires an owner signature",
-  "所有者 relay 注册签名无效": "Invalid owner relay registration signature",
-  "relay 账本的所有者公钥不一致": "Relay ledger owner public key does not match",
-  "共享账本 relay 需要 Owner 签名的 capability": "Shared-ledger relay requires an Owner-signed capability",
-  "共享账本首次注册需要 Owner capability": "A shared ledger's first registration requires an Owner capability",
-  "这个 relay 邮箱属于另一个匿名令牌": "This relay mailbox belongs to another anonymous token",
-  "relay 密文头与账本不匹配": "Relay ciphertext header does not match the ledger",
-  "只读成员不能向 relay 上传": "Read-only members cannot upload to relay",
-  "只有所有者能发布密钥包": "Only the owner can publish key packages",
-  "relay 密钥包头无效": "Invalid relay key package header",
-  "relay 附件标识无效": "Invalid relay attachment id",
-  "relay 密钥包过多": "Too many relay key packages",
-  "relay 附件过多": "Too many relay attachments",
-  "relay 存储空间已满，新密文暂停上传；直连仍然可用": "The relay's storage is full; new ciphertext uploads are paused. Direct connections are still available",
-  "relay 正忙，请稍后再试": "The relay is busy; try again later",
-  "这个网络今天上传得太多，请明天再试": "This network uploaded too much today; try again tomorrow",
-  "relay 免费额度已满，新密文暂停上传；直连仍然可用": "Relay free quota is full; new ciphertext uploads are paused. Direct connections are still available",
-
-  // Relay ACL and device proof errors
-  "capability 的账本或成员无效": "Capability ledger or member is invalid",
-  "capability 的角色无效": "Capability role is invalid",
-  "capability 的 Owner 签名无效": "Capability Owner signature is invalid",
-  "capability 已过期": "Capability has expired",
-  "capability 的 ACL 版本或 epoch 已过期，请先接收新的密钥包": "Capability ACL version or epoch has expired; receive a new key package first",
-  "共享账本 relay 需要设备持有证明": "Shared-ledger relay requires proof of device possession",
-  "设备证明的账本不匹配": "Device proof ledger does not match",
-  "capability 不适用于这台设备": "Capability is not valid for this device",
-  "设备持有证明无效": "Invalid device possession proof",
+  "relay 已连接": "Connected to the relay",
+  "relay 已连接；等待另一台设备上线": "Connected to the relay; waiting for the other device to come online",
 
   // Security and backup errors
   "PIN 必须是 6 位数字": "PIN must be 6 digits",
@@ -132,7 +91,7 @@ export const exact: Record<string, string> = {
   // Web build status
   "网页版暂不支持 relay；请使用桌面或手机端": "Relay is not supported on the web version; use the desktop or mobile app",
   "不可用": "Unavailable",
-  "网页版暂不支持局域网直连；请使用桌面或手机端，或等待中继同步": "LAN direct connection is not supported on the web version; use the desktop or mobile app, or wait for relay sync",
+  "网页版暂不支持局域网直连；请使用桌面或手机端": "LAN direct connection is not supported on the web version; use the desktop or mobile app",
   "网页版暂不支持局域网直连": "LAN direct connection is not supported on the web version",
 };
 
@@ -145,34 +104,12 @@ export const patterns: [string, string][] = [
   ["^无法监听局域网端口: (.+)$", "Cannot listen on the LAN port: $1"],
   ["^连接失败: (.+)$", "Connection failed: $1"],
   ["^无法连接: (.+)$", "Cannot connect: $1"],
+  ["^无法连接 relay (.+?): 超时$", "Cannot connect to relay $1: timed out"],
+  ["^无法连接 relay (.+?): 连接已断开$", "Cannot connect to relay $1: disconnected"],
+  ["^无法连接 relay (.+?): (.+)$", "Cannot connect to relay $1: $2"],
   ["^无法连接 (.+?): (.+)$", "Cannot connect to $1: $2"],
 
-  // Relay client errors
-  ["^relay 附件已同步 (.+) 个$", "Relay synced $1 attachments"],
-  ["^relay 附件没有同步完: (.+)$", "Relay did not finish syncing attachments: $1"],
-  ["^relay 补课失败: (.+)$", "Relay catch-up failed: $1"],
-  ["^无法连接 relay (.+?): (.+)$", "Cannot connect to relay $1: $2"],
+  // Relay
+  ["^已通过 relay 连接 (.+)$", "Connected to $1 through the relay"],
   ["^relay 返回 HTTP (.+)$", "Relay answered HTTP $1"],
-  ["^relay 读取失败: (.+)$", "Relay read failed: $1"],
-  ["^relay 回复不是有效的 JSON: (.+)$", "Relay reply is not valid JSON: $1"],
-  ["^relay 令牌错误：(.+)$", "Relay token error: $1"],
-  ["^relay 限流：(.+)$", "Relay rate limited: $1"],
-  ["^relay 免费额度已满：(.+)$", "Relay free quota is full: $1"],
-  ["^relay capability 被拒绝：(.+)$", "Relay capability rejected: $1"],
-  ["^relay 拒绝写入：(.+)$", "Relay rejected the write: $1"],
-  ["^relay 账本冲突：(.+)$", "Relay ledger conflict: $1"],
-  ["^relay 错误：(.+)$", "Relay error: $1"],
-
-  // Relay protocol errors
-  ["^relay 密文内容无效: (.+)$", "Invalid relay ciphertext content: $1"],
-  ["^relay 密钥包内容无效: (.+)$", "Invalid relay key package content: $1"],
-
-  // Relay server errors
-  ["^无法监听 (.+?): (.+)$", "Cannot listen on $1: $2"],
-  ["^无法读取 relay 状态: (.+)$", "Cannot read relay state: $1"],
-  ["^relay 状态损坏: (.+)$", "Relay state is corrupted: $1"],
-  ["^无法创建 relay 数据目录: (.+)$", "Cannot create the relay data directory: $1"],
-  ["^无法写入 relay 状态: (.+)$", "Cannot write relay state: $1"],
-  ["^无法替换 relay 状态: (.+)$", "Cannot replace relay state: $1"],
-  ["^免费额度最多 (.+?) 台设备$", "The free quota allows at most $1 devices"],
 ];

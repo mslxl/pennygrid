@@ -20,7 +20,7 @@ use loro::{ContainerID, IdSpan, LoroDoc, LoroValue, VersionVector};
 use sha2::{Digest, Sha256};
 
 use crate::ledger_file::{push, take, take_array};
-use crate::relay_proto;
+use crate::crypto;
 
 const CHAIN_LABEL: &[u8] = b"wealth-book-op-v1";
 const SIGN_LABEL: &str = "wealth-book-history-v1";
@@ -130,7 +130,7 @@ impl Signatures {
                 signature: String::new(),
             };
             signed.signature =
-                relay_proto::sign_bytes(secret_key, &message(book_id, *peer, &signed))?;
+                crypto::sign_bytes(secret_key, &message(book_id, *peer, &signed))?;
             self.insert(*peer, signed);
         }
         Ok(())
@@ -176,7 +176,7 @@ impl Signatures {
                 if chain != signed.chain {
                     return Err("the history does not match its signature".into());
                 }
-                relay_proto::verify_bytes(&key, &message(book_id, *peer, signed), &signed.signature)
+                crypto::verify_bytes(&key, &message(book_id, *peer, signed), &signed.signature)
                     .map_err(|_| "a history signature is invalid")?;
                 from = signed.end;
                 rev = signed.acl_rev;

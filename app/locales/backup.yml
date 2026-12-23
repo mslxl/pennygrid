@@ -104,8 +104,8 @@ backup:
     en: "Destroy local profile"
     zh: "销毁本地 profile"
   destroyDetail:
-    en: "First transfer or delete your own books and leave all shared books. Destroying clears this device's keys, recovery code and relay token and creates a new profile; there is no server account to delete, and other members' devices, backups and exports are out of your control."
-    zh: "先把自有账本转让或删除，并退出所有共享账本。销毁会清除本机密钥、恢复码和 relay 令牌，生成新的 profile；没有服务端账号可删，其他成员设备/备份/导出不受控。"
+    en: "First transfer or delete your own books and leave all shared books. Destroying clears this device's keys and recovery code and creates a new profile; there is no server account to delete, and other members' devices, backups and exports are out of your control."
+    zh: "先把自有账本转让或删除，并退出所有共享账本。销毁会清除本机密钥和恢复码，生成新的 profile；没有服务端账号可删，其他成员设备/备份/导出不受控。"
   destroyWordPlaceholder:
     en: "Type “%{word}” to confirm"
     zh: "输入「%{word}」确认"
@@ -155,5 +155,5 @@ backup:
     en: "Incorrect PIN"
     zh: "PIN 不正确"
   profileDestroyed:
-    en: "Local profile destroyed; old keys, recovery code and relay token were cleared and a new recovery code was generated"
-    zh: "本地 profile 已销毁；旧密钥、恢复码和 relay 令牌已清除，新恢复码已生成"
+    en: "Local profile destroyed; old keys and recovery code were cleared and a new recovery code was generated"
+    zh: "本地 profile 已销毁；旧密钥和恢复码已清除，新恢复码已生成"

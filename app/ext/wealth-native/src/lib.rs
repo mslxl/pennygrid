@@ -22,9 +22,6 @@ mod random_web;
 #[cfg(not(target_arch = "wasm32"))]
 mod relay;
 #[cfg(not(target_arch = "wasm32"))]
-mod relay_http;
-mod relay_proto;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod relay_server;
 mod risk;
 mod security;
@@ -43,39 +40,19 @@ mod relay {
         Err(UNSUPPORTED.into())
     }
 
-    pub(crate) fn sync_now() -> Result<Snapshot, String> {
-        Err(UNSUPPORTED.into())
-    }
-
     pub(crate) fn status_now() -> RelayStatus {
-        RelayStatus {
-            enabled: false,
-            provider: "official".into(),
-            url: String::new(),
-            token_masked: String::new(),
-            book_mode: "personal".into(),
-            mailbox: String::new(),
-            quota_bytes: 0,
-            retention_days: 0,
-            max_devices: 0,
-            usage_bytes: 0,
-            devices: 0,
-            connected: false,
-            message: UNSUPPORTED.into(),
-            last_sync: String::new(),
-            transport: "不可用".into(),
-        }
+        RelayStatus::default()
     }
 }
 #[cfg(not(target_arch = "wasm32"))]
 mod sync;
-/// The web build has no inbound TCP socket; the relay path arrives with the
-/// sync relay ticket. The UI still gets a clear status instead of a panic.
+/// The web build has no sockets. The UI still gets a clear status instead of a
+/// panic.
 #[cfg(target_arch = "wasm32")]
 mod sync {
     use crate::{InvitePreview, Snapshot, SyncStatus};
 
-    const UNSUPPORTED: &str = "网页版暂不支持局域网直连；请使用桌面或手机端，或等待中继同步";
+    const UNSUPPORTED: &str = "网页版暂不支持局域网直连；请使用桌面或手机端";
 
     pub(crate) fn start() -> Result<SyncStatus, String> {
         Err(UNSUPPORTED.into())
@@ -113,6 +90,7 @@ mod sync {
             invite_role: String::new(),
             peers: Vec::new(),
             message: "网页版暂不支持局域网直连".into(),
+            relay_message: "网页版暂不支持 relay；请使用桌面或手机端".into(),
             received: 0,
             transport: "不可用".into(),
         }
@@ -584,7 +562,7 @@ impl Wealth {
     }
 
     /// Enables or disables the optional relay and remembers its provider and
-    /// address. An anonymous 256-bit token is generated on first use.
+    /// address.
     pub fn relay_configure(
         provider: String,
         url: String,
@@ -593,13 +571,7 @@ impl Wealth {
         relay::configure(&provider, &url, enabled)
     }
 
-    /// One store-and-forward exchange: upload this device's ciphertext and
-    /// apply what other devices left at the relay.
-    pub fn relay_sync() -> Result<Snapshot, String> {
-        relay::sync_now()
-    }
-
-    /// The relay card's state: mode, quota, token mask and last message.
+    /// Which relay is used, and whether it is on.
     pub fn relay_status() -> RelayStatus {
         relay::status_now()
     }
@@ -2337,7 +2309,7 @@ pub struct Snapshot {
     pub commands: Vec<CommandRecord>,
     /// Every change to the Book document, newest first.
     pub history: Vec<Version>,
-    /// The optional relay's local state and quota.
+    /// The optional relay's settings.
     pub relay: RelayStatus,
     /// `latest` in M0.
     pub version: String,
@@ -2525,46 +2497,23 @@ pub struct SyncStatus {
     pub peers: Vec<SyncPeer>,
     /// A human-readable state or error.
     pub message: String,
+    /// What the relay is doing, or why it cannot be reached; empty while it is
+    /// off or not needed.
+    pub relay_message: String,
     /// Counts remote changes applied; the UI refreshes when it grows.
     pub received: i64,
     /// The transport in use, such as `LAN · libp2p`.
     pub transport: String,
 }
 
-/// The relay card's state. The token is never exposed in full; only its last
-/// six characters identify which anonymous profile the relay sees.
-#[derive(Debug, Clone, PartialEq, JsObject)]
+/// Which relay is used. What it is doing is in `SyncStatus`.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct RelayStatus {
     /// Whether the user turned the relay on.
     pub enabled: bool,
     /// `official`, `self-hosted`, or `custom`.
     pub provider: String,
-    /// The relay's address, or empty before configuration.
     pub url: String,
-    /// A non-secret mask of the anonymous access token.
-    pub token_masked: String,
-    /// `shared` (capability checked) or `personal` (opaque mailbox).
-    pub book_mode: String,
-    /// The opaque mailbox id used by a personal book.
-    pub mailbox: String,
-    /// Ciphertext bytes included in the free quota.
-    pub quota_bytes: i64,
-    /// Days an offline package stays queued.
-    pub retention_days: i64,
-    /// Publishing devices allowed per book.
-    pub max_devices: i64,
-    /// Ciphertext bytes this profile currently uses.
-    pub usage_bytes: i64,
-    /// Publishing devices the relay last reported.
-    pub devices: i64,
-    /// Whether the last exchange reached the relay.
-    pub connected: bool,
-    /// A human-readable state or error.
-    pub message: String,
-    /// When the last successful exchange happened.
-    pub last_sync: String,
-    /// The transport, such as `HTTPS relay`.
-    pub transport: String,
 }
 
 /// What an invitation is for, read before joining anything.

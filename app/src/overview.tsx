@@ -46,7 +46,6 @@ import {
   startSync,
   switchBook,
   switchDevice,
-  syncRelay,
   syncStatus,
   today,
   transferOwner,
@@ -4296,7 +4295,9 @@ export function SyncCard() {
                       })}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
-                  {`${peer().direction} · ${peer().address}`}
+                  {peer().direction === "relay"
+                    ? t("overview.sync.throughRelay")
+                    : `${peer().direction} · ${peer().address}`}
                 </Text>
               </View>
             )}
@@ -4307,23 +4308,16 @@ export function SyncCard() {
   );
 }
 
-function relayBytesText(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
-}
-
 export function RelayCard() {
   const relay = () => shown().relay;
   const provider = () => relayProviderDraft() ?? relay().provider;
   const url = () => relayUrlDraft() ?? relay().url;
-  const shared = () => relay().bookMode === "shared";
-  const message = () =>
-    relayMessage() ?? (lt(relay().message) || t("overview.relay.notConfigured"));
-  const quotaPercent = () =>
-    relay().quotaBytes > 0
-      ? Math.min(100, Math.round((relay().usageBytes / relay().quotaBytes) * 100))
-      : 0;
+  const message = () => {
+    const failure = relayMessage();
+    if (failure !== null) return failure;
+    if (!relay().enabled) return t("overview.relay.off");
+    return lt(syncStatus()?.relayMessage ?? "") || t("overview.relay.ready");
+  };
   const save = (enabled: boolean) => {
     const failure = configureRelay(provider(), url(), enabled);
     relayMessage.set(failure);
@@ -4337,11 +4331,6 @@ export function RelayCard() {
       <Card class="gap-3">
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("overview.relay.title")}</Text>
-          <Text testID="relay-mode" class="text-xs text-muted-foreground">
-            {shared()
-              ? t("overview.relay.modeShared")
-              : t("overview.relay.modePersonal")}
-          </Text>
           <Text testID="relay-message" class="text-sm text-foreground">
             {message()}
           </Text>
@@ -4401,14 +4390,6 @@ export function RelayCard() {
           </If>
           <If when={relay().enabled}>
             <Button
-              testID="relay-sync"
-              label={t("overview.relay.syncNow")}
-              onPress={() => {
-                const failure = syncRelay();
-                relayMessage.set(failure);
-              }}
-            />
-            <Button
               testID="relay-disable"
               label={t("overview.relay.disable")}
               variant="ghost"
@@ -4419,30 +4400,8 @@ export function RelayCard() {
 
         <View class="h-px w-full bg-border" />
         <Text class="text-sm font-medium text-foreground">{t("overview.relay.privacyTitle")}</Text>
-        <Text testID="relay-token" class="text-xs text-muted-foreground">
-          {t("overview.relay.tokenNote", { token: relay().tokenMasked })}
-        </Text>
-        <Text testID="relay-quota" class="text-xs text-muted-foreground">
-          {t("overview.relay.quotaNote", {
-            usage: relayBytesText(relay().usageBytes),
-            quota: relayBytesText(relay().quotaBytes),
-            percent: quotaPercent(),
-            days: relay().retentionDays,
-            devices: relay().maxDevices,
-          })}
-        </Text>
-        <If when={!shared() && relay().mailbox !== ""}>
-          <Text testID="relay-mailbox" class="text-xs text-muted-foreground">
-            {t("overview.relay.mailbox", {
-              prefix: relay().mailbox.slice(0, 12),
-              suffix: relay().mailbox.slice(-6),
-            })}
-          </Text>
-        </If>
         <Text testID="relay-eye" class="text-xs text-muted-foreground">
-          {shared()
-            ? t("overview.relay.visibilityShared")
-            : t("overview.relay.visibilityPersonal")}
+          {t("overview.relay.visibility")}
         </Text>
       </Card>
     </View>

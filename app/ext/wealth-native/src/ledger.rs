@@ -38,10 +38,6 @@ use crate::import;
 use crate::ledger_file::{self, SavedBook, SavedLedger};
 use crate::performance::{self, DailyPoint};
 use crate::plan;
-use crate::relay_proto::{
-    self, RelayCapability, RelayCapabilityBody, RelayDeviceProof, RelayKeyPackage, RelayKeyPayload,
-    RelayPackage, RelayPayload,
-};
 use crate::{
     Account, AllocationTarget, AllocationTargets, Attachment, AccountGroup, AccountPerformance, AclMember, AclMemberDevice, AclSummary, AuditEntry,
     Balance, BookAccount, BookAccounts, BookSummary, Budget, BudgetTarget, Category, CommandRecord,
@@ -78,7 +74,6 @@ const CAT_INVESTMENT_TAX: &str = "cat-investment-tax";
 const CAT_INTEREST_INCOME: &str = "cat-interest";
 const FX_SCALE: i64 = 100_000_000;
 const DEFAULT_RELAY_URL: &str = "https://pennygrid-relay.mslxl.com";
-const RELAY_CAPABILITY_DAYS: u64 = 30;
 const FX_SCALE_DIGITS: i64 = 8;
 const CREATED_AT: &str = "2026-12-07";
 const DEVICE_ACTIVE: &str = "active";
@@ -417,10 +412,7 @@ pub(crate) struct Bootstrap {
     /// The joining device's role in the shared book.
     #[serde(default)]
     pub role: String,
-    /// The anonymous relay token, shared so paired devices meet at one relay.
-    #[serde(default)]
-    pub relay_token: String,
-    /// The relay provider and address remembered with the token.
+    /// The relay the inviting device uses.
     #[serde(default)]
     pub relay_provider: String,
     #[serde(default)]
@@ -428,15 +420,6 @@ pub(crate) struct Bootstrap {
     /// The user's other device has the relay on; so does this one then.
     #[serde(default)]
     pub relay_enabled: bool,
-    /// The per-user relay secret that seals epoch keys to this user.
-    #[serde(default)]
-    pub relay_secret: String,
-    /// An Owner-signed relay capability for the joining user.
-    #[serde(default)]
-    pub relay_capability: String,
-    /// The Owner root's relay public key, so a member can check grant changes.
-    #[serde(default)]
-    pub relay_owner_public_key: String,
 }
 
 /// The three documents the app keeps. One book is one document; the Profile
@@ -763,42 +746,13 @@ impl Store {
         Ok(())
     }
 
-    /// Drops one book from the Profile index and the relay state. Used when a
+    /// Drops one book from the Profile index. Used when a
     /// local copy is deleted or leaves the shelf.
     fn forget_book_summary(&mut self, book_id: &str) -> Result<(), String> {
         commit_message(&self.profile, "Forget book");
         let profile = self.profile.get_map(PROFILE_ROOT);
         if let Some(books) = profile.get("books").and_then(ValueExt::map) {
             if books.get(book_id).is_some() {
-                books
-                    .delete(book_id)
-                    .map_err(|error| error.to_string())?;
-            }
-        }
-        self.profile.commit();
-        Ok(())
-    }
-
-    /// Drops the relay cursor, key and capability remembered for one book.
-    fn forget_relay_book(&mut self, book_id: &str) -> Result<(), String> {
-        let has_state = self
-            .profile
-            .get_deep_value()
-            .as_map()
-            .and_then(|root| root.get(PROFILE_ROOT))
-            .and_then(LoroValue::as_map)
-            .and_then(|profile| profile.get("relay"))
-            .and_then(LoroValue::as_map)
-            .and_then(|relay| relay.get("books"))
-            .and_then(LoroValue::as_map)
-            .is_some_and(|books| books.get(book_id).is_some());
-        if !has_state {
-            return Ok(());
-        }
-        commit_message(&self.profile, "Forget relay book");
-        let profile = self.profile.get_map(PROFILE_ROOT);
-        if let Some(relay) = profile.get("relay").and_then(ValueExt::map) {
-            if let Some(books) = relay.get("books").and_then(ValueExt::map) {
                 books
                     .delete(book_id)
                     .map_err(|error| error.to_string())?;
@@ -1990,7 +1944,7 @@ impl Store {
             return Err("退出请求的设备已停用".into());
         }
         let device = self.device(device_id).ok_or("退出请求的设备没有公钥")?;
-        relay_proto::verify_bytes(
+        crypto::verify_bytes(
             &device.public_key,
             leave_request_bytes(book_id, user_id, device_id, created_at).as_bytes(),
             signature,
@@ -2026,7 +1980,7 @@ impl Store {
         self.advance_acl(&signer, &secret, CREATED_AT)
     }
 
-    /// What a relay or another observer gets: the signed ACL (no profile, no
+    /// What an observer gets: the signed ACL (no profile, no
     /// secrets) and the Book ciphertext with only its public header.
     fn sync_package(&self) -> Result<String, String> {
         let view = self.verify_acl()?;
@@ -2477,10 +2431,8 @@ impl Store {
         crypto::encrypt_book(&book, &key, &self.book_id, epoch, &key_id)
     }
 
-    /// Provider/address/token and per-book relay secrets are local to this
-    /// Profile. They live beside the recovery root in Storage, never in the
-    /// Book or ACL documents, so a peer or relay never receives them in a
-    /// normal sync package.
+    /// Which relay to use, and whether to. It stays in the Profile, which is not
+    /// shared.
     fn relay_value(&self) -> Option<Value> {
         serde_json::to_value(self.profile.get_deep_value())
             .ok()?
@@ -2495,506 +2447,10 @@ impl Store {
             .unwrap_or_default()
     }
 
-    fn relay_book_value(&self) -> Option<Value> {
-        self.relay_value()?
-            .get("books")?
-            .get(&self.book_id)
-            .cloned()
-    }
-
-    fn relay_book_string(&self, key: &str) -> String {
-        self.relay_book_value()
-            .and_then(|value| value.get(key).and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_default()
-    }
-
-    fn relay_int(&self, key: &str) -> i64 {
-        self.relay_value()
-            .and_then(|value| value.get(key).and_then(Value::as_i64))
-            .unwrap_or(0)
-    }
-
     fn relay_bool(&self, key: &str) -> bool {
         self.relay_value()
             .and_then(|value| value.get(key).and_then(Value::as_bool))
             .unwrap_or(false)
-    }
-
-    fn relay_mode(&self) -> Result<&'static str, String> {
-        let view = self.verify_acl()?;
-        let active_members = view
-            .members
-            .values()
-            .filter(|member| member.status == MEMBER_ACTIVE)
-            .count();
-        Ok(if active_members > 1 {
-            "shared"
-        } else {
-            "personal"
-        })
-    }
-
-    /// A personal relay mailbox is deterministic from the owner root and the
-    /// book id, so all of the owner's devices derive the same opaque address
-    /// without the relay learning the book id or member list.
-    fn relay_mailbox(&self) -> Result<String, String> {
-        let root =
-            profile_root_secret(&self.profile).ok_or("资料没有恢复根，无法生成 relay 邮箱")?;
-        let mut hasher = Sha256::new();
-        hasher.update(b"wealth-relay-mailbox-v1|");
-        hasher.update(&root);
-        hasher.update(b"|");
-        hasher.update(self.book_id.as_bytes());
-        Ok(hex(&hasher.finalize()))
-    }
-
-    fn relay_container_id(&self) -> Result<String, String> {
-        if self.relay_mode()? == "shared" {
-            return self.relay_shared_mailbox();
-        }
-        let id = self.relay_mailbox()?;
-        // A development build's copy of a book (restored from a backup) has
-        // its own mailbox, so it never meets the released app's at the relay.
-        Ok(if crate::dev::on() { format!("dev-{id}") } else { id })
-    }
-
-    fn relay_shared_mailbox(&self) -> Result<String, String> {
-        Ok(relay_proto::shared_mailbox(&self.verify_acl()?.owner_user_id, &self.book_id))
-    }
-
-    fn relay_book_secret(&self) -> Option<[u8; 32]> {
-        base64_decode(&self.relay_book_string("secret"))
-            .filter(|bytes| bytes.len() == 32)
-            .map(|bytes| bytes.try_into().expect("a 32-byte secret"))
-    }
-
-    /// Creates the per-book relay secret on first use. It seals epoch keys to
-    /// this user and is shared only over the encrypted pairing session.
-    fn ensure_relay_book_secret(&mut self) -> Result<[u8; 32], String> {
-        if let Some(secret) = self.relay_book_secret() {
-            return Ok(secret);
-        }
-        let secret = relay_proto::random_secret()?;
-        commit_message(&self.profile, "Create relay secret");
-        let profile = self.profile.get_map(PROFILE_ROOT);
-        let relay = profile
-            .ensure_mergeable_map("relay")
-            .map_err(|error| error.to_string())?;
-        let books = relay
-            .ensure_mergeable_map("books")
-            .map_err(|error| error.to_string())?;
-        let book = books
-            .ensure_mergeable_map(&self.book_id)
-            .map_err(|error| error.to_string())?;
-        book.insert("secret", base64_encode(&secret))
-            .map_err(|error| error.to_string())?;
-        self.profile.commit();
-        Ok(secret)
-    }
-
-    /// The token this device's books are kept under at a relay. It is made when
-    /// a device pairs, relay or not: devices that each made their own when
-    /// they turned the relay on later would never meet there.
-    fn ensure_relay_token(&mut self) -> Result<String, String> {
-        let existing = self.relay_string("token");
-        if !existing.is_empty() {
-            return Ok(existing);
-        }
-        let token = relay_proto::random_token()?;
-        commit_message(&self.profile, "Create relay token");
-        self.profile
-            .get_map(PROFILE_ROOT)
-            .ensure_mergeable_map("relay")
-            .and_then(|relay| relay.insert("token", token.as_str()))
-            .map_err(|error| error.to_string())?;
-        self.profile.commit();
-        Ok(token)
-    }
-
-    fn relay_peer_secret(&self, user_id: &str) -> Option<[u8; 32]> {
-        self.relay_value()?
-            .get("peers")?
-            .get(&self.book_id)?
-            .get(user_id)?
-            .as_str()
-            .and_then(base64_decode)
-            .filter(|bytes| bytes.len() == 32)
-            .map(|bytes| bytes.try_into().expect("a 32-byte secret"))
-    }
-
-    fn ensure_relay_peer_secret(&mut self, user_id: &str) -> Result<[u8; 32], String> {
-        if let Some(secret) = self.relay_peer_secret(user_id) {
-            return Ok(secret);
-        }
-        let secret = relay_proto::random_secret()?;
-        commit_message(&self.profile, "Create member relay secret");
-        let profile = self.profile.get_map(PROFILE_ROOT);
-        let relay = profile
-            .ensure_mergeable_map("relay")
-            .map_err(|error| error.to_string())?;
-        let peers = relay
-            .ensure_mergeable_map("peers")
-            .map_err(|error| error.to_string())?;
-        let books = peers
-            .ensure_mergeable_map(&self.book_id)
-            .map_err(|error| error.to_string())?;
-        books
-            .insert(user_id, base64_encode(&secret))
-            .map_err(|error| error.to_string())?;
-        self.profile.commit();
-        Ok(secret)
-    }
-
-    fn relay_stored_capability(&self) -> Option<RelayCapability> {
-        serde_json::from_str(&self.relay_book_string("capability")).ok()
-    }
-
-    /// The key of this book's owner. Whoever is not the owner got it in the
-    /// pairing bootstrap; the owner's user id is a hash of it.
-    fn relay_owner_public_key(&self) -> Result<String, String> {
-        if self.verify_acl()?.owner_user_id != read_identity(&self.profile).user_id {
-            return Ok(self.relay_book_string("owner_public_key"));
-        }
-        let root = profile_root_secret(&self.profile).ok_or("资料没有恢复根")?;
-        let key = root_signing_key(&root)?;
-        Ok(base64_encode(key.verifying_key().to_sec1_point(false).as_bytes()))
-    }
-
-    /// A fresh Owner-signed capability. `subject_device` empty makes it a
-    /// user grant, which a member's own devices share over their encrypted
-    /// pairing session; a populated subject binds it to one device key.
-    fn relay_capability_for(
-        &self,
-        subject_user_id: &str,
-        subject_device: Option<(&str, &str)>,
-        role: &str,
-    ) -> Result<RelayCapability, String> {
-        let root = profile_root_secret(&self.profile).ok_or("只有所有者能签发 relay capability")?;
-        let key = root_signing_key(&root)?;
-        let view = self.verify_acl()?;
-        let identity = read_identity(&self.profile);
-        let now = relay_proto::now_secs();
-        let body = RelayCapabilityBody {
-            book_id: self.relay_shared_mailbox()?,
-            subject_user_id: subject_user_id.into(),
-            subject_device_id: subject_device
-                .map(|(id, _)| id.to_string())
-                .unwrap_or_default(),
-            subject_public_key: subject_device
-                .map(|(_, key)| key.to_string())
-                .unwrap_or_default(),
-            role: role.into(),
-            epoch: view.epoch,
-            acl_rev: view.rev,
-            not_before: now.saturating_sub(120),
-            not_after: now + RELAY_CAPABILITY_DAYS * 24 * 60 * 60,
-            nonce: relay_proto::random_id()?,
-        };
-        let signature =
-            relay_proto::sign_bytes(&key.to_bytes(), &relay_proto::capability_bytes(&body)?)?;
-        Ok(RelayCapability {
-            body,
-            signer_device_id: identity.device_id,
-            signature,
-        })
-    }
-
-    /// The capability this install presents. An owner signs a fresh
-    /// device-bound grant; a member uses the user grant received while
-    /// pairing, refreshed later by a relayed key package.
-    fn relay_capability(&self) -> Result<RelayCapability, String> {
-        let view = self.verify_acl()?;
-        let identity = read_identity(&self.profile);
-        let role = view
-            .role_for_device(&identity.user_id, &identity.device_id)
-            .ok_or("这台设备在账本里没有有效角色")?;
-        if role != ROLE_OWNER {
-            let capability = self
-                .relay_stored_capability()
-                .ok_or("这台设备还没有 relay capability；请与所有者重新配对")?;
-            if capability.body.book_id != self.relay_shared_mailbox()?
-                || capability.body.subject_user_id != identity.user_id
-                || capability.body.role != role
-            {
-                return Err("relay capability 与当前成员或账本不匹配".into());
-            }
-            if relay_proto::now_secs() > capability.body.not_after {
-                return Err("relay capability 已过期；请让所有者重新配对".into());
-            }
-            return Ok(capability);
-        }
-        let active = self.active_device()?;
-        let public_key = self
-            .device(&active.id)
-            .ok_or("the active device is not registered")?
-            .public_key;
-        self.relay_capability_for(
-            &identity.user_id,
-            Some((&identity.device_id, &public_key)),
-            role,
-        )
-    }
-
-    fn relay_owner_proof(&self, challenge: &str) -> Result<(String, String), String> {
-        let root = profile_root_secret(&self.profile).ok_or("只有所有者能注册共享账本 relay")?;
-        let key = root_signing_key(&root)?;
-        let public_key = base64_encode(key.verifying_key().to_sec1_point(false).as_bytes());
-        let message = relay_proto::owner_proof_bytes(&self.relay_shared_mailbox()?, &public_key, challenge)?;
-        Ok((
-            public_key,
-            relay_proto::sign_bytes(&key.to_bytes(), &message)?,
-        ))
-    }
-
-    fn relay_device_proof(
-        &self,
-        challenge: &str,
-        container_id: &str,
-        payload_hash: &str,
-    ) -> Result<RelayDeviceProof, String> {
-        let active = self.active_device()?;
-        let secret = active
-            .secret_key
-            .ok_or("the active device has no secret key")?;
-        let public_key = self
-            .device(&active.id)
-            .ok_or("the active device is not registered")?
-            .public_key;
-        let message = relay_proto::device_proof_bytes(
-            container_id,
-            &active.id,
-            &public_key,
-            challenge,
-            payload_hash,
-        )?;
-        Ok(RelayDeviceProof {
-            book_id: container_id.into(),
-            device_id: active.id,
-            public_key,
-            challenge: challenge.into(),
-            signature: relay_proto::sign_bytes(
-                &base64_decode(&secret).ok_or("the device key is corrupt")?,
-                &message,
-            )?,
-        })
-    }
-
-    /// The next package for the relay, and what to remember once the relay has
-    /// it. It continues the last one unless `whole` asks for everything, as a
-    /// new epoch key does: a member who joined after it cannot open the rest.
-    /// `None` when there is nothing new.
-    fn relay_package(&self, whole: bool) -> Result<Option<(RelayPackage, RelaySent)>, String> {
-        let (epoch, key_id, key) = self.current_epoch_key()?;
-        let acl = self.acl_exchange()?;
-        let last: Option<RelaySent> = serde_json::from_str(&self.relay_book_string("sent")).ok();
-        // The relay drops what is older than its retention, and a device that
-        // was away as long would miss it: everything goes again before that.
-        let retention = match self.relay_int("retention_days") {
-            0 => relay_proto::FREE_RETENTION_DAYS as i64,
-            days => days,
-        } as u64;
-        let now = relay_proto::now_secs();
-        let last = last.filter(|last| {
-            !whole
-                && last.key_id == key_id
-                && last.count < RELAY_PACKAGES_PER_WHOLE
-                && now.saturating_sub(last.whole_at) < retention * 24 * 60 * 60 / 2
-        });
-        let known = match &last {
-            Some(last) => base64_decode(&last.version)
-                .and_then(|bytes| VersionVector::decode(&bytes).ok())
-                .ok_or("the relay record is damaged")?,
-            None => VersionVector::new(),
-        };
-        let update = self.book_update(&known)?;
-        if update.update.is_empty() && last.as_ref().is_some_and(|last| last.acl_rev == acl.rev) {
-            return Ok(None);
-        }
-        let mut sent = RelaySent {
-            id: String::new(),
-            key_id: key_id.clone(),
-            acl_rev: acl.rev,
-            version: base64_encode(&self.signatures.version().encode()),
-            count: last.as_ref().map_or(0, |last| last.count) + 1,
-            whole_at: last.as_ref().map_or(now, |last| last.whole_at),
-        };
-        let package = relay_proto::seal_package(
-            &RelayPayload {
-                acl: Some(acl),
-                update: base64_encode(&update.update),
-                signatures: base64_encode(&update.signatures),
-            },
-            &key,
-            &self.relay_container_id()?,
-            &read_identity(&self.profile).device_id,
-            epoch,
-            &key_id,
-            last.as_ref().map_or("", |last| last.id.as_str()),
-        )?;
-        sent.id = package.id.clone();
-        Ok(Some((package, sent)))
-    }
-
-    /// The owner's current epoch key and user capability, sealed separately
-    /// for every active member's relay secret. Non-owners return none: only
-    /// the owner rotates epochs and signs grants.
-    fn relay_key_packages(&self) -> Result<Vec<RelayKeyPackage>, String> {
-        let view = self.verify_acl()?;
-        let identity = read_identity(&self.profile);
-        let role = view
-            .role_for_device(&identity.user_id, &identity.device_id)
-            .unwrap_or("none");
-        if role != ROLE_OWNER {
-            return Ok(Vec::new());
-        }
-        let (epoch, key_id, key) = self.current_epoch_key()?;
-        let acl = self.acl_exchange()?;
-        let mailbox = self.relay_shared_mailbox()?;
-        let mut packages = Vec::new();
-        for (user_id, member) in &view.members {
-            if member.status != MEMBER_ACTIVE {
-                continue;
-            }
-            let secret = if user_id == &identity.user_id {
-                self.relay_book_secret()
-            } else {
-                self.relay_peer_secret(user_id)
-            };
-            let Some(secret) = secret else {
-                continue;
-            };
-            let capability = self.relay_capability_for(user_id, None, &member.role)?;
-            packages.push(relay_proto::seal_key_package(
-                &RelayKeyPayload {
-                    key: base64_encode(&key),
-                    acl: Some(acl.clone()),
-                    capability: Some(capability),
-                },
-                &secret,
-                &mailbox,
-                user_id,
-                epoch,
-                &key_id,
-            )?);
-        }
-        Ok(packages)
-    }
-
-    fn relay_origin(&self) -> RelayOrigin {
-        serde_json::from_str(&self.relay_book_string("origin")).unwrap_or_default()
-    }
-
-    /// Whether what this device remembers of a mailbox is of this one.
-    fn relay_same_origin(&self, url: &str, container: &str) -> bool {
-        let origin = self.relay_origin();
-        origin.url == url && origin.container == container
-    }
-
-    /// What the keys last given to the members depend on; they are given again
-    /// when it changes, and every week, before the relay drops them.
-    fn relay_keys_mark(&self) -> Result<String, String> {
-        let view = self.verify_acl()?;
-        let week = relay_proto::now_secs() / (7 * 24 * 60 * 60);
-        Ok(format!("{}|{}|{week}", view.key_id, view.rev))
-    }
-
-    fn relay_set_book(&mut self, key: &str, value: &str) -> Result<(), String> {
-        commit_message(&self.profile, "Record relay progress");
-        let book_id = self.book_id.clone();
-        self.profile
-            .get_map(PROFILE_ROOT)
-            .ensure_mergeable_map("relay")
-            .and_then(|relay| relay.ensure_mergeable_map("books"))
-            .and_then(|books| books.ensure_mergeable_map(&book_id))
-            .and_then(|book| book.insert(key, value))
-            .map_err(|error| error.to_string())?;
-        self.profile.commit();
-        Ok(())
-    }
-
-    fn relay_cursor(&self) -> u64 {
-        self.relay_book_value()
-            .and_then(|value| value.get("cursor").and_then(Value::as_u64))
-            .unwrap_or(0)
-    }
-
-    fn relay_set_cursor(&mut self, cursor: u64, sent: Option<&RelaySent>) -> Result<(), String> {
-        commit_message(&self.profile, "Advance relay cursor");
-        let profile = self.profile.get_map(PROFILE_ROOT);
-        let relay = profile
-            .ensure_mergeable_map("relay")
-            .map_err(|error| error.to_string())?;
-        let books = relay
-            .ensure_mergeable_map("books")
-            .map_err(|error| error.to_string())?;
-        let book = books
-            .ensure_mergeable_map(&self.book_id)
-            .map_err(|error| error.to_string())?;
-        book.insert("cursor", json!(cursor))
-            .map_err(|error| error.to_string())?;
-        if let Some(sent) = sent {
-            let sent = serde_json::to_string(sent).map_err(|error| error.to_string())?;
-            book.insert("sent", sent)
-                .map_err(|error| error.to_string())?;
-        }
-        self.profile.commit();
-        Ok(())
-    }
-
-    fn relay_store_capability(&mut self, capability: &RelayCapability) -> Result<(), String> {
-        commit_message(&self.profile, "Refresh relay capability");
-        let profile = self.profile.get_map(PROFILE_ROOT);
-        let relay = profile
-            .ensure_mergeable_map("relay")
-            .map_err(|error| error.to_string())?;
-        let books = relay
-            .ensure_mergeable_map("books")
-            .map_err(|error| error.to_string())?;
-        let book = books
-            .ensure_mergeable_map(&self.book_id)
-            .map_err(|error| error.to_string())?;
-        book.insert(
-            "capability",
-            serde_json::to_string(capability).map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())?;
-        self.profile.commit();
-        Ok(())
-    }
-
-    fn relay_record(
-        &mut self,
-        connected: bool,
-        message: &str,
-        usage: u64,
-        devices: u64,
-    ) -> Result<(), String> {
-        commit_message(&self.profile, "Record relay state");
-        let profile = self.profile.get_map(PROFILE_ROOT);
-        let relay = profile
-            .ensure_mergeable_map("relay")
-            .map_err(|error| error.to_string())?;
-        relay
-            .insert("connected", json!(connected))
-            .map_err(|error| error.to_string())?;
-        relay
-            .insert("message", message)
-            .map_err(|error| error.to_string())?;
-        relay
-            .insert("usage_bytes", json!(usage))
-            .map_err(|error| error.to_string())?;
-        relay
-            .insert("devices", json!(devices))
-            .map_err(|error| error.to_string())?;
-        // The background looks all the time; that alone is not worth a write.
-        let last = self.relay_string("last_sync").parse().unwrap_or(0u64);
-        if connected && relay_proto::now_secs().saturating_sub(last) > 60 * 60 {
-            relay
-                .insert("last_sync", relay_proto::now_secs().to_string())
-                .map_err(|error| error.to_string())?;
-        }
-        self.profile.commit();
-        Ok(())
     }
 
     fn relay_configure(
@@ -3006,269 +2462,58 @@ impl Store {
         if !matches!(provider, "official" | "self-hosted" | "custom") {
             return Err("relay 提供方只能是 official、self-hosted 或 custom".into());
         }
-        let url = if url.trim().is_empty() {
-            if provider == "official" {
-                DEFAULT_RELAY_URL.to_string()
-            } else {
-                String::new()
-            }
-        } else {
-            url.trim().to_string()
+        let url = match url.trim() {
+            "" if provider == "official" => DEFAULT_RELAY_URL,
+            "" if enabled => return Err("请填写自托管 relay 的地址".into()),
+            url => url,
         };
-        if enabled && url.is_empty() {
-            return Err("请填写自托管 relay 的地址".into());
-        }
-        let token = self.ensure_relay_token()?;
-        self.ensure_relay_book_secret()?;
         commit_message(&self.profile, "Configure relay");
-        let profile = self.profile.get_map(PROFILE_ROOT);
-        let relay = profile
+        self.profile
+            .get_map(PROFILE_ROOT)
             .ensure_mergeable_map("relay")
+            .and_then(|relay| {
+                relay.insert("enabled", enabled)?;
+                relay.insert("provider", provider)?;
+                relay.insert("url", url)
+            })
             .map_err(|error| error.to_string())?;
-        for (key, value) in [
-            ("enabled", json!(enabled)),
-            ("provider", json!(provider)),
-            ("url", json!(url)),
-            ("token", json!(token)),
-            (
-                "message",
-                json!(if enabled {
-                    "relay 已启用；金额仍只以密文离开本机"
-                } else {
-                    "relay 已关闭；直连仍然可用"
-                }),
-            ),
-            ("connected", json!(false)),
-        ] {
-            relay
-                .insert(key, value)
-                .map_err(|error| error.to_string())?;
-        }
         self.profile.commit();
         self.snapshot()
     }
 
-    fn read_relay_status(&self) -> Result<RelayStatus, String> {
-        let mode = self.relay_mode()?;
-        let token = self.relay_string("token");
-        let token_masked = if token.is_empty() {
-            "未生成".into()
-        } else {
-            let tail = &token[token.len().saturating_sub(6)..];
-            format!("••••••{tail}")
+    fn relay_status(&self) -> RelayStatus {
+        let or = |value: String, default: &str| {
+            if value.is_empty() { default.to_string() } else { value }
         };
-        let mailbox = if mode == "personal" {
-            self.relay_mailbox().unwrap_or_default()
-        } else {
-            String::new()
-        };
-        Ok(RelayStatus {
+        RelayStatus {
             enabled: self.relay_bool("enabled"),
-            provider: {
-                let provider = self.relay_string("provider");
-                if provider.is_empty() {
-                    "official".into()
-                } else {
-                    provider
-                }
-            },
-            url: {
-                let url = self.relay_string("url");
-                if url.is_empty() {
-                    DEFAULT_RELAY_URL.into()
-                } else {
-                    url
-                }
-            },
-            token_masked,
-            book_mode: mode.into(),
-            mailbox,
-            quota_bytes: {
-                let value = self.relay_int("quota_bytes");
-                if value == 0 {
-                    relay_proto::FREE_BYTES as i64
-                } else {
-                    value
-                }
-            },
-            retention_days: {
-                let value = self.relay_int("retention_days");
-                if value == 0 {
-                    relay_proto::FREE_RETENTION_DAYS as i64
-                } else {
-                    value
-                }
-            },
-            max_devices: {
-                let value = self.relay_int("max_devices");
-                if value == 0 {
-                    relay_proto::FREE_DEVICES as i64
-                } else {
-                    value
-                }
-            },
-            usage_bytes: self.relay_int("usage_bytes"),
-            devices: self.relay_int("devices"),
-            connected: self.relay_bool("connected"),
-            message: self.relay_string("message"),
-            last_sync: self.relay_string("last_sync"),
-            transport: "HTTPS relay · 端到端加密".into(),
-        })
+            provider: or(self.relay_string("provider"), "official"),
+            url: or(self.relay_string("url"), DEFAULT_RELAY_URL),
+        }
     }
 
-    fn relay_apply_key_package(&mut self, package: &RelayKeyPackage) -> Result<bool, String> {
-        let identity = read_identity(&self.profile);
-        if package.book_id != self.relay_container_id()?
-            || package.target_user_id != identity.user_id
-        {
-            return Ok(false);
-        }
-        let secret = self
-            .relay_book_secret()
-            .ok_or("这台设备没有 relay 密钥，无法打开密钥包")?;
-        let payload = relay_proto::open_key_package(package, &secret)?;
-        let mut changed = false;
-        if let Some(acl) = &payload.acl {
-            changed |= self.apply_acl_exchange(acl)?;
-        }
-        if let Some(capability) = &payload.capability {
-            let owner_key = self.relay_owner_public_key()?;
-            if !owner_key.is_empty() {
-                relay_proto::verify_capability(capability, &owner_key)
-                    .map_err(|_| "relay 下发的 capability 签名无效".to_string())?;
-            }
-            if capability.body.book_id == self.relay_shared_mailbox()?
-                && capability.body.subject_user_id == identity.user_id
-                && relay_proto::now_secs() <= capability.body.not_after
-            {
-                self.relay_store_capability(capability)?;
-            }
-        }
-        let key = base64_decode(&payload.key)
-            .filter(|key| key.len() == 32)
-            .ok_or("relay 密钥包里的密钥无效")?;
-        let key: [u8; 32] = key.try_into().expect("a 32-byte key");
-        let Some((epoch, commitment)) = self.epoch_entry(&package.key_id) else {
-            return Err("relay 密钥包的 key id 不在 ACL 中".into());
-        };
-        if epoch != package.epoch || commitment != crypto::key_commitment(&key) {
-            return Err("relay 密钥包与 ACL 的 epoch 承诺不匹配".into());
-        }
-        if Store::profile_book_key(&self.profile, &package.key_id) != Some(key) {
-            Store::write_profile_book_key(&self.profile, epoch, &package.key_id, &key)?;
-            changed = true;
-        }
-        Ok(changed)
-    }
-
-    fn relay_apply_package(&mut self, package: &RelayPackage) -> Result<RelayTaken, String> {
-        let view = self.verify_acl()?;
-        let listed = view
-            .members
-            .iter()
-            .find(|(_, member)| member.devices.contains_key(&package.device_id));
-        if listed.is_some_and(|(user, _)| view.role_for_device(user, &package.device_id).is_none())
-        {
-            return Ok(RelayTaken::Skipped); // It was revoked.
-        }
-        let key = match self.epoch_key(&package.key_id) {
-            Ok((_, key)) => key,
-            // From before this member joined. The book it started from had it,
-            // and the device sends everything again under the current key.
-            Err(_) if package.epoch < view.epoch => return Ok(RelayTaken::Skipped),
-            // The key may still come.
-            Err(_) => return Ok(RelayTaken::Waiting),
-        };
-        // Whoever has no key made it, or it is damaged: it never will open.
-        let Ok(payload) = relay_proto::open_package(package, &key) else {
-            return Ok(RelayTaken::Skipped);
-        };
-        let acl_changed = match &payload.acl {
-            Some(acl) => self.apply_acl_exchange(acl)?,
-            None => false,
-        };
-        let decode = |text: &str| base64_decode(text).ok_or("a relay update is not base64");
-        let update = BookUpdate {
-            update: decode(&payload.update)?,
-            signatures: decode(&payload.signatures)?,
-        };
-        let changed = self.apply_book_update(&update)? || acl_changed;
-        Ok(if changed { RelayTaken::Applied } else { RelayTaken::Skipped })
-    }
-
-    /// Adopts the relay fields a pairing bootstrap carried. The token and URL
-    /// are shared so both devices meet at the same relay; the per-user secret
-    /// let the owner seal future epoch keys to this member.
-    fn adopt_relay_bootstrap(
-        profile: &LoroDoc,
-        data: &Bootstrap,
-        book_id: &str,
-    ) -> Result<(), String> {
-        if data.relay_token.is_empty()
-            && data.relay_secret.is_empty()
-            && data.relay_capability.is_empty()
-        {
+    /// Takes over the relay the inviting device uses, so both look at the same
+    /// one.
+    fn adopt_relay_bootstrap(profile: &LoroDoc, data: &Bootstrap) -> Result<(), String> {
+        if data.relay_url.is_empty() {
             return Ok(());
         }
         commit_message(profile, "Adopt relay pairing");
-        let root = profile.get_map(PROFILE_ROOT);
-        let relay = root
+        profile
+            .get_map(PROFILE_ROOT)
             .ensure_mergeable_map("relay")
-            .map_err(|error| error.to_string())?;
-        if relay.get("token").is_none() && !data.relay_token.is_empty() {
-            relay
-                .insert("token", data.relay_token.as_str())
-                .map_err(|error| error.to_string())?;
-        }
-        if relay.get("url").is_none() && !data.relay_url.is_empty() {
-            relay
-                .insert("url", data.relay_url.as_str())
-                .map_err(|error| error.to_string())?;
-            relay
-                .insert(
-                    "provider",
-                    if data.relay_provider.is_empty() {
-                        "custom"
-                    } else {
-                        data.relay_provider.as_str()
-                    },
-                )
-                .map_err(|error| error.to_string())?;
-        }
-        // Only between devices of one user; a member decides for itself.
-        if data.relay_enabled && !data.root_secret.is_empty() {
-            relay
-                .insert("enabled", json!(true))
-                .map_err(|error| error.to_string())?;
-        }
-        let books = relay
-            .ensure_mergeable_map("books")
-            .map_err(|error| error.to_string())?;
-        let book = books
-            .ensure_mergeable_map(book_id)
-            .map_err(|error| error.to_string())?;
-        if !data.relay_secret.is_empty() {
-            book.insert("secret", data.relay_secret.as_str())
-                .map_err(|error| error.to_string())?;
-        }
-        if !data.relay_owner_public_key.is_empty() {
-            book.insert("owner_public_key", data.relay_owner_public_key.as_str())
-                .map_err(|error| error.to_string())?;
-        }
-        if !data.relay_capability.is_empty() {
-            if !data.relay_owner_public_key.is_empty() {
-                let capability: RelayCapability = serde_json::from_str(&data.relay_capability)
-                    .map_err(|_| "relay capability 格式无效".to_string())?;
-                relay_proto::verify_capability(&capability, &data.relay_owner_public_key)
-                    .map_err(|_| "relay capability 的 Owner 签名无效".to_string())?;
-                let mailbox = &capability.body.book_id;
-                if !relay_proto::mailbox_belongs_to(mailbox, &data.relay_owner_public_key) {
-                    return Err("relay capability 属于另一个账本".into());
+            .and_then(|relay| {
+                if relay.get("url").is_none() {
+                    relay.insert("url", data.relay_url.as_str())?;
+                    relay.insert("provider", data.relay_provider.as_str())?;
                 }
-            }
-            book.insert("capability", data.relay_capability.as_str())
-                .map_err(|error| error.to_string())?;
-        }
+                // Only between devices of one user; a member decides for itself.
+                if data.relay_enabled && !data.root_secret.is_empty() {
+                    relay.insert("enabled", true)?;
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())?;
         profile.commit();
         Ok(())
     }
@@ -3285,13 +2530,6 @@ impl Store {
             .role_for_device(&identity.user_id, &identity.device_id)
             .unwrap_or(ROLE_OWNER)
             .to_string();
-        let relay_secret = self.ensure_relay_book_secret()?;
-        let capability = if role == ROLE_OWNER {
-            self.relay_capability_for(&identity.user_id, None, &role)?
-        } else {
-            self.relay_capability()?
-        };
-        let owner_public_key = self.relay_owner_public_key()?;
         Ok(Bootstrap {
             root_secret: base64_encode(&root_secret),
             user_id: identity.user_id,
@@ -3302,14 +2540,9 @@ impl Store {
             devices: acl.devices,
             book_key: base64_encode(&book_key),
             role,
-            relay_token: self.ensure_relay_token()?,
             relay_provider: self.relay_string("provider"),
             relay_url: self.relay_string("url"),
             relay_enabled: self.relay_bool("enabled"),
-            relay_secret: base64_encode(&relay_secret),
-            relay_capability: serde_json::to_string(&capability)
-                .map_err(|error| error.to_string())?,
-            relay_owner_public_key: owner_public_key,
         })
     }
 
@@ -3319,14 +2552,10 @@ impl Store {
     pub(crate) fn member_bootstrap_data(
         &mut self,
         role: &str,
-        peer: &PeerDevice,
     ) -> Result<Bootstrap, String> {
         let owner_user_id = self.verify_acl()?.owner_user_id;
         let acl = self.acl_exchange()?;
         let (_, _, book_key) = self.current_epoch_key()?;
-        let relay_secret = self.ensure_relay_peer_secret(&peer.user_id)?;
-        let capability = self.relay_capability_for(&peer.user_id, None, role)?;
-        let owner_public_key = self.relay_owner_public_key()?;
         Ok(Bootstrap {
             root_secret: String::new(),
             user_id: owner_user_id,
@@ -3337,14 +2566,9 @@ impl Store {
             devices: acl.devices,
             book_key: base64_encode(&book_key),
             role: role.into(),
-            relay_token: self.ensure_relay_token()?,
             relay_provider: self.relay_string("provider"),
             relay_url: self.relay_string("url"),
             relay_enabled: self.relay_bool("enabled"),
-            relay_secret: base64_encode(&relay_secret),
-            relay_capability: serde_json::to_string(&capability)
-                .map_err(|error| error.to_string())?,
-            relay_owner_public_key: owner_public_key,
         })
     }
 
@@ -3597,7 +2821,7 @@ impl Store {
         }
 
         Self::write_profile_book_key(&probe.profile, epoch, &data.book.key_id, &key)?;
-        Self::adopt_relay_bootstrap(&probe.profile, data, &data.book.book_id)?;
+        Self::adopt_relay_bootstrap(&probe.profile, data)?;
         self.profile = probe.profile;
         self.acl = probe.acl;
         self.signatures = probe.signatures;
@@ -3691,7 +2915,7 @@ impl Store {
             string_of(meta, "base_currency").unwrap_or_else(|| BASE_CURRENCY.into());
 
         Self::write_profile_book_key(&probe.profile, epoch, &data.book.key_id, &key)?;
-        Self::adopt_relay_bootstrap(&probe.profile, data, &data.book.book_id)?;
+        Self::adopt_relay_bootstrap(&probe.profile, data)?;
         {
             commit_message(&probe.profile, "Join shared book");
             let profile = probe.profile.get_map(PROFILE_ROOT);
@@ -4193,7 +3417,7 @@ impl Store {
             other_accounts: Vec::new(),
             commands: read_commands(book),
             history: read_history(&self.book),
-            relay: self.read_relay_status()?,
+            relay: self.relay_status(),
             version: "latest".into(),
         })
     }
@@ -7882,7 +7106,7 @@ impl Ledger {
     /// Writes one passphrase-protected `.pennygrid` package. The payload is the
     /// same three-document snapshot Storage keeps, sealed under a random key;
     /// that key is wrapped under the recovery root and, when given, an
-    /// independent passphrase. No recovery words, relay token or plaintext
+    /// independent passphrase. No recovery words or plaintext
     /// amount is written outside the ciphertext.
     fn export_wealth(&self, passphrase: &str) -> Result<String, String> {
         let root_secret =
@@ -8081,7 +7305,7 @@ impl Ledger {
         let secret = active
             .secret_key
             .ok_or("this install has no active device key")?;
-        let signature = relay_proto::sign_bytes(
+        let signature = crypto::sign_bytes(
             &base64_decode(&secret).ok_or("the device key is corrupt")?,
             leave_request_bytes(book_id, &identity.user_id, &identity.device_id, CREATED_AT)
                 .as_bytes(),
@@ -8192,7 +7416,6 @@ impl Ledger {
                 .ok_or("the book is not on this install")?;
         }
         self.active.forget_book_summary(book_id)?;
-        self.active.forget_relay_book(book_id)?;
         crate::sync::drop_invite();
         Ok(())
     }
@@ -10671,328 +9894,23 @@ pub(crate) fn member_device_ready_for(instance: InstanceKey) -> Result<bool, Str
     with_store(instance, |store| store.latest_acl_state_is_defined())
 }
 
-/// How many packages of one device build on each other at the relay before it
-/// sends everything again and the relay drops them.
-const RELAY_PACKAGES_PER_WHOLE: u32 = 200;
-
-/// The last package the relay took from this device, and what it knew then.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct RelaySent {
-    id: String,
-    key_id: String,
-    acl_rev: i64,
-    version: String,
-    count: u32,
-    /// When everything was last sent whole.
-    #[serde(default)]
-    whole_at: u64,
-}
-
-/// What became of a package from the relay.
-enum RelayTaken {
-    Applied,
-    /// Nothing new, or nothing for this device.
-    Skipped,
-    /// It may be of use later, so the relay is asked for it again.
-    Waiting,
-}
-
-/// How an exchange ended, and whether the relay has more waiting.
-pub(crate) struct RelayProgress {
-    /// Why a package did not apply; the others did.
-    pub failed: Option<String>,
-    pub more: bool,
-}
-
-/// The mailbox the cursor and the last package of a book belong to.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct RelayOrigin {
-    url: String,
-    container: String,
-    mailbox: String,
-}
-
-/// Everything a relay exchange uploads before the server's challenge is
-/// known. The package id stays fixed, so the later device proof covers the
-/// exact bytes this material describes.
-pub(crate) struct RelayMaterial {
-    pub book_id: String,
-    /// The mailbox this continues with, or empty when it starts over.
-    pub mailbox: String,
-    keys_mark: String,
-    sent: Option<RelaySent>,
-    pub url: String,
-    pub token: String,
-    pub mode: String,
-    pub container_id: String,
-    pub role: String,
-    pub after: u64,
-    pub package: Option<RelayPackage>,
-    pub key_packages: Vec<RelayKeyPackage>,
-    pub capability: Option<RelayCapability>,
-    pub files: relay_proto::RelayFileRequest,
-}
-
-/// What the background run needs to exchange attachments with the relay.
-pub(crate) struct RelayFilePlan {
-    pub material: RelayMaterial,
-    pub key: [u8; 32],
-    pub files: Vec<String>,
-}
-
-pub(crate) fn relay_files_for(
-    instance: InstanceKey,
-    book_id: &str,
-) -> Result<RelayFilePlan, String> {
-    let mut material = relay_material_with(instance, book_id, None)?;
-    // Only attachments, no packages.
-    material.after = u64::MAX;
-    with_book_store(instance, book_id, |store| {
-        Ok(RelayFilePlan {
-            material,
-            key: store.current_epoch_key()?.2,
-            files: store.attachment_files().into_iter().collect(),
-        })
-    })
-}
-
-pub(crate) fn relay_note_for(instance: InstanceKey, message: &str) -> Result<(), String> {
-    with_store(instance, |store| {
-        let (usage, devices) = (store.relay_int("usage_bytes"), store.relay_int("devices"));
-        store.relay_record(true, message, usage as u64, devices as u64)
-    })
-}
-
-pub(crate) struct RelayProofs {
-    pub owner_public_key: String,
-    pub owner_proof: String,
-    pub proof: Option<RelayDeviceProof>,
-}
-
 pub(crate) fn relay_configure_for(
     instance: InstanceKey,
     provider: &str,
     url: &str,
     enabled: bool,
 ) -> Result<Snapshot, String> {
-    with_store(instance, |store| {
-        store.relay_configure(provider, url, enabled)
-    })
-}
-
-pub(crate) fn relay_material_for(
-    instance: InstanceKey,
-    book_id: &str,
-    whole: bool,
-) -> Result<RelayMaterial, String> {
-    relay_material_with(instance, book_id, Some(whole))
-}
-
-/// Without `whole` it carries no packages, only what proves who asks.
-fn relay_material_with(
-    instance: InstanceKey,
-    book_id: &str,
-    whole: Option<bool>,
-) -> Result<RelayMaterial, String> {
-    with_book_store(instance, book_id, |store| {
-        if !store.relay_bool("enabled") {
-            return Err("relay 尚未开启".into());
-        }
-        let url = store.relay_string("url");
-        let token = store.relay_string("token");
-        if url.is_empty() || token.is_empty() {
-            return Err("relay 地址或令牌为空；请重新保存设置".into());
-        }
-        let mode = store.relay_mode()?.to_string();
-        let container_id = store.relay_container_id()?;
-        let identity = read_identity(&store.profile);
-        let role = store
-            .verify_acl()?
-            .role_for_device(&identity.user_id, &identity.device_id)
-            .unwrap_or("none")
-            .to_string();
-        // At another relay or mailbox everything starts over.
-        let starts_over = whole == Some(true) || !store.relay_same_origin(&url, &container_id);
-        let whole = whole.map(|whole| whole || starts_over);
-        let (package, sent) = match whole {
-            Some(whole) if role != ROLE_VIEWER => store.relay_package(whole)?.unzip(),
-            _ => (None, None),
-        };
-        let keys_mark = store.relay_keys_mark()?;
-        let keys_due = starts_over || store.relay_book_string("keys_mark") != keys_mark;
-        let key_packages = if mode == "shared" && whole.is_some() && keys_due {
-            store.relay_key_packages()?
-        } else {
-            Vec::new()
-        };
-        let capability = if mode == "shared" {
-            Some(store.relay_capability()?)
-        } else {
-            None
-        };
-        Ok(RelayMaterial {
-            book_id: store.book_id.clone(),
-            mailbox: if starts_over { String::new() } else { store.relay_origin().mailbox },
-            keys_mark,
-            sent,
-            url,
-            token,
-            mode,
-            container_id,
-            role,
-            after: if starts_over { 0 } else { store.relay_cursor() },
-            package,
-            key_packages,
-            capability,
-            files: Default::default(),
-        })
-    })
-}
-
-pub(crate) fn relay_proofs_for(
-    instance: InstanceKey,
-    challenge: &str,
-    material: &RelayMaterial,
-) -> Result<RelayProofs, String> {
-    with_book_store(instance, &material.book_id, |store| {
-        let (owner_public_key, owner_proof) =
-            if material.mode == "shared" && material.role == ROLE_OWNER {
-                store.relay_owner_proof(challenge)?
-            } else {
-                (String::new(), String::new())
-            };
-        let payload_hash = crate::relay_proto::sync_target_hash(
-            material.package.as_ref(),
-            &material.key_packages,
-            material.after,
-            &material.files,
-        )?;
-        let proof = if material.mode == "shared" {
-            Some(store.relay_device_proof(challenge, &material.container_id, &payload_hash)?)
-        } else {
-            None
-        };
-        Ok(RelayProofs {
-            owner_public_key,
-            owner_proof,
-            proof,
-        })
-    })
-}
-
-pub(crate) fn relay_apply_reply_for(
-    instance: InstanceKey,
-    material: &RelayMaterial,
-    reply: &relay_proto::RelayReply,
-) -> Result<RelayProgress, String> {
-    with_book_store(instance, &material.book_id, |store| {
-        // The relay holds the upload whatever becomes of the download.
-        let origin = RelayOrigin {
-            url: material.url.clone(),
-            container: material.container_id.clone(),
-            mailbox: reply.mailbox.clone(),
-        };
-        store.relay_set_cursor(material.after, material.sent.as_ref())?;
-        store.relay_set_book(
-            "origin",
-            &serde_json::to_string(&origin).map_err(|error| error.to_string())?,
-        )?;
-        if !material.key_packages.is_empty() {
-            store.relay_set_book("keys_mark", &material.keys_mark)?;
-        }
-        let mut applied = 0;
-        // One package that fails must not keep the others away. Such a one is
-        // asked for again; its sender may replace it meanwhile.
-        let mut failed = None;
-        for package in &reply.key_packages {
-            match store.relay_apply_key_package(package) {
-                Ok(true) => applied += 1,
-                Ok(false) => {}
-                Err(error) => failed = Some(error),
-            }
-        }
-        for package in &reply.packages {
-            if package.book_id != material.container_id {
-                return Err("relay 返回了另一个账本的密文包".into());
-            }
-            match store.relay_apply_package(package) {
-                Ok(RelayTaken::Applied) => applied += 1,
-                Ok(RelayTaken::Skipped) => {}
-                Ok(RelayTaken::Waiting) => {
-                    failed.get_or_insert_with(|| "relay 上有暂时打不开的同步包".into());
-                }
-                Err(error) => failed = Some(error),
-            }
-        }
-        if failed.is_none() {
-            store.relay_set_cursor(reply.cursor, None)?;
-        }
-        commit_message(&store.profile, "Record relay quota");
-        let profile = store.profile.get_map(PROFILE_ROOT);
-        let relay = profile
-            .ensure_mergeable_map("relay")
-            .map_err(|error| error.to_string())?;
-        relay
-            .insert("quota_bytes", json!(reply.quota_bytes))
-            .map_err(|error| error.to_string())?;
-        relay
-            .insert("retention_days", json!(reply.retention_days))
-            .map_err(|error| error.to_string())?;
-        relay
-            .insert("max_devices", json!(reply.max_devices))
-            .map_err(|error| error.to_string())?;
-        store.profile.commit();
-        let failed = failed.map(|error| format!("relay 有同步包未能应用，稍后重试: {error}"));
-        let message = if let Some(message) = &failed {
-            message.clone()
-        } else if applied == 0 {
-            "relay 已连接；没有新的变更".to_string()
-        } else {
-            format!("relay 补课完成；应用了 {applied} 项变更")
-        };
-        store.relay_record(true, &message, reply.usage_bytes, reply.devices)?;
-        Ok(RelayProgress { more: reply.more, failed })
-    })
-}
-
-fn with_book_store<R>(
-    instance: InstanceKey,
-    book_id: &str,
-    act: impl FnOnce(&mut Store) -> Result<R, String>,
-) -> Result<R, String> {
-    store_slot(instance)
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .with_book(book_id, act)
-}
-
-pub(crate) fn active_book_for(instance: InstanceKey) -> Result<String, String> {
-    with_store(instance, |store| Ok(store.book_id.clone()))
-}
-
-pub(crate) fn relay_enabled_for(instance: InstanceKey) -> bool {
-    with_store(instance, |store| Ok(store.relay_bool("enabled"))).unwrap_or(false)
-}
-
-/// How far the Profile goes: whether the relay's state changed.
-pub(crate) fn profile_mark_for(instance: InstanceKey) -> Result<VersionVector, String> {
-    with_store(instance, |store| Ok(store.profile.oplog_vv()))
-}
-
-pub(crate) fn relay_fail_for(instance: InstanceKey, message: &str) {
-    let _ = with_store(instance, |store| {
-        store.relay_record(
-            false,
-            message,
-            store.relay_int("usage_bytes") as u64,
-            store.relay_int("devices") as u64,
-        )?;
-        Ok(())
-    });
+    with_store(instance, |store| store.relay_configure(provider, url, enabled))
 }
 
 pub(crate) fn relay_status_for(instance: InstanceKey) -> Result<RelayStatus, String> {
-    with_store(instance, |store| store.read_relay_status())
+    with_store(instance, |store| Ok(store.relay_status()))
+}
+
+/// The address of the relay, if it is on.
+pub(crate) fn relay_address_for(instance: InstanceKey) -> Result<Option<String>, String> {
+    let status = relay_status_for(instance)?;
+    Ok(status.enabled.then_some(status.url))
 }
 
 pub(crate) fn install_bootstrap_for(
@@ -26411,7 +25329,7 @@ mod tests {
             .unwrap();
         let device = PeerDevice::from(device);
         owner.pair_member(&device, role).unwrap();
-        let bootstrap = owner.member_bootstrap_data(role, &device).unwrap();
+        let bootstrap = owner.member_bootstrap_data(role).unwrap();
         member.install_member_bootstrap(&bootstrap).unwrap();
         (owner, member)
     }
@@ -27410,232 +26328,7 @@ mod tests {
         assert!(check_member_audit(&previous, &rewritten, "member-user", 3, &[]).is_err());
         assert!(check_member_audit(&previous, &previous, "member-user", 3, &[]).is_ok());
     }
-    /// Two paired devices never open a LAN socket: both edit while offline,
-    /// then meet only at a relay and converge. The relay sees ciphertext.
-    #[test]
-    fn relay_store_and_forward_converges_two_offline_devices() {
-        use crate::relay_server::{RelayConfig, RelayServer};
 
-        let server = RelayServer::bind(RelayConfig {
-            listen: "127.0.0.1:0".into(),
-            rate_limit_per_min: 1000,
-            ..Default::default()
-        })
-        .unwrap();
-        let address = server.address();
-        std::thread::spawn(move || server.serve());
-
-        let mut owner = Store::new();
-        owner.seed_for_test().unwrap();
-        let mut sibling = Store::new();
-        sibling.seed_with_device("device-b", "第二台").unwrap();
-        let sibling_device = sibling
-            .snapshot()
-            .unwrap()
-            .identity
-            .devices
-            .into_iter()
-            .find(|device| device.id == "device-b")
-            .unwrap();
-        owner
-            .pair_device(&PeerDevice::from(sibling_device))
-            .unwrap();
-        owner.relay_configure("custom", &address, true).unwrap();
-        let bootstrap = owner.bootstrap_data().unwrap();
-        sibling.install_bootstrap(&bootstrap).unwrap();
-        sibling.relay_configure("custom", &address, true).unwrap();
-        assert_eq!(
-            owner.read_relay_status().unwrap().book_mode,
-            sibling.read_relay_status().unwrap().book_mode
-        );
-        let owner_state = owner.export().unwrap();
-        let sibling_state = sibling.export().unwrap();
-
-        fn relay_thread(state: String, act: impl FnOnce() + Send + 'static) -> (String, Snapshot) {
-            std::thread::spawn(move || {
-                crate::ledger::load(&state).unwrap();
-                act();
-                (
-                    crate::ledger::export_update().unwrap(),
-                    crate::ledger::current().unwrap(),
-                )
-            })
-            .join()
-            .unwrap()
-        }
-
-        // Device A edits offline and publishes ciphertext.
-        let (owner_after, _) = relay_thread(owner_state, || {
-            let rev = crate::ledger::current().unwrap().acl.rev;
-            let raw = json!({
-                "command_id": "relay-cmd-a",
-                "book_id": BOOK_ID,
-                "device_id": "local-device",
-                "issued_at": "2026-12-08T00:00:00Z",
-                "acl_rev": rev,
-                "payload": opening_payload(998877),
-            })
-            .to_string();
-            let signed = crate::ledger::sign(&raw).unwrap();
-            crate::ledger::dispatch(&signed).unwrap();
-            crate::relay::sync_now().unwrap();
-        });
-
-        // Device B was offline for A's edit; its first relay exchange catches
-        // up and then it edits and publishes its own change.
-        let (sibling_after, sibling_snapshot) = relay_thread(sibling_state, || {
-            crate::relay::sync_now().unwrap();
-            let rev = crate::ledger::current().unwrap().acl.rev;
-            let raw = json!({
-                "command_id": "relay-cmd-b",
-                "book_id": BOOK_ID,
-                "device_id": "device-b",
-                "issued_at": "2026-12-08T00:00:00Z",
-                "acl_rev": rev,
-                "payload": json!({
-                    "type": "post_income",
-                    "account_id": "acc-cash",
-                    "category_id": "cat-salary",
-                    "amount_minor": 20,
-                    "currency": "CNY",
-                    "occurred_on": "2026-12-08",
-                }),
-            })
-            .to_string();
-            let signed = crate::ledger::sign(&raw).unwrap();
-            crate::ledger::dispatch(&signed).unwrap();
-            crate::relay::sync_now().unwrap();
-        });
-        assert_eq!(sibling_snapshot.totals.net_worth_minor, 998897);
-
-        // A comes back, downloads B's queued package and converges.
-        let (_, owner_final) = relay_thread(owner_after, || {
-            crate::relay::sync_now().unwrap();
-        });
-        assert_eq!(owner_final.totals.net_worth_minor, 998897);
-        assert!(
-            owner_final
-                .commands
-                .iter()
-                .any(|command| command.id == "relay-cmd-b")
-        );
-        let sibling_after = sibling_after;
-        assert!(sibling_after.contains("\"schema\":3"));
-    }
-
-    /// A member joins with an Owner-signed user capability, then both sides
-    /// catch up through a shared-book relay. The relay verifies the
-    /// capability; the member still applies only signed commands.
-    #[test]
-    fn shared_relay_carries_capabilities_and_offline_member_edits() {
-        use crate::relay_server::{RelayConfig, RelayServer};
-
-        let server = RelayServer::bind(RelayConfig {
-            listen: "127.0.0.1:0".into(),
-            rate_limit_per_min: 1000,
-            ..Default::default()
-        })
-        .unwrap();
-        let address = server.address();
-        std::thread::spawn(move || server.serve());
-
-        // Every install's first book has the same id; two owners at one relay
-        // must not meet.
-        for _ in 0..2 {
-            shared_book_through(address.clone());
-        }
-    }
-
-    fn shared_book_through(address: String) {
-        let mut owner = Store::new();
-        owner.seed_for_test().unwrap();
-        owner.relay_configure("custom", &address, true).unwrap();
-        let mut member = Store::new();
-        member.seed_with_device("device-member", "成员机").unwrap();
-        let member_device = member
-            .snapshot()
-            .unwrap()
-            .identity
-            .devices
-            .into_iter()
-            .find(|device| device.id == "device-member")
-            .unwrap();
-        let member_device = PeerDevice::from(member_device);
-        owner.pair_member(&member_device, ROLE_EDITOR).unwrap();
-        let bootstrap = owner
-            .member_bootstrap_data(ROLE_EDITOR, &member_device)
-            .unwrap();
-        member.install_member_bootstrap(&bootstrap).unwrap();
-        member.relay_configure("custom", &address, true).unwrap();
-        assert_eq!(owner.read_relay_status().unwrap().book_mode, "shared");
-        assert_eq!(member.read_relay_status().unwrap().book_mode, "shared");
-        let owner_state = owner.export().unwrap();
-        let member_state = member.export().unwrap();
-
-        fn relay_thread(state: String, act: impl FnOnce() + Send + 'static) -> (String, Snapshot) {
-            std::thread::spawn(move || {
-                crate::ledger::load(&state).unwrap();
-                act();
-                (
-                    crate::ledger::export_update().unwrap(),
-                    crate::ledger::current().unwrap(),
-                )
-            })
-            .join()
-            .unwrap()
-        }
-
-        let (owner_after, _) = relay_thread(owner_state, || {
-            let rev = crate::ledger::current().unwrap().acl.rev;
-            let raw = json!({
-                "command_id": "shared-relay-a",
-                "book_id": BOOK_ID,
-                "device_id": "local-device",
-                "issued_at": "2026-12-09T00:00:00Z",
-                "acl_rev": rev,
-                "payload": opening_payload(500),
-            })
-            .to_string();
-            crate::ledger::dispatch(&crate::ledger::sign(&raw).unwrap()).unwrap();
-            crate::relay::sync_now().unwrap();
-        });
-
-        let (member_after, member_snapshot) = relay_thread(member_state, || {
-            crate::relay::sync_now().unwrap();
-            let rev = crate::ledger::current().unwrap().acl.rev;
-            let raw = json!({
-                "command_id": "shared-relay-b",
-                "book_id": BOOK_ID,
-                "device_id": "device-member",
-                "issued_at": "2026-12-09T00:00:00Z",
-                "acl_rev": rev,
-                "payload": json!({
-                    "type": "post_income",
-                    "account_id": "acc-cash",
-                    "category_id": "cat-salary",
-                    "amount_minor": 30,
-                    "currency": "CNY",
-                    "occurred_on": "2026-12-09",
-                }),
-            })
-            .to_string();
-            crate::ledger::dispatch(&crate::ledger::sign(&raw).unwrap()).unwrap();
-            crate::relay::sync_now().unwrap();
-        });
-        assert_eq!(member_snapshot.totals.net_worth_minor, 530);
-
-        let (_, owner_final) = relay_thread(owner_after, || {
-            crate::relay::sync_now().unwrap();
-        });
-        assert_eq!(owner_final.totals.net_worth_minor, 530);
-        assert!(
-            owner_final
-                .commands
-                .iter()
-                .any(|command| command.id == "shared-relay-b")
-        );
-        assert!(member_after.contains("\"schema\":3"));
-    }
     fn plan_payload(start_on: &str, frequency: &str, auto_post: bool) -> Value {
         json!({
             "type": "create_plan",
@@ -32345,7 +31038,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
             .clone();
         store.switch_device(&member_device).unwrap();
         let active = store.active_device().unwrap();
-        let signature = relay_proto::sign_bytes(
+        let signature = crypto::sign_bytes(
             &base64_decode(&active.secret_key.unwrap()).unwrap(),
             leave_request_bytes(BOOK_ID, &member_user, &member_device, CREATED_AT).as_bytes(),
         )

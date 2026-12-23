@@ -36,7 +36,6 @@ import {
   type PerformancePoint,
   type PriceHistory,
   type PlanDue,
-  type RelayStatus,
   type Snapshot,
   type SyncStatus,
 } from "wealth-native";
@@ -798,7 +797,7 @@ export function joinSync(invite: string): string | null {
 }
 
 /** Saves the relay provider/address and turns the optional relay on or off.
- * A 256-bit anonymous token is generated locally on first use. */
+ * The devices then connect through it by themselves when they need to. */
 export function configureRelay(
   provider: string,
   url: string,
@@ -812,29 +811,6 @@ export function configureRelay(
     void save();
     // With the relay on, the native side syncs by itself while this looks.
     watchSync();
-    return null;
-  } catch (reason) {
-    try {
-      portfolio.set(Wealth.current());
-    } catch {
-      // The relay error is the one worth showing.
-    }
-    void save();
-    return syncError(reason);
-  }
-}
-
-/** One exchange with the relay now; they also happen by themselves. Returns
- * null on success. */
-export function syncRelay(): string | null {
-  try {
-    const next = Wealth.relaySync();
-    // Attachments follow in the background; their arrival shows there.
-    watchSync();
-    portfolio.set(next);
-    preview.set(null);
-    error.set(null);
-    void save();
     return null;
   } catch (reason) {
     try {
@@ -965,11 +941,6 @@ export function commitBrokerImport(
 /** Drops an uncommitted import batch. */
 export function cancelQianjiImport(batchId: string): void {
   Wealth.importCancel(batchId);
-}
-
-/** The relay card's current state, read without changing the ledger. */
-export function relayStatus(): RelayStatus {
-  return shown().relay;
 }
 
 /** Refreshes the screen when another device's changes arrive. */
