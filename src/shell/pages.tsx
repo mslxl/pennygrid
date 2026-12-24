@@ -25,7 +25,7 @@ import {
 } from "../analytics/analytics";
 import { CreditCardCard } from "../accounts/creditCard";
 import { AccountForm, accountFormBack, accountFormCanBack, accountFormTitle } from "../accounts/forms";
-import { InvestmentCard, type InvestmentSection } from "../accounts/investmentCard";
+import { InvestmentCard, type InvestmentSection } from "../accounts/investment";
 import { PerformanceCard } from "../accounts/performance";
 import { AccountBalances, AccountDangerZone, AccountSettings } from "../accounts/settings";
 import { CrossBookCard } from "../sharing/books";
