@@ -13,7 +13,7 @@ import and recording are still available.
 | Shared sync | `src/brokerSync.tsx`, its card mounted in the account settings | Keeps settings and keys, imports activities, aligns or compares positions, caches prices, shows the result |
 | Provider adapters | `src/alpaca.tsx`, `src/ibkr.tsx` | Fetch one broker and turn it into broker CSV rows and positions (`BrokerProvider`) |
 | Import core | `ext/wealth-native/src/import.rs` | Generates broker CSV from activities, reusing the existing broker parser, account mapping, and signed submission |
-| Book writing | `ext/wealth-native/src/ledger.rs` | `broker_buy/sell/dividend/interest/cash_in/cash_out/fee` go through the existing signed command path |
+| Book writing | `ext/wealth-native/src/ledger/` (`commands.rs`, `imports.rs`) | `broker_buy/sell/dividend/interest/cash_in/cash_out/fee` go through the existing signed command path |
 | Network authorization | `capabilities.network.hosts` in `nsh.json` | Only allow `paper-api.alpaca.markets` and `api.alpaca.markets` |
 
 ## Data flow

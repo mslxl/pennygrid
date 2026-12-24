@@ -1,0 +1,575 @@
+//! Accounts, their groups, currencies and balances.
+
+use super::*;
+
+pub(super) fn valid_account_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "cash"
+            | "bank"
+            | "credit"
+            | "loan"
+            | "investment"
+            | "property"
+            | "vehicle"
+            | "collectible"
+            | "receivable"
+            | "payable"
+            | "saving"
+            | "wallet"
+            | "prepaid"
+            | "social"
+            | "other"
+    )
+}
+
+/// Separate balances depend on the product, even within a ledger kind.
+pub(crate) fn supports_multi_currency(kind: &str, subtype: &str) -> bool {
+    matches!(
+        (kind, subtype),
+        ("cash", "cash" | "funds-other")
+            | ("bank", "bank")
+            | ("saving", "saving")
+            | ("wallet", "paypal")
+            | ("credit", "credit" | "credit-other")
+            | (
+                "investment",
+                "investment" | "fund" | "gold" | "futures" | "crypto" | "retirement" | "invest-other"
+            )
+    )
+}
+
+pub(super) fn account_supports_multi_currency(account: &LoroMap) -> bool {
+    let kind = map_string(account, "kind").unwrap_or_default();
+    let subtype = map_string(account, "subtype").unwrap_or_default();
+    supports_multi_currency(&kind, &subtype)
+        && (kind != "investment"
+            || institution_supports_multi_currency(
+                &map_string(account, "institution").unwrap_or_default(),
+            ))
+}
+
+pub(super) fn check_posting_currency(book: &LoroMap, id: &str, code: &str) -> Result<(), String> {
+    let account = account_map(book, id)?;
+    let primary = map_string(&account, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into());
+    if code == primary || account_supports_multi_currency(&account) {
+        return Ok(());
+    }
+    Err(format!("this account settles in {primary}"))
+}
+
+pub(super) fn check_plan_currencies(book: &LoroMap, plan: &LoroMap) -> Result<(), String> {
+    let currency = map_string(plan, "currency").unwrap_or_default();
+    for field in ["account_id", "to_account_id"] {
+        if let Some(id) = map_string(plan, field).filter(|id| !id.is_empty()) {
+            check_posting_currency(book, &id, &currency)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn require_account(book: &LoroMap, id: &str) -> Result<(), String> {
+    let accounts = book
+        .get("accounts")
+        .and_then(ValueExt::map)
+        .ok_or("the book has no accounts")?;
+    if accounts.get(id).is_none() {
+        return Err(format!("no account {id}"));
+    }
+    Ok(())
+}
+
+pub(super) fn require_group(book: &LoroMap, id: &str) -> Result<(), String> {
+    let groups = book
+        .get("account_groups")
+        .and_then(ValueExt::map)
+        .ok_or("the book has no account groups")?;
+    if groups.get(id).is_none() {
+        return Err(format!("no account group {id}"));
+    }
+    Ok(())
+}
+
+pub(super) fn account_map(book: &LoroMap, id: &str) -> Result<LoroMap, String> {
+    let accounts = book
+        .get("accounts")
+        .and_then(ValueExt::map)
+        .ok_or("the book has no accounts")?;
+    accounts
+        .get(id)
+        .and_then(ValueExt::map)
+        .ok_or_else(|| format!("no account {id}"))
+}
+
+pub(super) fn insert_clearing_account(accounts: &LoroMap) -> Result<(), String> {
+    let clearing = accounts
+        .ensure_mergeable_map("acc-clearing")
+        .map_err(|error| error.to_string())?;
+    clearing
+        .insert("name", "跨账本清算")
+        .map_err(|error| error.to_string())?;
+    clearing
+        .insert("kind", "clearing")
+        .map_err(|error| error.to_string())?;
+    clearing
+        .insert("primary_currency", BASE_CURRENCY)
+        .map_err(|error| error.to_string())?;
+    clearing
+        .insert("sort_order", json!(9999))
+        .map_err(|error| error.to_string())?;
+    clearing
+        .insert("archived", json!(false))
+        .map_err(|error| error.to_string())?;
+    clearing
+        .insert("hidden", json!(true))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// A lowercase host name such as `bank.example.com`: letters, digits and
+/// hyphens in dot-separated labels, at least two of them. No scheme, port,
+/// path, credentials or IP address, so only the host ever leaves the device.
+pub(super) fn valid_website_host(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    host.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
+        && labels
+            .last()
+            .is_some_and(|tld| tld.chars().any(|c| c.is_ascii_lowercase()))
+}
+
+/// Sets an account's group, visibility and archival state. Archiving needs a
+/// zero balance in every currency bucket, so an archived account cannot keep
+/// hiding value in the net-worth total.
+pub(super) fn check_tax_treatment(subtype: &str, treatment: &str) -> Result<(), String> {
+    if subtype == "retirement" {
+        if !matches!(treatment, "taxable" | "deferred" | "exempt") {
+            return Err("请选择退休账户的税务属性".into());
+        }
+    } else if !treatment.is_empty() {
+        return Err("仅退休账户支持税务属性".into());
+    }
+    Ok(())
+}
+
+pub(super) fn update_account(
+    book: &LoroMap,
+    account_id: &str,
+    group_id: Option<&str>,
+    hidden: Option<bool>,
+    archived: Option<bool>,
+) -> Result<(), String> {
+    let account = account_map(book, account_id)?;
+    if let Some(group_id) = group_id {
+        let group_id = group_id.trim();
+        if !group_id.is_empty() {
+            require_group(book, group_id)?;
+        }
+        account
+            .insert("group_id", group_id)
+            .map_err(|error| error.to_string())?;
+    }
+    if let Some(hidden) = hidden {
+        account
+            .insert("hidden", json!(hidden))
+            .map_err(|error| error.to_string())?;
+    }
+    if let Some(archived) = archived {
+        if archived && map_string(&account, "kind").as_deref() == Some("investment") {
+            let deep = book.get_deep_value();
+            if replay_cost(deep.as_map().ok_or("the book is not a map")?)
+                .positions
+                .keys()
+                .any(|(owner, _)| owner == account_id)
+            {
+                return Err("请先清空账户中的持仓".into());
+            }
+        }
+        if archived
+            && account_bucket_balances(book, account_id)
+                .values()
+                .any(|value| *value != 0)
+        {
+            return Err("an account can only be archived at a zero balance".into());
+        }
+        account
+            .insert("archived", json!(archived))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// How an account holds currencies: one (its primary), or several, and which
+/// one an entry is paid in.
+#[derive(Debug, Default, Clone, Deserialize)]
+pub(super) struct AccountCurrencySettings {
+    /// The currency it pays in when it cannot pay in the spend's own: always
+    /// (`fixed`) or as the fallback (`spend`). Empty: keep the current one.
+    #[serde(default)]
+    pub(super) primary_currency: String,
+    /// It keeps balances in `currencies`; else only in the primary one.
+    #[serde(default)]
+    pub(super) multi_currency: bool,
+    /// The currencies a multi-currency account holds.
+    #[serde(default)]
+    pub(super) currencies: Vec<String>,
+    /// `fixed` (default): every entry is paid in the primary currency.
+    /// `spend`: in the spend's currency when the account holds it.
+    #[serde(default)]
+    pub(super) settle_mode: String,
+    /// The currency its total shows in; empty: the app's default.
+    #[serde(default)]
+    pub(super) display_currency: String,
+    /// A credit card's one limit, in the primary currency; 0: none.
+    #[serde(default)]
+    pub(super) credit_limit_minor: i64,
+}
+
+/// Checks and stores an account's currencies. A balance in a currency it
+/// would no longer hold has to be cleared first.
+pub(super) fn write_account_currencies(
+    book: &LoroMap,
+    account_id: &str,
+    settings: &AccountCurrencySettings,
+) -> Result<(), String> {
+    let account = account_map(book, account_id)?;
+    let institution = map_string(&account, "institution").unwrap_or_default();
+    let account_kind = map_string(&account, "kind").unwrap_or_default();
+    let primary = if settings.primary_currency.trim().is_empty() {
+        map_string(&account, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into())
+    } else {
+        settings.primary_currency.trim().to_string()
+    };
+    require_currency(book, &primary)?;
+    let mut currencies = vec![primary.clone()];
+    let requested_multi = settings.multi_currency
+        && (account_kind != "investment" || institution_supports_multi_currency(&institution));
+    if settings.multi_currency && account_kind == "investment" && !requested_multi {
+        return Err("该投资账户不支持多币种现金，请选择支持多币种现金的账户产品".into());
+    }
+    if requested_multi {
+        for code in &settings.currencies {
+            let code = code.trim();
+            require_currency(book, code)?;
+            if !currencies.iter().any(|known| known == code) {
+                currencies.push(code.to_string());
+            }
+        }
+        if currencies.len() < 2 {
+            return Err("a multi-currency account holds at least two currencies".into());
+        }
+    }
+    if let Some((code, _)) = account_bucket_balances(book, account_id)
+        .into_iter()
+        .find(|(code, amount)| *amount != 0 && !currencies.contains(code))
+    {
+        return Err(format!("the account still has a {code} balance"));
+    }
+    let settle_mode = match settings.settle_mode.as_str() {
+        "" | "fixed" => "fixed",
+        "spend" => "spend",
+        other => return Err(format!("unknown settle mode {other}")),
+    };
+    let display = settings.display_currency.trim();
+    if !display.is_empty() && !currencies.iter().any(|code| code == display) {
+        return Err(format!("the account does not hold {display}"));
+    }
+    if settings.credit_limit_minor < 0 {
+        return Err("a credit limit cannot be negative".into());
+    }
+    if settings.credit_limit_minor > 0 && map_string(&account, "kind").as_deref() != Some("credit") {
+        return Err("only a credit card has a credit limit".into());
+    }
+    let insert = |key: &str, value: Value| account.insert(key, value).map(|_| ()).map_err(|error| error.to_string());
+    insert("primary_currency", json!(primary))?;
+    insert("multi_currency", json!(requested_multi))?;
+    insert("currencies", json!(currencies.join(",")))?;
+    insert("settle_mode", json!(if requested_multi { settle_mode } else { "fixed" }))?;
+    insert("display_currency", json!(if requested_multi { display } else { "" }))?;
+    insert("credit_limit_minor", json!(settings.credit_limit_minor))?;
+    Ok(())
+}
+
+fn institution_supports_multi_currency(institution: &str) -> bool {
+    matches!(
+        institution.trim(),
+        "IBKR" | "富途牛牛" | "Charles Schwab Global Account"
+    )
+}
+
+pub(super) fn account_bucket_balances(book: &LoroMap, account_id: &str) -> BTreeMap<String, i64> {
+    let mut balances = BTreeMap::new();
+    let Some(postings) = book.get("postings").and_then(ValueExt::map) else {
+        return balances;
+    };
+    for key in postings.keys() {
+        let Some(posting) = postings.get(&key).and_then(ValueExt::map) else {
+            continue;
+        };
+        if map_string(&posting, "target_type").as_deref() != Some("account")
+            || map_string(&posting, "target_id").as_deref() != Some(account_id)
+        {
+            continue;
+        }
+        let currency = map_string(&posting, "currency").unwrap_or_default();
+        *balances.entry(currency).or_insert(0) += map_int(&posting, "amount_minor");
+    }
+    balances
+}
+
+/// Rewrites a manually valued account (property, vehicle, collectible) to a new
+/// value. The difference becomes an adjustment against Valuation change, so the
+/// account balance always equals the last valuation and net worth follows.
+pub(super) fn post_valuation(
+    book: &LoroMap,
+    command_id: &str,
+    issued_at: &str,
+    account_id: &str,
+    amount_minor: i64,
+    currency: &str,
+    occurred_on: &str,
+    description: &str,
+) -> Result<(), String> {
+    if amount_minor < 0 {
+        return Err("a valuation must not be negative".into());
+    }
+    let account = account_map(book, account_id)?;
+    if map_bool(&account, "archived") {
+        return Err("the account is archived".into());
+    }
+    let kind = map_string(&account, "kind").unwrap_or_default();
+    if !matches!(kind.as_str(), "property" | "vehicle" | "collectible")
+        && map_string(&account, "subtype").as_deref() != Some("insurance")
+    {
+        return Err("only property, vehicles and collectibles are manually valued".into());
+    }
+    require_currency(book, currency)?;
+    require_date(occurred_on)?;
+    let current = account_bucket_balances(book, account_id)
+        .get(currency)
+        .copied()
+        .unwrap_or(0);
+    let delta = amount_minor
+        .checked_sub(current)
+        .ok_or("the valuation is out of range")?;
+    if delta == 0 {
+        return Err("the valuation is unchanged".into());
+    }
+    let description = description.trim();
+    let description = if description.is_empty() {
+        "手工估值"
+    } else {
+        description
+    };
+
+    let transactions = book
+        .ensure_mergeable_map("transactions")
+        .map_err(|error| error.to_string())?;
+    let tx_id = format!("tx-{command_id}");
+    if transactions.get(&tx_id).is_some() {
+        return Err("the transaction already exists".into());
+    }
+    let transaction = transactions
+        .ensure_mergeable_map(&tx_id)
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("primitive", "adjustment")
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("occurred_on", occurred_on.trim())
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("description", description)
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("status", "posted")
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("created_by", book_user_id(book).as_str())
+        .map_err(|error| error.to_string())?;
+    transaction
+        .insert("created_at", issued_at.trim())
+        .map_err(|error| error.to_string())?;
+
+    let postings = book
+        .ensure_mergeable_map("postings")
+        .map_err(|error| error.to_string())?;
+    for (suffix, target_type, target_id, amount) in [
+        ("-1", "account", account_id, delta),
+        ("-2", "category", "cat-valuation", -delta),
+    ] {
+        let posting = postings
+            .ensure_mergeable_map(&format!("{tx_id}{suffix}"))
+            .map_err(|error| error.to_string())?;
+        posting
+            .insert("transaction_id", tx_id.as_str())
+            .map_err(|error| error.to_string())?;
+        posting
+            .insert("target_type", target_type)
+            .map_err(|error| error.to_string())?;
+        posting
+            .insert("target_id", target_id)
+            .map_err(|error| error.to_string())?;
+        posting
+            .insert("currency", currency)
+            .map_err(|error| error.to_string())?;
+        posting
+            .insert("amount_minor", json!(amount))
+            .map_err(|error| error.to_string())?;
+        posting
+            .insert("book_value_minor", json!(amount))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub(super) fn is_liability_kind(kind: &str) -> bool {
+    matches!(kind, "credit" | "loan" | "payable")
+}
+
+pub(super) fn account_balances(book: &LoroMapValue) -> BTreeMap<(String, String), i64> {
+    let mut balances = BTreeMap::new();
+    let Some(postings) = book.get("postings").and_then(LoroValue::as_map) else {
+        return balances;
+    };
+    for posting in postings.values() {
+        let Some(map) = posting.as_map() else {
+            continue;
+        };
+        if string_of(Some(map), "target_type").as_deref() != Some("account") {
+            continue;
+        }
+        let Some(account_id) = string_of(Some(map), "target_id") else {
+            continue;
+        };
+        let Some(currency) = string_of(Some(map), "currency") else {
+            continue;
+        };
+        *balances.entry((account_id, currency)).or_insert(0) += int_of(Some(map), "amount_minor");
+    }
+    balances
+}
+
+pub(super) fn read_accounts(
+    book: &LoroMapValue,
+    currencies: Option<&LoroMapValue>,
+    balances: &BTreeMap<(String, String), i64>,
+) -> Vec<Account> {
+    let Some(accounts) = book.get("accounts").and_then(LoroValue::as_map) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Account> = accounts
+        .iter()
+        .filter(|(_, value)| {
+            value
+                .as_map()
+                .and_then(|map| string_of(Some(map), "kind"))
+                .as_deref()
+                != Some("clearing")
+        })
+        .map(|(id, value)| {
+            let map = value.as_map();
+            let primary =
+                string_of(map, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into());
+            let primary_scale = currency_scale(currencies, &primary).unwrap_or(BASE_SCALE);
+            let mut account_balances: Vec<Balance> = balances
+                .iter()
+                .filter(|((account_id, _), _)| account_id == id)
+                .map(|((_, currency), amount_minor)| Balance {
+                    currency: currency.clone(),
+                    amount_minor: *amount_minor,
+                    scale: currency_scale(currencies, currency).unwrap_or(BASE_SCALE),
+                })
+                .collect();
+            let kind = string_of(map, "kind").unwrap_or_else(|| "other".into());
+            let subtype = string_of(map, "subtype").unwrap_or_default();
+            let institution = string_of(map, "institution").unwrap_or_default();
+            let multi_currency = bool_of(map, "multi_currency")
+                && supports_multi_currency(&kind, &subtype)
+                && (kind != "investment" || institution_supports_multi_currency(&institution));
+            let mut held_codes = vec![primary.clone()];
+            if multi_currency {
+                let stored = string_of(map, "currencies").unwrap_or_default();
+                held_codes.extend(stored.split(',').filter(|code| !code.is_empty() && *code != primary).map(String::from));
+            }
+            // A broker sync can supply just one cash balance in the broker's
+            // currency. Keep it as the visible balance for a single account.
+            if multi_currency || account_balances.is_empty() {
+                for code in &held_codes {
+                    if !account_balances.iter().any(|balance| &balance.currency == code) {
+                        account_balances.push(Balance {
+                            currency: code.clone(),
+                            amount_minor: 0,
+                            scale: currency_scale(currencies, code).unwrap_or(BASE_SCALE),
+                        });
+                    }
+                }
+            }
+            account_balances.sort_by(|a, b| a.currency.cmp(&b.currency));
+            Account {
+                id: id.clone(),
+                name: string_of(map, "name").unwrap_or_else(|| id.clone()),
+                kind,
+                subtype,
+                tax_treatment: string_of(map, "tax_treatment").unwrap_or_default(),
+                multi_currency,
+                currencies: held_codes,
+                settle_mode: string_of(map, "settle_mode").unwrap_or_else(|| "fixed".into()),
+                display_currency: string_of(map, "display_currency").unwrap_or_default(),
+                display_crypto: string_of(map, "display_crypto").unwrap_or_default(),
+                credit_limit_minor: int_of(map, "credit_limit_minor"),
+                primary_currency: primary,
+                primary_scale,
+                balances: account_balances,
+                group_id: string_of(map, "group_id").unwrap_or_default(),
+                institution,
+                website: string_of(map, "website").unwrap_or_default(),
+                archived: bool_of(map, "archived"),
+                hidden: bool_of(map, "hidden"),
+                statement_day: int_of(map, "statement_day"),
+                due_day: int_of(map, "due_day"),
+                grace_days: int_of(map, "grace_days"),
+                cost_basis: {
+                    let method = string_of(map, "cost_basis").unwrap_or_default();
+                    if method.is_empty() {
+                        "wac".into()
+                    } else {
+                        method
+                    }
+                },
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+pub(super) fn read_groups(book: &LoroMapValue) -> Vec<AccountGroup> {
+    let Some(groups) = book.get("account_groups").and_then(LoroValue::as_map) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(i64, AccountGroup)> = groups
+        .iter()
+        .map(|(id, value)| {
+            let map = value.as_map();
+            (
+                int_of(map, "sort_order"),
+                AccountGroup {
+                    id: id.clone(),
+                    name: string_of(map, "name").unwrap_or_else(|| id.clone()),
+                },
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    out.into_iter().map(|(_, group)| group).collect()
+}

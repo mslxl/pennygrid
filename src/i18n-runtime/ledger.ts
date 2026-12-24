@@ -1,4 +1,4 @@
-// English text for strings produced by wealth-native/src/ledger.rs.
+// English text for strings produced by wealth-native/src/ledger/.
 export const exact: Record<string, string> = {
   "目标配置的维度只能是 type 或 instrument": "The allocation dimension must be type or instrument",
   "允许偏离必须在 0% 到 50% 之间": "Allowed drift must be between 0% and 50%",

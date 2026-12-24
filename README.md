@@ -66,7 +66,9 @@ ios/                     App Intents extension and the unsigned IPA build
 flake.nix, nix/          toolchain, iOS simulator launcher, Android SDK/emulator
 ext/wealth-native/
   src/lib.rs             the `Wealth` native module
-  src/ledger.rs          documents, commands, snapshots and imports
+  src/ledger.rs          the ledger: shared constants and entry points
+  src/ledger/            one module per area: identity, ACL, commands, accounts,
+                         transactions, plans, trades, prices, reports, imports
   src/crypto.rs          keys, epochs and AES-256-GCM
   src/security.rs        PIN, recovery and export wrapping
   src/sync.rs            LAN pairing and sync over libp2p
