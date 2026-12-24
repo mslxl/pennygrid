@@ -1,25 +1,25 @@
-// The app's entry: unlock, load the ledger, then the shell (`src/shell.tsx`).
+// The app's entry: unlock, load the ledger, then the shell (`src/shell/shell.tsx`).
 // Reminders, widgets and deep links start here so they never miss an event.
 
-import { startBack } from "./src/nav";
-import { startAccountDisplay } from "./src/accountCurrencies";
-import { refreshLiveRates, syncBookRates } from "./src/rates";
-import { refreshCryptoQuotes, syncCryptoPairQuotes } from "./src/cryptoQuotes";
-import { refreshMarketQuotes, syncMarketQuotes } from "./src/marketQuotes";
-import { loadPriceHistory, returnInstruments } from "./src/priceHistory";
+import { startBack } from "./src/shell/nav";
+import { startAccountDisplay } from "./src/accounts/accountCurrencies";
+import { refreshLiveRates, syncBookRates } from "./src/quotes/rates";
+import { refreshCryptoQuotes, syncCryptoPairQuotes } from "./src/quotes/cryptoQuotes";
+import { refreshMarketQuotes, syncMarketQuotes } from "./src/quotes/marketQuotes";
+import { loadPriceHistory, returnInstruments } from "./src/quotes/priceHistory";
 import { effect, lifecycle, mount, Text, View } from "nsh";
 import { Window, type WindowProps } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { loadAnalyticsLayout } from "./src/analytics";
+import { loadAnalyticsLayout } from "./src/analytics/analytics";
 import { Wealth } from "wealth-native";
 import { i18nReady, language, startI18n } from "./src/i18n";
-import { startCurrencies, startKeypad } from "./src/pickers";
-import { routeTarget, startLinks } from "./src/links";
+import { startCurrencies, startKeypad } from "./src/ui/pickers";
+import { routeTarget, startLinks } from "./src/shell/links";
 import {
   evaluateReminders,
   reminderSettingsLoaded,
   startReminders,
-} from "./src/reminders";
+} from "./src/widgets/reminders";
 import {
   checkIdle,
   enteredBackground,
@@ -29,15 +29,15 @@ import {
   localEncryption,
   securityReady,
   startSecurity,
-} from "./src/security";
-import { clearBrokerSessions } from "./src/brokerSync";
-import { LockScreen } from "./src/security-view";
-import { startAppearance } from "./src/appearance";
-import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/onboarding";
-import { Shell } from "./src/shell";
-import { loading, openError, portfolio, refresh, save, saveError, start } from "./src/state";
-import { loadWidgetConfigs, scheduleWidgetRefresh } from "./src/widgets";
-import { ReminderActionSheet } from "./src/widgets-view";
+} from "./src/settings/security";
+import { clearBrokerSessions } from "./src/brokers/brokerSync";
+import { LockScreen } from "./src/settings/security-view";
+import { startAppearance } from "./src/ui/appearance";
+import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/shell/onboarding";
+import { Shell } from "./src/shell/shell";
+import { loading, openError, portfolio, refresh, save, saveError, start } from "./src/data/state";
+import { loadWidgetConfigs, scheduleWidgetRefresh } from "./src/widgets/widgets";
+import { ReminderActionSheet } from "./src/widgets/widgets-view";
 
 function Loading() {
   return (

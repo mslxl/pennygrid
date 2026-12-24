@@ -3,7 +3,7 @@
 // their prices come from here alone and the demo works offline.
 
 import { Wealth, type Snapshot } from "wealth-native";
-import { onNewLedger, today } from "../state";
+import { onNewLedger, today } from "../data/state";
 
 const BANK = "acc-cash-bank";
 const PRICE_SCALE = 1e8;

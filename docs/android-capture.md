@@ -9,7 +9,7 @@ pages only become pending-confirmation records, and are written to the book only
 | --- | --- | --- |
 | Accessibility service | `android/capture/` (built into `android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Pennygrid via a `pennygrid://` link targeting this app's own package name |
 | Local rules | `ext/wealth-native/src/capture.rs` | Deterministically parses page text into amount, currency, merchant, date, category hint, and confidence |
-| Pending-confirmation inbox | `src/capture.tsx`, mounted on the "Import" page | Shows candidate records with editable fields and confirm/ignore; stored in local `Storage`, never in Loro |
+| Pending-confirmation inbox | `src/transactions/capture.tsx`, mounted on the "Import" page | Shows candidate records with editable fields and confirm/ignore; stored in local `Storage`, never in Loro |
 | Cloud fallback | The same inbox | Off by default; generates requests only for unknown/low-confidence pages, which the user copies to an AI and pastes the JSON back from; no automatic network access |
 
 ## Data flow

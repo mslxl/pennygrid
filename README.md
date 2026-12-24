@@ -38,25 +38,23 @@ App.tsx                  shell: sidebar on wide screens, tab bar on phones,
 App.test.tsx             headless end-to-end tests (`nsh test`)
 nsh.json                 app id, version and platform capabilities
 src/
-  state.ts               ledger snapshot, persistence and local security
-  overview.tsx           net worth, accounts, identity/sync/relay/health
-  record.tsx             the record form
-  activity.tsx           ledger list, detail, search/filter and bulk actions
-  plans.tsx              recurring plans, installments, loans, budgets, cards
-  import.tsx             file import, mapping and reconciliation
-  analytics.tsx          dashboards, reports and share templates
-  reports.ts               report derivation
-  investmentCharts.tsx   price history, return comparison, monthly returns,
-                         realized gains and target weights
-  priceHistory.ts        five years of daily closes, for the charts only
-  brokerSync.tsx         read-only broker sync: session, import, positions, card
-  alpaca.tsx, ibkr.tsx     one broker each: fetches it, as rows and positions
-  capture.tsx            accessibility/OCR candidates awaiting confirmation
-  backup.tsx             encrypted backup, deletion and ownership transfer
-  security-view.tsx      PIN, biometrics and local encryption
-  widgets-view.tsx       widgets and notification settings
-  widgetFaces.ts         what each widget says, for the app and the native widgets
-  links.ts               `pennygrid://` routes and shortcuts
+  shell/                 the frame: navigation, pages, deep links, onboarding
+  ui/                    shared controls: cards, pickers, icons, charts, theme
+  data/                  ledger snapshot, persistence and settings storage
+  i18n/                  language, and English for text the Rust side produces
+  accounts/              account forms, settings, cards, banks and institutions
+  transactions/          recording, the ledger list, categories, file import and
+                         accessibility/OCR candidates awaiting confirmation
+  plans/                 recurring plans, installments, loans, savings, budgets,
+                         goals, retirement and the risk lab
+  investments/           positions, the asset catalog and investment charts
+  quotes/                exchange rates, prices and price history
+  brokers/               read-only broker sync, one file per broker
+  analytics/             dashboards, reports and share templates
+  sharing/               identity, books, members, device sync and the relay
+  settings/              security, backup and deletion, language, data health
+  widgets/               widgets, what they say, and reminders
+  dev/                   the data of `--empty` and `--demo` runs
 locales/                 UI text, one file per area
 assets/                  icons of the app, banks, categories and flags
 dev/run.sh               launches development runs (`dev-demo.tsx`, `dev-empty.tsx`)
@@ -145,7 +143,7 @@ Android SDK/NDK, and Xcode for iOS.
   reducer; balances are always derived from postings.
 - The latest snapshot and derived view cross the native boundary; TSX never
   holds a writable document.
-- Persistence is in TSX (`src/state.ts`): after each change the app adds a
+- Persistence is in TSX (`src/data/state.ts`): after each change the app adds a
   small binary file with the new part of the documents' Loro history to
   `ledger/` in the app's data folder (the browser's private file system on the
   web), and takes in what another window added. Now and then one file with

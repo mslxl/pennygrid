@@ -25,7 +25,7 @@ Each preview in the in-App gallery (`wealth.widget.instances`) stores independen
 - `lockScreenAmounts`: whether amounts are still shown on the lock screen; **off** by default, so the lock screen hides amounts by default.
 - `scope`: the object selection for budget/credit card/portfolio/goal/days/months, etc.
 
-What a widget says is decided once, in `src/widgetFaces.ts`: each snapshot carries `faces`, one per widget and scope, with the localized title, headline, detail, chart values and link, plus the text to show instead while amounts are hidden. The gallery and the native widgets only lay a face out. Faces name calendar days ("12-28"), never a countdown, because a widget can stay on screen for days without the App running; once the snapshot's day is over the widget adds "Updated 12-27".
+What a widget says is decided once, in `src/widgets/widgetFaces.ts`: each snapshot carries `faces`, one per widget and scope, with the localized title, headline, detail, chart values and link, plus the text to show instead while amounts are hidden. The gallery and the native widgets only lay a face out. Faces name calendar days ("12-28"), never a countdown, because a widget can stay on screen for days without the App running; once the snapshot's day is over the widget adds "Updated 12-27".
 
 While the app lock is on, the faces contain no amounts at all, whatever a widget's own setting says: nothing outside the App asks for the PIN.
 
@@ -66,7 +66,7 @@ New resources must be added to `R.txt`; `build.sh` compiles against it.
 
 `apple/widgets` is one WidgetKit extension for both (iOS 18+, macOS 14+), listed in `nsh.json` `ios.extensions` / `macos.extensions`. `task build-ios`, `build-ios-simulator`, `dev-ios` and `build-macos` build it first.
 
-- **iOS**: `src/storage.ts` passes every change of a `wealth.widget.*` value to `Wealth.widgetPublish`, which writes the still-sealed values to the app group `group.com.mslxl.pennygrid` and reloads the timelines. The Swift side (`Publish.swift`) is linked into `wealth-native` by its `build.rs`. A device build needs provisioning profiles for the App and the extension that both grant the group.
+- **iOS**: `src/data/storage.ts` passes every change of a `wealth.widget.*` value to `Wealth.widgetPublish`, which writes the still-sealed values to the app group `group.com.mslxl.pennygrid` and reloads the timelines. The Swift side (`Publish.swift`) is linked into `wealth-native` by its `build.rs`. A device build needs provisioning profiles for the App and the extension that both grant the group.
 - **Unsigned IPA**: `build-ios-ipa.sh` signs ad hoc only so that the entitlements name the group; SideStore registers and renames it when it signs again, and `AppGroup.swift` looks the new name up in `ALTAppGroups`.
 - **macOS**: the App is not sandboxed and the extension must be, so an entitlement lets the extension read `~/Library/Application Support/com.mslxl.pennygrid/` and nothing is copied. The Mac App Store does not accept that entitlement; a store build would need an app group.
 

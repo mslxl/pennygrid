@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// One widget's text and chart, written by the app (src/widgetFaces.ts).
+/// One widget's text and chart, written by the app (src/widgets/widgetFaces.ts).
 struct Face: Decodable {
     let widgetId: String
     let scopeId: String
