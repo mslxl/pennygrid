@@ -235,16 +235,18 @@ fn run(request: &RiskRequest) -> Result<RiskLabReport, String> {
         ),
     ];
 
-    let early = run_paths(&params, seed, SORR_PATHS, Shock::CrashYear(1), false);
-    let late = run_paths(&params, seed, SORR_PATHS, Shock::CrashYear(5), false);
+    let early = run_paths(&params, seed, SORR_PATHS, Shock::CrashYear(1), true);
+    let late = run_paths(&params, seed, SORR_PATHS, Shock::CrashYear(5), true);
     let sorr = RiskSorr {
         early: RiskSorrSide {
             success_percent: early.success_percent,
             median_terminal_minor: round_minor(early.median_terminal),
+            path: median_path(&early.bands),
         },
         late: RiskSorrSide {
             success_percent: late.success_percent,
             median_terminal_minor: round_minor(late.median_terminal),
+            path: median_path(&late.bands),
         },
         delta_success: early.success_percent - late.success_percent,
         delta_median_minor: round_minor(early.median_terminal - late.median_terminal),
@@ -543,6 +545,17 @@ fn percentiles(values: &[f64]) -> RiskPercentiles {
     }
 }
 
+fn median_path(values: &[Vec<f64>]) -> Vec<i64> {
+    values
+        .iter()
+        .map(|year_values| {
+            let mut sorted = year_values.clone();
+            sorted.sort_by(|a, b| a.total_cmp(b));
+            round_minor(percentile(&sorted, 0.50))
+        })
+        .collect()
+}
+
 fn bands_for(params: &Params, values: &[Vec<f64>]) -> Vec<RiskBand> {
     values
         .iter()
@@ -795,6 +808,13 @@ mod tests {
             report.sorr.delta_success,
             report.sorr.early.success_percent - report.sorr.late.success_percent
         );
+        // Both crashes share every year before the first one.
+        let (early, late) = (&report.sorr.early, &report.sorr.late);
+        assert_eq!(early.path.len(), report.bands.len());
+        assert_eq!(early.path.last(), Some(&early.median_terminal_minor));
+        let retirement = (report.retirement_age - report.current_age) as usize;
+        assert_eq!(early.path[..retirement], late.path[..retirement]);
+        assert!(early.path[retirement] < late.path[retirement]);
         assert_eq!(report.sensitivity.mode, "return_spending");
         assert_eq!(report.sensitivity.rows.len(), 5);
         assert_eq!(report.sensitivity.rows[0].cells.len(), 5);

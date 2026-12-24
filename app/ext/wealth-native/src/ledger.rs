@@ -4460,6 +4460,11 @@ impl Store {
                 tolerance_bps,
                 targets,
             } => set_allocation_targets(&book, dimension, *tolerance_bps, targets)?,
+            CommandPayload::SetInstrumentClass {
+                instrument_id,
+                sector,
+                region,
+            } => set_instrument_class(&book, instrument_id, sector, region)?,
             CommandPayload::SetCostBasis {
                 account_id,
                 method,
@@ -10679,6 +10684,14 @@ enum CommandPayload {
         tolerance_bps: i64,
         targets: Vec<AllocationTargetInput>,
     },
+    /// Puts an instrument in an industry and a region. An empty one clears it.
+    SetInstrumentClass {
+        instrument_id: String,
+        #[serde(default)]
+        sector: String,
+        #[serde(default)]
+        region: String,
+    },
     /// Changes an investment account's cost-basis method. When the account
     /// already has trades, `confirm` must be true: the command recomputes the
     /// realized gain/loss of every past sell under the new method.
@@ -11045,6 +11058,7 @@ impl CommandPayload {
             Self::RecordInvestmentFee { .. } => "record_investment_fee",
             Self::SetBenchmark { .. } => "set_benchmark",
             Self::SetAllocationTargets { .. } => "set_allocation_targets",
+            Self::SetInstrumentClass { .. } => "set_instrument_class",
             Self::SetCostBasis { .. } => "set_cost_basis",
             Self::RecordCorporateAction { .. } => "record_corporate_action",
             Self::RecordOptionAction { .. } => "record_option_action",
@@ -11492,6 +11506,29 @@ fn set_benchmark(book: &LoroMap, instrument_id: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     meta.insert("benchmark_instrument_id", instrument_id)
         .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+const SECTORS: &[&str] = &[
+    "technology", "communication", "consumer_cyclical", "consumer_defensive", "healthcare",
+    "financials", "industrials", "energy", "utilities", "materials", "real_estate", "diversified",
+];
+const REGIONS: &[&str] =
+    &["us", "cn", "hk", "jp", "uk", "eu", "ca", "au", "sg", "emerging", "global"];
+
+fn set_instrument_class(
+    book: &LoroMap,
+    instrument_id: &str,
+    sector: &str,
+    region: &str,
+) -> Result<(), String> {
+    let instrument = instrument_map(book, instrument_id)?;
+    for (key, value, known) in [("sector", sector, SECTORS), ("region", region, REGIONS)] {
+        if !value.is_empty() && !known.contains(&value) {
+            return Err(format!("unknown instrument {key} {value}"));
+        }
+        instrument.insert(key, value).map_err(|error| error.to_string())?;
+    }
     Ok(())
 }
 
@@ -20924,6 +20961,8 @@ fn read_instruments(
                 asset_unit: ticker.clone(),
                 mic: string_of(map, "mic").unwrap_or_default(),
                 name: string_of(map, "name").unwrap_or(ticker),
+                sector: string_of(map, "sector").unwrap_or_default(),
+                region: string_of(map, "region").unwrap_or_default(),
                 instrument_type,
                 multiplier: int_of(map, "multiplier").max(1),
                 underlying_instrument_id: string_of(map, "underlying_instrument_id")
@@ -21972,9 +22011,21 @@ fn account_performance(
             .entry(currency.to_string())
             .or_insert(0) += amount;
     }
+    // The net-invested line takes holdings that moved without cash at their
+    // cost, while the return takes them at their value: this is the difference.
+    let mut cost_over_value: BTreeMap<String, f64> = BTreeMap::new();
+    let to_base = |day: &str, currency: &str, amount: i64| {
+        fx_rate_to(fx_histories, day, currency, base_currency)
+            .map_or(0.0, |(rate, _)| amount as f64 * rate as f64 / FX_SCALE as f64)
+    };
+    for event in &crossing.in_kind {
+        *cost_over_value.entry(event.occurred_on.clone()).or_default() +=
+            to_base(&event.occurred_on, &event.cost_currency, event.book_value_minor);
+    }
     for (day, currency, amount) in
         in_kind_values(&crossing.in_kind, &security, &inside, instruments, quote_histories)
     {
+        *cost_over_value.entry(day.clone()).or_default() -= to_base(&day, &currency, amount);
         *flows.entry(day).or_default().entry(currency).or_insert(0) += amount;
     }
     postings.retain(|posting| inside(&posting.account_id));
@@ -22059,6 +22110,7 @@ fn account_performance(
     }
     let capped_start =
         plan::add_days(&latest, -(PERFORMANCE_MAX_DAYS - 1)).unwrap_or_else(|| earliest.clone());
+    let starts_later = capped_start > earliest;
     earliest = earliest.max(capped_start);
     let mut days = Vec::new();
     let mut day = earliest.clone();
@@ -22084,6 +22136,7 @@ fn account_performance(
     let mut base_points: Vec<DailyPoint> = Vec::new();
     let mut local_points: Vec<DailyPoint> = Vec::new();
     let mut net_flow_minor = 0i64;
+    let mut invested: Vec<f64> = Vec::new();
     let mut missing_prices = false;
     let mut missing_fx = false;
     let mut estimated_fx = false;
@@ -22192,6 +22245,12 @@ fn account_performance(
                 missing_fx = true;
             }
         }
+        let paid_in = base_flow + cost_over_value.get(day).copied().unwrap_or(0.0);
+        invested.push(match invested.last() {
+            Some(before) => before + paid_in,
+            None if starts_later => base_value,
+            None => paid_in,
+        });
         base_points.push(DailyPoint {
             value: base_value,
             flow: base_flow,
@@ -22265,6 +22324,7 @@ fn account_performance(
     let series = performance_series(
         &days,
         &base_points,
+        &invested,
         &base_returns.index,
         benchmark.and_then(|benchmark| quote_histories.get(&benchmark.id)),
         fx_histories,
@@ -22321,9 +22381,11 @@ const PERFORMANCE_SERIES_POINTS: usize = 180;
 /// Samples the cumulative return path evenly, keeping the last day. The
 /// benchmark is valued at each sampled day against its first priced day, so a
 /// missing price or rate only drops that point rather than the whole line.
+#[allow(clippy::too_many_arguments)]
 fn performance_series(
     days: &[String],
     points: &[DailyPoint],
+    invested: &[f64],
     index: &[f64],
     benchmark_history: Option<&BTreeMap<String, PricePoint>>,
     fx_histories: &BTreeMap<String, FxHistory>,
@@ -22355,6 +22417,7 @@ fn performance_series(
                 priced: points[at].priced,
                 twr: index[at] - 1.0,
                 value_minor: points[at].value.round() as i64,
+                net_invested_minor: invested[at].round() as i64,
                 benchmark_return: benchmark.unwrap_or(0.0),
                 has_benchmark: benchmark.is_some(),
             }
@@ -29075,6 +29138,31 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert!(cleared.allocation_targets.targets.is_empty());
     }
 
+    #[test]
+    fn a_synced_position_counts_as_paid_in_at_its_cost() {
+        let mut store = investment_store();
+        let instrument_id = only_instrument(&store).id;
+        set_price(&mut store, &instrument_id, 12_000, "2026-01-02");
+        let snapshot = store
+            .dispatch(&command(
+                "cmd-synced",
+                json!({
+                    "type": "sync_position",
+                    "account_id": "acc-cmd-inv-account",
+                    "instrument_id": instrument_id,
+                    "target_quantity_scaled": 1_000_000_000i64,
+                    "cost_price_scaled": 10_000_000_000i64,
+                    "occurred_on": "2026-01-02",
+                }),
+            ))
+            .unwrap();
+        let cost = snapshot.holdings[0].cost_minor;
+        let row = performance_of(&snapshot, "acc-cmd-inv-account");
+        assert!(cost > 0);
+        assert_eq!(row.series.last().unwrap().net_invested_minor, cost);
+        assert_eq!(row.end_value_minor - cost, snapshot.holdings[0].unrealized_minor);
+    }
+
     fn sync_units(store: &mut Store, instrument_id: &str, units: i64, cost_cents: i64, day: &str) {
         store
             .dispatch(&command(
@@ -29107,6 +29195,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert!((row.twr - 0.32).abs() < 1e-9, "{}", row.twr);
         assert!((row.asset_return - 0.32).abs() < 1e-9);
         assert_eq!(row.net_flow_minor, 100_000 + 120_000);
+        assert_eq!(row.series[2].net_invested_minor, 100_000 + 60_000);
         let change = store.net_worth_report("2026-01-02", "2026-01-03").unwrap().attribution;
         assert_eq!(change.net_flow_minor, 120_000);
         assert_eq!(change.investment_pnl_minor, 20_000 + 24_000);
@@ -29123,6 +29212,7 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         let snapshot = store.snapshot().unwrap();
         let row = performance_of(&snapshot, "acc-cmd-inv-account");
         assert!((row.twr - 0.1).abs() < 1e-9, "{}", row.twr);
+        assert_eq!(row.series.last().unwrap().net_invested_minor, 50_000);
         let change = store.net_worth_report("2026-01-01", "2026-01-04").unwrap().attribution;
         assert_eq!((change.net_flow_minor, change.investment_pnl_minor), (100_000, 10_000));
     }
@@ -29169,6 +29259,27 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert!((row.twr - 0.1).abs() < 1e-9, "{}", row.twr);
         let change = store.net_worth_report("2026-01-01", "2026-01-04").unwrap().attribution;
         assert_eq!((change.net_flow_minor, change.investment_pnl_minor), (100_000, 10_000));
+    }
+
+    #[test]
+    fn instruments_take_a_known_sector_and_region() {
+        let mut store = investment_store();
+        let id = only_instrument(&store).id;
+        let class = |command_id: &str, sector: &str, region: &str| {
+            command(
+                command_id,
+                json!({
+                    "type": "set_instrument_class", "instrument_id": id.as_str(),
+                    "sector": sector, "region": region,
+                }),
+            )
+        };
+        store.dispatch(&class("cmd-class", "technology", "us")).unwrap();
+        assert!(store.dispatch(&class("cmd-class-unknown", "technology", "mars")).is_err());
+        let item = only_instrument(&store);
+        assert_eq!((item.sector.as_str(), item.region.as_str()), ("technology", "us"));
+        store.dispatch(&class("cmd-class-clear", "", "")).unwrap();
+        assert_eq!(only_instrument(&store).sector, "");
     }
 
     #[test]
@@ -29222,6 +29333,8 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         // The initial 1,000 funding and the later 1,200 transfer are both
         // external contributions; neither is treated as return.
         assert_eq!(row.net_flow_minor, 220_000);
+        let invested: Vec<i64> = row.series.iter().map(|point| point.net_invested_minor).collect();
+        assert_eq!(invested, [100_000, 100_000, 100_000, 220_000]);
         assert!((row.twr - 0.2).abs() < 1e-9);
     }
 

@@ -9,11 +9,13 @@
 // category they were linked to.
 
 import { t } from "nsh/i18n";
+import { inferInstrumentCurrency } from "./institutions";
 import { categoryById, categoryLabel, topCategoryId } from "./pickers";
 import type {
   Account,
   Budget,
   FxRate,
+  Instrument,
   PerformancePoint,
   Snapshot,
   Transaction,
@@ -159,6 +161,11 @@ export const PANELS: Record<AnalyticsPage, PanelDefinition[]> = {
       id: "compare",
       title: "reports.panel.investment.compare.title",
       note: "analytics.panels.investment.compare.note",
+    },
+    {
+      id: "risk",
+      title: "reports.panel.investment.risk.title",
+      note: "analytics.panels.investment.risk.note",
     },
     {
       id: "monthly",
@@ -774,8 +781,25 @@ export interface InvestmentIncomeReport {
   totalMinor: number;
   count: number;
   categories: IncomeSlice[];
-  months: MonthIncome[];
+  /** By the asset that paid, largest first; income without one is `__none`. */
+  sources: IncomeSlice[];
+  /** By the currency it was paid in, converted like the rest. */
+  currencies: IncomeSlice[];
+  accounts: IncomeSlice[];
+  months: IncomeMonth[];
   missingFx: boolean;
+}
+
+/** One month of investment income. */
+export interface IncomeMonth {
+  month: string;
+  minor: number;
+  /** The same month a year before. */
+  previous: number;
+  /** Everything since the first month of the report. */
+  cumulative: number;
+  /** By account, in the order of the report's `accounts`. */
+  byAccount: number[];
 }
 
 /** Investment income actually received: dividends, interest and other income
@@ -789,16 +813,30 @@ export function investmentIncomeReport(
   const investmentAccounts = new Set(
     snapshot.accounts.filter((account) => account.kind === "investment").map((account) => account.id),
   );
-  const categories = new Map<string, IncomeSlice>();
-  const months = new Map<string, number>();
+  const tickers = new Map(snapshot.instruments.map((item) => [item.id, item.ticker]));
+  const maps = {
+    categories: new Map<string, IncomeSlice>(),
+    sources: new Map<string, IncomeSlice>(),
+    currencies: new Map<string, IncomeSlice>(),
+    accounts: new Map<string, IncomeSlice>(),
+  };
+  const add = (map: Map<string, IncomeSlice>, id: string, name: string, minor: number) => {
+    const slice = map.get(id) ?? { id, name, minor: 0, missingFx: false };
+    slice.minor += minor;
+    map.set(id, slice);
+  };
+  // Every month ever, for the comparison with a year before.
+  const allMonths = new Map<string, number>();
+  const byAccount = new Map<string, number>();
+  const seen: string[] = [];
   let totalMinor = 0;
   let count = 0;
   let missingFx = false;
   for (const transaction of snapshot.transactions) {
     if (!active(transaction) || transaction.excludeFromIncomeExpense) continue;
-    if (transaction.occurredOn < start || transaction.occurredOn >= end) continue;
     if (transaction.primitive !== "income" || transaction.categoryKind !== "income") continue;
     if (!investmentAccounts.has(transaction.accountId)) continue;
+    const inside = transaction.occurredOn >= start && transaction.occurredOn < end;
     const converted = convertMinor(
       transaction.amountMinor,
       transaction.currency,
@@ -806,31 +844,50 @@ export function investmentIncomeReport(
       snapshot.fxRates,
     );
     if (converted.missing) {
-      missingFx = true;
+      if (inside) missingFx = true;
       continue;
     }
+    const month = transaction.occurredOn.slice(0, 7);
+    allMonths.set(month, (allMonths.get(month) ?? 0) + converted.minor);
+    if (!inside) continue;
     totalMinor += converted.minor;
     count += 1;
-    const category = categories.get(transaction.categoryId) ?? {
-      id: transaction.categoryId,
-      name: transaction.categoryName || t("reports.income.uncategorized"),
-      minor: 0,
-      missingFx: false,
-    };
-    category.minor += converted.minor;
-    categories.set(transaction.categoryId, category);
-    const month = transaction.occurredOn.slice(0, 7);
-    months.set(month, (months.get(month) ?? 0) + converted.minor);
+    seen.push(month);
+    add(maps.categories, transaction.categoryId, transaction.categoryName || t("reports.income.uncategorized"), converted.minor);
+    const source = tickers.get(transaction.instrumentId);
+    add(maps.sources, source ? transaction.instrumentId : "__none", source ?? t("charts.income.noSource"), converted.minor);
+    add(maps.currencies, transaction.currency, transaction.currency, converted.minor);
+    add(maps.accounts, transaction.accountId, transaction.accountName, converted.minor);
+    const key = `${month}|${transaction.accountId}`;
+    byAccount.set(key, (byAccount.get(key) ?? 0) + converted.minor);
+  }
+  const sorted = (map: Map<string, IncomeSlice>) => [...map.values()].sort((left, right) => right.minor - left.minor);
+  const accounts = sorted(maps.accounts);
+  seen.sort();
+  const months: IncomeMonth[] = [];
+  let cumulative = 0;
+  for (let month = seen[0]; month && month <= seen[seen.length - 1]; month = addMonths(`${month}-01`, 1).slice(0, 7)) {
+    const split = accounts.map((account) => byAccount.get(`${month}|${account.id}`) ?? 0);
+    const minor = split.reduce((sum, value) => sum + value, 0);
+    cumulative += minor;
+    months.push({
+      month,
+      minor,
+      previous: allMonths.get(addMonths(`${month}-01`, -12).slice(0, 7)) ?? 0,
+      cumulative,
+      byAccount: split,
+    });
   }
   return {
     currency: snapshot.baseCurrency,
     scale: snapshot.baseScale,
     totalMinor,
     count,
-    categories: [...categories.values()].sort((left, right) => right.minor - left.minor),
-    months: [...months.entries()]
-      .map(([month, minor]) => ({ month, minor }))
-      .sort((left, right) => left.month.localeCompare(right.month)),
+    categories: sorted(maps.categories),
+    sources: sorted(maps.sources),
+    currencies: sorted(maps.currencies),
+    accounts,
+    months,
     missingFx,
   };
 }
@@ -1003,11 +1060,108 @@ export function instrumentName(typeId: string): string {
   return key ? t(key) : typeId;
 }
 
+export const SECTORS = [
+  "technology", "communication", "consumer_cyclical", "consumer_defensive", "healthcare",
+  "financials", "industrials", "energy", "utilities", "materials", "real_estate", "diversified",
+];
+export const REGIONS = ["us", "cn", "hk", "jp", "uk", "eu", "ca", "au", "sg", "emerging", "global"];
+
+const CURRENCY_REGIONS: Record<string, string> = {
+  USD: "us", CNY: "cn", HKD: "hk", JPY: "jp", GBP: "uk", EUR: "eu", CHF: "eu", CAD: "ca", AUD: "au", SGD: "sg",
+};
+
+/** Where a holding belongs: what the user chose, else for a stock or bond the
+ * region it is listed in. A fund's listing says nothing about what it holds,
+ * so that one stays open. An option goes with its underlying asset. */
+export function instrumentClass(
+  snapshot: Snapshot,
+  item: Instrument,
+): { sector: string; region: string } {
+  const underlying = item.instrumentType === "option"
+    ? snapshot.instruments.find((other) => other.id === item.underlyingInstrumentId)
+    : undefined;
+  if (underlying && underlying.instrumentType !== "option") return instrumentClass(snapshot, underlying);
+  const listed = item.instrumentType === "stock" || item.instrumentType === "bond"
+    ? CURRENCY_REGIONS[inferInstrumentCurrency(item.mic, item.instrumentType, item.currency)] ?? ""
+    : "";
+  return { sector: item.sector, region: item.region || listed };
+}
+
+export const EXPOSURE_LENSES = ["type", "asset", "account", "currency", "region", "sector"] as const;
+export type ExposureLens = (typeof EXPOSURE_LENSES)[number];
+
 export interface ExposureSlice {
   id: string;
   name: string;
   minor: number;
+  /** Something in it has no price or exchange rate and is left out. */
   missing: boolean;
+}
+
+export interface ExposureGroup extends ExposureSlice {
+  /** The assets and cash in it; an asset's id is its instrument's. */
+  parts: ExposureSlice[];
+}
+
+/** The investment portfolio, cash included, grouped by one property. Values
+ * are absolute, so a short does not quietly cancel a long. */
+export function exposureBy(snapshot: Snapshot, lens: ExposureLens): ExposureGroup[] {
+  const instruments = new Map(snapshot.instruments.map((item) => [item.id, item]));
+  const accounts = new Map(
+    snapshot.accounts.filter((account) => account.kind === "investment").map((account) => [account.id, account]),
+  );
+  const groups = new Map<string, ExposureGroup>();
+  const add = (group: [string, string], part: [string, string], minor: number | null) => {
+    const entry = groups.get(group[0]) ?? { id: group[0], name: group[1], minor: 0, missing: false, parts: [] };
+    groups.set(group[0], entry);
+    let slice = entry.parts.find((item) => item.id === part[0]);
+    if (!slice) {
+      slice = { id: part[0], name: part[1], minor: 0, missing: false };
+      entry.parts.push(slice);
+    }
+    for (const target of [entry, slice]) {
+      if (minor === null) target.missing = true;
+      else target.minor += Math.abs(minor);
+    }
+  };
+  const classed = (kind: "region" | "sector", id: string): [string, string] =>
+    id ? [id, t(`charts.${kind}.${id}`)] : ["__open", t("charts.explorer.unclassified")];
+  for (const holding of snapshot.holdings) {
+    const account = accounts.get(holding.accountId);
+    const item = instruments.get(holding.instrumentId);
+    if (!account || !item) continue;
+    const group = (): [string, string] => {
+      switch (lens) {
+        case "type": return [holding.instrumentType, instrumentName(holding.instrumentType)];
+        case "asset": return [holding.instrumentId, holding.ticker];
+        case "account": return [account.id, account.name];
+        case "currency": return [holding.currency, holding.currency || t("reports.exposure.unknownCurrency")];
+        default: {
+          const id = instrumentClass(snapshot, item)[lens];
+          // Coins and metals belong to no region or industry.
+          return !id && /^(crypto|metal_)/.test(item.instrumentType)
+            ? [item.instrumentType, instrumentName(item.instrumentType)]
+            : classed(lens, id);
+        }
+      }
+    };
+    const value = holding.missingPrice || holding.missingFx ? null : holding.marketValueBaseMinor;
+    add(group(), [holding.instrumentId, holding.ticker], value);
+  }
+  for (const account of accounts.values()) {
+    for (const balance of account.balances) {
+      if (balance.amountMinor === 0) continue;
+      const converted = convertMinor(balance.amountMinor, balance.currency, snapshot.baseCurrency, snapshot.fxRates);
+      const group: [string, string] =
+        lens === "account" ? [account.id, account.name]
+        : lens === "currency" ? [balance.currency, balance.currency]
+        : ["__cash", t("portfolio.cash")];
+      add(group, [`cash:${balance.currency}`, `${t("portfolio.cash")} · ${balance.currency}`], converted.missing ? null : converted.minor);
+    }
+  }
+  const order = (left: ExposureSlice, right: ExposureSlice) => right.minor - left.minor;
+  for (const group of groups.values()) group.parts.sort(order);
+  return [...groups.values()].filter((group) => group.minor !== 0 || group.missing).sort(order);
 }
 
 export interface InvestmentExposure {
@@ -1017,9 +1171,6 @@ export interface InvestmentExposure {
   grossMinor: number;
   /** Signed holdings and cash value. */
   netMinor: number;
-  byType: ExposureSlice[];
-  byCurrency: ExposureSlice[];
-  byAccount: ExposureSlice[];
   topOneMinor: number;
   topFiveMinor: number;
   holdingValueMinor: number;
@@ -1027,12 +1178,9 @@ export interface InvestmentExposure {
   missingFx: boolean;
 }
 
-/** Long and short exposure by type, currency and account. Slices use absolute
- * values, so a short does not quietly cancel a long in the exposure view. */
+/** How much the investment portfolio is exposed to the market in all, and how
+ * concentrated it is. */
 export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
-  const typeSlices = new Map<string, ExposureSlice>();
-  const currencySlices = new Map<string, ExposureSlice>();
-  const accountSlices = new Map<string, ExposureSlice>();
   const investmentAccounts = snapshot.accounts.filter((account) => account.kind === "investment");
   const investmentIds = new Set(investmentAccounts.map((account) => account.id));
   let grossMinor = 0;
@@ -1040,92 +1188,62 @@ export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
   let holdingValueMinor = 0;
   let missingPrices = false;
   let missingFx = false;
-  const addSlice = (map: Map<string, ExposureSlice>, id: string, name: string, minor: number, missing: boolean) => {
-    const slice = map.get(id) ?? { id, name, minor: 0, missing: false };
-    if (missing) slice.missing = true;
-    else slice.minor += Math.abs(minor);
-    map.set(id, slice);
-  };
-  const holdingValues = combinedHoldings(snapshot).map(row => Math.abs(row.marketValueBaseMinor));
   for (const holding of snapshot.holdings) {
-    const account = snapshot.accounts.find((item) => item.id === holding.accountId);
-    if (!account || !investmentIds.has(account.id)) continue;
-    const typeId = holding.instrumentType || "other";
-    if (holding.priceSource === "trade") missingPrices = true;
-    if (holding.missingPrice) {
-      missingPrices = true;
-      addSlice(typeSlices, typeId, instrumentName(typeId), 0, true);
-      addSlice(
-        currencySlices,
-        holding.currency || "?",
-        holding.currency || t("reports.exposure.unknownCurrency"),
-        0,
-        true,
-      );
-      addSlice(accountSlices, account.id, account.name, 0, true);
-      continue;
-    }
+    if (!investmentIds.has(holding.accountId)) continue;
+    if (holding.missingPrice || holding.priceSource === "trade") missingPrices = true;
+    if (holding.missingPrice) continue;
     if (holding.missingFx) {
       missingFx = true;
-      addSlice(typeSlices, typeId, instrumentName(typeId), 0, true);
-      addSlice(
-        currencySlices,
-        holding.currency || "?",
-        holding.currency || t("reports.exposure.unknownCurrency"),
-        0,
-        true,
-      );
-      addSlice(accountSlices, account.id, account.name, 0, true);
       continue;
     }
-    const value = holding.marketValueBaseMinor;
-    grossMinor += Math.abs(value);
-    netMinor += value;
-    holdingValueMinor += value;
-    addSlice(typeSlices, typeId, instrumentName(typeId), value, false);
-    addSlice(
-      currencySlices,
-      holding.currency || "?",
-      holding.currency || t("reports.exposure.unknownCurrency"),
-      value,
-      false,
-    );
-    addSlice(accountSlices, account.id, account.name, value, false);
+    grossMinor += Math.abs(holding.marketValueBaseMinor);
+    netMinor += holding.marketValueBaseMinor;
+    holdingValueMinor += holding.marketValueBaseMinor;
   }
-  for (const account of investmentAccounts) {
-    for (const balance of account.balances) {
-      const converted = convertMinor(
-        balance.amountMinor,
-        balance.currency,
-        snapshot.baseCurrency,
-        snapshot.fxRates,
-      );
-      if (converted.missing) {
-        missingFx = true;
-        addSlice(currencySlices, balance.currency, balance.currency, 0, true);
-        addSlice(accountSlices, account.id, account.name, 0, true);
-        continue;
-      }
-      grossMinor += Math.abs(converted.minor);
-      netMinor += converted.minor;
-      addSlice(currencySlices, balance.currency, balance.currency, converted.minor, false);
-      addSlice(accountSlices, account.id, account.name, converted.minor, false);
+  for (const balance of investmentAccounts.flatMap((account) => account.balances)) {
+    const converted = convertMinor(balance.amountMinor, balance.currency, snapshot.baseCurrency, snapshot.fxRates);
+    if (converted.missing) {
+      missingFx = true;
+      continue;
     }
+    grossMinor += Math.abs(converted.minor);
+    netMinor += converted.minor;
   }
-  holdingValues.sort((left, right) => right - left);
+  const holdingValues = combinedHoldings(snapshot)
+    .map((row) => Math.abs(row.marketValueBaseMinor))
+    .sort((left, right) => right - left);
   return {
     currency: snapshot.baseCurrency,
     scale: snapshot.baseScale,
     grossMinor,
     netMinor,
-    byType: [...typeSlices.values()].filter((slice) => slice.minor !== 0 || slice.missing).sort((left, right) => right.minor - left.minor),
-    byCurrency: [...currencySlices.values()].filter((slice) => slice.minor !== 0 || slice.missing).sort((left, right) => right.minor - left.minor),
-    byAccount: [...accountSlices.values()].filter((slice) => slice.minor !== 0 || slice.missing).sort((left, right) => right.minor - left.minor),
     topOneMinor: holdingValues[0] ?? 0,
     topFiveMinor: holdingValues.slice(0, 5).reduce((sum, value) => sum + value, 0),
     holdingValueMinor,
     missingPrices,
     missingFx,
+  };
+}
+
+/** Annual return and volatility of a value over time, or `null` when it is too
+ * short to say: under a quarter, or fewer than 20 steps. Steps may be calendar
+ * or trading days; the volatility counts how many there are in a year. */
+export function riskReturn(points: { day: string; value: number }[]): { annual: number; volatility: number } | null {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || points.length < 21 || !(first.value > 0)) return null;
+  const days = (Date.parse(last.day) - Date.parse(first.day)) / 86_400_000;
+  if (days < 90) return null;
+  const steps: number[] = [];
+  for (let index = 1; index < points.length; index += 1) {
+    if (!(points[index].value > 0)) return null;
+    steps.push(points[index].value / points[index - 1].value - 1);
+  }
+  const mean = steps.reduce((sum, step) => sum + step, 0) / steps.length;
+  const variance = steps.reduce((sum, step) => sum + (step - mean) ** 2, 0) / (steps.length - 1);
+  return {
+    annual: (last.value / first.value) ** (365 / days) - 1,
+    volatility: Math.sqrt(variance * steps.length * (365 / days)),
   };
 }
 

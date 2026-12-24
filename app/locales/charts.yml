@@ -31,6 +31,12 @@ charts:
       zh: "变化"
 
   performance:
+    invested:
+      en: "Net invested"
+      zh: "净投入"
+    gain:
+      en: "Gain"
+      zh: "累计盈亏"
     label:
       en: "Cumulative return of %{account}"
       zh: "%{account} 的累计收益"
@@ -127,6 +133,33 @@ charts:
       zh: "支出最多的是%{weekday}。"
 
   income:
+    byYear:
+      en: "Against last year"
+      zh: "对比去年"
+    byAccount:
+      en: "By account"
+      zh: "按账户"
+    thisYear:
+      en: "This month"
+      zh: "当月"
+    previous:
+      en: "Same month last year"
+      zh: "去年同月"
+    cumulative:
+      en: "Cumulative"
+      zh: "累计"
+    sources:
+      en: "Top sources"
+      zh: "收入来源"
+    otherSources:
+      en: "Other sources"
+      zh: "其他来源"
+    noSource:
+      en: "Interest and other"
+      zh: "利息与其他"
+    currencies:
+      en: "By currency"
+      zh: "按币种"
     label:
       en: "Investment income by month"
       zh: "逐月投资收入"
@@ -135,6 +168,27 @@ charts:
       zh: "收入"
 
   holdings:
+    byReturn:
+      en: "Return"
+      zh: "收益率"
+    byDaily:
+      en: "Today"
+      zh: "今日涨跌"
+    byPnl:
+      en: "P&L"
+      zh: "盈亏金额"
+    daily:
+      en: "Change today"
+      zh: "今日涨跌"
+    pnl:
+      en: "Unrealized P&L"
+      zh: "未实现盈亏"
+    open:
+      en: "View %{name}"
+      zh: "查看 %{name}"
+    close:
+      en: "Close %{name}"
+      zh: "收起 %{name}"
     label:
       en: "Holdings by value, colored by unrealized return"
       zh: "按市值排列的持仓，颜色表示未实现收益"
@@ -337,3 +391,177 @@ charts:
     failed:
       en: "Could not save the targets."
       zh: "目标未能保存。"
+  scatter:
+    label:
+      en: "Annual return against volatility"
+      zh: "年化收益率与波动率"
+    return:
+      en: "Annual return"
+      zh: "年化收益率"
+    volatility:
+      en: "Volatility"
+      zh: "波动率"
+    ratio:
+      en: "Return ÷ volatility"
+      zh: "收益 ÷ 波动"
+    accounts:
+      en: "Accounts"
+      zh: "账户"
+    assets:
+      en: "Assets"
+      zh: "标的"
+    lines:
+      en: "Dashed lines: return ÷ volatility of 0.5, 1 and 2"
+      zh: "虚线：收益 ÷ 波动为 0.5、1、2"
+    empty:
+      en: "It takes about three months of prices to show risk."
+      zh: "需要约三个月的价格数据才能显示风险。"
+  explorer:
+    type:
+      en: "Type"
+      zh: "类型"
+    asset:
+      en: "Asset"
+      zh: "标的"
+    account:
+      en: "Account"
+      zh: "账户"
+    currency:
+      en: "Currency"
+      zh: "币种"
+    region:
+      en: "Region"
+      zh: "地区"
+    sector:
+      en: "Industry"
+      zh: "行业"
+    back:
+      en: "All groups"
+      zh: "返回全部"
+    unclassified:
+      en: "Not set"
+      zh: "未分类"
+    incomplete:
+      en: "%{name} (incomplete)"
+      zh: "%{name}（不完整）"
+    hint:
+      en: "Open an asset to set its region and industry."
+      zh: "点开标的可设置地区和行业。"
+  fire:
+    projection:
+      en: "Portfolio to the end of the plan"
+      zh: "到计划结束的资产变化"
+    balance:
+      en: "Portfolio"
+      zh: "资产"
+    needed:
+      en: "Needed to last"
+      zh: "够用所需"
+    contribution:
+      en: "Paid in this year"
+      zh: "当年投入"
+    spending:
+      en: "Spending"
+      zh: "支出"
+    withdrawal:
+      en: "From the portfolio"
+      zh: "从资产支取"
+    income:
+      en: "Income"
+      zh: "退休收入"
+    uncovered:
+      en: "Not covered"
+      zh: "缺口"
+    milestone:
+      en: "FI milestone"
+      zh: "FI 里程碑"
+    coverage:
+      en: "What pays for each year of retirement"
+      zh: "退休后每年的支出由什么覆盖"
+    lasts:
+      en: "Lasts to age %{age} at the expected return"
+      zh: "按预期收益可支撑到 %{age} 岁"
+    short:
+      en: "Not enough from age %{age} at the expected return"
+      zh: "按预期收益，%{age} 岁起不够用"
+  class:
+    sector:
+      en: "Industry"
+      zh: "行业"
+    region:
+      en: "Region"
+      zh: "地区"
+    none:
+      en: "Not set"
+      zh: "未设置"
+  sector:
+    technology:
+      en: "Technology"
+      zh: "科技"
+    communication:
+      en: "Communication"
+      zh: "通信"
+    consumer_cyclical:
+      en: "Consumer cyclical"
+      zh: "可选消费"
+    consumer_defensive:
+      en: "Consumer staples"
+      zh: "必需消费"
+    healthcare:
+      en: "Healthcare"
+      zh: "医疗健康"
+    financials:
+      en: "Financials"
+      zh: "金融"
+    industrials:
+      en: "Industrials"
+      zh: "工业"
+    energy:
+      en: "Energy"
+      zh: "能源"
+    utilities:
+      en: "Utilities"
+      zh: "公用事业"
+    materials:
+      en: "Materials"
+      zh: "原材料"
+    real_estate:
+      en: "Real estate"
+      zh: "房地产"
+    diversified:
+      en: "Diversified"
+      zh: "综合"
+  region:
+    us:
+      en: "United States"
+      zh: "美国"
+    cn:
+      en: "Mainland China"
+      zh: "中国内地"
+    hk:
+      en: "Hong Kong"
+      zh: "中国香港"
+    jp:
+      en: "Japan"
+      zh: "日本"
+    uk:
+      en: "United Kingdom"
+      zh: "英国"
+    eu:
+      en: "Europe"
+      zh: "欧洲"
+    ca:
+      en: "Canada"
+      zh: "加拿大"
+    au:
+      en: "Australia"
+      zh: "澳大利亚"
+    sg:
+      en: "Singapore"
+      zh: "新加坡"
+    emerging:
+      en: "Emerging markets"
+      zh: "新兴市场"
+    global:
+      en: "Global"
+      zh: "全球"

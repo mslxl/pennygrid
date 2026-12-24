@@ -120,6 +120,13 @@ analytics:
         note:
           en: "Accounts and assets from the same starting day. Asset lines are price returns in their own currency, without dividends"
           zh: "从同一天起比较账户与标的；标的为自身货币的价格收益，不含分红"
+      risk:
+        title:
+          en: "Risk and return"
+          zh: "风险与收益"
+        note:
+          en: "Further left is steadier, further up earned more. Asset figures are price returns in their own currency"
+          zh: "越靠左越稳，越靠上收益越高；标的为自身货币的价格收益"
       monthly:
         title:
           en: "Monthly returns"
@@ -146,22 +153,22 @@ analytics:
           en: "Income"
           zh: "收入"
         note:
-          en: "Dividends, interest and other investment income"
-          zh: "股息、利息与其他投资收入"
+          en: "Dividends, interest and other investment income, with last year's, its sources and currencies"
+          zh: "股息、利息等投资收入，及去年同期、来源与币种"
       holdings:
         title:
           en: "Holdings map"
           zh: "持仓分布"
         note:
-          en: "Market value and unrealized return by instrument"
-          zh: "各持仓市值与未实现收益率"
+          en: "Size is market value; color is the return, today's change or the P&L"
+          zh: "面积为市值，颜色为收益率、今日涨跌或盈亏"
       exposure:
         title:
           en: "Exposure"
           zh: "敞口"
         note:
-          en: "Exposure by type, currency, account and concentration"
-          zh: "按类型、币种、账户与集中度看暴露"
+          en: "The whole portfolio by type, asset, account, currency, region or industry"
+          zh: "按类型、标的、账户、币种、地区或行业看整个组合"
     networth:
       trend:
         title:

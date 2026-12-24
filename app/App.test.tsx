@@ -1783,6 +1783,9 @@ test("embeds a FIRE plan in a retirement goal and projects coverage", async () =
   expect(app.texts().some((text) => text.includes("25%") && text.includes("¥75,000.00"))).toBe(true);
   expect(app.texts().some((text) => text.includes("计划月供 ¥0.00"))).toBe(true);
 
+  // The year-by-year projection sees the same shortfall.
+  expect(app.texts().some((text) => /^按预期收益，\d+ 岁起不够用$/.test(text))).toBe(true);
+
   // Nominal mode converts the same plan to retirement money.
   await app.press("id:fire-view-nominal");
   await app.waitUntil(() => app.texts().some((text) => text.includes("¥629")));
@@ -1820,6 +1823,7 @@ test("runs Risk Lab with reproducible seeds and local-only results", async () =>
   );
   await app.waitFor("id:risk-stress-base");
   await app.waitFor("id:risk-sorr-early");
+  await app.waitFor("id:risk-sorr-chart");
   await app.waitFor("id:risk-cell-2-2");
   await app.waitFor("id:risk-band-90");
   expect(app.texts().some((text) => text.startsWith("种子 "))).toBe(true);
@@ -3834,3 +3838,40 @@ test("opens the demo data of development runs, apart from the kept data", async 
   expect(Object.keys(app.storage()).filter((key) => !key.startsWith("dev-demo:"))).toEqual(["wealth.onboarding"]);
   expect(app.storage()["wealth.onboarding"]).toBe("kept");
 });
+
+test("shows the portfolio from every side: risk, make-up, income and assets", async () => {
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
+  await app.waitFor("id:analytics-risk-chart");
+  await app.waitFor("id:risk-point-WORLD");
+  await app.waitFor("id:risk-point-美股账户");
+
+  // A year of prices, sized by value and colored three ways.
+  await app.press("id:holdings-map-byPnl");
+  await app.press("id:holdings-map-byDaily");
+
+  // All the dividends came from one fund, in dollars.
+  await app.waitFor("id:analytics-income-chart");
+  await app.waitFor("id:income-source-WORLD");
+  expect(app.shows("id:income-currency-USD")).toBe(true);
+
+  // A listed stock has the region of its exchange; a fund waits for the user.
+  await app.press("id:explorer-lens-region");
+  await app.waitFor("id:explorer-us");
+  await app.press("id:explorer-us");
+  await app.waitFor("id:explorer-back");
+  await app.press("id:explorer-back");
+  await app.press("id:explorer-__open");
+  await app.waitFor("id:explorer-WORLD");
+  await app.press("id:explorer-lens-asset");
+  await app.press("id:explorer-WORLD");
+  await app.waitFor("id:instrument-class-WORLD");
+  await app.press("id:instrument-class-WORLD");
+  await app.press("id:class-region-global");
+  await app.press("id:class-sector-diversified");
+  await app.waitFor("地区 全球 · 行业 综合");
+  await app.press("id:explorer-lens-sector");
+  await app.waitFor("id:explorer-diversified");
+}, 60000);

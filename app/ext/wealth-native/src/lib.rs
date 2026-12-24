@@ -1371,6 +1371,10 @@ pub struct Instrument {
     pub mic: String,
     /// What the user calls it.
     pub name: String,
+    /// The industry the user put it in, or empty.
+    pub sector: String,
+    /// The region the user put it in, or empty.
+    pub region: String,
     /// `stock`, `etf`, `fund`, `crypto`, `option` or `bond`.
     pub instrument_type: String,
     /// Units of the underlying represented by one unit, e.g. 100 for an
@@ -1632,6 +1636,10 @@ pub struct PerformancePoint {
     pub twr: f64,
     /// Base-currency account value that day.
     pub value_minor: i64,
+    /// What was paid in minus what was taken out up to this day, in the base
+    /// currency, with holdings that came without cash at their cost. A window
+    /// that starts later counts its first value as paid in.
+    pub net_invested_minor: i64,
     /// Benchmark price return from the window start to this day.
     pub benchmark_return: f64,
     /// Whether the benchmark had a price and FX rate on this day.
@@ -2023,6 +2031,9 @@ pub struct RiskSorrSide {
     pub success_percent: i64,
     /// Median terminal portfolio in nominal money.
     pub median_terminal_minor: i64,
+    /// The median portfolio of each year, for the same ages as the report's
+    /// `bands`.
+    pub path: Vec<i64>,
 }
 
 /// Early versus late crash sequence risk.
