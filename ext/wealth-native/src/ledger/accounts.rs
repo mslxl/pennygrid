@@ -161,6 +161,134 @@ pub(super) fn check_tax_treatment(subtype: &str, treatment: &str) -> Result<(), 
     Ok(())
 }
 
+/// What a new account starts with.
+pub(super) struct NewAccount<'a> {
+    pub(super) name: &'a str,
+    pub(super) kind: &'a str,
+    pub(super) currency: &'a str,
+    pub(super) group_id: &'a str,
+    pub(super) institution: &'a str,
+    pub(super) website: &'a str,
+    pub(super) currency_settings: Option<&'a AccountCurrencySettings>,
+    pub(super) subtype: &'a str,
+    pub(super) tax_treatment: &'a str,
+    pub(super) display_crypto: &'a str,
+}
+
+pub(super) fn create_account(book: &LoroMap, command_id: &str, fields: NewAccount) -> Result<(), String> {
+    let NewAccount {
+        name,
+        kind,
+        currency,
+        group_id,
+        institution,
+        website,
+        currency_settings,
+        subtype,
+        tax_treatment,
+        display_crypto,
+    } = fields;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("an account needs a name".into());
+    }
+    if !valid_account_kind(kind) {
+        return Err(format!("unknown account kind {kind}"));
+    }
+    let subtype = subtype.trim();
+    check_tax_treatment(subtype, tax_treatment)?;
+    if subtype.is_empty() || subtype.chars().count() > 40 {
+        return Err("invalid account type".into());
+    }
+    require_currency(book, currency)?;
+    let group_id = group_id.trim();
+    if !group_id.is_empty() {
+        require_group(book, group_id)?;
+    }
+    let institution = institution.trim();
+    if institution.chars().count() > 80 {
+        return Err("the institution's name is too long".into());
+    }
+    let website = website.trim();
+    if !website.is_empty() && !valid_website_host(website) {
+        return Err(format!("{website} is not a website host"));
+    }
+    let accounts = book
+        .ensure_mergeable_map("accounts")
+        .map_err(|error| error.to_string())?;
+    let id = format!("acc-{}", command_id);
+    if accounts.get(&id).is_some() {
+        return Err("the account already exists".into());
+    }
+    let account = accounts
+        .ensure_mergeable_map(&id)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("name", name)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("kind", kind)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("primary_currency", currency)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("group_id", group_id)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("institution", institution)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("website", website)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("sort_order", json!(0))
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("archived", json!(false))
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("hidden", json!(false))
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("subtype", subtype)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("tax_treatment", tax_treatment)
+        .map_err(|error| error.to_string())?;
+    account
+        .insert("display_crypto", display_crypto.trim().to_uppercase().as_str())
+        .map_err(|error| error.to_string())?;
+    let mut settings = currency_settings.cloned().unwrap_or_default();
+    settings.primary_currency = currency.to_owned();
+    write_account_currencies(book, &id, &settings)?;
+    Ok(())
+}
+
+pub(super) fn create_account_group(book: &LoroMap, command_id: &str, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a group needs a name".into());
+    }
+    let groups = book
+        .ensure_mergeable_map("account_groups")
+        .map_err(|error| error.to_string())?;
+    let id = format!("grp-{}", command_id);
+    if groups.get(&id).is_some() {
+        return Err("the group already exists".into());
+    }
+    let group = groups
+        .ensure_mergeable_map(&id)
+        .map_err(|error| error.to_string())?;
+    group
+        .insert("name", name)
+        .map_err(|error| error.to_string())?;
+    group
+        .insert("sort_order", json!(0))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 pub(super) fn update_account(
     book: &LoroMap,
     account_id: &str,
