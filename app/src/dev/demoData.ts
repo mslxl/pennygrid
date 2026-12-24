@@ -233,6 +233,20 @@ function planning(commands: Commands): void {
     type: "create_goal", goal_type: "custom", name: "应急金", currency: "CNY", target_minor: cents(100_000), amount_mode: "nominal",
     target_on: `${year + 2}-12-31`, linked_account_ids: ["acc-saving"], monthly_contribution_minor: cents(2_000),
   });
+  commands.add("retirement", {
+    type: "create_goal", goal_type: "retirement", name: "退休", currency: "CNY", target_minor: cents(3_000_000), amount_mode: "real",
+    target_on: `${year + 26}-12-31`, linked_account_ids: ["acc-broker", "acc-fund", BANK], monthly_contribution_minor: cents(6_000),
+  });
+  commands.add("retirement-plan", {
+    type: "save_fire_plan", goal_id: "goal-retirement", birth_year: year - 34, retirement_age: 60, end_age: 90,
+    retirement_spending_minor: cents(120_000), current_spending_minor: cents(100_000),
+    expected_return_bps: 600, inflation_bps: 250, volatility_bps: 1_500, fee_bps: 30, effective_tax_bps: 0,
+    withdrawal_bps: 400, lean_percent: 80, fat_percent: 130,
+    income_streams: [{
+      id: "pension", name: "养老金", stream_type: "pension", annual_amount_minor: cents(48_000),
+      start_age: 63, end_age: 0, inflation_adjusted: true, taxable: false,
+    }],
+  });
 }
 
 onNewLedger(async () => {

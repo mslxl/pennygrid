@@ -34,12 +34,12 @@ const AXIS_CLASS = "text-[10px] text-muted-foreground";
 const RANGES: Record<string, number | null> = { "3m": 3, "6m": 6, "1y": 12, "3y": 36, all: null };
 
 /** The first day of a range ending today; empty for all of it. */
-function rangeStart(range: string): string {
+export function rangeStart(range: string): string {
   const months = RANGES[range];
   return months ? periodBounds(`last-${months}-month`, today()).start : "";
 }
 
-function RangeChips(props: { value: string; onChange: (range: string) => void; testPrefix: string }) {
+export function RangeChips(props: { value: string; onChange: (range: string) => void; testPrefix: string }) {
   return (
     <View class="flex-row flex-wrap gap-1.5">
       <Each of={Object.keys(RANGES)} key={(id) => id}>
@@ -218,7 +218,7 @@ const compareRange = signal("1y");
 let compareLoaded = false;
 
 /** What can be compared: `account:<id>` (empty id: all as one) and `instrument:<id>`. */
-function compareOptions(): { id: string; name: string }[] {
+export function compareOptions(): { id: string; name: string }[] {
   const accounts = shown().performance.map((row) => ({ id: `account:${row.accountId}`, name: row.accountName }));
   const instruments = shown().instruments
     .filter((item) => item.instrumentType !== "option")
@@ -240,7 +240,7 @@ function compareSelection(): string[] {
 }
 
 /** One line's growth index by day. */
-function growthOf(id: string): { day: string; value: number }[] {
+export function growthOf(id: string): { day: string; value: number }[] {
   const [kind, key] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
   if (kind === "account") {
     return returnHistory(key).filter((point) => point.priced).map((point) => ({ day: point.day, value: 1 + point.twr }));

@@ -89,6 +89,10 @@ reports:
         title:
           en: "Return comparison"
           zh: "收益对比"
+      risk:
+        title:
+          en: "Risk and return"
+          zh: "风险与收益"
       monthly:
         title:
           en: "Monthly returns"

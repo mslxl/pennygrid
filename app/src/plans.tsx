@@ -3,9 +3,9 @@
 // one transaction per occurrence. Due occurrences post automatically when the
 // plan says so and the gap is short; everything else waits in the review list.
 
-import { effect, Scroll, signal, Text, token, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
-import { Area, Bar, Line, Plot, PlotAxis } from "nsh/base/plot";
+import { Area, Bar, Dot, Line, Plot, PlotAxis } from "nsh/base/plot";
 import { t } from "nsh/i18n";
 import { secureGet, secureSet } from "./security";
 import { Wealth } from "wealth-native";
@@ -2277,6 +2277,64 @@ function RiskStressChart(props: { report: RiskLabReport }) {
   );
 }
 
+/** The median portfolio when the crash comes right at retirement and when it
+ * comes four years later. */
+function SorrChart(props: { report: RiskLabReport }) {
+  const hover = signal<number | null>(null);
+  const rows = () => {
+    // A report cached by an earlier version has no paths.
+    const early = props.report.sorr.early.path ?? [];
+    const late = props.report.sorr.late.path ?? [];
+    return props.report.bands.slice(0, early.length).map((band, index) => ({
+      age: band.age, early: early[index], late: late[index],
+    }));
+  };
+  const amount = (minor: number) => money(minor, shown().baseScale, shown().baseCurrency);
+  const hovered = () => rows()[hover() ?? -1] ?? null;
+  const retirementIndex = () => rows().findIndex((row) => row.age === props.report.retirementAge);
+  return (
+    <If when={rows().length >= 2}>
+      <View class="gap-1">
+        <Plot
+          testID="risk-sorr-chart"
+          data={rows()}
+          class="h-40 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("plans.risk.sorrTitle")}
+          crossLineClass="w-px bg-border"
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={t("charts.risk.age", { age: hovered()?.age ?? 0 })}
+              rows={[
+                { label: t("plans.risk.sorrEarly"), value: amount(hovered()?.early ?? 0), color: token("chart-4") },
+                { label: t("plans.risk.sorrLate"), value: amount(hovered()?.late ?? 0), color: token("chart-1") },
+              ]}
+            />
+          }
+        >
+          <Line y="late" curve="linear" class="stroke-chart-1" style={{ strokeWidth: 2 }}
+            hoverDotClass="h-2 w-2 rounded-full bg-chart-1 border border-card" />
+          <Line y="early" curve="linear" class="stroke-chart-4" style={{ strokeWidth: 2 }}
+            hoverDotClass="h-2 w-2 rounded-full bg-chart-4 border border-card" />
+          <If when={retirementIndex() >= 0}>
+            <MarkerRule at={retirementIndex()} top={Math.max(...rows().map((row) => Math.max(row.early, row.late)))} />
+          </If>
+          <PlotAxis placement="left" ticks={4}
+            format={(value) => compactMoney(value, shown().baseScale, shown().baseCurrency)}
+            labelClass="pr-1.5 text-[10px] text-muted-foreground" />
+          <PlotAxis placement="bottom" tickValues={tickIndices(rows().length, 5)}
+            format={(value) => String(rows()[value]?.age ?? "")}
+            labelClass="pt-1 text-[10px] text-muted-foreground" />
+        </Plot>
+        <View class="flex-row flex-wrap gap-3">
+          <LegendChip color={token("chart-4")} label={t("plans.risk.sorrEarly")} />
+          <LegendChip color={token("chart-1")} label={t("plans.risk.sorrLate")} />
+        </View>
+      </View>
+    </If>
+  );
+}
+
 /** A sensitivity cell's tint: green where most paths survive, amber in
  * between, red where most fail. */
 function successTint(percent: number): string {
@@ -2659,6 +2717,210 @@ export function GoalRow(props: { goal: Goal }) {
   );
 }
 
+interface FireYear {
+  age: number;
+  balance: number;
+  /** What it takes at this age to last to the end of the plan. */
+  needed: number;
+  contribution: number;
+  spending: number;
+  /** After tax, up to the spending. */
+  income: number;
+  /** Taken from the portfolio, after tax. */
+  withdrawal: number;
+  /** Spending that nothing covers. */
+  uncovered: number;
+  /** The FI milestone first reached this year, 0 for none. */
+  milestone: number;
+  milestoneAt: number;
+}
+
+/** The retirement plan year by year at its expected return, on the same
+ * assumptions as the ledger's projection: contributions through the
+ * retirement age, then withdrawals for what income does not cover. */
+function fireYears(plan: FirePlan, view: "real" | "nominal"): FireYear[] {
+  if (plan.endAge <= plan.currentAge) return [];
+  const inflation = 1 + plan.inflationBps / 10_000;
+  const growth = (1 + (plan.expectedReturnBps - plan.feeBps) / 10_000) / inflation;
+  if (!(inflation > 0) || !(growth > 0)) return [];
+  const tax = plan.effectiveTaxBps / 10_000;
+  const monthly = growth ** (1 / 12) - 1;
+  const yearOfContributions = plan.plannedMonthlyMinor * (Math.abs(monthly) < 1e-12 ? 12 : (growth - 1) / monthly);
+  const factor = (age: number) => inflation ** (age - plan.currentAge);
+  const incomeAt = (age: number) =>
+    plan.incomeStreams
+      .filter((stream) => age >= stream.startAge && (stream.endAge === 0 || age <= stream.endAge))
+      .reduce((sum, stream) => {
+        const real = stream.inflationAdjusted ? stream.annualAmountMinor : stream.annualAmountMinor / factor(age);
+        return sum + real * (stream.taxable ? 1 - tax : 1);
+      }, 0);
+  // Everything below is in today's money; the view converts it at the end.
+  let balance = plan.currentLiquidMinor;
+  const rows: FireYear[] = [{
+    age: plan.currentAge, balance, needed: 0, contribution: 0, spending: 0,
+    income: 0, withdrawal: 0, uncovered: 0, milestone: 0, milestoneAt: Number.NaN,
+  }];
+  let reached = Math.floor((balance / plan.fiTargetMinor) * 4) * 25;
+  for (let age = plan.currentAge + 1; age <= plan.endAge; age += 1) {
+    const row: FireYear = {
+      age, balance: 0, needed: 0, contribution: 0, spending: 0,
+      income: 0, withdrawal: 0, uncovered: 0, milestone: 0, milestoneAt: Number.NaN,
+    };
+    balance *= growth;
+    if (age <= plan.retirementAge) {
+      row.contribution = plan.plannedMonthlyMinor * 12;
+      balance += yearOfContributions;
+      const percent = Math.min(100, Math.floor((balance / plan.fiTargetMinor) * 4) * 25);
+      if (percent > reached) {
+        reached = percent;
+        row.milestone = percent;
+      }
+    } else {
+      row.spending = plan.retirementSpendingMinor;
+      row.income = Math.min(row.spending, incomeAt(age));
+      row.withdrawal = Math.min(row.spending - row.income, Math.max(0, balance) * (1 - tax));
+      row.uncovered = row.spending - row.income - row.withdrawal;
+      balance = Math.max(0, balance - row.withdrawal / (1 - tax));
+    }
+    row.balance = balance;
+    rows.push(row);
+  }
+  for (let index = rows.length - 1; index > 0; index -= 1) {
+    const row = rows[index];
+    const out = row.age <= plan.retirementAge ? -yearOfContributions : (row.spending - row.income) / (1 - tax);
+    rows[index - 1].needed = Math.max(0, (row.needed + out) / growth);
+  }
+  return rows.map((row) => {
+    const by = view === "nominal" ? factor(row.age) : 1;
+    const minor = (value: number) => Math.round(value * by);
+    return {
+      ...row,
+      balance: minor(row.balance),
+      needed: minor(row.needed),
+      contribution: minor(row.contribution),
+      spending: minor(row.spending),
+      income: minor(row.income),
+      withdrawal: minor(row.withdrawal),
+      uncovered: minor(row.uncovered),
+      milestoneAt: row.milestone > 0 ? minor(row.balance) : Number.NaN,
+    };
+  });
+}
+
+/** The portfolio over the whole plan and, below it, what pays for each year of
+ * retirement. */
+function FireCharts(props: { plan: FirePlan }) {
+  const hover = signal<number | null>(null);
+  const hoverCover = signal<number | null>(null);
+  const rows = computed(() => fireYears(props.plan, fireView()));
+  const retired = computed(() => rows().filter((row) => row.age > props.plan.retirementAge));
+  const amount = (minor: number) => money(minor, props.plan.scale, props.plan.currency);
+  const axis = (value: number) => compactMoney(value, props.plan.scale, props.plan.currency);
+  const retirementIndex = () => rows().findIndex((row) => row.age === props.plan.retirementAge);
+  const top = () => Math.max(...rows().map((row) => Math.max(row.balance, row.needed)));
+  const shortAge = () => retired().find((row) => row.uncovered > 0)?.age ?? null;
+  const hovered = () => rows()[hover() ?? -1] ?? null;
+  const covered = () => retired()[hoverCover() ?? -1] ?? null;
+  const tooltipRows = () => {
+    const row = hovered();
+    if (!row) return [];
+    const lines: { label: string; value: string; color?: string }[] = [
+      { label: t("charts.fire.balance"), value: amount(row.balance), color: token("chart-1") },
+      { label: t("charts.fire.needed"), value: amount(row.needed), color: token("foreground") },
+    ];
+    if (row.contribution > 0) lines.push({ label: t("charts.fire.contribution"), value: amount(row.contribution) });
+    if (row.spending > 0) {
+      lines.push({ label: t("charts.fire.spending"), value: amount(row.spending) });
+      lines.push({ label: t("charts.fire.withdrawal"), value: amount(row.withdrawal) });
+    }
+    if (row.milestone > 0) lines.push({ label: t("charts.fire.milestone"), value: `${row.milestone}%`, color: token("chart-3") });
+    return lines;
+  };
+  return (
+    <If when={rows().length >= 2}>
+      <View class="gap-2">
+        <Text class="text-xs text-muted-foreground">{t("charts.fire.projection")}</Text>
+        <Plot
+          testID={`fire-chart-${props.plan.goalId}`}
+          data={rows()}
+          class="h-40 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("charts.fire.projection")}
+          crossLineClass="w-px bg-border"
+          onHoverChange={(event) => hover.set(event.index)}
+          tooltipContent={<TooltipCard title={t("charts.risk.age", { age: hovered()?.age ?? 0 })} rows={tooltipRows()} />}
+        >
+          <Area y1="balance" y0={0} curve="linear" class="stroke-chart-1" style={{ strokeWidth: 2 }}
+            backgroundClass="bg-linear-to-b from-chart-1/20 to-chart-1/0"
+            hoverDotClass="h-2 w-2 rounded-full bg-chart-1 border border-card" />
+          <Line y="needed" curve="linear" class="stroke-foreground/60" style={{ strokeDasharray: "6 4" }} hoverDotClass="hidden" />
+          <If when={retirementIndex() >= 0}>
+            <MarkerRule at={retirementIndex()} top={top()} />
+          </If>
+          <Dot value="milestoneAt" r={4} class="fill-chart-3" />
+          <PlotAxis placement="left" ticks={4} format={axis} labelClass="pr-1.5 text-[10px] text-muted-foreground" />
+          <PlotAxis
+            placement="bottom"
+            tickValues={tickIndices(rows().length, 5)}
+            format={(value) => String(rows()[value]?.age ?? "")}
+            labelClass="pt-1 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+        <View class="flex-row flex-wrap gap-3">
+          <LegendChip color={token("chart-1")} label={t("charts.fire.balance")} />
+          <LegendChip color={token("foreground")} label={t("charts.fire.needed")} dashed />
+          <If when={rows().some((row) => row.milestone > 0)}>
+            <LegendChip color={token("chart-3")} label={t("charts.fire.milestone")} />
+          </If>
+        </View>
+        <Text testID={`fire-lasts-${props.plan.goalId}`} class={`text-xs ${shortAge() === null ? "text-muted-foreground" : "text-down"}`}>
+          {shortAge() === null
+            ? t("charts.fire.lasts", { age: props.plan.endAge })
+            : t("charts.fire.short", { age: shortAge() ?? 0 })}
+        </Text>
+        <Text class="text-xs text-muted-foreground">{t("charts.fire.coverage")}</Text>
+        <Plot
+          testID={`fire-coverage-chart-${props.plan.goalId}`}
+          data={retired()}
+          xScale={{ type: "band", paddingInner: 0.2, maxBandWidth: 24 }}
+          class="h-32 mb-6 ml-11 text-muted-foreground"
+          accessibilityLabel={t("charts.fire.coverage")}
+          crossLineClass="w-full bg-muted/60"
+          onHoverChange={(event) => hoverCover.set(event.index)}
+          tooltipContent={
+            <TooltipCard
+              title={t("charts.risk.age", { age: covered()?.age ?? 0 })}
+              rows={[
+                { label: t("charts.fire.spending"), value: amount(covered()?.spending ?? 0) },
+                { label: t("charts.fire.income"), value: amount(covered()?.income ?? 0), color: token("chart-2") },
+                { label: t("charts.fire.withdrawal"), value: amount(covered()?.withdrawal ?? 0), color: token("chart-1") },
+                { label: t("charts.fire.uncovered"), value: amount(covered()?.uncovered ?? 0), color: token("down") },
+              ]}
+            />
+          }
+        >
+          <Bar value="income" stack="cover" class="fill-chart-2" />
+          <Bar value="withdrawal" stack="cover" class="fill-chart-1" />
+          <Bar value="uncovered" stack="cover" class="fill-down" />
+          <PlotAxis placement="left" ticks={3} format={axis} labelClass="pr-1.5 text-[10px] text-muted-foreground" />
+          <PlotAxis
+            placement="bottom"
+            tickValues={tickIndices(retired().length, 5)}
+            format={(value) => String(retired()[value]?.age ?? "")}
+            labelClass="pt-1 text-[10px] text-muted-foreground"
+          />
+        </Plot>
+        <View class="flex-row flex-wrap gap-3">
+          <LegendChip color={token("chart-2")} label={t("charts.fire.income")} />
+          <LegendChip color={token("chart-1")} label={t("charts.fire.withdrawal")} />
+          <If when={shortAge() !== null}>
+            <LegendChip color={token("down")} label={t("charts.fire.uncovered")} />
+          </If>
+        </View>
+      </View>
+    </If>
+  );
+}
+
 function FirePlanCard(props: { plan: FirePlan }) {
   const plan = () => props.plan;
   const fi = () =>
@@ -2757,6 +3019,7 @@ function FirePlanCard(props: { plan: FirePlan }) {
           </Text>
         </View>
       </View>
+      <FireCharts plan={plan()} />
       <Text class="text-xs text-muted-foreground">Lean / Standard / Fat</Text>
       <View class="gap-1">
         <Each of={plan().scenarios} key={(scenario) => scenario.id}>
@@ -3223,6 +3486,7 @@ function RiskReportView(props: { report: RiskLabReport }) {
         </Each>
       </View>
       <Text class="text-xs text-muted-foreground">{t("plans.risk.sorrTitle")}</Text>
+      <SorrChart report={report()} />
       <View class="gap-0.5">
         <View testID="risk-sorr-early" class="flex-row items-center justify-between gap-2">
           <Text class="text-xs text-foreground">{t("plans.risk.sorrEarly")}</Text>

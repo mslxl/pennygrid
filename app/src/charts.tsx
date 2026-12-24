@@ -2,12 +2,12 @@
 // one tooltip card, compact axis amounts that honor amount masking, date
 // ticks, and the donut and net-worth charts that several screens show.
 
-import { locale, signal, Text, token, View } from "nsh";
-import { Area, Line, Pie, Plot, PlotAxis, Rule } from "nsh/base/plot";
+import { computed, locale, signal, Text, token, View } from "nsh";
+import { Area, Dot, Line, Pie, Plot, PlotAxis, Rule } from "nsh/base/plot";
 import { t } from "nsh/i18n";
 import type { AccountPerformance, NetWorthPoint } from "wealth-native";
 import { amountsMasked } from "./security";
-import { money } from "./state";
+import { money, shown } from "./state";
 
 export const SERIES = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"] as const;
 /** The same palette as fill classes, spelled out so the class scanner sees them. */
@@ -104,6 +104,12 @@ function foldSlices(slices: DonutSlice[], keep: number): DonutSlice[] {
   if (positive.length <= keep + 1) return positive;
   const rest = positive.slice(keep).reduce((sum, slice) => sum + slice.minor, 0);
   return [...positive.slice(0, keep), { id: "__other", name: t("charts.other"), minor: rest }];
+}
+
+/** The color of a slice in a list of all of them, sorted like the donut's:
+ * those the donut folds into the rest share its color. */
+export function sliceColorOf(index: number, count: number): string {
+  return count <= SERIES.length || index < SERIES.length - 1 ? seriesColor(index) : token("muted-foreground");
 }
 
 function sliceColor(slice: DonutSlice, index: number): string {
@@ -258,13 +264,57 @@ export function NetWorthChart(props: {
   );
 }
 
+interface ReturnRow {
+  day: string;
+  twr: number;
+  benchmark: number;
+  value: number;
+  invested: number;
+  buys: number;
+  sells: number;
+  /** Where the marks go: the value, or NaN without a trade. */
+  buyAt: number;
+  sellAt: number;
+}
+
+/** The sampled days with the trades since the day drawn before each. */
+function returnRows(performance: AccountPerformance): ReturnRow[] {
+  const rows = performance.series.map((point): ReturnRow => ({
+    day: point.day,
+    twr: point.priced ? point.twr : Number.NaN,
+    benchmark: point.hasBenchmark ? point.benchmarkReturn : Number.NaN,
+    value: point.priced ? point.valueMinor : Number.NaN,
+    invested: point.netInvestedMinor,
+    buys: 0,
+    sells: 0,
+    buyAt: Number.NaN,
+    sellAt: Number.NaN,
+  }));
+  for (const tx of shown().transactions) {
+    if (tx.accountId !== performance.accountId || tx.status !== "posted" || tx.reversedBy !== "") continue;
+    if (tx.tradeSide !== "buy" && tx.tradeSide !== "sell") continue;
+    if (tx.occurredOn < performance.startOn) continue;
+    const row = rows.find((candidate) => candidate.day >= tx.occurredOn);
+    if (!row) continue;
+    if (tx.tradeSide === "buy") {
+      row.buys += 1;
+      row.buyAt = row.value;
+    } else {
+      row.sells += 1;
+      row.sellAt = row.value;
+    }
+  }
+  return rows;
+}
+
 /** The cumulative time-weighted return as an area from zero, with a toggle to
- * view the account's total value history over the same dates. */
+ * view the account's value over the same dates, against what was paid in and
+ * with the days it traded. */
 export function ReturnChart(props: { performance: AccountPerformance; testID?: string }) {
   const hover = signal<number | null>(null);
   const mode = signal<"return" | "value">("return");
-  const rows = () => props.performance.series;
-  const hasBenchmark = () => rows().some((point) => point.hasBenchmark);
+  const rows = computed(() => returnRows(props.performance));
+  const hasBenchmark = () => rows().some((point) => !Number.isNaN(point.benchmark));
   const ticks = () => tickIndices(rows().length);
   const first = () => rows()[0]?.day ?? "";
   const last = () => rows()[rows().length - 1]?.day ?? "";
@@ -272,6 +322,8 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
     const index = hover();
     return index === null ? null : rows()[index] ?? null;
   };
+  const amount = (minor: number) =>
+    Number.isNaN(minor) ? "—" : money(minor, props.performance.scale, props.performance.currency);
   const tooltipRows = () => {
     const point = hovered();
     if (!point) return [];
@@ -279,29 +331,29 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
     if (mode() === "value") {
       lines.push({
         label: t("charts.performance.value"),
-        value: money(point.valueMinor, props.performance.scale, props.performance.currency),
+        value: amount(point.value),
         color: token("chart-1"),
       });
-      lines.push({
-        label: props.performance.accountName,
-        value: percentText(point.twr, 2),
-      });
+      lines.push({ label: t("charts.performance.invested"), value: amount(point.invested), color: token("chart-3") });
+      lines.push({ label: t("charts.performance.gain"), value: amount(point.value - point.invested) });
+      if (point.buys > 0) lines.push({ label: t("charts.price.buy"), value: String(point.buys), color: token("chart-2") });
+      if (point.sells > 0) lines.push({ label: t("charts.price.sell"), value: String(point.sells), color: token("chart-4") });
     } else {
       lines.push({
         label: props.performance.accountName,
         value: percentText(point.twr, 2),
         color: token("chart-1"),
       });
-      if (point.hasBenchmark) {
+      if (!Number.isNaN(point.benchmark)) {
         lines.push({
           label: props.performance.benchmarkName || t("charts.performance.benchmark"),
-          value: percentText(point.benchmarkReturn, 2),
+          value: percentText(point.benchmark, 2),
           color: token("chart-3"),
         });
       }
       lines.push({
         label: t("charts.performance.value"),
-        value: money(point.valueMinor, props.performance.scale, props.performance.currency),
+        value: amount(point.value),
       });
     }
     return lines;
@@ -333,7 +385,7 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
           <Plot
             testID={props.testID ? `${props.testID}-value` : undefined}
             data={rows()}
-            y="valueMinor"
+            y="value"
             class="h-40 mb-6 ml-11 text-muted-foreground"
             accessibilityLabel={t("charts.performance.valueLabel", { account: props.performance.accountName })}
             crossLineClass="w-px bg-border"
@@ -342,12 +394,21 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
             tooltipContent={<TooltipCard title={hovered()?.day ?? ""} rows={tooltipRows()} />}
           >
             <Area
-              y1={(point: AccountPerformance["series"][number]) => (point.priced ? point.valueMinor : Number.NaN)}
+              y1="value"
               curve="linear"
               class="stroke-chart-1"
               style={{ strokeWidth: 2 }}
               backgroundClass="bg-linear-to-b from-chart-1/20 to-chart-1/0"
             />
+            <Line
+              y="invested"
+              curve="stepAfter"
+              class="stroke-chart-3"
+              style={{ strokeWidth: 1.5, strokeDasharray: "4 4" }}
+              hoverDotClass="h-2 w-2 rounded-full bg-chart-3 border border-card"
+            />
+            <Dot value="buyAt" r={3.5} class="fill-chart-2" />
+            <Dot value="sellAt" r={3.5} class="fill-chart-4" />
             <PlotAxis
               placement="left"
               ticks={4}
@@ -375,7 +436,7 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
           >
             <Line y={() => 0} curve="linear" hoverDotClass="hidden" class="stroke-muted-foreground/50" style={{ strokeDasharray: "4 4" }} />
             <Area
-              y1={(point: AccountPerformance["series"][number]) => (point.priced ? point.twr : Number.NaN)}
+              y1="twr"
               y0={0}
               curve="linear"
               class="stroke-chart-1"
@@ -384,9 +445,7 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
             />
             <If when={hasBenchmark()}>
               <Line
-                y={(point: AccountPerformance["series"][number]) =>
-                  point.hasBenchmark ? point.benchmarkReturn : Number.NaN
-                }
+                y="benchmark"
                 curve="linear"
                 class="stroke-chart-3"
                 style={{ strokeWidth: 1.5 }}
@@ -412,6 +471,15 @@ export function ReturnChart(props: { performance: AccountPerformance; testID?: s
             color={token("chart-1")}
             label={t(mode() === "value" ? "charts.performance.value" : "charts.performance.twr")}
           />
+          <If when={mode() === "value"}>
+            <LegendChip color={token("chart-3")} label={t("charts.performance.invested")} dashed />
+          </If>
+          <If when={mode() === "value" && rows().some((row) => row.buys > 0)}>
+            <LegendChip color={token("chart-2")} label={t("charts.price.buy")} />
+          </If>
+          <If when={mode() === "value" && rows().some((row) => row.sells > 0)}>
+            <LegendChip color={token("chart-4")} label={t("charts.price.sell")} />
+          </If>
           <If when={mode() === "return" && hasBenchmark()}>
             <LegendChip color={token("chart-3")} label={props.performance.benchmarkName || t("charts.performance.benchmark")} />
           </If>

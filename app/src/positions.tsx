@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { Bar, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { t } from "nsh/i18n";
@@ -8,8 +8,8 @@ import { compactMoney, Donut, percentText, TooltipCard, type DonutSlice } from "
 import { defaultPairPrice } from "./cryptoQuotes";
 import { anyQuotesBusy, refreshAllQuotes } from "./marketQuotes";
 import { PriceChart } from "./investmentCharts";
-import { instrumentName, realizedOf } from "./reports";
-import { applyPayload, decimalText, money, parseMinor, shown, today, validDate } from "./state";
+import { instrumentClass, instrumentName, realizedOf, REGIONS, SECTORS } from "./reports";
+import { applyPayload, canWrite, decimalText, money, parseMinor, shown, today, validDate } from "./state";
 import { amountsMasked, secureGet, secureSet } from "./security";
 import { addBookCurrency, AppSwitch, CurrencyPicker } from "./pickers";
 import { Button, Card, Chip } from "./ui";
@@ -137,6 +137,100 @@ function PerformanceNumber(props: { testID?: string; amount: number | null; text
     "text-up": (props.amount ?? 0) > 0, "text-down": (props.amount ?? 0) < 0,
     "text-foreground": !props.amount,
   }}>{props.text}</Text>;
+}
+
+export interface HoldingTile {
+  id: string;
+  name: string;
+  minor: number;
+  /** Unrealized return on the cost, today's change and the unrealized gain in
+   * the base currency; NaN where one is not known. */
+  ret: number;
+  daily: number;
+  pnl: number;
+}
+
+/** Every long position of the book, valued in the base currency. */
+export function holdingTiles(): HoldingTile[] {
+  return positions().flatMap((row): HoldingTile[] => {
+    if (row.baseValue === null || row.baseValue <= 0) return [];
+    const pnl = row.metrics.unrealized.amount;
+    return [{
+      id: row.item.id,
+      name: row.item.ticker || row.item.name,
+      minor: row.baseValue,
+      ret: row.metrics.unrealized.rate ?? Number.NaN,
+      daily: row.metrics.daily.rate ?? Number.NaN,
+      pnl: pnl === null ? Number.NaN : convertCode(pnl, valueCurrency(row.item), shown().baseCurrency)?.minor ?? Number.NaN,
+    }];
+  });
+}
+
+/** One asset across all accounts, wherever a chart names it. */
+export function AssetDetails(props: { instrumentId: string }) {
+  const row = () => positions().find((candidate) => candidate.item.id === props.instrumentId) ?? null;
+  const weight = () => {
+    const rows = positions();
+    const value = row()?.baseValue ?? null;
+    if (value === null || rows.some((other) => other.baseValue === null)) return null;
+    return ratio(Math.abs(value), rows.reduce((sum, other) => sum + Math.abs(other.baseValue ?? 0), 0));
+  };
+  return <If when={row()}>{(found) => <PositionDetails row={found()} weight={weight()} merged />}</If>;
+}
+
+/** The region and industry an asset is counted in. */
+function InstrumentClass(props: { item: Instrument }) {
+  const editing = signal(false);
+  const now = () => instrumentClass(shown(), props.item);
+  const choose = (kind: "region" | "sector", id: string) => {
+    applyPayload({
+      type: "set_instrument_class",
+      instrument_id: props.item.id,
+      sector: props.item.sector,
+      region: props.item.region,
+      [kind]: id,
+    });
+  };
+  const text = (kind: "region" | "sector") => {
+    const id = now()[kind];
+    return `${t(`charts.class.${kind}`)} ${id ? t(`charts.${kind}.${id}`) : t("charts.class.none")}`;
+  };
+  return (
+    <View class="gap-2">
+      <View
+        role="button"
+        testID={`instrument-class-${props.item.ticker}`}
+        disabled={!canWrite()}
+        accessibilityState={{ expanded: editing() }}
+        onPress={() => editing.set(!editing())}
+        class="flex-row items-center justify-between gap-2 py-1 active:opacity-70"
+      >
+        <Text class="flex-1 text-xs text-foreground">{`${text("region")} · ${text("sector")}`}</Text>
+        <Text class="text-sm text-muted-foreground">{canWrite() ? "›" : ""}</Text>
+      </View>
+      <If when={editing()}>
+        <Each of={["region", "sector"] as const} key={(kind) => kind}>
+          {(kind) => (
+            <View class="gap-1.5">
+              <Text class="text-xs text-muted-foreground">{t(`charts.class.${kind()}`)}</Text>
+              <View class="flex-row flex-wrap gap-1.5">
+                <Each of={["", ...(kind() === "region" ? REGIONS : SECTORS)]} key={(id) => id}>
+                  {(id) => (
+                    <Chip
+                      label={id() ? t(`charts.${kind()}.${id()}`) : t("charts.class.none")}
+                      selected={props.item[kind()] === id()}
+                      testID={`class-${kind()}-${id() || "none"}`}
+                      onPress={() => choose(kind(), id())}
+                    />
+                  )}
+                </Each>
+              </View>
+            </View>
+          )}
+        </Each>
+      </If>
+    </View>
+  );
 }
 
 export function PortfolioSummary(props: { account: Account }) {
@@ -466,6 +560,7 @@ function PositionDetails(props: { row: Position; weight: number | null; merged: 
           (row().holdings[0]?.priceSource || item().priceSource) ? t(`portfolio.${row().holdings[0]?.priceSource || item().priceSource}`) : "",
           item().multiplier > 1 ? `× ${item().multiplier}` : ""].filter(Boolean).join(" · ")}
       </Text>
+      <If when={["stock", "etf", "fund", "bond"].includes(item().instrumentType)}><InstrumentClass item={item()} /></If>
       <PriceChart item={item()} trades={row().trades}
         averageCost={row().units ? Math.abs(row().cost / 10 ** item().scale / (row().units / 1e8) / item().multiplier) : null} />
       <If when={quoteTarget() !== ""}>
@@ -1164,6 +1259,7 @@ interface PnlBarRow {
   ticker: string;
   pnl: number;
   rate: number;
+  sign: "up" | "down";
 }
 
 /** Signed bar chart showing top unrealized gains & losses across holdings. */
@@ -1185,6 +1281,7 @@ export function HoldingsPnlChart(props: { account?: Account; testID?: string }) 
         ticker: row.item.ticker,
         pnl: converted.minor,
         rate: row.metrics.unrealized.rate ?? Number.NaN,
+        sign: converted.minor >= 0 ? "up" : "down",
       });
     }
     bars.sort((a, b) => Math.abs(b.pnl) - Math.abs(a.pnl));
@@ -1203,6 +1300,7 @@ export function HoldingsPnlChart(props: { account?: Account; testID?: string }) 
           xScale={{ type: "band", paddingInner: 0.3, maxBandWidth: 32 }}
           class="h-36 mb-6 ml-11 text-muted-foreground"
           accessibilityLabel={t("charts.performance.pnlLabel")}
+          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
           crossLineClass="w-full bg-muted/60"
           onHoverChange={(event) => hover.set(event.index)}
           tooltipContent={

@@ -9,6 +9,7 @@ import { t } from "nsh/i18n";
 import { Arc, Bar, Cell, Grid, Line, Plot, PlotAxis, Sankey, Treemap } from "nsh/base/plot";
 import { secureGet, secureSet } from "./security";
 import { ComparePanel, MonthlyReturnsPanel, RealizedPanel, TargetsPanel } from "./investmentCharts";
+import { HoldingsMap, IncomeCurrencies, IncomeHistoryChart, IncomeSources, PortfolioExplorer, RiskReturnPanel } from "./portfolioCharts";
 import { HoldingsPnlChart, Positions } from "./positions";
 import type { Budget, NetWorthReport } from "wealth-native";
 import {
@@ -41,7 +42,6 @@ import {
   investmentExposure,
   investmentIncomeReport,
   investmentSummary,
-  combinedHoldings,
   parseLayout,
   serializeLayout,
   periodBounds,
@@ -49,7 +49,6 @@ import {
   yearEndFor,
   type AnalyticsPage,
   type ConsumptionPeriod,
-  type ExposureSlice,
   type PanelLayout,
 } from "./reports";
 import { kindLabel, money, netWorthReport, shown, today } from "./state";
@@ -1567,121 +1566,6 @@ function MomentumChart(props: { report: NetWorthReport | null }) {
   );
 }
 
-function MonthlyIncomeChart(props: { months: { month: string; minor: number }[] }) {
-  const hover = signal<number | null>(null);
-  const rows = () => props.months.slice(-24);
-  const hovered = () => {
-    const index = hover();
-    return index === null ? null : rows()[index] ?? null;
-  };
-  return (
-    <If when={rows().length > 0}>
-      <Plot
-        testID="analytics-income-chart"
-        data={rows()}
-        xScale={{ type: "band", paddingInner: 0.3, maxBandWidth: 28 }}
-        class="h-32 mb-6 ml-11 text-muted-foreground"
-        accessibilityLabel={t("charts.income.label")}
-        crossLineClass="w-full bg-muted/60"
-        onHoverChange={(event) => hover.set(event.index)}
-        tooltipContent={
-          <TooltipCard
-            title={hovered()?.month ?? ""}
-            rows={[{ label: t("charts.income.amount"), value: reportAmount(hovered()?.minor ?? 0) }]}
-          />
-        }
-      >
-        <Grid ticks={3} class="stroke-border" />
-        <Bar value="minor" class="fill-chart-2" cornerRadii={{ topLeft: 2, topRight: 2 }} inactiveOpacity={0.45} />
-        <PlotAxis
-          placement="left"
-          ticks={3}
-          format={(value) => axisAmount(value)}
-          labelClass="pr-1.5 text-[10px] text-muted-foreground"
-        />
-        <PlotAxis
-          placement="bottom"
-          ticks={Math.min(6, rows().length)}
-          format={(value) => rows()[value]?.month.slice(2) ?? ""}
-          labelClass="pt-1 text-[10px] text-muted-foreground"
-        />
-      </Plot>
-    </If>
-  );
-}
-
-interface HoldingTile {
-  id: string;
-  name: string;
-  minor: number;
-  /** Unrealized return on remaining cost; NaN without a cost. */
-  ret: number;
-}
-
-/** Holdings sized by base-currency value and colored by unrealized return,
- * red to green around zero. Short positions have no area. */
-function HoldingsMap() {
-  const hover = signal<number | null>(null);
-  const rows = (): HoldingTile[] =>
-    combinedHoldings(shown()).filter(holding => holding.marketValueBaseMinor > 0)
-      .map((holding) => {
-        const cost = holding.marketValueMinor - holding.unrealizedMinor;
-        return {
-          id: holding.instrumentId,
-          name: holding.ticker || holding.name,
-          minor: holding.marketValueBaseMinor,
-          ret: cost > 0 ? holding.unrealizedMinor / cost : Number.NaN,
-        };
-      });
-  const hovered = () => {
-    const index = hover();
-    return index === null ? null : rows()[index] ?? null;
-  };
-  return (
-    <If when={rows().length > 0}>
-      <Plot
-        testID="analytics-holdings-map"
-        data={rows()}
-        class="h-44"
-        colorScale={{
-          type: "diverging",
-          domain: [-0.25, 0.25],
-          pivot: 0,
-          range: [token("down"), token("muted"), token("up")],
-          unknown: token("muted"),
-        }}
-        accessibilityLabel={t("charts.holdings.label")}
-        tooltipPlacement="pointer"
-        tooltipOffset={8}
-        onHoverChange={(event) => hover.set(event.index)}
-        tooltipContent={
-          <TooltipCard
-            title={hovered()?.name ?? ""}
-            rows={[
-              { label: t("charts.holdings.value"), value: reportAmount(hovered()?.minor ?? 0) },
-              { label: t("charts.holdings.return"), value: percentText(hovered()?.ret ?? Number.NaN) },
-            ]}
-          />
-        }
-      >
-        <Treemap
-          id="id"
-          value="minor"
-          colorValue={(tile: HoldingTile) => tile.ret}
-          label="name"
-          valueLabel={(tile: HoldingTile) => percentText(tile.ret)}
-          paddingInner={2}
-          cornerRadii={4}
-          inactiveOpacity={0.55}
-          labelClass="p-1.5 text-xs font-medium text-black/80 data-dark:text-white"
-          valueLabelClass="text-[10px]"
-          hoverClass="rounded outline-2 outline-foreground"
-        />
-      </Plot>
-    </If>
-  );
-}
-
 function IncomePanel() {
   const bounds = () => periodBounds(investmentPeriod(), today());
   const report = () => investmentIncomeReport(shown(), bounds().start, bounds().end);
@@ -1718,31 +1602,14 @@ function IncomePanel() {
           )}
         </Each>
       </If>
-      <MonthlyIncomeChart months={report().months} />
+      <IncomeHistoryChart report={report()} />
+      <IncomeSources report={report()} />
+      <IncomeCurrencies report={report()} />
       <If when={report().missingFx}>
         <Text testID="analytics-income-missing-fx" class="text-xs text-down">
           {t("analytics.investment.incomeMissingFx")}
         </Text>
       </If>
-    </View>
-  );
-}
-
-function ExposureRows(props: { title: string; prefix: string; slices: ExposureSlice[]; grossMinor: number }) {
-  return (
-    <View class="gap-2">
-      <Text class="text-xs font-medium text-muted-foreground">{props.title}</Text>
-      <Donut
-        testID={props.prefix}
-        label={props.title}
-        scale={shown().baseScale}
-        currency={shown().baseCurrency}
-        slices={props.slices.map((slice) => ({
-          id: slice.id,
-          name: slice.missing ? t("analytics.exposure.sliceIncomplete", { name: slice.name }) : slice.name,
-          minor: slice.minor,
-        }))}
-      />
     </View>
   );
 }
@@ -1777,24 +1644,7 @@ function ExposurePanel() {
           value={share(exposure().topFiveMinor)}
         />
       </View>
-      <ExposureRows
-        title={t("analytics.exposure.byType")}
-        prefix="analytics-exposure-type"
-        slices={exposure().byType}
-        grossMinor={exposure().grossMinor}
-      />
-      <ExposureRows
-        title={t("analytics.exposure.byCurrency")}
-        prefix="analytics-exposure-currency"
-        slices={exposure().byCurrency}
-        grossMinor={exposure().grossMinor}
-      />
-      <ExposureRows
-        title={t("analytics.exposure.byAccount")}
-        prefix="analytics-exposure-account"
-        slices={exposure().byAccount}
-        grossMinor={exposure().grossMinor}
-      />
+      <PortfolioExplorer />
       <If when={exposure().missingPrices}>
         <Text testID="analytics-exposure-missing-prices" class="text-xs text-down">
           {t("analytics.exposure.missingPrices")}
@@ -1874,6 +1724,12 @@ export function InvestmentPanel(props: { id: string }) {
       return (
         <Panel page="investment" id={props.id}>
           <ComparePanel />
+        </Panel>
+      );
+    case "risk":
+      return (
+        <Panel page="investment" id={props.id}>
+          <RiskReturnPanel />
         </Panel>
       );
     case "monthly":
