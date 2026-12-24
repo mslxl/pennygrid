@@ -1577,7 +1577,8 @@ pub struct AccountPerformance {
     pub start_value_minor: i64,
     /// Base-currency value on the last day.
     pub end_value_minor: i64,
-    /// External contributions minus withdrawals over the window.
+    /// External contributions minus withdrawals over the window. Holdings that
+    /// came or went without cash count at their market value.
     pub net_flow_minor: i64,
     /// Time-weighted return.
     pub twr: f64,
@@ -1714,7 +1715,8 @@ pub struct NetWorthAttribution {
     pub investment_pnl_minor: i64,
     /// The FX effect on end-of-window cash and holdings.
     pub fx_minor: i64,
-    /// Opening balances, cross-book legs and other external cash in/out.
+    /// Opening balances, cross-book legs, synced holdings at their market value
+    /// and other external cash in/out.
     pub net_flow_minor: i64,
     /// The rest: operating income/expense, valuations and adjustments.
     pub other_minor: i64,

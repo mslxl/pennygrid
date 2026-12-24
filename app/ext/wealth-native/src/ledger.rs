@@ -17740,6 +17740,7 @@ struct SecurityEvent {
     settlement_currency: String,
     /// The currency in which the replayed cost is normalized.
     cost_currency: String,
+    primitive: String,
 }
 
 fn security_events(book: &LoroMapValue) -> Vec<SecurityEvent> {
@@ -17786,6 +17787,7 @@ fn security_events(book: &LoroMapValue) -> Vec<SecurityEvent> {
                 cost_currency: string_of(Some(map), "cost_currency")
                     .or_else(|| string_of(Some(map), "currency"))
                     .unwrap_or_default(),
+                primitive: string_of(transaction, "primitive").unwrap_or_default(),
             })
         })
         .collect();
@@ -21574,6 +21576,9 @@ fn trade_prices(book: &LoroMapValue) -> PriceHistories {
         else {
             continue;
         };
+        // Crypto has no currency of its own; its trades are priced in the one
+        // their cost is in.
+        let currency = if currency.is_empty() { event.cost_currency.clone() } else { currency };
         out.entry(event.instrument_id.clone()).or_default().insert(
             event.occurred_on.clone(),
             PricePoint {
@@ -21824,54 +21829,116 @@ fn fx_rate_to(
     ))
 }
 
-struct AccountPostingEvent {
-    day: String,
-    tx_id: String,
-    key: String,
-    currency: String,
-    amount_minor: i64,
-    primitive: String,
+/// Money and holdings that crossed the edge of a set of investment accounts.
+#[derive(Default)]
+struct PortfolioFlows<'a> {
+    cash: Vec<(&'a str, &'a str, i64)>,
+    /// Holdings that came or went without cash: a position sync, or a transfer
+    /// to or from an account outside the set.
+    in_kind: Vec<&'a SecurityEvent>,
 }
 
-fn account_posting_events(book: &LoroMapValue, account_ids: &[&str]) -> Vec<AccountPostingEvent> {
-    let Some(postings) = book.get("postings").and_then(LoroValue::as_map) else {
-        return Vec::new();
-    };
-    let transactions = book.get("transactions").and_then(LoroValue::as_map);
-    let mut out: Vec<AccountPostingEvent> = postings
-        .iter()
-        .filter_map(|(key, value)| {
-            let map = value.as_map()?;
-            if string_of(Some(map), "target_type").as_deref() != Some("account")
-                || !string_of(Some(map), "target_id")
-                    .is_some_and(|id| account_ids.contains(&id.as_str()))
-            {
-                return None;
+fn portfolio_flows<'a>(
+    postings: &'a [NetWorthPosting],
+    security: &'a [SecurityEvent],
+    inside: &dyn Fn(&str) -> bool,
+) -> PortfolioFlows<'a> {
+    let is_flow = |primitive: &str| matches!(primitive, "transfer" | "adjustment" | "valuation");
+    // For each transaction that moved holdings: whether some and whether all
+    // of them moved inside the set.
+    let mut moved: BTreeMap<&str, (bool, bool)> = BTreeMap::new();
+    for event in security {
+        let held_inside = inside(&event.account_id);
+        let entry = moved.entry(event.tx_id.as_str()).or_insert((false, true));
+        entry.0 |= held_inside;
+        entry.1 &= held_inside;
+    }
+    let mut flows = PortfolioFlows::default();
+    for posting in postings {
+        let paid_inside = inside(&posting.account_id);
+        let amount = if is_flow(&posting.primitive) {
+            if paid_inside { posting.amount_minor } else { 0 }
+        } else {
+            // A trade settled in another account pays that cash in or out.
+            match (moved.get(posting.tx_id.as_str()), paid_inside) {
+                (Some((true, _)), false) => -posting.amount_minor,
+                (Some((false, _)), true) => posting.amount_minor,
+                _ => 0,
             }
-            let tx_id = string_of(Some(map), "transaction_id")?;
-            let transaction = transactions
-                .and_then(|map| map.get(&tx_id))
-                .and_then(LoroValue::as_map);
-            Some(AccountPostingEvent {
-                day: transaction
-                    .and_then(|map| string_of(Some(map), "occurred_on"))
-                    .unwrap_or_default(),
-                primitive: transaction
-                    .and_then(|map| string_of(Some(map), "primitive"))
-                    .unwrap_or_default(),
-                tx_id,
-                key: key.clone(),
-                currency: string_of(Some(map), "currency").unwrap_or_default(),
-                amount_minor: int_of(Some(map), "amount_minor"),
-            })
+        };
+        if amount != 0 {
+            flows.cash.push((&posting.day, &posting.currency, amount));
+        }
+    }
+    flows.in_kind = security
+        .iter()
+        .filter(|event| is_flow(&event.primitive) && inside(&event.account_id))
+        .filter(|event| {
+            event.primitive != "transfer"
+                || moved.get(event.tx_id.as_str()).is_some_and(|(_, all)| !all)
         })
         .collect();
-    out.sort_by(|left, right| {
-        left.day
-            .cmp(&right.day)
-            .then_with(|| left.tx_id.cmp(&right.tx_id))
-            .then_with(|| left.key.cmp(&right.key))
-    });
+    flows
+}
+
+/// What holdings that moved without cash were worth, as (day, currency, minor
+/// units). They count at that day's price, not at cost, so a gain made before
+/// they arrived is no return. When only a trade price or none is known, the
+/// step to the first market price counts as part of the flow as well.
+fn in_kind_values(
+    in_kind: &[&SecurityEvent],
+    security: &[SecurityEvent],
+    inside: &dyn Fn(&str) -> bool,
+    instruments: &[Instrument],
+    price_histories: &PriceHistories,
+) -> Vec<(String, String, i64)> {
+    let mut out = Vec::new();
+    let value = |instrument_id: &str, units: i64, price: &PricePoint| -> i64 {
+        let multiplier = instruments
+            .iter()
+            .find(|instrument| instrument.id == instrument_id)
+            .map_or(1, |instrument| instrument.multiplier.max(1));
+        trade_value(units, price.price_scaled, multiplier, price.scale).unwrap_or(0)
+    };
+    let mut unquoted: BTreeMap<&str, i64> = BTreeMap::new();
+    for event in in_kind {
+        let price = price_histories
+            .get(&event.instrument_id)
+            .and_then(|history| price_at(history, &event.occurred_on));
+        if price.as_ref().is_none_or(|price| price.source == "trade") {
+            *unquoted.entry(event.instrument_id.as_str()).or_default() += event.quantity_scaled;
+        }
+        if let Some(price) = price {
+            let amount = value(&event.instrument_id, event.quantity_scaled, &price);
+            out.push((event.occurred_on.clone(), price.currency, amount));
+        }
+    }
+    for (instrument_id, units) in unquoted {
+        let Some(history) = price_histories.get(instrument_id) else {
+            continue;
+        };
+        let Some((day, market)) = history.iter().find(|(_, point)| point.source != "trade") else {
+            continue;
+        };
+        let held: i64 = security
+            .iter()
+            .filter(|event| {
+                event.instrument_id == instrument_id
+                    && event.occurred_on < *day
+                    && inside(&event.account_id)
+            })
+            .map(|event| event.quantity_scaled)
+            .sum();
+        let units = if units > 0 {
+            units.min(held.max(0))
+        } else {
+            units.max(held.min(0))
+        };
+        out.push((day.clone(), market.currency.clone(), value(instrument_id, units, market)));
+        if let Some((_, before)) = history.range(..day.clone()).next_back() {
+            out.push((day.clone(), before.currency.clone(), -value(instrument_id, units, before)));
+        }
+    }
     out
 }
 
@@ -21890,11 +21957,28 @@ fn account_performance(
     benchmark: Option<&Instrument>,
     series_points: usize,
 ) -> Option<AccountPerformance> {
-    let postings = account_posting_events(book, account_ids);
-    let security: Vec<SecurityEvent> = security_events(book)
-        .into_iter()
-        .filter(|event| account_ids.contains(&event.account_id.as_str()))
-        .collect();
+    let inside = |id: &str| account_ids.contains(&id);
+    // A reversed transaction and its reversal cancel out; the holdings already
+    // leave both out, so the cash does too.
+    let mut postings = net_worth_postings(book);
+    postings.retain(|posting| !posting.reversed);
+    let mut security = security_events(book);
+    let crossing = portfolio_flows(&postings, &security, &inside);
+    let mut flows: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
+    for (day, currency, amount) in &crossing.cash {
+        *flows
+            .entry(day.to_string())
+            .or_default()
+            .entry(currency.to_string())
+            .or_insert(0) += amount;
+    }
+    for (day, currency, amount) in
+        in_kind_values(&crossing.in_kind, &security, &inside, instruments, quote_histories)
+    {
+        *flows.entry(day).or_default().entry(currency).or_insert(0) += amount;
+    }
+    postings.retain(|posting| inside(&posting.account_id));
+    security.retain(|event| inside(&event.account_id));
     if postings.is_empty() && security.is_empty() {
         return None;
     }
@@ -21992,21 +22076,6 @@ fn account_performance(
         }
     }
     let last_day = days.last()?.clone();
-
-    let mut flows: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
-    for event in &postings {
-        if !matches!(
-            event.primitive.as_str(),
-            "transfer" | "adjustment" | "valuation"
-        ) {
-            continue;
-        }
-        *flows
-            .entry(event.day.clone())
-            .or_default()
-            .entry(event.currency.clone())
-            .or_insert(0) += event.amount_minor;
-    }
 
     let mut cash: BTreeMap<String, i64> = BTreeMap::new();
     let mut quantity: BTreeMap<String, i64> = BTreeMap::new();
@@ -22330,11 +22399,16 @@ fn read_performance(
 
 struct NetWorthPosting {
     day: String,
+    tx_id: String,
     account_id: String,
     currency: String,
     amount_minor: i64,
+    /// A reversal carries the primitive of what it reverses, so the two are
+    /// both flows or both not.
     primitive: String,
     external: bool,
+    /// Whether this is a reversed transaction or the reversal of one.
+    reversed: bool,
 }
 
 fn external_transaction_ids(book: &LoroMapValue) -> BTreeSet<String> {
@@ -22394,6 +22468,11 @@ fn net_worth_postings(book: &LoroMapValue) -> Vec<NetWorthPosting> {
             if day.is_empty() {
                 return None;
             }
+            let reverses = string_of(transaction, "reverses").unwrap_or_default();
+            let original = transactions
+                .and_then(|map| map.get(&reverses))
+                .and_then(LoroValue::as_map)
+                .or(transaction);
             Some((
                 format!("{day}|{transaction_id}|{key}"),
                 NetWorthPosting {
@@ -22401,10 +22480,11 @@ fn net_worth_postings(book: &LoroMapValue) -> Vec<NetWorthPosting> {
                     account_id,
                     currency: string_of(Some(map), "currency").unwrap_or_default(),
                     amount_minor: int_of(Some(map), "amount_minor"),
-                    primitive: transaction
-                        .and_then(|map| string_of(Some(map), "primitive"))
-                        .unwrap_or_default(),
+                    primitive: string_of(original, "primitive").unwrap_or_default(),
                     external: external.contains(&transaction_id),
+                    reversed: !reverses.is_empty()
+                        || !string_of(transaction, "reversed_by").unwrap_or_default().is_empty(),
+                    tx_id: transaction_id,
                 },
             ))
         })
@@ -22753,37 +22833,37 @@ fn net_worth_report_on(
     let mut investment_net_flow = 0i64;
     let mut missing_fx = false;
     let mut estimated_fx = false;
-    for posting in &postings {
-        if posting.day.as_str() < from || posting.day.as_str() > to {
-            continue;
+    let mut converted = |day: &str, currency: &str, amount: i64| -> i64 {
+        if day < from || day > to {
+            return 0;
         }
-        let investment_flow = investment_accounts.contains(&posting.account_id)
-            && matches!(
-                posting.primitive.as_str(),
-                "transfer" | "adjustment" | "valuation"
-            );
-        if !posting.external && !investment_flow {
-            continue;
-        }
-        match fx_rate_to(
-            &fx_histories,
-            &posting.day,
-            &posting.currency,
-            &base_currency,
-        ) {
+        match fx_rate_to(&fx_histories, day, currency, &base_currency) {
             Some((rate, estimated)) => {
                 estimated_fx |= estimated;
-                let converted =
-                    ((posting.amount_minor as i128 * rate as i128) / FX_SCALE as i128) as i64;
-                if posting.external {
-                    net_flow += converted;
-                }
-                if investment_flow {
-                    investment_net_flow += converted;
-                }
+                ((amount as i128 * rate as i128) / FX_SCALE as i128) as i64
             }
-            None => missing_fx = true,
+            None => {
+                missing_fx = true;
+                0
+            }
         }
+    };
+    for posting in postings.iter().filter(|posting| posting.external) {
+        net_flow += converted(&posting.day, &posting.currency, posting.amount_minor);
+    }
+    let inside = |id: &str| investment_accounts.contains(id);
+    let crossing = portfolio_flows(&postings, &security, &inside);
+    for (day, currency, amount) in &crossing.cash {
+        investment_net_flow += converted(day, currency, *amount);
+    }
+    // Holdings only move between investment accounts, so any that came without
+    // cash are new to the book as well.
+    for (day, currency, amount) in
+        in_kind_values(&crossing.in_kind, &security, &inside, &instruments, &price_histories)
+    {
+        let amount = converted(&day, &currency, amount);
+        net_flow += amount;
+        investment_net_flow += amount;
     }
 
     // FX on positions held before the window is measured from the day before
@@ -28995,6 +29075,102 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert!(cleared.allocation_targets.targets.is_empty());
     }
 
+    fn sync_units(store: &mut Store, instrument_id: &str, units: i64, cost_cents: i64, day: &str) {
+        store
+            .dispatch(&command(
+                &format!("cmd-sync-{day}"),
+                json!({
+                    "type": "sync_position",
+                    "account_id": "acc-cmd-inv-account",
+                    "instrument_id": instrument_id,
+                    "target_quantity_scaled": units * QUANTITY_SCALE,
+                    "cost_price_scaled": cost_cents * 1_000_000,
+                    "occurred_on": day,
+                }),
+            ))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_synced_position_is_no_return() {
+        let mut store = investment_store();
+        let id = only_instrument(&store).id;
+        for (day, price) in [("2026-01-01", 10_000), ("2026-01-02", 12_000), ("2026-01-03", 13_200)] {
+            set_price(&mut store, &id, price, day);
+        }
+        sync_units(&mut store, &id, 10, 10_000, "2026-01-01");
+        // Ten more, bought long ago for half their price.
+        sync_units(&mut store, &id, 20, 6_000, "2026-01-02");
+        let snapshot = store.snapshot().unwrap();
+        let row = performance_of(&snapshot, "acc-cmd-inv-account");
+        assert!((row.series[1].twr - 0.2).abs() < 1e-9, "{:?}", row.series);
+        assert!((row.twr - 0.32).abs() < 1e-9, "{}", row.twr);
+        assert!((row.asset_return - 0.32).abs() < 1e-9);
+        assert_eq!(row.net_flow_minor, 100_000 + 120_000);
+        let change = store.net_worth_report("2026-01-02", "2026-01-03").unwrap().attribution;
+        assert_eq!(change.net_flow_minor, 120_000);
+        assert_eq!(change.investment_pnl_minor, 20_000 + 24_000);
+        assert_eq!(change.other_minor, 0);
+    }
+
+    #[test]
+    fn the_step_from_a_synced_cost_to_the_first_quote_is_no_return() {
+        let mut store = investment_store();
+        let id = only_instrument(&store).id;
+        sync_units(&mut store, &id, 10, 5_000, "2026-01-01");
+        set_price(&mut store, &id, 10_000, "2026-01-03");
+        set_price(&mut store, &id, 11_000, "2026-01-04");
+        let snapshot = store.snapshot().unwrap();
+        let row = performance_of(&snapshot, "acc-cmd-inv-account");
+        assert!((row.twr - 0.1).abs() < 1e-9, "{}", row.twr);
+        let change = store.net_worth_report("2026-01-01", "2026-01-04").unwrap().attribution;
+        assert_eq!((change.net_flow_minor, change.investment_pnl_minor), (100_000, 10_000));
+    }
+
+    #[test]
+    fn a_trade_paid_from_another_account_and_a_reversed_one_are_no_return() {
+        let mut store = investment_store();
+        let id = only_instrument(&store).id;
+        sync_units(&mut store, &id, 10, 10_000, "2026-01-01");
+        for (day, price) in [("2026-01-01", 10_000), ("2026-01-02", 11_000), ("2026-01-04", 11_000)] {
+            set_price(&mut store, &id, price, day);
+        }
+        let buy = |command_id: &str, cash_account: &str, day: &str| {
+            command(
+                command_id,
+                json!({
+                    "type": "record_trade",
+                    "account_id": "acc-cmd-inv-account",
+                    "cash_account_id": cash_account,
+                    "instrument_id": id,
+                    "side": "buy",
+                    "quantity_scaled": 10 * QUANTITY_SCALE,
+                    "price_scaled": 11_000_000_000i64,
+                    "fee_minor": 0,
+                    "occurred_on": day,
+                }),
+            )
+        };
+        store.dispatch(&buy("cmd-from-cash", "acc-cash", "2026-01-02")).unwrap();
+        store.dispatch(&buy("cmd-mistake", "acc-cmd-inv-account", "2026-01-03")).unwrap();
+        let snapshot = store
+            .dispatch(&command(
+                "cmd-undo",
+                json!({
+                    "type": "reverse_transaction",
+                    "transaction_id": "tx-cmd-mistake",
+                    "occurred_on": "2026-01-04",
+                }),
+            ))
+            .unwrap();
+        let row = performance_of(&snapshot, "acc-cmd-inv-account");
+        assert_eq!(row.end_value_minor, 220_000);
+        assert_eq!(row.net_flow_minor, 100_000 + 110_000);
+        assert!((row.twr - 0.1).abs() < 1e-9, "{}", row.twr);
+        let change = store.net_worth_report("2026-01-01", "2026-01-04").unwrap().attribution;
+        assert_eq!((change.net_flow_minor, change.investment_pnl_minor), (100_000, 10_000));
+    }
+
     #[test]
     fn performance_removes_external_flows_on_their_day() {
         let mut store = investment_store();
@@ -31750,6 +31926,12 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         assert_eq!(h_bin2.cost_minor, 360_000);
         assert_eq!(h_led.quantity_scaled, 49_900_000_000i64);
         assert_eq!(h_led.cost_minor, 360_000);
+
+        // Moving half away is a withdrawal from one and a deposit to the other.
+        let sent = performance_of(&snap, "acc-x-binance");
+        assert!(sent.twr.abs() < 1e-9, "{}", sent.twr);
+        assert_eq!(sent.net_flow_minor, 720_000 - 360_000);
+        assert_eq!(performance_of(&snap, "acc-x-ledger").net_flow_minor, 359_280);
 
         // Health check reports zero balance errors.
         let health = ledger.data_health();
