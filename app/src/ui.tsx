@@ -75,13 +75,13 @@ export function Button(props: {
   disabled?: boolean;
   testID?: string;
 }) {
-  const variant = props.variant ?? "primary";
-  const look =
-    variant === "primary" ? "bg-primary" : variant === "ghost" ? "border border-border bg-card" : "";
-  const label =
-    variant === "primary"
+  const variant = () => props.variant ?? "primary";
+  const look = () =>
+    variant() === "primary" ? "bg-primary" : variant() === "ghost" ? "border border-border bg-card" : "";
+  const label = () =>
+    variant() === "primary"
       ? "text-primary-foreground"
-      : variant === "ghost"
+      : variant() === "ghost"
         ? "text-foreground"
         : "text-primary";
   return (
@@ -90,9 +90,9 @@ export function Button(props: {
       testID={props.testID}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`items-center justify-center rounded-(--radius) px-4 py-2.5 active:opacity-80 ${look}`}
+      class={`items-center justify-center rounded-(--radius) px-4 py-2.5 active:opacity-80 ${look()}`}
     >
-      <Text class={`text-sm font-medium ${label}`}>{props.label}</Text>
+      <Text class={`text-sm font-medium ${label()}`}>{props.label}</Text>
     </View>
   );
 }

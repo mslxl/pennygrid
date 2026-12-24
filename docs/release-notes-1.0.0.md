@@ -12,7 +12,7 @@ live in the same double-entry book; by default it is stored only on the local de
 - **Unified book**: five primitives—expense, income, transfer, trade, and adjustment—with all balances derived from postings;
   supports multi-currency accounts, FX rates, liabilities, and manually valued assets.
 - **Local-first and sync**: the book is stored in a local Loro document; two devices can connect directly over the local network, or use a
-  self-hosted or official relay for offline catch-up. Shared books distinguish Owner / Editor / Viewer.
+  self-hosted or official relay when they are not on one network. Shared books distinguish Owner / Editor / Viewer.
 - **Complete entry**: manual record, third-party ledger JSON/CSV/XLSX, Alipay/WeChat statements, broker CSV,
   Android accessibility capture confirmation, iOS screenshot OCR (optional BYOK cloud parsing), Alpaca read-only sync.
 - **Plans and investments**: recurring plans, installments, loans, saving plans, budgets, credit-card statements; buys and sells,

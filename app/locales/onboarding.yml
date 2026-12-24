@@ -15,8 +15,8 @@ onboarding:
     zh: 开始使用
   start:
     subtitle:
-      en: Two ways to begin.
-      zh: 两种开始方式。
+      en: How do you want to begin?
+      zh: 选择开始方式。
     footnote:
       en: You can import or record by hand at any time.
       zh: 之后随时可以导入，也可以手动记账。
@@ -66,6 +66,39 @@ onboarding:
         dedupe:
           en: Duplicate checks and reconciliation
           zh: 重复检测与对账
+    sync:
+      title:
+        en: Join a book
+        zh: 加入已有账本
+      subtitle:
+        en: From another device
+        zh: 从另一台设备同步
+      badge:
+        en: Best if you or your family already use Pennygrid.
+        zh: 适合自己或家人已在用拾格。
+      features:
+        devices:
+          en: Your own second device
+          zh: 自己的另一台设备
+        shared:
+          en: A book shared with you
+          zh: 别人共享给你的账本
+        direct:
+          en: Encrypted, between devices only
+          zh: 设备间加密同步
+  join:
+    subtitle:
+      en: Bring the book over from the other device.
+      zh: 从另一台设备同步账本。
+    open:
+      en: 1. Connect both devices to the same network and open Pennygrid on the other one.
+      zh: 1. 两台设备连到同一网络，在另一台上打开拾格。
+    invite:
+      en: 2. There, go to Settings › Device sync and create an invite.
+      zh: 2. 在那台设备上进入「设置 › 设备同步」，生成邀请。
+    code:
+      en: 3. Enter the code it shows here.
+      zh: 3. 在这里输入它显示的邀请码。
   preferences:
     subtitle:
       en: A couple of preferences to get started.

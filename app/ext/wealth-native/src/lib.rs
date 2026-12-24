@@ -8,15 +8,19 @@
 mod capture;
 mod crypto;
 mod dev;
+#[cfg(not(target_arch = "wasm32"))]
+mod discovery;
+mod files;
+mod history;
 mod import;
 mod ledger;
+mod ledger_file;
 mod performance;
 mod plan;
 #[cfg(target_arch = "wasm32")]
 mod random_web;
 #[cfg(not(target_arch = "wasm32"))]
 mod relay;
-mod relay_proto;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod relay_server;
 mod risk;
@@ -36,39 +40,19 @@ mod relay {
         Err(UNSUPPORTED.into())
     }
 
-    pub(crate) fn sync_now() -> Result<Snapshot, String> {
-        Err(UNSUPPORTED.into())
-    }
-
     pub(crate) fn status_now() -> RelayStatus {
-        RelayStatus {
-            enabled: false,
-            provider: "official".into(),
-            url: String::new(),
-            token_masked: String::new(),
-            book_mode: "personal".into(),
-            mailbox: String::new(),
-            quota_bytes: 0,
-            retention_days: 0,
-            max_devices: 0,
-            usage_bytes: 0,
-            devices: 0,
-            connected: false,
-            message: UNSUPPORTED.into(),
-            last_sync: String::new(),
-            transport: "不可用".into(),
-        }
+        RelayStatus::default()
     }
 }
 #[cfg(not(target_arch = "wasm32"))]
 mod sync;
-/// The web build has no inbound TCP socket; the relay path arrives with the
-/// sync relay ticket. The UI still gets a clear status instead of a panic.
+/// The web build has no sockets. The UI still gets a clear status instead of a
+/// panic.
 #[cfg(target_arch = "wasm32")]
 mod sync {
     use crate::{InvitePreview, Snapshot, SyncStatus};
 
-    const UNSUPPORTED: &str = "网页版暂不支持局域网直连；请使用桌面或手机端，或等待中继同步";
+    const UNSUPPORTED: &str = "网页版暂不支持局域网直连；请使用桌面或手机端";
 
     pub(crate) fn start() -> Result<SyncStatus, String> {
         Err(UNSUPPORTED.into())
@@ -94,15 +78,19 @@ mod sync {
         Err(UNSUPPORTED.into())
     }
 
+    pub(crate) fn drop_invite() {}
+
     pub(crate) fn status_now() -> SyncStatus {
         SyncStatus {
             running: false,
+            paired: false,
             invite: String::new(),
-            sas: String::new(),
+            invite_address: String::new(),
             invite_kind: String::new(),
             invite_role: String::new(),
             peers: Vec::new(),
             message: "网页版暂不支持局域网直连".into(),
+            relay_message: "网页版暂不支持 relay；请使用桌面或手机端".into(),
             received: 0,
             transport: "不可用".into(),
         }
@@ -156,14 +144,41 @@ impl Wealth {
         dev::data_dir().map(|dir| dir.display().to_string()).unwrap_or_default()
     }
 
-    /// A file in the development data folder, empty when it does not exist yet.
-    pub fn dev_read(path: String) -> Result<Vec<u8>, String> {
-        dev::read(&path)
+    /// Whether `file_read`, `file_write` and `file_remove` work here: on every
+    /// host but the web, whose files are nsh's `fs/promises`.
+    pub fn has_files() -> bool {
+        cfg!(not(target_arch = "wasm32"))
     }
 
-    /// Replaces a file in the development data folder, creating its folders.
-    pub fn dev_write(path: String, bytes: Vec<u8>) -> Result<(), String> {
-        dev::write(&path, &bytes)
+    /// Names the app's data folder, `""` for none, so attachments can sync.
+    pub fn set_data_dir(dir: String) {
+        files::set_dir(ledger::instance_key(), dir);
+    }
+
+    /// The path under the data folder an attachment is kept at.
+    pub fn attachment_name(bytes: Vec<u8>, extension: String) -> String {
+        files::attachment_name(&bytes, &extension)
+    }
+
+    /// A file in the data folder `dir`, `null` when it does not exist.
+    pub fn file_read(dir: String, path: String) -> Result<Option<Vec<u8>>, String> {
+        files::read(&dir, &path)
+    }
+
+    /// Replaces a file in the data folder `dir` whole, creating its folders.
+    pub fn file_write(dir: String, path: String, bytes: Vec<u8>) -> Result<(), String> {
+        files::write(&dir, &path, &bytes)
+    }
+
+    /// The names of the files in the folder `path` of the data folder `dir`;
+    /// none when it does not exist.
+    pub fn file_list(dir: String, path: String) -> Result<Vec<String>, String> {
+        files::list(&dir, &path)
+    }
+
+    /// Deletes a file in the data folder `dir`, if it exists.
+    pub fn file_remove(dir: String, path: String) -> Result<(), String> {
+        files::remove(&dir, &path)
     }
 
     /// Empties the in-memory documents. `load` then starts from Storage, or
@@ -195,6 +210,11 @@ impl Wealth {
     /// Storage is empty or holds the old portfolio demo.
     pub fn load(saved: String) -> Result<Snapshot, String> {
         ledger::load(&saved)
+    }
+
+    /// Opens the ledger from its files, given in any order.
+    pub fn load_files(files: Vec<Vec<u8>>) -> Result<Snapshot, String> {
+        ledger::load_files(&files)
     }
 
     /// The current derived snapshot.
@@ -304,6 +324,21 @@ impl Wealth {
     /// Opens an `l1` envelope. A wrong key or a tampered value fails.
     pub fn security_open(key: String, sealed: String) -> Result<String, String> {
         security::open(&key, &sealed)
+    }
+
+    /// Seals the ledger file under the local data key.
+    pub fn security_seal_bytes(key: String, plaintext: Vec<u8>) -> Result<Vec<u8>, String> {
+        security::seal_bytes(&key, &plaintext)
+    }
+
+    /// Whether `security_seal_bytes` made these bytes.
+    pub fn security_is_sealed(bytes: Vec<u8>) -> bool {
+        security::is_sealed(&bytes)
+    }
+
+    /// Opens what `security_seal_bytes` made.
+    pub fn security_open_bytes(key: String, sealed: Vec<u8>) -> Result<Vec<u8>, String> {
+        security::open_bytes(&key, &sealed)
     }
 
     /// Reads one accessibility snapshot of a payment page and returns a
@@ -487,7 +522,7 @@ impl Wealth {
         ledger::sync_package()
     }
 
-    /// Starts the LAN listener and makes a one-time invitation for another
+    /// Makes this device reachable on the LAN and a one-time invitation for another
     /// install of this book.
     pub fn sync_start() -> Result<SyncStatus, String> {
         sync::start()
@@ -527,7 +562,7 @@ impl Wealth {
     }
 
     /// Enables or disables the optional relay and remembers its provider and
-    /// address. An anonymous 256-bit token is generated on first use.
+    /// address.
     pub fn relay_configure(
         provider: String,
         url: String,
@@ -536,13 +571,7 @@ impl Wealth {
         relay::configure(&provider, &url, enabled)
     }
 
-    /// One store-and-forward exchange: upload this device's ciphertext and
-    /// apply what other devices left at the relay.
-    pub fn relay_sync() -> Result<Snapshot, String> {
-        relay::sync_now()
-    }
-
-    /// The relay card's state: mode, quota, token mask and last message.
+    /// Which relay is used, and whether it is on.
     pub fn relay_status() -> RelayStatus {
         relay::status_now()
     }
@@ -687,7 +716,30 @@ impl Wealth {
         ledger::import_cancel(&batch_id)
     }
 
-    /// The three documents as one Storage value.
+    /// The next file to write: what the ledger files still lack, or everything
+    /// when `whole` asks for it; `null` when they lack nothing. Call
+    /// `file_written` once it is on the disk.
+    pub fn next_file(whole: bool) -> Result<Option<LedgerFile>, String> {
+        let id = ledger::hex(&crypto::random_bytes::<8>()?);
+        Ok(ledger::next_file(whole)?.map(|file| LedgerFile {
+            id,
+            bytes: file.bytes,
+            whole: file.whole,
+            replaces: file.replaces,
+        }))
+    }
+
+    /// The file `next_file` made is on the disk.
+    pub fn file_written() {
+        ledger::file_written();
+    }
+
+    /// Merges ledger files another window wrote.
+    pub fn merge_files(files: Vec<Vec<u8>>) -> Result<Snapshot, String> {
+        ledger::merge_files(&files)
+    }
+
+    /// Every document as one Storage value, for a host without files.
     pub fn export_update() -> Result<String, String> {
         ledger::export_update()
     }
@@ -755,6 +807,19 @@ impl Wealth {
     pub fn destroy_profile() -> Result<Snapshot, String> {
         ledger::destroy_profile()
     }
+}
+
+/// One file of the ledger, as `next_file` makes it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LedgerFile {
+    /// A random name for it.
+    pub id: String,
+    /// What to write.
+    pub bytes: Vec<u8>,
+    /// It holds everything, so the files before it can go.
+    pub whole: bool,
+    /// The files before it are of documents this ledger no longer has.
+    pub replaces: bool,
 }
 
 /// One source book in a Qianji export.
@@ -2244,7 +2309,7 @@ pub struct Snapshot {
     pub commands: Vec<CommandRecord>,
     /// Every change to the Book document, newest first.
     pub history: Vec<Version>,
-    /// The optional relay's local state and quota.
+    /// The optional relay's settings.
     pub relay: RelayStatus,
     /// `latest` in M0.
     pub version: String,
@@ -2412,64 +2477,43 @@ pub struct AclMember {
     pub devices: Vec<AclMemberDevice>,
 }
 
-/// The direct-sync card's state: whether the listener runs, the current
-/// invitation and the peers seen on the LAN.
+/// The direct-sync card's state: whether the node runs, the current
+/// invitation and the other devices.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SyncStatus {
-    /// Whether the LAN listener is running.
+    /// Whether this device can be reached on the LAN.
     pub running: bool,
-    /// The invitation for another device, or empty.
+    /// Whether a book here has other devices to sync with.
+    pub paired: bool,
+    /// The code to type on the device that joins, or empty.
     pub invite: String,
-    /// The short code both screens show, or empty.
-    pub sas: String,
+    /// Where that device finds this one if the code alone does not lead there.
+    pub invite_address: String,
     /// `device`, `member`, `member-device`, or empty.
     pub invite_kind: String,
     /// The role the invitation grants, or empty.
     pub invite_role: String,
-    /// Peers that paired or reconnected.
+    /// The other devices of the books here, connected or not.
     pub peers: Vec<SyncPeer>,
     /// A human-readable state or error.
     pub message: String,
+    /// What the relay is doing, or why it cannot be reached; empty while it is
+    /// off or not needed.
+    pub relay_message: String,
     /// Counts remote changes applied; the UI refreshes when it grows.
     pub received: i64,
-    /// The transport in use, such as `LAN TCP`.
+    /// The transport in use, such as `LAN · libp2p`.
     pub transport: String,
 }
 
-/// The relay card's state. The token is never exposed in full; only its last
-/// six characters identify which anonymous profile the relay sees.
-#[derive(Debug, Clone, PartialEq, JsObject)]
+/// Which relay is used. What it is doing is in `SyncStatus`.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct RelayStatus {
     /// Whether the user turned the relay on.
     pub enabled: bool,
     /// `official`, `self-hosted`, or `custom`.
     pub provider: String,
-    /// The relay's host and port, or empty before configuration.
     pub url: String,
-    /// A non-secret mask of the anonymous access token.
-    pub token_masked: String,
-    /// `shared` (capability checked) or `personal` (opaque mailbox).
-    pub book_mode: String,
-    /// The opaque mailbox id used by a personal book.
-    pub mailbox: String,
-    /// Ciphertext bytes included in the free quota.
-    pub quota_bytes: i64,
-    /// Days an offline package stays queued.
-    pub retention_days: i64,
-    /// Publishing devices allowed per book.
-    pub max_devices: i64,
-    /// Ciphertext bytes this profile currently uses.
-    pub usage_bytes: i64,
-    /// Publishing devices the relay last reported.
-    pub devices: i64,
-    /// Whether the last exchange reached the relay.
-    pub connected: bool,
-    /// A human-readable state or error.
-    pub message: String,
-    /// When the last successful exchange happened.
-    pub last_sync: String,
-    /// The transport, such as `TCP relay`.
-    pub transport: String,
 }
 
 /// What an invitation is for, read before joining anything.
@@ -2481,8 +2525,6 @@ pub struct InvitePreview {
     pub role: String,
     /// The shared book's display name.
     pub book_name: String,
-    /// The confirmation code to compare with the other screen.
-    pub sas: String,
     /// When the invitation stops working, Unix seconds.
     pub expires_at: i64,
     /// Whether this install can join: its book is empty and matches.
@@ -2498,11 +2540,12 @@ pub struct SyncPeer {
     pub device_id: String,
     /// Its display name.
     pub name: String,
-    /// Its socket address.
+    /// Its network address, or empty while it is away.
     pub address: String,
-    /// `incoming` for the listener's peer, `outgoing` for the joiner.
+    /// `incoming` when it connected here, `outgoing` when this device did, or
+    /// empty while it is away.
     pub direction: String,
-    /// Whether the socket is currently open.
+    /// Whether it is connected now.
     pub connected: bool,
 }
 

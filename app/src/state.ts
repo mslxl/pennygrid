@@ -1,21 +1,29 @@
 // The app's state: the ledger snapshot from `wealth-native`, shared by every
-// screen. The documents live in Rust; the latest snapshot is kept in `Storage`
-// so the app opens where the user left it.
+// screen. The documents live in Rust; their Loro history is kept in binary
+// files, `ledger/` in the app's data folder, so the app opens where the user
+// left it. A save adds a small file with what is new; now and then one file
+// with everything replaces them.
 //
-// Persistence stays in TSX because `Storage` is ambient to the engine's JS:
-// Rust module calls cannot reach it. TSX reads and writes it on every platform
-// (localStorage on the web), so desktop, phone and browser keep the same data.
+// Persistence stays in TSX because only the engine's JS reaches the data folder
+// on every platform (the web's is the browser's private file system) and
+// `Storage`, which tells other windows of a new file. A host without a
+// data folder (headless tests) keeps the ledger in `Storage` as text.
 
 import { locale, signal } from "nsh";
-import { Storage } from "./storage";
+import { dataDir, dataReady, Storage } from "./storage";
 import { t } from "nsh/i18n";
 import { errorText } from "./i18n-runtime";
 import {
   amountsMasked,
   decodeValue,
+  listLedgerFiles,
+  readLedgerFile,
+  removeLedgerFile,
   resetLocalSecurity,
   secureGet,
   secureSet,
+  withLedgerFiles,
+  writeLedgerFile,
 } from "./security";
 import {
   Wealth,
@@ -28,12 +36,14 @@ import {
   type PerformancePoint,
   type PriceHistory,
   type PlanDue,
-  type RelayStatus,
   type Snapshot,
   type SyncStatus,
 } from "wealth-native";
 
+// The ledger as text: on a host without a data folder, and from before the files.
 const SNAPSHOT_KEY = "wealth.ledger";
+// The name of the newest ledger file, so other windows learn of it.
+const SAVED_KEY = "wealth.ledger.saved";
 
 // `null` until the ledger opens; the shell shows the loading state while it is
 // null.
@@ -57,9 +67,77 @@ let watching = false;
 let syncWatching = false;
 let lastReceived = 0;
 let nativeDay = "";
-// The bytes this instance last read or wrote; a change reporting them is its own, not
-// another window's.
+// The text this instance last read or wrote; a change reporting it is its own,
+// not another window's.
 let lastSaved = "";
+
+// Files are named `<generation>-<random>`. A ledger that takes the place of
+// another (a backup, a joined book, a deletion) starts a new generation, and
+// files of an older one no longer count. Within one, the files are parts of
+// the same documents, in no order.
+let generation = 0;
+/** The files that are in the open ledger, with their sizes. */
+const openFiles = new Map<string, number>();
+/** So many files, or as many new bytes as the ledger had, become one file. */
+const MAX_FILES = 64;
+
+function generationOf(name: string): number {
+  return Number.parseInt(name, 10);
+}
+
+/** Reads the newest generation's files that are not open yet. */
+async function readNewFiles(): Promise<{ generation: number; files: Map<string, Uint8Array> }> {
+  for (;;) {
+    const names = (await listLedgerFiles()).filter((name) => /^\d+-[0-9a-f]+\.bin$/.test(name));
+    const newest = Math.max(generation, ...names.map(generationOf));
+    const files = new Map<string, Uint8Array>();
+    let complete = true;
+    for (const name of names) {
+      if (generationOf(name) !== newest || openFiles.has(name)) continue;
+      const bytes = await readLedgerFile(name);
+      // Another window just replaced it with a file that holds the same.
+      if (bytes === null) complete = false;
+      else files.set(name, bytes);
+    }
+    if (complete) return { generation: newest, files };
+  }
+}
+
+/** Takes in what other windows wrote. Returns the new state, or `null` when
+ * they wrote nothing. */
+async function openNewFiles(): Promise<Snapshot | null> {
+  const found = await readNewFiles();
+  if (found.files.size === 0) return null;
+  const files = [...found.files.values()];
+  const replaced = openFiles.size === 0 || found.generation !== generation;
+  const opened = replaced ? Wealth.loadFiles(files) : Wealth.mergeFiles(files);
+  if (replaced) openFiles.clear();
+  generation = found.generation;
+  for (const [name, bytes] of found.files) openFiles.set(name, bytes.length);
+  return opened;
+}
+
+/** Writes what the files lack, and clears away those it replaces. */
+async function writeNextFile(): Promise<void> {
+  const sizes = [...openFiles.values()];
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  const next = Wealth.nextFile(sizes.length >= MAX_FILES || (sizes.length > 1 && total > 2 * Math.max(...sizes)));
+  if (!next) return;
+  if (next.replaces) generation += 1;
+  const name = `${generation}-${next.id}.bin`;
+  await writeLedgerFile(name, next.bytes);
+  Wealth.fileWritten();
+  if (next.whole) {
+    // Only files this one contains go; another window's new file stays.
+    const old = (await listLedgerFiles()).filter(
+      (file) => generationOf(file) < generation || (openFiles.has(file) && file !== name),
+    );
+    openFiles.clear();
+    for (const file of old) await removeLedgerFile(file);
+  }
+  openFiles.set(name, next.bytes.length);
+  await Storage.setItem(SAVED_KEY, name);
+}
 
 /** What the screens show: a previewed version, or the current ledger. */
 export function shown(): Snapshot {
@@ -81,6 +159,7 @@ export async function start() {
   Wealth.reset();
   await refresh();
   watchOtherWindows();
+  resumeSync();
 }
 
 let fillNewLedger: (() => Promise<Snapshot>) | null = null;
@@ -90,15 +169,36 @@ export function onNewLedger(fill: () => Promise<Snapshot>): void {
   fillNewLedger = fill;
 }
 
-/** Reads the ledger into the screen, from what `Storage` kept. */
+/** Opens the stored ledger, or a new one when nothing was `kept`. One still in
+ * `Storage` moves to a file, and only leaves `Storage` once the file is
+ * written. */
+async function openStored(): Promise<{ opened: Snapshot; kept: boolean }> {
+  if (dataDir === null) {
+    const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
+    const opened = Wealth.load(saved);
+    lastSaved = saved;
+    return { opened, kept: saved !== "" };
+  }
+  await dataReady;
+  openFiles.clear();
+  const files = await withLedgerFiles(openNewFiles);
+  if (files) return { opened: files, kept: true };
+  const saved = await secureGet(SNAPSHOT_KEY);
+  const opened = Wealth.load(saved ?? "");
+  if (saved !== null) {
+    await save();
+    if (saveError() === null) await Storage.removeItem(SNAPSHOT_KEY);
+  }
+  return { opened, kept: saved !== null };
+}
+
+/** Reads the stored ledger into the screen. */
 export async function refresh() {
   try {
     syncNativeDay();
-    const saved = (await secureGet(SNAPSHOT_KEY)) ?? "";
-    const opened = Wealth.load(saved);
-    const fill = saved ? null : fillNewLedger;
+    const { opened, kept } = await openStored();
+    const fill = kept ? null : fillNewLedger;
     portfolio.set(fill ? await fill() : opened);
-    lastSaved = saved;
     if (fill) void save();
     preview.set(null);
     error.set(null);
@@ -612,12 +712,24 @@ function applySyncStatus(status: SyncStatus): void {
   watchSync();
 }
 
+/** Reconnects to the other devices of the books here, if there are any.
+ * Asking for the status is what starts and keeps the native side running. */
+function resumeSync(): void {
+  if (openError()) return;
+  try {
+    const status = Wealth.syncStatus();
+    if (status.paired) applySyncStatus(status);
+  } catch (reason) {
+    console.warn("sync could not start", reason);
+  }
+}
+
 /** The native module throws `Error: …`; the card shows just the message. */
 function syncError(reason: unknown): string {
   return errorText(reason);
 }
 
-/** Starts the LAN listener and shows an invitation for another device. */
+/** Shows an invitation for another device. */
 export function startSync(): string | null {
   try {
     applySyncStatus(Wealth.syncStart());
@@ -685,7 +797,7 @@ export function joinSync(invite: string): string | null {
 }
 
 /** Saves the relay provider/address and turns the optional relay on or off.
- * A 256-bit anonymous token is generated locally on first use. */
+ * The devices then connect through it by themselves when they need to. */
 export function configureRelay(
   provider: string,
   url: string,
@@ -697,26 +809,8 @@ export function configureRelay(
     preview.set(null);
     error.set(null);
     void save();
-    return null;
-  } catch (reason) {
-    try {
-      portfolio.set(Wealth.current());
-    } catch {
-      // The relay error is the one worth showing.
-    }
-    void save();
-    return syncError(reason);
-  }
-}
-
-/** One store-and-forward exchange with the relay. Returns null on success. */
-export function syncRelay(): string | null {
-  try {
-    const next = Wealth.relaySync();
-    portfolio.set(next);
-    preview.set(null);
-    error.set(null);
-    void save();
+    // With the relay on, the native side syncs by itself while this looks.
+    watchSync();
     return null;
   } catch (reason) {
     try {
@@ -849,12 +943,7 @@ export function cancelQianjiImport(batchId: string): void {
   Wealth.importCancel(batchId);
 }
 
-/** The relay card's current state, read without changing the ledger. */
-export function relayStatus(): RelayStatus {
-  return shown().relay;
-}
-
-/** Refreshes the screen when a peer's commands or ACL revision arrive. */
+/** Refreshes the screen when another device's changes arrive. */
 function watchSync() {
   if (syncWatching) return;
   syncWatching = true;
@@ -890,6 +979,10 @@ function watchOtherWindows() {
   watching = true;
   Storage.on("change", ({ key, value }) => {
     if (!started || !value) return;
+    if (dataDir !== null) {
+      if (key === SAVED_KEY) void mergeStoredFiles();
+      return;
+    }
     if (key !== null && key !== SNAPSHOT_KEY) return;
     let decoded: string;
     try {
@@ -910,13 +1003,24 @@ function watchOtherWindows() {
   });
 }
 
-/** Keeps the documents' snapshot, which merges back at launch.
- *
- * What is stored first is merged into the documents, so a change another tab
- * made between this app's last read and this write is not lost.
- */
-// Saves run one after another: two at once could import the stored copy the
-// other has not replaced yet, and lose what was just written.
+/** Shows what another window wrote. */
+async function mergeStoredFiles() {
+  try {
+    const merged = await withLedgerFiles(openNewFiles);
+    if (!merged) return;
+    portfolio.set(merged);
+    preview.set(null);
+    // Changes made in both at once may have been settled; most often nothing.
+    void save();
+  } catch (reason) {
+    console.warn("a ledger change from another window could not be merged", reason);
+  }
+}
+
+/** Stores what changed in the documents. What another window stored since the
+ * last read is taken in first. */
+// Saves run one after another: two at once could read the stored copy the other
+// has not replaced yet, and lose what was just written.
 let saving: Promise<void> = Promise.resolve();
 export function save(): Promise<void> {
   saving = saving.then(saveNow);
@@ -925,11 +1029,19 @@ export function save(): Promise<void> {
 
 async function saveNow() {
   try {
-    const stored = await secureGet(SNAPSHOT_KEY);
-    if (stored && stored !== lastSaved) Wealth.importUpdate(stored);
-    const snapshot = Wealth.exportUpdate();
-    lastSaved = snapshot;
-    await secureSet(SNAPSHOT_KEY, snapshot);
+    if (dataDir === null) {
+      const stored = await secureGet(SNAPSHOT_KEY);
+      if (stored && stored !== lastSaved) Wealth.importUpdate(stored);
+      const snapshot = Wealth.exportUpdate();
+      lastSaved = snapshot;
+      await secureSet(SNAPSHOT_KEY, snapshot);
+    } else {
+      await withLedgerFiles(async () => {
+        const merged = openFiles.size > 0 ? await openNewFiles() : null;
+        if (merged) portfolio.set(merged);
+        await writeNextFile();
+      });
+    }
     saveError.set(null);
   } catch (reason) {
     saveError.set(errorText(reason));

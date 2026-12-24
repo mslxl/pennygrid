@@ -2,16 +2,16 @@
 //
 // The 6-digit PIN is never stored: Rust derives a key from it and keeps a
 // verifier plus the local data key wrapped under that key. E2EE is independent
-// and always on; this module only decides whether the local `Storage` copy is
-// ciphertext too. When it is, every value except the small security settings
-// record is sealed on the way in and opened after unlock.
+// and always on; this module only decides whether the local copy (`Storage` and
+// the ledger files) is ciphertext too. When it is, everything except the small
+// security settings record is sealed on the way in and opened after unlock.
 //
 // nsh 0.7.2 has no biometric API (`LocalAuthentication`, Android BiometricPrompt
 // or a keystore), so this build offers the 6-digit PIN path everywhere. The
 // biometric slot stays in the design and is documented as a platform gap.
 
 import { signal } from "nsh";
-import { Storage } from "./storage";
+import { dataDir, listDataFiles, readDataFile, removeDataFile, Storage, writeDataFile } from "./storage";
 import { t } from "nsh/i18n";
 import { Wealth, type PinSetup } from "wealth-native";
 import { LOCALE_KEY } from "./i18n";
@@ -36,6 +36,7 @@ export const BROKER_CREDENTIALS = "wealth.broker.credentials";
 const SETTINGS_KEY = "wealth.security.settings";
 const DATA_PREFIX = "wealth.";
 const LOCK_ENVELOPE = "l1.";
+const LEDGER_FOLDER = "ledger";
 const ERASE_AFTER_FAILURES = 10;
 
 function defaults(): SecuritySettings {
@@ -345,6 +346,8 @@ export async function enableLocalEncryption(): Promise<void> {
   }
   settings = { ...settings, localEncryption: true };
   await persist();
+  // Every later write is sealed already; this seals the files from before.
+  await rewriteLedgerFiles();
 }
 
 /** Decrypts everything back to plaintext. The PIN confirms the action. */
@@ -362,11 +365,15 @@ export async function disableLocalEncryption(pin: string): Promise<void> {
     if (raw === null || !raw.startsWith(LOCK_ENVELOPE)) continue;
     await Storage.setItem(key, Wealth.securityOpen(dataKey, raw));
   }
-  settings = { ...settings, localEncryption: false };
+  // The files are opened first: a stop in between leaves some that read anyway.
+  await rewriteLedgerFiles(() => {
+    if (settings) settings = { ...settings, localEncryption: false };
+  });
   await persist();
 }
 
 async function eraseEverything(): Promise<void> {
+  await removeLedgerFiles().catch(() => undefined);
   for (const key of await Storage.keys()) {
     if (key === SETTINGS_KEY || key.startsWith(DATA_PREFIX)) {
       await Storage.removeItem(key).catch(() => undefined);
@@ -386,6 +393,7 @@ async function eraseEverything(): Promise<void> {
  * so this install comes back with a new recovery code and no old ciphertext.
  */
 export async function resetLocalSecurity(): Promise<void> {
+  await removeLedgerFiles();
   for (const key of await Storage.keys()) {
     if (key.startsWith(DATA_PREFIX) || key.startsWith("risk-lab:")) {
       await Storage.removeItem(key).catch(() => undefined);
@@ -426,6 +434,67 @@ export async function secureSet(key: string, value: string): Promise<void> {
   // no key and must fail instead of leaving a readable copy behind.
   if (!dataKey) throw new Error(t("security.error.dataLocked"));
   await Storage.setItem(key, Wealth.securitySeal(dataKey, value));
+}
+
+// The ledger files' reads and writes run one after another, so rewriting them
+// for local encryption never puts back one that a save just removed.
+let ledgerFiles: Promise<unknown> = Promise.resolve();
+/** Runs `act` alone on the ledger files; the functions below are for it. */
+export function withLedgerFiles<T>(act: () => Promise<T>): Promise<T> {
+  const next = ledgerFiles.then(act);
+  ledgerFiles = next.catch(() => undefined);
+  return next;
+}
+
+export function listLedgerFiles(): Promise<string[]> {
+  return listDataFiles(LEDGER_FOLDER);
+}
+
+/** A ledger file, opened, or `null` when it is gone. */
+export async function readLedgerFile(name: string): Promise<Uint8Array | null> {
+  const raw = await readDataFile(`${LEDGER_FOLDER}/${name}`);
+  // The file says itself whether it is sealed, whatever the settings say.
+  if (raw === null || !Wealth.securityIsSealed(raw)) return raw;
+  if (!dataKey) throw new Error(t("security.error.dataLocked"));
+  return Wealth.securityOpenBytes(dataKey, raw);
+}
+
+/** Writes a ledger file, sealed when local encryption is on. */
+export async function writeLedgerFile(name: string, bytes: Uint8Array): Promise<void> {
+  if (settings?.localEncryption) {
+    if (!dataKey) throw new Error(t("security.error.dataLocked"));
+    bytes = Wealth.securitySealBytes(dataKey, bytes);
+  }
+  await writeDataFile(`${LEDGER_FOLDER}/${name}`, bytes);
+}
+
+export function removeLedgerFile(name: string): Promise<void> {
+  return removeDataFile(`${LEDGER_FOLDER}/${name}`);
+}
+
+/** Writes the files again as `localEncryption` asks, after `change` set it. */
+function rewriteLedgerFiles(change: () => void = () => {}): Promise<void> {
+  return withLedgerFiles(async () => {
+    const names = dataDir === null ? [] : await listLedgerFiles();
+    const before = settings;
+    change();
+    try {
+      for (const name of names) {
+        const bytes = await readLedgerFile(name);
+        if (bytes) await writeLedgerFile(name, bytes);
+      }
+    } catch (reason) {
+      settings = before;
+      throw reason;
+    }
+  });
+}
+
+function removeLedgerFiles(): Promise<void> {
+  return withLedgerFiles(async () => {
+    if (dataDir === null) return;
+    for (const name of await listLedgerFiles()) await removeLedgerFile(name);
+  });
 }
 
 /** Whether a Storage value is a local ciphertext envelope. */

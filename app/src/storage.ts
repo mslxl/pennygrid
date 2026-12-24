@@ -6,7 +6,7 @@
 
 import { appInfo, Storage as SystemStorage } from "nsh";
 import type { StorageModule } from "nsh";
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, readdir, readFile, unlink, writeFile } from "fs/promises";
 import process from "process";
 import { Wealth } from "wealth-native";
 import { devProfile, devProfileFresh } from "./dev/profile";
@@ -16,17 +16,22 @@ Wealth.setDevelopment(appInfo().development);
 /** The development data folder (`app/.dev-data`), "" when the app uses the system's. */
 export const devDataDir = Wealth.devDataDir();
 
-/** The app's data folder: attachments, backups. `null` where the host has none. */
-export const dataDir: string | null = devDataDir || process.dataDir;
+/** The app's data folder: the ledger, attachments, backups. `null` where the
+ * host has none (headless tests). */
+export const dataDir: string | null =
+  devDataDir || (process.dataDir && devProfile ? `${process.dataDir}/dev-${devProfile}` : process.dataDir);
+
+// Attachments go to and come from the other devices on native threads.
+Wealth.setDataDir(dataDir ?? "");
 
 const STORAGE_FILE = "storage.json";
 
 /** `Storage` in the development data folder: one JSON file, written again on
  * every change. No other window's changes come to `on`. */
 function folderStorage(): StorageModule {
-  const saved = new TextDecoder().decode(Wealth.devRead(STORAGE_FILE));
+  const saved = new TextDecoder().decode(Wealth.fileRead(devDataDir, STORAGE_FILE) ?? new Uint8Array());
   const entries = new Map(Object.entries(saved ? (JSON.parse(saved) as Record<string, string>) : {}));
-  const save = () => Wealth.devWrite(STORAGE_FILE, new TextEncoder().encode(JSON.stringify(Object.fromEntries(entries))));
+  const save = () => Wealth.fileWrite(devDataDir, STORAGE_FILE, new TextEncoder().encode(JSON.stringify(Object.fromEntries(entries))));
   return {
     getItem: async (key) => entries.get(key) ?? null,
     setItem: async (key, value) => {
@@ -125,17 +130,62 @@ export const Storage: StorageModule = devDataDir
       ? widgetStorage(SystemStorage)
       : SystemStorage;
 
-/** A file under `dataDir` (`attachments/…`). */
-export async function readDataFile(path: string): Promise<Uint8Array> {
-  return devDataDir ? Wealth.devRead(path) : readFile(`${dataDir}/${path}`);
+// Rust reads and writes the files where the host has a file system: whole and
+// of any size. On the web they are nsh's, in the browser's private file system.
+const nativeFiles = Wealth.hasFiles();
+
+/** A file under `dataDir` (`attachments/…`), `null` when it does not exist. */
+export async function readDataFile(path: string): Promise<Uint8Array | null> {
+  if (nativeFiles) return Wealth.fileRead(dataDir ?? "", path);
+  try {
+    return await readFile(`${dataDir}/${path}`);
+  } catch (reason) {
+    if ((reason as { code?: string }).code === "ENOENT") return null;
+    throw reason;
+  }
 }
 
-/** Writes a file under `dataDir` (`backups/…`), creating its folder. */
+/** Replaces a file under `dataDir` (`backups/…`), creating its folder. */
 export async function writeDataFile(path: string, data: string | Uint8Array): Promise<void> {
-  if (devDataDir) {
-    Wealth.devWrite(path, typeof data === "string" ? new TextEncoder().encode(data) : data);
+  if (nativeFiles) {
+    Wealth.fileWrite(dataDir ?? "", path, typeof data === "string" ? new TextEncoder().encode(data) : data);
     return;
   }
-  await mkdir(`${dataDir}/${path.slice(0, path.lastIndexOf("/"))}`, { recursive: true });
-  await writeFile(`${dataDir}/${path}`, data);
+  const file = `${dataDir}/${path}`;
+  await mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
+  await writeFile(file, data);
+}
+
+/** The names of the files in a folder under `dataDir`; none when there is no such folder. */
+export async function listDataFiles(folder: string): Promise<string[]> {
+  if (nativeFiles) return Wealth.fileList(dataDir ?? "", folder);
+  try {
+    return await readdir(`${dataDir}/${folder}`);
+  } catch (reason) {
+    if ((reason as { code?: string }).code === "ENOENT") return [];
+    throw reason;
+  }
+}
+
+/** Deletes a file under `dataDir`, if it exists. */
+export async function removeDataFile(path: string): Promise<void> {
+  if (nativeFiles) {
+    Wealth.fileRemove(dataDir ?? "", path);
+    return;
+  }
+  try {
+    await unlink(`${dataDir}/${path}`);
+  } catch (reason) {
+    if ((reason as { code?: string }).code !== "ENOENT") throw reason;
+  }
+}
+
+/** Resolves once the data folder may be read. A development profile outside
+ * `.dev-data/` first loses what an earlier launch left there. */
+export const dataReady: Promise<void> = dataDir && !devDataDir && devProfileFresh ? emptyDataDir() : Promise.resolve();
+
+async function emptyDataDir(): Promise<void> {
+  for (const folder of ["ledger", "attachments", "backups"]) {
+    for (const file of await listDataFiles(folder)) await removeDataFile(`${folder}/${file}`);
+  }
 }

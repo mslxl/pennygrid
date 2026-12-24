@@ -60,8 +60,10 @@ ext/wealth-native/
   src/ledger.rs          documents, commands, snapshots and imports
   src/crypto.rs          keys, epochs and AES-256-GCM
   src/security.rs        PIN, recovery and export wrapping
-  src/sync.rs            LAN pairing and sync transport
-  src/relay*.rs          optional store-and-forward relay
+  src/sync.rs            LAN pairing and sync over libp2p
+  src/discovery.rs       announcing and hearing of devices on the LAN
+  src/history.rs         signatures over the Book's Loro history
+  src/relay*.rs          optional relay between two online devices
   src/import.rs          third-party ledger/Alipay/WeChat/broker parsers
   src/plan.rs            plan/occurrence materialization
   src/risk.rs            Risk Lab
@@ -126,15 +128,69 @@ Android SDK/NDK, and Xcode for iOS.
   reducer; balances are always derived from postings.
 - The latest snapshot and derived view cross the native boundary; TSX never
   holds a writable document.
-- Persistence is in TSX (`src/state.ts`): after each change the app stores the
-  snapshot in `Storage` (a file on desktop and phones, `localStorage` on the
-  web) and merges anything another copy wrote. Rust module calls cannot reach
-  `Storage`, so the module behaves the same on every host.
-- Sync exchanges signed commands and encrypted updates. Shared books are
-  end-to-end encrypted per epoch; an optional relay only stores opaque sealed
-  packages.
+- Persistence is in TSX (`src/state.ts`): after each change the app adds a
+  small binary file with the new part of the documents' Loro history to
+  `ledger/` in the app's data folder (the browser's private file system on the
+  web), and takes in what another window added. Now and then one file with
+  everything replaces the others. The files need no order: Loro applies updates
+  in any order. The format is in `ext/wealth-native/src/ledger_file.rs`.
+  `Storage` holds settings and caches; a ledger an earlier version kept there
+  moves to the files at launch.
+- Devices share one Loro history: each asks another for the updates it lacks
+  and imports them. Every device signs what it writes
+  (`ext/wealth-native/src/history.rs`), and an update is checked against the
+  ACL in a copy of the Book before it is imported
+  (`src/ledger/replica.rs`). Where concurrent changes break a rule of the Book,
+  every device settles them the same way; for example, a reversal cancels the
+  transaction as another device edited it.
+- Direct sync (`src/sync.rs`) runs over libp2p with the device's ACL key as its
+  identity. A new device joins with an eight-digit code: part of the address to
+  look at and a one-time secret both sides prove with SPAKE2. Paired devices
+  find each other as they announce themselves (`src/discovery.rs`: Bonjour on
+  Apple platforms, `mdns-sd` elsewhere) or at their last address; the app never
+  scans the network. While they are not on one network, the optional relay
+  (`src/relay.rs`) carries the same encrypted connection between two devices
+  that are both online; it stores nothing.
+- Attachments are files in `attachments/`, named by the SHA-256 of their content.
+  A device asks its peers for those its books name and it lacks, and checks them
+  against their name.
 - `app/nsh.json` uses the id `com.mslxl.pennygrid`; apps with one id share their
   data, so keep it stable across releases.
+
+## Running a relay
+
+`task build-relay -- IMAGE[:TAG]` builds the image (`ext/wealth-native/Dockerfile`).
+The relay connects two devices that are online at the same time and stores
+nothing, so it needs no volume. It speaks plain HTTP and WebSocket on port 8787
+and needs a reverse proxy with a
+certificate in front; do not publish its own port to the internet.
+
+```
+docker run -d --name wealth-relay --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 <image>
+```
+
+Caddy: `relay.example.com { reverse_proxy 127.0.0.1:8787 }`. nginx:
+
+```
+location / {
+  proxy_pass http://127.0.0.1:8787;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_read_timeout 120s;
+}
+```
+
+The limits per address use the last `X-Forwarded-For` entry. Behind Cloudflare
+that is Cloudflare itself: add `--client-ip-header CF-Connecting-IP`, and accept
+connections from Cloudflare only, or anyone can write that header.
+`https://relay.example.com/health` answers `ok`. Two devices only meet
+in the same process, so run one instance. With `--invite-code CODE` only apps whose relay
+address is `https://CODE@relay.example.com` get in. The certificate must be from
+a public authority. `http://` addresses work only on this machine and on private
+networks.
 
 ## Release
 

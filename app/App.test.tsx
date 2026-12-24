@@ -5,6 +5,7 @@
 
 import { expect, open, test } from "nsh/test";
 import type { StubRequest, StubResponse } from "nsh/test";
+import { Wealth } from "wealth-native";
 
 /** Storage of an app whose first-run guide is already finished. */
 // Amounts are typed into text fields; the keypad has its own tests.
@@ -621,6 +622,44 @@ test("switches roles, enforces write access and rotates the book key", async () 
   await app.waitUntil(() => app.texts().some((text) => text.startsWith("AES-256-GCM · epoch 2")));
 });
 
+test("joins another device's book from the first-run guide", async () => {
+  const first = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await first.waitFor("净资产");
+  await postOpening(first, "100");
+  await goSetting(first, "sync");
+  await first.press("id:sync-start");
+  await first.waitUntil(() => first.texts().some((text) => INVITE_CODE.test(text)));
+  const invite = first.texts().find((text) => INVITE_CODE.test(text)) ?? "";
+
+  const second = await open("./App.tsx", { width: 390, height: 844, platform: "ios", storage: {}, locale: "en-US" });
+  await second.waitFor("id:onboarding");
+  expect((second.layout("id:onboarding-start-sync")?.y ?? Infinity) < 640).toBe(true);
+  await second.press("id:onboarding-start-sync");
+  await second.press("id:onboarding-next");
+  await second.waitFor("id:onboarding-join");
+  // Only joining leads on, and one can still go back and choose otherwise.
+  expect(second.shows("id:onboarding-next")).toBe(false);
+  await second.press("id:onboarding-back");
+  await second.press("id:onboarding-next");
+  await second.type("id:sync-invite-input", invite);
+  await second.press("id:sync-preview");
+  await second.waitFor("id:sync-preview-info");
+  await second.press("id:sync-join");
+  await second.waitFor("id:onboarding-finish");
+  await second.press("id:onboarding-finish");
+  await second.waitFor("¥100.00");
+  await second.waitUntil(() => second.storage()["wealth.onboarding"] === "done");
+  // The book keeps the name its owner sees.
+  await tab(first, "home");
+  expect(first.texts()).toContain("¥100.00");
+});
+
+test("offers no joining in the first-run guide on the web", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, platform: "web", storage: {}, locale: "zh-CN" });
+  await app.waitFor("id:onboarding-start-import");
+  expect(app.shows("id:onboarding-start-sync")).toBe(false);
+});
+
 test("pairs two devices over the LAN and converges their edits", async () => {
   const first = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await first.waitFor("净资产");
@@ -631,8 +670,8 @@ test("pairs two devices over the LAN and converges their edits", async () => {
   await goSetting(first, "sync");
   await first.waitFor("id:sync-card");
   await first.press("id:sync-start");
-  await first.waitUntil(() => first.texts().some((text) => text.includes("\"book_id\"")));
-  const invite = first.texts().find((text) => text.includes("\"book_id\""));
+  await first.waitUntil(() => first.texts().some((text) => text.match(INVITE_CODE) !== null));
+  const invite = first.texts().find((text) => text.match(INVITE_CODE) !== null);
   expect(invite !== undefined).toBe(true);
   if (!invite) return;
 
@@ -644,7 +683,7 @@ test("pairs two devices over the LAN and converges their edits", async () => {
   await second.waitFor("id:sync-card");
   await second.type("id:sync-invite-input", invite);
   await second.press("id:sync-preview");
-  await second.waitFor("id:sync-preview-sas");
+  await second.waitFor("id:sync-preview-info");
   await openSyncJoin(second);
   await second.press("id:sync-join");
   await second.waitFor("已加入账本");
@@ -688,9 +727,8 @@ test("invites a member who keeps an identity and adds a second device", async ()
   await owner.press("id:sync-invite-role-editor");
   await owner.press("id:sync-invite-member");
   await owner.waitFor("id:sync-invite-code");
-  await owner.waitFor("id:sync-sas");
-  await owner.waitUntil(() => owner.texts().some((text) => text.includes("\"book_id\"")));
-  const memberInvite = owner.texts().find((text) => text.includes("\"book_id\""));
+  await owner.waitUntil(() => owner.texts().some((text) => text.match(INVITE_CODE) !== null));
+  const memberInvite = owner.texts().find((text) => text.match(INVITE_CODE) !== null);
   expect(memberInvite !== undefined).toBe(true);
   if (!memberInvite) return;
 
@@ -701,7 +739,7 @@ test("invites a member who keeps an identity and adds a second device", async ()
   await member.waitFor("id:sync-card");
   await member.type("id:sync-invite-input", memberInvite);
   await member.press("id:sync-preview");
-  await member.waitFor("id:sync-preview-sas");
+  await member.waitFor("id:sync-preview-info");
   await openSyncJoin(member);
   await member.press("id:sync-join");
   await member.waitFor("已加入账本");
@@ -723,9 +761,9 @@ test("invites a member who keeps an identity and adds a second device", async ()
   await member.waitFor("id:sync-card");
   await member.press("id:sync-start-member-device");
   await member.waitUntil(() =>
-    member.texts().some((text) => text.includes("\"kind\":\"member-device\"")),
+    member.texts().includes("成员设备邀请") && member.texts().some((text) => text.match(INVITE_CODE) !== null),
   );
-  const deviceInvite = member.texts().find((text) => text.includes("\"book_id\""));
+  const deviceInvite = member.texts().find((text) => text.match(INVITE_CODE) !== null);
   expect(deviceInvite !== undefined).toBe(true);
   if (!deviceInvite) return;
 
@@ -735,7 +773,7 @@ test("invites a member who keeps an identity and adds a second device", async ()
   await second.waitFor("id:sync-card");
   await second.type("id:sync-invite-input", deviceInvite);
   await second.press("id:sync-preview");
-  await second.waitFor("id:sync-preview-sas");
+  await second.waitFor("id:sync-preview-info");
   await openSyncJoin(second);
   await second.press("id:sync-join");
   await second.waitFor("已加入账本");
@@ -766,8 +804,8 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await owner.press("id:sync-invite-role-editor");
   await owner.press("id:sync-invite-member");
   await owner.waitFor("id:sync-invite-code");
-  await owner.waitUntil(() => owner.texts().some((text) => text.includes("\"book_id\"")));
-  const firstInvite = owner.texts().find((text) => text.includes("\"book_id\""));
+  await owner.waitUntil(() => owner.texts().some((text) => text.match(INVITE_CODE) !== null));
+  const firstInvite = owner.texts().find((text) => text.match(INVITE_CODE) !== null);
   expect(firstInvite !== undefined).toBe(true);
   if (!firstInvite) return;
 
@@ -777,7 +815,7 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await member.waitFor("id:sync-card");
   await member.type("id:sync-invite-input", firstInvite);
   await member.press("id:sync-preview");
-  await member.waitFor("id:sync-preview-sas");
+  await member.waitFor("id:sync-preview-info");
   await openSyncJoin(member);
   await member.press("id:sync-join");
   await member.waitFor("已加入账本");
@@ -789,12 +827,12 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await outsider.waitFor("id:sync-card");
   await outsider.type("id:sync-invite-input", firstInvite);
   await outsider.press("id:sync-preview");
-  await outsider.waitFor("id:sync-preview-sas");
+  await outsider.waitFor("id:sync-preview-info");
   await openSyncJoin(outsider);
   await outsider.press("id:sync-join");
   await outsider.waitFor("邀请码已被另一台设备使用");
 
-  // A revoked invitation is refused even though its JSON is still valid.
+  // A revoked invitation is refused even though its code is still valid.
   await owner.press("id:sync-revoke");
   await owner.waitFor("邀请已撤销");
   await openSyncJoin(outsider);
@@ -806,18 +844,18 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await owner.press("id:sync-invite-member");
   await owner.waitUntil(() =>
     owner.texts().some(
-      (text) => text.includes("\"book_id\"") && text !== firstInvite,
+      (text) => text.match(INVITE_CODE) !== null && text !== firstInvite,
     ),
   );
   const viewerInvite = owner.texts().find(
-    (text) => text.includes("\"book_id\"") && text !== firstInvite,
+    (text) => text.match(INVITE_CODE) !== null && text !== firstInvite,
   );
   expect(viewerInvite !== undefined).toBe(true);
   if (!viewerInvite) return;
   await outsider.clear("id:sync-invite-input");
   await outsider.type("id:sync-invite-input", viewerInvite);
   await outsider.press("id:sync-preview");
-  await outsider.waitFor("id:sync-preview-sas");
+  await outsider.waitFor("id:sync-preview-info");
   await openSyncJoin(outsider);
   await outsider.press("id:sync-join");
   await outsider.waitFor("已加入账本");
@@ -831,32 +869,18 @@ test("rejects used, revoked and expired invitations and keeps viewers read-only"
   await tab(outsider, "home");
   await outsider.waitFor("¥50.00");
 
-  // An expired invitation is rejected before any connection is made.
+  // A code with a wrong digit finds the device, which refuses it.
   await owner.press("id:sync-invite-role-editor");
   await owner.press("id:sync-invite-member");
-  await owner.waitUntil(() =>
-    owner.texts().some(
-      (text) =>
-        text.includes("\"book_id\"") &&
-        text !== firstInvite &&
-        text !== viewerInvite,
-    ),
-  );
-  const expiring = owner.texts().find(
-    (text) =>
-      text.includes("\"book_id\"") &&
-      text !== firstInvite &&
-      text !== viewerInvite,
-  );
-  expect(expiring !== undefined).toBe(true);
-  if (!expiring) return;
-  const expired = JSON.parse(expiring) as { expires_at: number };
-  expired.expires_at = 1;
+  const fresh = (text: string) => text.match(INVITE_CODE) !== null && text !== firstInvite && text !== viewerInvite;
+  await owner.waitUntil(() => owner.texts().some(fresh));
+  const next = owner.texts().find(fresh);
+  if (!next) throw new Error("no invitation");
   await goSetting(outsider, "sync");
   await outsider.clear("id:sync-invite-input");
-  await outsider.type("id:sync-invite-input", JSON.stringify(expired));
+  await outsider.type("id:sync-invite-input", next.slice(0, 8) + (next[8] === "0" ? "1" : "0"));
   await outsider.press("id:sync-preview");
-  await outsider.waitFor("邀请码已过期");
+  await outsider.waitFor("邀请码不正确", { timeout: 15000 });
 });
 
 test("keeps the ledger in storage across a reload", async () => {
@@ -936,47 +960,35 @@ test("keeps books apart, transfers across them and records audit entries", async
   await second.waitFor("¥70.00");
 });
 
-test("configures a relay, shows ciphertext limits and surfaces transport errors", async () => {
+test("configures a relay and refuses an address that is not safe", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await goSetting(app, "relay");
   await app.waitFor("id:relay-card");
-  expect(app.texts()).toContain("个人账本 · relay 只存随机邮箱里的密文");
 
+  await app.press("id:relay-provider-self-hosted");
+  await app.type("id:relay-url", "http://relay.example.com");
+  await app.press("id:relay-enable");
+  await app.waitFor("公网 relay 必须使用 https://");
+  // Choosing a provider empties the address.
   await app.press("id:relay-provider-self-hosted");
   await app.type("id:relay-url", "127.0.0.1:1");
   await app.press("id:relay-enable");
-  await app.waitFor("id:relay-sync");
-  expect(app.texts().some((text) => text.includes("匿名令牌"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("密文额度"))).toBe(true);
-
-  // A dead endpoint must be visible, not silently ignored.
-  await app.press("id:relay-sync");
-  await app.waitFor("id:relay-message");
-  expect(
-    app
-      .texts()
-      .some(
-        (text) =>
-          text.includes("无法连接 relay") ||
-          text.includes("relay 连接失败") ||
-          text.includes("Connection refused"),
-      ),
-  ).toBe(true);
-
+  await app.waitFor("id:relay-disable");
+  await app.waitFor("relay 已启用，需要时自动连接");
   await app.press("id:relay-disable");
-  await app.waitFor("id:relay-message");
-  expect(app.texts().some((text) => text.includes("relay 已关闭"))).toBe(true);
+  await app.waitFor("relay 已关闭；同一网络内仍可直连");
+  await app.press("id:relay-enable");
+  await app.waitFor("id:relay-disable");
 
-  // The provider, address and anonymous token survive a relaunch.
+  // The settings survive a relaunch.
   await app.waitUntil(() => Object.keys(app.storage()).length > 0);
   const saved = app.storage();
   const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "zh-CN" });
   await second.waitFor("净资产");
   await goSetting(second, "relay");
-  await second.waitFor("id:relay-card");
-  expect(second.texts().some((text) => text.includes("匿名令牌 ••••"))).toBe(true);
-  expect(second.texts().some((text) => text.includes("relay 已关闭"))).toBe(true);
+  await second.waitFor("id:relay-disable");
+  expect(second.texts()).toContain("relay 已启用，需要时自动连接");
 });
 
 // A compact Qianji export: two source books, an expense, an income, and a
@@ -2842,6 +2854,9 @@ async function openHealth(app: AppHandle) {
 
 // The join button sits below the invitation preview. Scroll the settings
 // content until it is fully on screen: a clipped button takes no press.
+/** An invitation code, as `K7QM-3XRD`. */
+const INVITE_CODE = /^[0-9A-Z]{4}-[0-9A-Z]{4}$/;
+
 async function openSyncJoin(app: AppHandle) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const box = app.layout("id:sync-join");
@@ -3103,6 +3118,63 @@ test("encrypts local files, survives a reload and verifies before disabling", as
   );
   expect(Object.keys(second.storage()).some(key => key.startsWith("wealth.broker.credentials."))).toBe(false);
   expect(Object.values(second.storage()).map(String).join("\n")).toContain("AES-256-GCM");
+});
+
+test("moves the ledger from Storage to binary files and adds to them", async () => {
+  const dataDir = `/tmp/wealth-ledger-file-${Date.now()}`;
+  const files = () => Wealth.fileList(dataDir, "ledger");
+  const marks = () =>
+    [...new Set(files().map((name) => new TextDecoder("latin1").decode((Wealth.fileRead(dataDir, `ledger/${name}`) ?? new Uint8Array()).subarray(0, 8))))].join();
+  const launch = (storage: Record<string, string>) =>
+    open("./App.tsx", {
+      width: 1280, height: 900, storage, locale: "zh-CN", modules: { process: { "default.dataDir": dataDir } },
+    });
+  try {
+    // A ledger from before the files.
+    const old = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+    await old.waitFor("净资产");
+    await postOpening(old, "4321.09");
+    await old.wait(300);
+    expect(Object.keys(old.storage())).toContain("wealth.ledger");
+
+    const first = await launch(old.storage());
+    await first.waitFor("¥4,321.09");
+    await first.waitUntil(() => !("wealth.ledger" in first.storage()));
+    expect(marks()).toBe("WEALTHL1");
+    const before = files();
+    await createAccount(first, "旅行卡", "bank");
+    await first.waitUntil(() => files().length > before.length);
+    // A change adds a file and leaves the others alone.
+    expect(before.every((name) => files().includes(name))).toBe(true);
+
+    // The files alone bring everything back, and local encryption seals them.
+    const second = await launch(first.storage());
+    await second.waitFor("¥4,321.09");
+    await assetsList(second);
+    await second.waitFor("text:旅行卡");
+    await openSecurity(second);
+    await second.type("id:security-pin", "246810");
+    await second.press("id:security-enable");
+    await second.waitFor("id:security-lock-state");
+    await second.press("id:security-encrypt-on");
+    await second.waitUntil(() => marks() === "WEALTHS1");
+    await second.waitUntil(() =>
+      second.texts().some((text) => text.includes("本地静态加密已开启，现有数据已改写为密文")),
+    );
+
+    const third = await launch(second.storage());
+    await third.waitFor("id:lock-screen");
+    await third.type("id:unlock-pin", "246810");
+    await third.press("id:unlock-submit");
+    await assetsList(third);
+    await third.waitFor("text:旅行卡");
+    await openSecurity(third);
+    await third.type("id:security-encrypt-pin", "246810");
+    await third.press("id:security-encrypt-off");
+    await third.waitUntil(() => marks() === "WEALTHL1");
+  } finally {
+    for (const name of files()) Wealth.fileRemove(dataDir, `ledger/${name}`);
+  }
 });
 
 test("runs a data health check without changing the ledger", async () => {

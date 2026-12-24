@@ -75,7 +75,7 @@ semantics, and differences with real samples, see [v1-migration-drill.md](v1-mig
 | M2 Identity, signing, ACL, E2EE | identity recovery, role matrix, read-only rejection, epoch rotation, local encrypted storage tests |
 | M3 Dual-device direct-connection P2P | `pairs two devices over the LAN and converges their edits`; 1000 mixed-operation convergence benchmark |
 | M4 Shared book and permissions | invitation/join/revoke/expiry, Viewer read-only, member adding device, cross-book and audit tests |
-| M5 Relay and offline catch-up | relay capability, rate limiting/errors, on-disk ciphertext only, 1000-operation sync benchmark |
+| M5 Relay | sync through the relay and back to a direct connection, connection limits, 1000-operation sync benchmark |
 | M6 Import and migration | `import::tests`, broker submission, import e2e, 100k-row parsing benchmark, [migration drill](v1-migration-drill.md) |
 | M7 Plans, installments, loans, statements, budgets | occurrence idempotency, installment settlement, loan amortization, credit-card statement, budget actuals e2e |
 | M8 Investment core | buy/sell/dividend/withholding tax/fees/cash bucket/holding derivation and missing-price warning e2e |
@@ -112,17 +112,14 @@ The Android APK's actually declared permissions (`apkanalyzer manifest permissio
 ## 5. Log and Crash Information Review
 
 - `grep -rn "println!|eprintln!|console\." app/ext/wealth-native/src app/src`:
-  - In production code, only `relay_server.rs` outputs `relay connection: <error>` when a connection fails
-    (it contains no request content or packet bytes);
+  - The relay prints only its address when it starts;
   - The three `console.warn` calls in `state.ts` output only the error reason, not commands or amounts;
   - All other `println!` calls are in tests or release benchmarks.
-- The relay stores only ciphertext: `cargo test relay_state_on_disk` asserts that the on-disk state contains
-  `sealed` and not the plaintext amount `998877`; the existing
-  `shared_relay_verifies_capabilities_and_stores_only_ciphertext` asserts that retrieved packets contain no
-  amounts.
+- The relay stores nothing and passes on only the Noise connection between two devices
+  (`relay_server.rs`, `relay.rs`).
 - The app does not integrate a third-party crash-reporting SDK; platform crash logs contain only the stack
   trace, device model, and OS version, and the app does not proactively attach book contents.
-- Conclusion: relay state, relay logs, app logs, and crash-reporting paths contain no plaintext amounts.
+- Conclusion: relay logs, app logs, and crash-reporting paths contain no plaintext amounts.
 
 ## 6. Publisher-Provided Prerequisites
 
@@ -132,10 +129,8 @@ RC:
 - Google Play account, Android upload key, and Play App Signing.
 - Apple Developer Team, distribution certificate, App Store Connect app record.
 - Public HTTPS addresses for the privacy policy and support pages.
-- If the official relay is enabled: production address, certificates, and TLS termination. Sync payloads
-  are already end-to-end encrypted, but the official relay's external service must have TLS provided by a
-  front proxy; otherwise, state this truthfully in the store form, or switch to supporting self-hosted
-  relays only.
+- If the official relay is enabled: production address, certificate, and TLS termination by a front
+  proxy. The app refuses plain HTTP to a relay on the internet.
 - The release owner reviews prices, age ratings, and contact information in the store copy.
 
 ## 7. Sign-Off

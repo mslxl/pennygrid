@@ -76,7 +76,10 @@
       "com.apple.security.application-groups": ["group.com.mslxl.pennygrid"]
     },
     "infoPlist": {
-      "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server."
+      "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server.",
+      "NSBonjourServices": [
+        "_wealth-sync._tcp"
+      ]
     },
     "infoPlistStrings": {
       "en": {
@@ -102,14 +105,22 @@
     ]
   },
   "macos": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server.",
+      "NSBonjourServices": [
+        "_wealth-sync._tcp"
+      ]
+    },
     "infoPlistStrings": {
       "en": {
         "CFBundleDisplayName": "Pennygrid",
-        "CFBundleName": "Pennygrid"
+        "CFBundleName": "Pennygrid",
+        "NSLocalNetworkUsageDescription": "Pair devices on the same local network to sync the ledger. Ledger contents are end-to-end encrypted and never pass through a developer server."
       },
       "zh-Hans": {
         "CFBundleDisplayName": "拾格",
-        "CFBundleName": "拾格"
+        "CFBundleName": "拾格",
+        "NSLocalNetworkUsageDescription": "配对同一局域网内的设备以同步账本；账本内容端到端加密，不经过开发者服务器。"
       }
     },
     "extensions": [

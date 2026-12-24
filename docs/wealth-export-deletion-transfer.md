@@ -27,7 +27,7 @@ the Profile has the identity root, device certificate, and local device key;
 the Book is an end-to-end encrypted Loro snapshot; the ACL is the signed
 revision chain and epoch keys. They are all inside the `data` ciphertext; the
 outer layer exposes only the format version. There is no recovery code
-plaintext, `relay` token, or plaintext amount / description. The package
+plaintext or plaintext amount / description. The package
 itself must be kept like key material: anyone who has the package and knows
 the passphrase (or recovery code) can fully restore the book.
 
@@ -52,8 +52,7 @@ Each level has different boundaries; the UI shows the impact at every level
 before executing, and does not promise remote complete deletion.
 
 1. **Delete this device's copy** (`deleteLocalBook`): deletes this book's Book,
-   ACL, and cache on this machine, and removes it from the Profile's book index
-   and relay state. Other devices, backups, and exports are unaffected. If this
+   ACL, and cache on this machine, and removes it from the Profile's book index. Other devices, backups, and exports are unaffected. If this
    is the only copy and there is no backup, the data will be lost. Deleting the
    current book switches to the next one; when there is no next book, a new
    empty book is generated with the current identity, and the app remains
@@ -71,8 +70,8 @@ before executing, and does not promise remote complete deletion.
 3. **Owner deletes the book** (`deleteBook`): the Owner must enter the full
    book name. The native side appends a `book_deleted` audit to the ACL and
    writes `deleted_at_rev`, then signs a revision; the returned sync package is
-   the tombstone. It then deletes the local copy. Copies on other devices, in
-   relay queues, in backups, and in exports are not recalled remotely; the
+   the tombstone. It then deletes the local copy. Copies on other devices,
+   in backups, and in exports are not recalled remotely; the
    tombstone can be handed to other devices via a sync package, but they may
    still keep historical copies.
 4. **Destroy the local profile** (`destroyProfile`): the preconditions are that
@@ -116,25 +115,10 @@ longer change roles, members, or epochs.
 
 After the transfer completes, the old Owner device's management entry
 disappears; if "Leave" is chosen, their device is revoked. The new Owner's
-device obtains the new epoch key through the existing relay key package /
-device direct connection; if it needs to continue writing before receiving the
+device obtains the new epoch key when it next connects to another device; if it needs to continue writing before receiving the
 new key, it can first rotate the epoch once more as Owner and seal it with its
 own recovery root (test environments with a single profile on one machine
 share the same recovery root, so both paths can read).
-
-## Relay token and free quota
-
-The same home page already has a "Relay and offline catch-up"
-card:
-
-- Anonymous tokens show only the last 6 characters; the full value is stored
-  only on this machine;
-- Free quota: 1 GiB ciphertext, 30-day offline queue, up to 10 devices;
-- Shows used ciphertext / quota percentage; when exceeded, the relay pauses new
-  ciphertext while P2P direct connections still work;
-- Official hosting, self-hosting, and custom addresses share the same E2EE
-  protocol; the relay can only see the book ID, members and roles, epoch,
-  ciphertext size, and time (for personal books it only sees a random email).
 
 ## Tests and verification
 
@@ -170,7 +154,7 @@ card:
 - Remote deletion relies on sync or manually passing the tombstone / leave
   request; there is no server-side remote wipe; backups, exports, and other
   members' historical copies cannot be recalled.
-- The new Owner's key package after transfer depends on the existing relay /
-  direct-connection handshake; in a single-machine offline environment, ACL and
+- The new Owner gets the key after a transfer when its device connects to
+  another one; in a single-machine offline environment, ACL and
   epoch behavior can only be verified through role switching on the same
   profile.

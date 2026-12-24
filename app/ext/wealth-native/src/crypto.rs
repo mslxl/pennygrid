@@ -1,13 +1,15 @@
 //! Book encryption. Every book has one epoch key at a time; the key is random,
 //! wrapped with a key derived from the user's recovery root, and stored in the
 //! signed ACL. The Book document itself is AES-256-GCM ciphertext whose
-//! associated data is the public header, so a relay can see the book id, epoch
-//! and key id but cannot change them without breaking decryption.
+//! associated data is the public header, so whoever holds it can see the book id,
+//! epoch and key id but cannot change them without breaking decryption.
 
 use aes_gcm::{
     Aes256Gcm, Nonce,
     aead::{Aead, KeyInit, Payload},
 };
+use p256::ecdsa::signature::{Signer, Verifier};
+use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -15,7 +17,7 @@ const KEK_LABEL: &[u8] = b"wealth-book-kek-v1";
 const COMMIT_LABEL: &[u8] = b"wealth-epoch-commit-v1";
 const BOOK_AAD_LABEL: &str = "wealth-book-v1";
 
-/// The only plaintext part of an encrypted Book: enough for a relay to route a
+/// The only plaintext part of an encrypted Book: enough to tell the
 /// book and pick the epoch key, and nothing about its contents.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct EncryptedBook {
@@ -32,6 +34,26 @@ pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).map_err(|error| format!("no secure randomness: {error}"))?;
     Ok(bytes)
+}
+
+/// Signs with a P-256 key; the signature is base64.
+pub(crate) fn sign_bytes(secret: &[u8], message: &[u8]) -> Result<String, String> {
+    let key = SigningKey::from_slice(secret).map_err(|_| "the signing key is malformed")?;
+    let signature: Signature = key.sign(message);
+    Ok(crate::ledger::base64_encode(&signature.to_bytes()))
+}
+
+pub(crate) fn verify_bytes(
+    public_key: &str,
+    message: &[u8],
+    signature: &str,
+) -> Result<(), String> {
+    let public = crate::ledger::base64_decode(public_key).ok_or("the public key is not base64")?;
+    let key = VerifyingKey::from_sec1_bytes(&public).map_err(|_| "the public key is malformed")?;
+    let signature = crate::ledger::base64_decode(signature).ok_or("the signature is not base64")?;
+    let signature = Signature::from_slice(&signature).map_err(|_| "the signature is malformed")?;
+    key.verify(message, &signature)
+        .map_err(|_| "the signature is invalid".into())
 }
 
 pub(crate) fn new_epoch_key() -> Result<([u8; 32], String), String> {
@@ -168,8 +190,22 @@ pub(crate) fn encrypt_book(
     epoch: i64,
     key_id: &str,
 ) -> Result<EncryptedBook, String> {
+    let (mut envelope, ciphertext) = seal_book(plaintext, key, book_id, epoch, key_id)?;
+    envelope.ciphertext = crate::ledger::base64_encode(&ciphertext);
+    Ok(envelope)
+}
+
+/// `encrypt_book` with the ciphertext as raw bytes next to the envelope, whose
+/// own `ciphertext` stays empty.
+pub(crate) fn seal_book(
+    plaintext: &[u8],
+    key: &[u8; 32],
+    book_id: &str,
+    epoch: i64,
+    key_id: &str,
+) -> Result<(EncryptedBook, Vec<u8>), String> {
     let nonce = random_bytes::<12>()?;
-    let mut envelope = EncryptedBook {
+    let envelope = EncryptedBook {
         v: 1,
         alg: "AES-256-GCM".into(),
         book_id: book_id.to_string(),
@@ -188,12 +224,25 @@ pub(crate) fn encrypt_book(
             },
         )
         .map_err(|_| "the book could not be encrypted")?;
-    envelope.ciphertext = crate::ledger::base64_encode(&ciphertext);
-    Ok(envelope)
+    Ok((envelope, ciphertext))
 }
 
 pub(crate) fn decrypt_book(
     envelope: &EncryptedBook,
+    key: &[u8; 32],
+    book_id: &str,
+    epoch: i64,
+    key_id: &str,
+) -> Result<Vec<u8>, String> {
+    let ciphertext = crate::ledger::base64_decode(&envelope.ciphertext)
+        .ok_or("the book ciphertext is not base64")?;
+    open_book(envelope, &ciphertext, key, book_id, epoch, key_id)
+}
+
+/// Opens what `seal_book` made.
+pub(crate) fn open_book(
+    envelope: &EncryptedBook,
+    ciphertext: &[u8],
     key: &[u8; 32],
     book_id: &str,
     epoch: i64,
@@ -210,14 +259,12 @@ pub(crate) fn decrypt_book(
     let nonce: [u8; 12] = nonce
         .try_into()
         .map_err(|_| "the book nonce is malformed")?;
-    let ciphertext = crate::ledger::base64_decode(&envelope.ciphertext)
-        .ok_or("the book ciphertext is not base64")?;
     let aad = book_aad(envelope);
     cipher(key)?
         .decrypt(
             &Nonce::from(nonce),
             Payload {
-                msg: &ciphertext,
+                msg: ciphertext,
                 aad: aad.as_bytes(),
             },
         )

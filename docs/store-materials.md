@@ -70,26 +70,25 @@ amounts; use demo ledger data.
 
 ## Google Play Data Safety Form
 
-- **Does the developer collect or share data**: Yes (only optional relay sync metadata; book
+- **Does the developer collect or share data**: Yes (only optional relay connection metadata; book
   content does not leave the device unless the user actively syncs or exports).
 - **Types of data collected**:
-  - User ID: member/device identifiers for shared books, anonymous email identifiers; used for
-    app functionality and sync; optional; end-to-end encrypted at the application layer during
-    transmission; not shared with third parties; cannot be deleted (the anonymous identifier
-    becomes invalid when the book is deleted).
-  - Financial info: book content is stored only on the device; the relay stores only ciphertext,
-    which the developer cannot read, so it is filed as "not collected", with the optional relay
+  - Device or other IDs: an identifier of two paired devices, derived from their keys; used to
+    connect them through the optional relay; processed ephemerally, not stored; not shared with
+    third parties.
+  - Financial info: book content is stored only on the device; the relay passes on
+    encrypted connections it cannot read and stores nothing, so it is filed as "not collected", with the optional relay
     noted in the description.
 - **Not collected**: Location, contacts, SMS, photos/videos (screenshots are OCR'd on-device),
   microphone, health, browsing history, advertising ID.
-- **Security practices**: Book sync content is end-to-end encrypted (AES-256-GCM); the optional
-  relay stores only ciphertext; users can export and delete data; the app does not integrate
+- **Security practices**: Book sync content is end-to-end encrypted; the optional
+  relay stores nothing; users can export and delete data; the app does not integrate
   third-party crash SDKs.
 - **Deletion**: The app provides four levels of deletion; uninstalling deletes on-device data.
-  Relay ciphertext is retained in a 30-day offline queue or cleaned up when the book is deleted.
-- **Encryption in transit note**: The sync payload itself is end-to-end encrypted. When the
-  official relay provides services externally, TLS must be terminated at the front-end proxy;
-  for self-hosted relays, the transport layer is the operator's responsibility. Before
+  The relay retains nothing.
+- **Encryption in transit note**: The sync payload itself is end-to-end encrypted. The
+  app connects to a relay on the internet only over HTTPS, terminated at a front-end proxy;
+  plain HTTP is possible only to a self-hosted relay on a private network. Before
   submission, confirm that TLS is enabled in production, then check "Encrypted in transit".
 
 ## App Store App Privacy

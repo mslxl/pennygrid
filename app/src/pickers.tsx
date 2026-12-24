@@ -1,7 +1,7 @@
 // The pieces entry forms share: category and currency pickers with their
 // badges, the badge of an account's bank or website, and the amount keypad.
 
-import { Canvas, Image, locale, Scroll, Share, signal, Text, windowSize, token, View } from "nsh";
+import { Canvas, effect, Image, locale, Scroll, Share, signal, Text, windowSize, token, View } from "nsh";
 import { dataDir, readDataFile, Storage } from "./storage";
 import type { ImageAsset, JSX, ScrollRef } from "nsh";
 import type { CalendarEntry } from "nsh/base";
@@ -810,9 +810,20 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|heif|bmp)$/i;
 export function AttachmentTile(props: { attachment: Attachment; size: number; onPress?: () => void }) {
   const url = signal<string | null>(null);
   if (dataDir !== null && IMAGE_FILE.test(props.attachment.file)) {
-    void readDataFile(props.attachment.file)
-      .then((bytes) => url.set(URL.createObjectURL(new Blob([bytes]))))
-      .catch(() => url.set(null));
+    let found = false;
+    effect(() => {
+      // One recorded on another device may arrive after its transaction; the
+      // ledger is shown again when it does.
+      shown();
+      if (found) return;
+      void readDataFile(props.attachment.file)
+        .then((bytes) => {
+          if (!bytes || found) return;
+          found = true;
+          url.set(URL.createObjectURL(new Blob([bytes])));
+        })
+        .catch(() => {});
+    });
   }
   const extension = () => /\.([a-z0-9]+)$/.exec(props.attachment.file)?.[1]?.toUpperCase() ?? "";
   const open = () => {

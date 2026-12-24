@@ -46,7 +46,6 @@ import {
   startSync,
   switchBook,
   switchDevice,
-  syncRelay,
   syncStatus,
   today,
   transferOwner,
@@ -76,7 +75,7 @@ const transferRole = signal("editor");
 const transferMessage = signal<string | null>(null);
 const inviteInput = signal("");
 const inviteRole = signal("editor");
-const syncMessage = signal<string | null>(null);
+export const syncMessage = signal<string | null>(null);
 const bookName = signal("");
 const bookMessage = signal<string | null>(null);
 const crossFrom = signal("");
@@ -4126,9 +4125,71 @@ function inviteKindLabel(kind: string): string {
   }
 }
 
+/** Takes an invitation code, shows what it is for, and joins that book. */
+export function JoinForm(props: { onJoined?: () => void }) {
+  const preview = () => invitePreview();
+  return (
+    <View class="gap-3">
+      <Input
+        testID="sync-invite-input"
+        value={inviteInput()}
+        placeholder={t("overview.sync.invitePlaceholder")}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        onChange={(event) => {
+          inviteInput.set(event.value);
+          invitePreview.set(null);
+          syncMessage.set(null);
+        }}
+        class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+      />
+      <Button
+        testID="sync-preview"
+        label={t("overview.sync.previewInvite")}
+        disabled={inviteInput().trim() === ""}
+        onPress={() => {
+          const message = previewSync(inviteInput());
+          syncMessage.set(message);
+        }}
+      />
+      <If when={preview() !== null}>
+        <View testID="sync-preview-info" class="gap-2 rounded-(--radius) border border-border px-3 py-2">
+          <Text class="text-sm font-medium text-foreground">
+            {t("overview.sync.previewHeader", {
+              kind: inviteKindLabel(preview()?.kind ?? ""),
+              role: roleLabel(preview()?.role ?? ""),
+            })}
+          </Text>
+          <Text class="text-sm text-foreground">
+            {t("overview.sync.bookName", { name: preview()?.bookName ?? "" })}
+          </Text>
+          <If when={!(preview()?.canJoin ?? false)}>
+            <Text testID="sync-preview-message" class="text-xs text-down">
+              {lt(preview()?.message ?? "")}
+            </Text>
+          </If>
+          <Button
+            testID="sync-join"
+            label={t("overview.sync.joinAction")}
+            disabled={!(preview()?.canJoin ?? false)}
+            onPress={() => {
+              syncMessage.set(t("overview.sync.joining"));
+              const message = joinSync(inviteInput());
+              syncMessage.set(message ?? t("overview.sync.joined"));
+              if (message === null) {
+                inviteInput.set("");
+                props.onJoined?.();
+              }
+            }}
+          />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export function SyncCard() {
   const status = () => syncStatus();
-  const preview = () => invitePreview();
   const role = () => shown().acl.role;
   const owner = () => role() === "owner";
   const member = () => role() === "editor" || role() === "viewer";
@@ -4138,14 +4199,14 @@ export function SyncCard() {
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("overview.sync.title")}</Text>
           <Text testID="sync-transport" class="text-xs text-muted-foreground">
-            {t("overview.sync.transport", { transport: status()?.transport ?? "LAN TCP" })}
+            {t("overview.sync.transport", { transport: status()?.transport ?? "LAN · libp2p" })}
           </Text>
           <Text testID="sync-message" class="text-sm text-foreground">
-            {syncMessage() ?? status()?.message ?? t("overview.sync.notStarted")}
+            {syncMessage() ?? (lt(status()?.message ?? "") || t("overview.sync.notStarted"))}
           </Text>
         </View>
 
-        <If when={status()?.running ?? false}>
+        <If when={(status()?.invite ?? "") !== ""}>
           <View class="h-px w-full bg-border" />
           <Text testID="sync-invite-kind" class="text-sm font-medium text-foreground">
             {inviteKindLabel(status()?.inviteKind ?? "")}
@@ -4154,18 +4215,15 @@ export function SyncCard() {
             {t("overview.sync.inviteDetail")}
           </Text>
           <View selectable>
-            <Text testID="sync-invite-code" class="text-xs leading-5 text-foreground">
+            <Text testID="sync-invite-code" class="text-3xl font-semibold text-foreground">
               {status()?.invite ?? ""}
             </Text>
           </View>
-          <If when={(status()?.sas ?? "") !== ""}>
-            <Text testID="sync-sas" class="text-sm font-medium text-foreground">
-              {t("overview.sync.sas", { sas: status()?.sas ?? "" })}
+          <View selectable>
+            <Text testID="sync-invite-address" class="text-xs text-muted-foreground">
+              {t("overview.sync.inviteAddress", { code: `${status()?.invite ?? ""}@${status()?.inviteAddress ?? ""}` })}
             </Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.sync.sasDetail")}
-            </Text>
-          </If>
+          </View>
           <Button
             testID="sync-revoke"
             label={t("overview.sync.revokeInvite")}
@@ -4231,61 +4289,7 @@ export function SyncCard() {
         <Text class="text-xs text-muted-foreground">
           {t("overview.sync.joinDetail")}
         </Text>
-        <Input
-          testID="sync-invite-input"
-          value={inviteInput()}
-          placeholder={t("overview.sync.invitePlaceholder")}
-          onChange={(event) => {
-            inviteInput.set(event.value);
-            invitePreview.set(null);
-            syncMessage.set(null);
-          }}
-          class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-        />
-        <Button
-          testID="sync-preview"
-          label={t("overview.sync.previewInvite")}
-          disabled={inviteInput().trim() === ""}
-          onPress={() => {
-            const message = previewSync(inviteInput());
-            syncMessage.set(message);
-          }}
-        />
-        <If when={preview() !== null}>
-          <View testID="sync-preview-info" class="gap-2 rounded-(--radius) border border-border px-3 py-2">
-            <Text class="text-sm font-medium text-foreground">
-              {t("overview.sync.previewHeader", {
-                kind: inviteKindLabel(preview()?.kind ?? ""),
-                role: roleLabel(preview()?.role ?? ""),
-              })}
-            </Text>
-            <Text class="text-sm text-foreground">
-              {t("overview.sync.bookName", { name: preview()?.bookName ?? "" })}
-            </Text>
-            <Text testID="sync-preview-sas" class="text-base font-semibold text-foreground">
-              {t("overview.sync.sas", { sas: preview()?.sas ?? "" })}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("overview.sync.sasCheck")}
-            </Text>
-            <If when={!(preview()?.canJoin ?? false)}>
-              <Text testID="sync-preview-message" class="text-xs text-down">
-                {preview()?.message ?? ""}
-              </Text>
-            </If>
-            <Button
-              testID="sync-join"
-              label={t("overview.sync.joinAction")}
-              disabled={!(preview()?.canJoin ?? false)}
-              onPress={() => {
-                syncMessage.set(t("overview.sync.joining"));
-                const message = joinSync(inviteInput());
-                syncMessage.set(message ?? t("overview.sync.joined"));
-                if (message === null) inviteInput.set("");
-              }}
-            />
-          </View>
-        </If>
+        <JoinForm />
 
         <If when={(status()?.peers.length ?? 0) > 0}>
           <View class="h-px w-full bg-border" />
@@ -4303,7 +4307,9 @@ export function SyncCard() {
                       })}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
-                  {`${peer().direction} · ${peer().address}`}
+                  {peer().direction === "relay"
+                    ? t("overview.sync.throughRelay")
+                    : `${peer().direction} · ${peer().address}`}
                 </Text>
               </View>
             )}
@@ -4314,23 +4320,16 @@ export function SyncCard() {
   );
 }
 
-function relayBytesText(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
-}
-
 export function RelayCard() {
   const relay = () => shown().relay;
   const provider = () => relayProviderDraft() ?? relay().provider;
   const url = () => relayUrlDraft() ?? relay().url;
-  const shared = () => relay().bookMode === "shared";
-  const message = () =>
-    relayMessage() ?? relay().message ?? t("overview.relay.notConfigured");
-  const quotaPercent = () =>
-    relay().quotaBytes > 0
-      ? Math.min(100, Math.round((relay().usageBytes / relay().quotaBytes) * 100))
-      : 0;
+  const message = () => {
+    const failure = relayMessage();
+    if (failure !== null) return failure;
+    if (!relay().enabled) return t("overview.relay.off");
+    return lt(syncStatus()?.relayMessage ?? "") || t("overview.relay.ready");
+  };
   const save = (enabled: boolean) => {
     const failure = configureRelay(provider(), url(), enabled);
     relayMessage.set(failure);
@@ -4344,19 +4343,15 @@ export function RelayCard() {
       <Card class="gap-3">
         <View class="gap-1">
           <Text class="text-base font-semibold text-foreground">{t("overview.relay.title")}</Text>
-          <Text testID="relay-mode" class="text-xs text-muted-foreground">
-            {shared()
-              ? t("overview.relay.modeShared")
-              : t("overview.relay.modePersonal")}
-          </Text>
           <Text testID="relay-message" class="text-sm text-foreground">
             {message()}
           </Text>
+          <Text class="text-xs text-muted-foreground">{t("overview.relay.detail")}</Text>
         </View>
 
         <View class="h-px w-full bg-border" />
         <Text class="text-sm font-medium text-foreground">{t("overview.relay.provider")}</Text>
-        <View class="flex-row gap-2">
+        <View class="flex-row flex-wrap gap-2">
           <Button
             testID="relay-provider-official"
             label={t("overview.relay.official")}
@@ -4386,11 +4381,13 @@ export function RelayCard() {
           testID="relay-url"
           value={url()}
           placeholder={t("overview.relay.urlPlaceholder")}
+          autoCapitalize="none"
+          autoCorrect={false}
           onChange={(event) => relayUrlDraft.set(event.value)}
           class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
         />
 
-        <View class="flex-row gap-2">
+        <View class="flex-row flex-wrap gap-2">
           <Button
             testID="relay-save"
             label={t("overview.relay.save")}
@@ -4407,14 +4404,6 @@ export function RelayCard() {
           </If>
           <If when={relay().enabled}>
             <Button
-              testID="relay-sync"
-              label={t("overview.relay.syncNow")}
-              onPress={() => {
-                const failure = syncRelay();
-                relayMessage.set(failure);
-              }}
-            />
-            <Button
               testID="relay-disable"
               label={t("overview.relay.disable")}
               variant="ghost"
@@ -4425,30 +4414,8 @@ export function RelayCard() {
 
         <View class="h-px w-full bg-border" />
         <Text class="text-sm font-medium text-foreground">{t("overview.relay.privacyTitle")}</Text>
-        <Text testID="relay-token" class="text-xs text-muted-foreground">
-          {t("overview.relay.tokenNote", { token: relay().tokenMasked })}
-        </Text>
-        <Text testID="relay-quota" class="text-xs text-muted-foreground">
-          {t("overview.relay.quotaNote", {
-            usage: relayBytesText(relay().usageBytes),
-            quota: relayBytesText(relay().quotaBytes),
-            percent: quotaPercent(),
-            days: relay().retentionDays,
-            devices: relay().maxDevices,
-          })}
-        </Text>
-        <If when={!shared() && relay().mailbox !== ""}>
-          <Text testID="relay-mailbox" class="text-xs text-muted-foreground">
-            {t("overview.relay.mailbox", {
-              prefix: relay().mailbox.slice(0, 12),
-              suffix: relay().mailbox.slice(-6),
-            })}
-          </Text>
-        </If>
         <Text testID="relay-eye" class="text-xs text-muted-foreground">
-          {shared()
-            ? t("overview.relay.visibilityShared")
-            : t("overview.relay.visibilityPersonal")}
+          {t("overview.relay.visibility")}
         </Text>
       </Card>
     </View>
