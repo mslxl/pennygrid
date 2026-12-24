@@ -28,12 +28,12 @@ Section 6.
 
 | Platform | Command | Artifact | SHA-256 |
 | --- | --- | --- | --- |
-| Web | `task build-web` | `app/.nsh/out/Wealth/` (19.0 MB) | `index.html`: `8bfa0ce9e3ba834a038a586dc6d68e56f6dec941835807f7a5537c1989fa447e` |
-| macOS | `nix develop -c bash -lc 'cd app && nsh package --target macos'` | `app/.nsh/out/Wealth.app` | `Contents/MacOS/Wealth`: `6f7de63ed6159e5967bbb376aebc04b1166f03d6cd58deb38297eb31508bb39d` |
-| Android | `task build-android` | `app/.nsh/out/Wealth.apk` (67 MB, arm64-v8a + armeabi-v7a) | `93db40d93e437588cdffcd0a24b7afceca91b1a0c286eb5a6e12a1858bb59c8a` |
-| iOS (simulator) | `cd app && nsh package --target ios-simulator -o .nsh/out/ios` (`DEVELOPER_DIR` points to Xcode) | `app/.nsh/out/ios/Wealth.app` | `Wealth`: `17f6b4413730b5cb7b47ac4c7ed061d60624cbdae3802b5a168e2d66a6e2d7dd` |
+| Web | `task build-web` | `.nsh/out/Wealth/` (19.0 MB) | `index.html`: `8bfa0ce9e3ba834a038a586dc6d68e56f6dec941835807f7a5537c1989fa447e` |
+| macOS | `nix develop -c bash -lc 'nsh package --target macos'` | `.nsh/out/Wealth.app` | `Contents/MacOS/Wealth`: `6f7de63ed6159e5967bbb376aebc04b1166f03d6cd58deb38297eb31508bb39d` |
+| Android | `task build-android` | `.nsh/out/Wealth.apk` (67 MB, arm64-v8a + armeabi-v7a) | `93db40d93e437588cdffcd0a24b7afceca91b1a0c286eb5a6e12a1858bb59c8a` |
+| iOS (simulator) | `nsh package --target ios-simulator -o .nsh/out/ios` (`DEVELOPER_DIR` points to Xcode) | `.nsh/out/ios/Wealth.app` | `Wealth`: `17f6b4413730b5cb7b47ac4c7ed061d60624cbdae3802b5a168e2d66a6e2d7dd` |
 
-- The version number comes from `app/nsh.json`: `1.0.0`, build `1`.
+- The version number comes from `nsh.json`: `1.0.0`, build `1`.
 - Android is currently signed with a debug key (the build output has a warning). It must be repackaged
   with a release key before uploading to Play.
 - The iOS simulator package is ad-hoc signed; submitting to the App Store requires an Apple Developer
@@ -43,8 +43,8 @@ Section 6.
 
 | Platform | Steps | Result |
 | --- | --- | --- |
-| Web | Serve `app/.nsh/out/Wealth/` from a local static server, request `/` and `/manifest.webmanifest`, and verify all 6 local assets referenced by `index.html` exist | 200, no missing assets |
-| macOS | `open -g -n app/.nsh/out/Wealth.app` (background, without stealing focus), process stayed alive for 53 seconds then exited | Launched successfully, process stable |
+| Web | Serve `.nsh/out/Wealth/` from a local static server, request `/` and `/manifest.webmanifest`, and verify all 6 local assets referenced by `index.html` exist | 200, no missing assets |
+| macOS | `open -g -n .nsh/out/Wealth.app` (background, without stealing focus), process stayed alive for 53 seconds then exited | Launched successfully, process stable |
 | iOS | Install `.nsh/out/ios/Wealth.app` in the simulator, `simctl launch`, take a screenshot and run Vision OCR | Home screen shows "Net worth", "¥0.00", "My books" |
 | Android | Install the APK in a headless emulator, explicitly launch `AppActivity` (cold start 244ms), read the home screen with uiautomator and open record/activity/analytics/plan/import in sequence | Home screen shows "Net worth", "¥0.00", "My books"; each page renders, process stays alive, no crash/ANR |
 
@@ -111,7 +111,7 @@ The Android APK's actually declared permissions (`apkanalyzer manifest permissio
 
 ## 5. Log and Crash Information Review
 
-- `grep -rn "println!|eprintln!|console\." app/ext/wealth-native/src app/src`:
+- `grep -rn "println!|eprintln!|console\." ext/wealth-native/src src`:
   - The relay prints only its address when it starts;
   - The three `console.warn` calls in `state.ts` output only the error reason, not commands or amounts;
   - All other `println!` calls are in tests or release benchmarks.

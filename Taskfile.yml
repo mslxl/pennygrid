@@ -10,9 +10,6 @@ version: "3"
 shell: bash
 set: [pipefail]
 
-vars:
-  app: app
-
 tasks:
   default:
     silent: true
@@ -22,12 +19,12 @@ tasks:
   dev-desktop:
     desc: "A native window on this machine (AppKit on macOS, GTK on Linux, Win32 on Windows). `-- --empty` starts with no data, `-- --demo` with made-up data"
     cmds:
-      - bash {{.app}}/dev/run.sh {{.CLI_ARGS}}
+      - bash dev/run.sh {{.CLI_ARGS}}
 
   dev-web:
     desc: "The app in a browser, with hot updates: opens the address nsh prints. Pass `--port 8791` when a native run already holds the default 8790; `-- --empty` and `-- --demo` as for dev-desktop"
     cmds:
-      - bash {{.app}}/dev/run.sh --target web {{.CLI_ARGS}}
+      - bash dev/run.sh --target web {{.CLI_ARGS}}
 
   dev-ios:
     desc: "Boot an iPhone simulator and run the app on it. `-- --empty` and `-- --demo` as for dev-desktop"
@@ -35,24 +32,24 @@ tasks:
       - task: build-ios-intents
       - task: ios-simulator
       - task: build-ios-widgets
-      - bash {{.app}}/dev/run.sh --target ios {{.CLI_ARGS}}
+      - bash dev/run.sh --target ios {{.CLI_ARGS}}
 
   dev-android:
     desc: "Start an Android emulator if none runs, then run the app on it. `-- --empty` and `-- --demo` as for dev-desktop"
     cmds:
       - task: build-capture-aar
       - task: android-emulator-ready
-      - bash {{.app}}/dev/run.sh --target android {{.CLI_ARGS}}
+      - bash dev/run.sh --target android {{.CLI_ARGS}}
 
   build-web:
-    desc: A static site in app/.nsh/out/Pennygrid
+    desc: A static site in .nsh/out/Pennygrid
     cmds:
-      - nsh package {{.app}} --target web
+      - nsh package --target web
 
   build-ios:
-    desc: "Build an unsigned iOS device IPA into app/.nsh/out/Pennygrid-unsigned.ipa. Add `-- --serve [--port N]` to host it and a SideStore source manifest on the LAN, `-- --watch` to rebuild on source changes, or both together"
+    desc: "Build an unsigned iOS device IPA into .nsh/out/Pennygrid-unsigned.ipa. Add `-- --serve [--port N]` to host it and a SideStore source manifest on the LAN, `-- --watch` to rebuild on source changes, or both together"
     cmds:
-      - bash app/ios/build-ios-ipa.sh
+      - bash ios/build-ios-ipa.sh
       - |
         set -euo pipefail
         args=({{.CLI_ARGS}})
@@ -81,21 +78,21 @@ tasks:
         done
         if $watch; then
           if $serve; then
-            python3 app/ios/serve-source.py \
-              --ipa app/.nsh/out/Pennygrid-unsigned.ipa \
-              --app app/.nsh/out/ios-device/Pennygrid.app \
+            python3 ios/serve-source.py \
+              --ipa .nsh/out/Pennygrid-unsigned.ipa \
+              --app .nsh/out/ios-device/Pennygrid.app \
               --port "$port" &
             server_pid=$!
             trap 'kill "$server_pid" 2>/dev/null || true' EXIT
             sleep 1
-            python3 app/ios/watch-ios.py --port "$port" --serve
+            python3 ios/watch-ios.py --port "$port" --serve
           else
-            python3 app/ios/watch-ios.py --port "$port"
+            python3 ios/watch-ios.py --port "$port"
           fi
         elif $serve; then
-          python3 app/ios/serve-source.py \
-            --ipa app/.nsh/out/Pennygrid-unsigned.ipa \
-            --app app/.nsh/out/ios-device/Pennygrid.app \
+          python3 ios/serve-source.py \
+            --ipa .nsh/out/Pennygrid-unsigned.ipa \
+            --app .nsh/out/ios-device/Pennygrid.app \
             --port "$port"
         fi
 
@@ -104,44 +101,44 @@ tasks:
     cmds:
       - task: build-ios-intents
       - task: build-ios-widgets
-      - cd {{.app}} && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer nsh package --target ios-simulator
+      - DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer nsh package --target ios-simulator
 
   build-android:
-    desc: Build the Android APK (includes the capture and widget AAR) into app/.nsh/out/Pennygrid.apk
+    desc: Build the Android APK (includes the capture and widget AAR) into .nsh/out/Pennygrid.apk
     cmds:
       - task: build-capture-aar
-      - cd {{.app}} && nsh package --target android
+      - nsh package --target android
 
   build-capture-aar:
     desc: Build the accessibility-service bridge and home-screen widget AAR merged into the Android package
     cmds:
-      - bash app/android/capture/build.sh
+      - bash android/capture/build.sh
 
   build-macos:
-    desc: "Build the macOS app with its widgets into app/.nsh/out/macos/Pennygrid.app, signed for this Mac only. Pass `-- --sign \"Developer ID Application: …\"` to distribute it"
+    desc: "Build the macOS app with its widgets into .nsh/out/macos/Pennygrid.app, signed for this Mac only. Pass `-- --sign \"Developer ID Application: …\"` to distribute it"
     cmds:
-      - DEVELOPER_DIR="$(xcode-select -p)" bash app/apple/widgets/build.sh macos
-      - cd {{.app}} && nsh package --target macos -o .nsh/out/macos {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--sign -{{end}}
+      - DEVELOPER_DIR="$(xcode-select -p)" bash apple/widgets/build.sh macos
+      - nsh package --target macos -o .nsh/out/macos {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--sign -{{end}}
 
   build-ios-widgets:
     desc: Build the WidgetKit extension merged into the iOS app
     sources:
-      - app/apple/widgets/*.*
-      - app/apple/widgets/*.lproj/*
+      - apple/widgets/*.*
+      - apple/widgets/*.lproj/*
     generates:
-      - app/apple/widgets/build/iphonesimulator/WealthWidgets.appex/WealthWidgets
+      - apple/widgets/build/iphonesimulator/WealthWidgets.appex/WealthWidgets
     cmds:
-      - DEVELOPER_DIR="$(xcode-select -p)" bash app/apple/widgets/build.sh ios
+      - DEVELOPER_DIR="$(xcode-select -p)" bash apple/widgets/build.sh ios
 
   build-ios-intents:
     desc: Build the App Intents extension (Vision OCR + BYOK) merged into the iOS app
     sources:
-      - app/ios/capture-extension/*.*
-      - app/ios/capture-extension/*.lproj/*
+      - ios/capture-extension/*.*
+      - ios/capture-extension/*.lproj/*
     generates:
-      - app/ios/capture-extension/build/iphonesimulator/CaptureIntents.appex/CaptureIntents
+      - ios/capture-extension/build/iphonesimulator/CaptureIntents.appex/CaptureIntents
     cmds:
-      - DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/build.sh
+      - DEVELOPER_DIR="$(xcode-select -p)" bash ios/capture-extension/build.sh
 
   build-relay:
     desc: "Build the relay image for this machine: `-- IMAGE[:TAG]`. Arguments after the image go to `docker buildx build`"
@@ -150,7 +147,7 @@ tasks:
         msg: "Name the image: task build-relay -- IMAGE[:TAG]"
     cmds:
       # The image is the first argument, so it is what `-t` takes.
-      - docker buildx build --load -t {{.CLI_ARGS}} {{.app}}/ext/wealth-native
+      - docker buildx build --load -t {{.CLI_ARGS}} ext/wealth-native
 
   push-relay:
     desc: "Build the relay image for x86 and ARM servers and push it to an OCI registry (`docker login` first): `-- REGISTRY/IMAGE[:TAG]`. Arguments after the image go to `docker buildx build`; RELAY_PLATFORMS overrides the platforms"
@@ -160,33 +157,33 @@ tasks:
     vars:
       PLATFORMS: '{{.RELAY_PLATFORMS | default "linux/amd64,linux/arm64"}}'
     cmds:
-      - docker buildx build --push --platform {{.PLATFORMS}} -t {{.CLI_ARGS}} {{.app}}/ext/wealth-native
+      - docker buildx build --push --platform {{.PLATFORMS}} -t {{.CLI_ARGS}} ext/wealth-native
 
   test:
     desc: Headless tests on the real Loro document
     cmds:
-      - cd {{.app}} && nsh test
+      - nsh test
 
   test-android-capture:
     desc: Read-screen end-to-end test on a running emulator or device
     cmds:
       - task: android-emulator-ready
-      - bash app/android/capture/e2e.sh
+      - bash android/capture/e2e.sh
 
   test-ios-capture:
     desc: iOS screenshot OCR end-to-end on a simulator
     cmds:
-      - DEVELOPER_DIR="$(xcode-select -p)" bash app/ios/capture-extension/e2e.sh
+      - DEVELOPER_DIR="$(xcode-select -p)" bash ios/capture-extension/e2e.sh
 
   check:
     desc: cargo check + TypeScript
     cmds:
-      - cd {{.app}} && nsh check
+      - nsh check
 
   clean:
     desc: Remove build output (keeps sources and lock files)
     cmds:
-      - rm -rf app/target app/.nsh app/ext/wealth-native/target
+      - rm -rf target .nsh ext/wealth-native/target
 
   ios-simulator:
     internal: true

@@ -79,9 +79,9 @@ Once real samples are available: keep the synthetic fixtures, add `*-real-*` fil
 
 ```sh
 python3 -I .scratch/personal-finance/samples/validate.py
-nix develop -c bash -lc 'cd app/ext/wealth-native && cargo test import::tests'
-nix develop -c bash -lc 'cd app/ext/wealth-native && cargo test broker_import'
-nix develop -c bash -lc 'cd app && nsh test --filter import'
+nix develop -c bash -lc 'cd ext/wealth-native && cargo test import::tests'
+nix develop -c bash -lc 'cd ext/wealth-native && cargo test broker_import'
+nix develop -c bash -lc 'nsh test --filter import'
 ```
 
 The full regression results and four-platform smoke are in [release-checklist.md](release-checklist.md).

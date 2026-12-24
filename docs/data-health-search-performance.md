@@ -90,7 +90,7 @@ development machine as the baseline device:
 How to run:
 
 ```sh
-nix develop -c bash -lc 'cd app/ext/wealth-native && cargo test --release -- --ignored --nocapture'
+nix develop -c bash -lc 'cd ext/wealth-native && cargo test --release -- --ignored --nocapture'
 ```
 
 Snapshot reads in `read_transactions` first build a posting index by `transaction_id`, avoiding
