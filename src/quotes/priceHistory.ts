@@ -4,6 +4,7 @@
 
 import { signal } from "nsh";
 import type { Instrument, Snapshot } from "wealth-native";
+import { exchangeBars, yahooCoin } from "./cryptoCandles";
 import { convertUnitPrice, isCnOpenFund, yahooMoney, yahooSymbol, type ListedAsset } from "./marketQuotes";
 import { cachePriceHistory, shown, today } from "../data/state";
 import { Storage } from "../data/storage";
@@ -33,12 +34,13 @@ const pushed = new Map<string, string>();
 let queue: Promise<void> = Promise.resolve();
 let waiting = 0;
 
-/** Where an asset's prices come from, `yahoo:<symbol>` or `cnfund:<code>`;
+/** Where an asset's prices come from, `yahoo:<symbol>`, `cnfund:<code>` or
+ * `crypto:<code>`;
  * null when no public source is known to have them. */
 export function marketSource(item: ListedAsset): string | null {
   if (item.instrumentType === "crypto") {
     const ticker = item.ticker.trim().toUpperCase();
-    return ticker ? `yahoo:${ticker}-USD` : null;
+    return ticker ? `crypto:${ticker}` : null;
   }
   if (isCnOpenFund(item)) return `cnfund:${item.ticker.trim()}`;
   const symbol = yahooSymbol(item);
@@ -108,6 +110,17 @@ export async function fetchCnFundHistory(code: string): Promise<Closes | null> {
   return out;
 }
 
+/** A coin's closes, from the exchanges or, for the coins it is right about,
+ * from Yahoo. A USDT counts as a dollar. */
+async function fetchCryptoHistory(ticker: string): Promise<Closes | null> {
+  const bars = await exchangeBars(ticker, "1d", YEARS * 366);
+  if (bars) {
+    return { currency: "USD", days: bars.map((bar) => Math.floor(bar.at / DAY_MS)), prices: bars.map((bar) => bar.close) };
+  }
+  const symbol = yahooCoin(ticker);
+  return symbol ? fetchYahooHistory(symbol) : null;
+}
+
 async function historyOf(key: string, refresh: boolean): Promise<StoredHistory | null> {
   if (!kept.has(key)) {
     try {
@@ -123,7 +136,9 @@ async function historyOf(key: string, refresh: boolean): Promise<StoredHistory |
   try {
     const separator = key.indexOf(":");
     const code = key.slice(separator + 1);
-    const closes = key.startsWith("cnfund:") ? await fetchCnFundHistory(code) : await fetchYahooHistory(code);
+    const closes = key.startsWith("cnfund:")
+      ? await fetchCnFundHistory(code)
+      : key.startsWith("crypto:") ? await fetchCryptoHistory(code) : await fetchYahooHistory(code);
     if (closes && closes.days.length > 0) {
       const next = { on: today(), ...closes };
       kept.set(key, next);

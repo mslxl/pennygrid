@@ -44,8 +44,13 @@ function average(candles: Candle[], end: number, count: number): number {
 /** `like`: the price whose decimals to use, for a difference between two. */
 function priceText(value: number, like = value): string {
   if (!Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: like < 1 ? 6 : like < 10 ? 4 : 2 });
+  // A coin may cost millionths: four digits past the zeros.
+  const places = like >= 10 ? 2 : like >= 1 ? 4 : like > 0 ? Math.min(12, 3 - Math.floor(Math.log10(like))) : 2;
+  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: places });
 }
+
+/** A price on the axis, which has no room for a row of zeros. */
+const axisPrice = (value: number) => (value > 0 && value < 0.001 ? value.toExponential(2) : priceText(value));
 
 function volumeText(value: number): string {
   for (const [size, unit] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const) {
@@ -244,7 +249,7 @@ export function CandleChart(props: {
             <Line y="cost" curve="linear" hoverDotClass="hidden" class="stroke-foreground" style={{ strokeDasharray: "4 4", strokeWidth: 1 }} />
             <Dot value="bought" r={4} class="fill-chart-2" />
             <Dot value="sold" r={4} class="fill-chart-4" />
-            <PlotAxis placement="left" ticks={4} format={(value) => priceText(value)} labelClass={`pr-1.5 ${AXIS_CLASS}`} />
+            <PlotAxis placement="left" ticks={4} format={axisPrice} labelClass={`pr-1.5 ${AXIS_CLASS}`} />
           </Plot>
           <Plot
             data={rows()}

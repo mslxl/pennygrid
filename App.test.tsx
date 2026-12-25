@@ -4168,3 +4168,38 @@ test("turns rising prices red without touching what red means elsewhere", async 
   expect(after.loss).not.toBe(before.loss);
   expect(after.spent).toBe(before.spent);
 }, 60000);
+
+test("draws the coin that was asked for, and none rather than another", async () => {
+  const day = 86_400_000;
+  const start = Math.floor(Date.now() / day) * day;
+  const row = (index: number, price: number) => [String(start - index * day), ...[price, price * 1.1, price * 0.9, price].map(String), "1000"];
+  const none = { body: JSON.stringify({ code: "51001", data: [] }) };
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN",
+    network: {
+      "https://www.okx.com/api/v5/market/candles?*": (request: StubRequest) =>
+        request.url.includes("instId=PEPE-USDT") ? { body: JSON.stringify({ code: "0", data: [row(0, 0.0000039413), row(1, 0.0000038)] }) } : none,
+      "https://api.binance.com/api/v3/klines?*": (request: StubRequest) =>
+        // Taken off the exchange years ago, the bars still there.
+        request.url.includes("symbol=TONUSDT") ? { body: JSON.stringify([row(1, 1.5), row(0, 1.6)]) } : { body: JSON.stringify([row(900, 5)]) },
+      "https://query1.finance.yahoo.com/*": { body: JSON.stringify({ chart: { result: [{
+        meta: { currency: "USD", gmtoffset: 0 }, timestamp: [start / 1000],
+        indicators: { quote: [{ open: [390], high: [400], low: [380], close: [392.5], volume: [1] }] },
+      }] } }) },
+    },
+  });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-market");
+  const look = async (ticker: string, shows: string) => {
+    await app.clear("id:market-search");
+    await app.type("id:market-search", ticker);
+    await app.press(`id:market-item-${ticker}`);
+    await app.waitFor(shows);
+    await app.press("id:quote-back");
+  };
+  await look("PEPE", "text:0.000003941");
+  await look("TON", "text:1.60");
+  await look("XMR", "text:392.50");
+  await look("ARB", "id:quote-empty");
+});

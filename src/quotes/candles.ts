@@ -3,6 +3,7 @@
 // never enter the ledger or a return.
 
 import type { Instrument } from "wealth-native";
+import { exchangeBars, yahooCoin } from "./cryptoCandles";
 import { fetchCnFundHistory, marketSource } from "./priceHistory";
 import { yahooMoney } from "./marketQuotes";
 
@@ -10,7 +11,8 @@ import { yahooMoney } from "./marketQuotes";
 export type MarketAsset = Pick<Instrument, "ticker" | "name" | "instrumentType" | "mic" | "currency">;
 
 export interface Candle {
-  /** When it began at the exchange: `YYYY-MM-DD`, with ` HH:MM` within a day. */
+  /** When it began at the exchange: `YYYY-MM-DD`, with ` HH:MM` within a day.
+   * A coin's days are UTC and its times local. */
   at: string;
   open: number;
   high: number;
@@ -26,14 +28,15 @@ export interface CandleSeries {
   flat: boolean;
 }
 
-/** How far back each interval goes. The source answers a longer request with
- * wider candles than asked for. */
+/** How far back each interval goes: Yahoo's range, which answers a longer
+ * request with wider candles than asked for, and the count for coins, which
+ * trade around the clock. */
 const INTERVALS = {
-  "5m": { range: "5d", seconds: 300 },
-  "60m": { range: "3mo", seconds: 3_600 },
-  "1d": { range: "2y", seconds: 86_400 },
-  "1wk": { range: "10y", seconds: 7 * 86_400 },
-  "1mo": { range: "10y", seconds: 28 * 86_400 },
+  "5m": { range: "5d", seconds: 300, coins: 900 },
+  "60m": { range: "3mo", seconds: 3_600, coins: 900 },
+  "1d": { range: "2y", seconds: 86_400, coins: 730 },
+  "1wk": { range: "10y", seconds: 7 * 86_400, coins: 520 },
+  "1mo": { range: "10y", seconds: 28 * 86_400, coins: 120 },
 };
 export type CandleInterval = keyof typeof INTERVALS;
 export const CANDLE_INTERVALS = Object.keys(INTERVALS) as CandleInterval[];
@@ -108,6 +111,29 @@ async function fetchFund(code: string): Promise<CandleSeries | null> {
   };
 }
 
+async function fetchCoin(ticker: string, interval: CandleInterval): Promise<CandleSeries | null> {
+  const bars = await exchangeBars(ticker, interval, INTERVALS[interval].coins);
+  if (!bars) {
+    const symbol = yahooCoin(ticker);
+    return symbol ? fetchYahooCandles(symbol, interval) : null;
+  }
+  const intraday = INTERVALS[interval].seconds < 86_400;
+  return {
+    currency: "USDT",
+    flat: false,
+    candles: bars.map(({ at, ...bar }) => {
+      const time = intraday ? localTime(at) : new Date(at).toISOString().slice(0, 10);
+      return { at: time, ...bar };
+    }),
+  };
+}
+
+/** `YYYY-MM-DD HH:MM` here: a coin has no exchange whose clock to go by. */
+function localTime(at: number): string {
+  const date = new Date(at);
+  return new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace("T", " ");
+}
+
 /** The candles of `asset`, oldest first; null when no source has them or it
  * cannot be reached. Asked again within a minute, it answers from memory. */
 export async function loadCandles(asset: MarketAsset, interval: CandleInterval): Promise<CandleSeries | null> {
@@ -118,7 +144,9 @@ export async function loadCandles(asset: MarketAsset, interval: CandleInterval):
   if (have && Date.now() - have.at < FRESH_MS) return have.series;
   const code = source.slice(source.indexOf(":") + 1);
   try {
-    const series = source.startsWith("cnfund:") ? await fetchFund(code) : await fetchYahooCandles(code, interval);
+    const series = source.startsWith("cnfund:")
+      ? await fetchFund(code)
+      : source.startsWith("crypto:") ? await fetchCoin(code, interval) : await fetchYahooCandles(code, interval);
     if (series) kept.set(key, { at: Date.now(), series });
     return series ?? have?.series ?? null;
   } catch {
