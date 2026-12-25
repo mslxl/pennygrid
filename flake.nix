@@ -162,7 +162,7 @@
         }
       );
 
-      # `nix run .#web` builds the static site in app/.nsh/out/Pennygrid, with the
+      # `nix run .#web` builds the static site in .nsh/out/Pennygrid, with the
       # same toolchain as the dev shell.
       apps = forAllSystems (
         system:
@@ -184,7 +184,7 @@
             text = ''
               export CC_wasm32_unknown_unknown="${tools.clang}/bin/clang"
               export AR_wasm32_unknown_unknown="${tools.llvm}/bin/llvm-ar"
-              cd "$(git rev-parse --show-toplevel 2>/dev/null || echo .)/app" 2>/dev/null || cd app
+              cd "$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
               nsh package --target web "$@"
             '';
           };

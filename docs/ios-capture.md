@@ -9,11 +9,11 @@ written to the book only when the user taps "Confirm posting".
 
 | Part | Location | Purpose |
 | --- | --- | --- |
-| App Intents extension | `app/ios/capture-extension/` | `拾格截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `pennygrid://` link; `拾格配置 AI` stores the endpoint/model/Key in the Keychain |
+| App Intents extension | `ios/capture-extension/` | `拾格截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `pennygrid://` link; `拾格配置 AI` stores the endpoint/model/Key in the Keychain |
 | OCR, Keychain, and cloud calls | `CaptureCore.swift` | Runs in the same process as the extension: screenshot bytes never leave the device, and cloud requests are sent on the app's behalf by the App Intent |
-| Pending-confirmation inbox | `app/src/capture.tsx`, mounted on the Importpage | Decodes `{kind, snapshot, cloud}` and enqueues after passing the Rust gate; confirm/ignore both happen on the device |
-| Deterministic rules and cloud gate | `app/ext/wealth-native/src/capture.rs` | `ios.shortcut` is fixed to `iOS 截图` / `ios.ocr`, always requires BYOK, and local confidence is pushed down |
-| Packaging | `ios.extensions` in `app/nsh.json` | Places the prebuilt `.appex` into `PlugIns/`; the simulator uses an ad-hoc signature |
+| Pending-confirmation inbox | `src/transactions/capture.tsx`, mounted on the Importpage | Decodes `{kind, snapshot, cloud}` and enqueues after passing the Rust gate; confirm/ignore both happen on the device |
+| Deterministic rules and cloud gate | `ext/wealth-native/src/capture.rs` | `ios.shortcut` is fixed to `iOS 截图` / `ios.ocr`, always requires BYOK, and local confidence is pushed down |
+| Packaging | `ios.extensions` in `nsh.json` | Places the prebuilt `.appex` into `PlugIns/`; the simulator uses an ad-hoc signature |
 
 ## Data flow
 
@@ -73,8 +73,8 @@ local candidate; in the inbox the user can use "Copy Cloud Recognition Request" 
 
 ```sh
 task build-ios-intents     # build the simulator/device .appex, Metadata.appintents, and the macOS test harness
-task build-ios             # unsigned device IPA: nsh package app --target ios, zipped as Payload/Pennygrid.app
-task build-ios-simulator   # simulator app: nsh package app --target ios-simulator (places the .appex into PlugIns)
+task build-ios             # unsigned device IPA: nsh package --target ios, zipped as Payload/Pennygrid.app
+task build-ios-simulator   # simulator app: nsh package --target ios-simulator (places the .appex into PlugIns)
 task build-ios -- --serve  # after building, host the IPA and a SideStore source.json on the LAN (optional --port N)
 task build-ios -- --watch  # rebuild the IPA when app sources change (combine with --serve to refresh the hosted files)
 ```

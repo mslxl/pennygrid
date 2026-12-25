@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The card, foreground, muted-foreground and down colors of app/theme.json. -->
-<resources>
-    <color name="widget_card">#ffffff</color>
-    <color name="widget_text">#12100e</color>
-    <color name="widget_muted">#6f6a61</color>
-    <color name="widget_alert">#b42318</color>
-</resources>

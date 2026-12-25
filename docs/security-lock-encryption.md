@@ -8,7 +8,7 @@ nsh 0.7.2 has no biometric, Keychain, or Android Keystore interfaces (neither th
 
 ## PIN and Keys
 
-`app/ext/wealth-native/src/security.rs`:
+`ext/wealth-native/src/security.rs`:
 
 - Argon2 (default parameters) derives a 32-byte KEK from the PIN and a random 16-byte per-device salt.
 - A fixed verification string is wrapped with AES-256-GCM as `p1.<nonce>.<ciphertext>`; the correct PIN can open it. Neither the PIN nor a hash of the PIN is stored here.
@@ -46,7 +46,7 @@ The local encryption switch does not change book commands, ACLs, epoch keys, or 
   - the 30-second delay after 3 consecutive failures, with the correct PIN also rejected during the delay;
   - after enabling local encryption, the ledger starting with its sealed marker (`WEALTHS1` in the files, `l1.` in the `Storage` of headless tests), storage containing no plaintext amounts or summaries, the requirement to unlock to restore after a restart, the requirement to verify the PIN when disabling, and E2EE ciphertext still being present after disabling.
 - Four-platform builds: web, macOS, Android APK, and iOS Simulator all package successfully.
-- Mobile e2e: `app/android/capture/e2e.sh` and `app/ios/capture-extension/e2e.sh` pass.
+- Mobile e2e: `android/capture/e2e.sh` and `ios/capture-extension/e2e.sh` pass.
 
 ## Limitations
 

@@ -143,8 +143,8 @@ share the same recovery root, so both paths can read).
   - deleting the local copy, Owner deletion by entering the book name and
     signing a tombstone.
 - `nsh check` passes; web, macOS, Android APK, and iOS simulator builds pass.
-- Mobile accessibility capture e2e: `app/android/capture/e2e.sh` and
-  `app/ios/capture-extension/e2e.sh`.
+- Mobile accessibility capture e2e: `android/capture/e2e.sh` and
+  `ios/capture-extension/e2e.sh`.
 
 ## Limitations
 

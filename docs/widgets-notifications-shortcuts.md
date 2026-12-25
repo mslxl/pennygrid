@@ -25,7 +25,7 @@ Each preview in the in-App gallery (`wealth.widget.instances`) stores independen
 - `lockScreenAmounts`: whether amounts are still shown on the lock screen; **off** by default, so the lock screen hides amounts by default.
 - `scope`: the object selection for budget/credit card/portfolio/goal/days/months, etc.
 
-What a widget says is decided once, in `app/src/widgetFaces.ts`: each snapshot carries `faces`, one per widget and scope, with the localized title, headline, detail, chart values and link, plus the text to show instead while amounts are hidden. The gallery and the native widgets only lay a face out. Faces name calendar days ("12-28"), never a countdown, because a widget can stay on screen for days without the App running; once the snapshot's day is over the widget adds "Updated 12-27".
+What a widget says is decided once, in `src/widgets/widgetFaces.ts`: each snapshot carries `faces`, one per widget and scope, with the localized title, headline, detail, chart values and link, plus the text to show instead while amounts are hidden. The gallery and the native widgets only lay a face out. Faces name calendar days ("12-28"), never a countdown, because a widget can stay on screen for days without the App running; once the snapshot's day is over the widget adds "Updated 12-27".
 
 While the app lock is on, the faces contain no amounts at all, whatever a widget's own setting says: nothing outside the App asks for the PIN.
 
@@ -49,11 +49,11 @@ Widgets receive only this envelope; they do not open the Loro document and have 
 
 All ten are on Android's home screen, iOS's home screen and the macOS desktop/Notification Center. Net worth, daily, budget and card also have iOS lock-screen forms (rectangular, circular, inline). Long-press (Android, iOS) or Control-click (macOS) and edit the widget to pick its book, budget, card, … and whether it shows amounts; lock-screen amounts are a separate switch, off by default. Without a choice a widget follows the latest book and its first budget, card, ….
 
-Before a widget is placed, the pickers show samples with made-up figures: always on Android (`res/layout/widget_preview_*.xml`), and on iOS/macOS while there is no data to show (`app/apple/widgets/Samples.swift`). Change both together.
+Before a widget is placed, the pickers show samples with made-up figures: always on Android (`res/layout/widget_preview_*.xml`), and on iOS/macOS while there is no data to show (`apple/widgets/Samples.swift`). Change both together.
 
 ### Android
 
-`app/android/capture` (package `com.mslxl.pennygrid.widget`), part of `capture.aar`:
+`android/capture` (package `com.mslxl.pennygrid.widget`), part of `capture.aar`:
 
 - `SnapshotStore` reads the envelopes straight from nsh's `files/nsh/<package>/storage.json`. If nsh moves that file, the widgets show "Open Pennygrid once"; recheck it when upgrading nsh.
 - `WidgetRefreshProvider` watches that file while the App's process lives and redraws after each save. `updatePeriodMillis` (30 minutes) covers the change of day.
@@ -64,9 +64,9 @@ New resources must be added to `R.txt`; `build.sh` compiles against it.
 
 ### iOS and macOS
 
-`app/apple/widgets` is one WidgetKit extension for both (iOS 18+, macOS 14+), listed in `nsh.json` `ios.extensions` / `macos.extensions`. `task build-ios`, `build-ios-simulator`, `dev-ios` and `build-macos` build it first.
+`apple/widgets` is one WidgetKit extension for both (iOS 18+, macOS 14+), listed in `nsh.json` `ios.extensions` / `macos.extensions`. `task build-ios`, `build-ios-simulator`, `dev-ios` and `build-macos` build it first.
 
-- **iOS**: `app/src/storage.ts` passes every change of a `wealth.widget.*` value to `Wealth.widgetPublish`, which writes the still-sealed values to the app group `group.com.mslxl.pennygrid` and reloads the timelines. The Swift side (`Publish.swift`) is linked into `wealth-native` by its `build.rs`. A device build needs provisioning profiles for the App and the extension that both grant the group.
+- **iOS**: `src/data/storage.ts` passes every change of a `wealth.widget.*` value to `Wealth.widgetPublish`, which writes the still-sealed values to the app group `group.com.mslxl.pennygrid` and reloads the timelines. The Swift side (`Publish.swift`) is linked into `wealth-native` by its `build.rs`. A device build needs provisioning profiles for the App and the extension that both grant the group.
 - **Unsigned IPA**: `build-ios-ipa.sh` signs ad hoc only so that the entitlements name the group; SideStore registers and renames it when it signs again, and `AppGroup.swift` looks the new name up in `ALTAppGroups`.
 - **macOS**: the App is not sandboxed and the extension must be, so an entitlement lets the extension read `~/Library/Application Support/com.mslxl.pennygrid/` and nothing is copied. The Mac App Store does not accept that entitlement; a store build would need an app group.
 
@@ -111,7 +111,7 @@ All links only navigate or prefill; writing still requires user confirmation ins
 
 ### Android
 
-`app/android/capture.aar` adds three kinds of entry points to the manifest:
+`android/capture.aar` adds three kinds of entry points to the manifest:
 
 - **QS tile** `CaptureTileService`: a tap opens `pennygrid://screenshot`; it does not take a screenshot or capture the screen. The tile reports `STATE_INACTIVE` in `onStartListening`; since Android 14 it uses a `PendingIntent` to call `startActivityAndCollapse`.
 - **Share target** `ShareActivity`: `ACTION_SEND` text is converted into the same text snapshot as accessibility capture, while images open the screenshot entry point; it only generates pending-confirmation records and does not write to the book.
@@ -121,7 +121,7 @@ nsh 0.7.2 only **concatenates** the AAR manifest into the APK and does not perfo
 
 ### iOS
 
-`app/ios/capture-extension` is an App Intents extension:
+`ios/capture-extension` is an App Intents extension:
 
 - `CaptureScreenshotIntent`: on-device Vision OCR + optional BYOK, opens `pennygrid://capture`.
 - `AddRecordIntent` / `OpenCaptureIntent` / `SearchRecordsIntent`: open `pennygrid://add`, `pennygrid://screenshot`, `pennygrid://search`.
@@ -134,6 +134,6 @@ There is no iOS Share Extension or Control Center control of our own yet.
 
 - Native widgets have no automated test; place them on an emulator, simulator or Mac.
 - `nsh test`: widget catalog and encrypted envelope, amount masking, do-not-disturb postponement and deduplication, action sheet, deep-link routing.
-- `nix develop -c bash app/android/capture/e2e.sh`: accessibility capture → pending confirmation → confirm to write to the book.
-- `nix develop -c bash app/ios/capture-extension/e2e.sh`: OCR link → pending confirmation.
+- `nix develop -c bash android/capture/e2e.sh`: accessibility capture → pending confirmation → confirm to write to the book.
+- `nix develop -c bash ios/capture-extension/e2e.sh`: OCR link → pending confirmation.
 - On Android, additionally verified with `adb`: the launcher resolves uniquely, the three static shortcuts are read by ShortcutService, the QS tile opens the screenshot entry point, and the share target generates a pending-confirmation record.

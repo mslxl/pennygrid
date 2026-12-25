@@ -1,12 +1,13 @@
 # Local-markdown issue tracker (see docs/agents/issue-tracker.md)
 .scratch/
 
-# Package/build output written when nsh is run from the repository root
+# Package/build output
 /.nsh/
+target/
 
 # Generated Android bridge artifacts (rebuild with `task build-capture-aar`)
-/app/android/capture.aar
-/app/android/capture-test.jar
+/android/capture.aar
+/android/capture-test.jar
 
 # What go-task has already built
 /.task/

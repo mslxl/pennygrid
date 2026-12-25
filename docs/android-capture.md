@@ -7,9 +7,9 @@ pages only become pending-confirmation records, and are written to the book only
 
 | Part | Location | Purpose |
 | --- | --- | --- |
-| Accessibility service | `app/android/capture/` (built into `app/android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Pennygrid via a `pennygrid://` link targeting this app's own package name |
-| Local rules | `app/ext/wealth-native/src/capture.rs` | Deterministically parses page text into amount, currency, merchant, date, category hint, and confidence |
-| Pending-confirmation inbox | `app/src/capture.tsx`, mounted on the "Import" page | Shows candidate records with editable fields and confirm/ignore; stored in local `Storage`, never in Loro |
+| Accessibility service | `android/capture/` (built into `android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Pennygrid via a `pennygrid://` link targeting this app's own package name |
+| Local rules | `ext/wealth-native/src/capture.rs` | Deterministically parses page text into amount, currency, merchant, date, category hint, and confidence |
+| Pending-confirmation inbox | `src/transactions/capture.tsx`, mounted on the "Import" page | Shows candidate records with editable fields and confirm/ignore; stored in local `Storage`, never in Loro |
 | Cloud fallback | The same inbox | Off by default; generates requests only for unknown/low-confidence pages, which the user copies to an AI and pastes the JSON back from; no automatic network access |
 
 ## Data flow
@@ -70,13 +70,13 @@ these pages, and their confidence is capped below 80; invoking the cloud for a p
 ## Build
 
 ```sh
-task build-capture-aar              # bash app/android/capture/build.sh
-task build-android                  # cd app && nsh package --target android
+task build-capture-aar              # bash android/capture/build.sh
+task build-android                  # nsh package --target android
 ```
 
-`capture.aar` is built by `app/android/capture/build.sh` using the SDK's `android.jar` + `javac --release 11`,
+`capture.aar` is built by `android/capture/build.sh` using the SDK's `android.jar` + `javac --release 11`,
 and `android.libraries` in `nsh.json` merges it into the APK. Sources and resources live in
-`app/android/capture/`; the AAR is a reproducible build artifact; re-run `task build-capture-aar` after changing the service.
+`android/capture/`; the AAR is a reproducible build artifact; re-run `task build-capture-aar` after changing the service.
 
 ## Verification
 
@@ -85,10 +85,10 @@ and `android.libraries` in `nsh.json` merges it into the APK. Sources and resour
 - Headless end-to-end: `nsh test --filter "read payment"`, `--filter "repeats"`,
   `--filter "cloud fallback"`. Covers "not written before confirmation, written after confirmation, no duplication on repeats, cloud off by default".
 - Android device/emulator: `task test-android-capture` (or
-  `bash app/android/capture/e2e.sh`). The script reinstalls Pennygrid (clearing app data on the
+  `bash android/capture/e2e.sh`). The script reinstalls Pennygrid (clearing app data on the
   emulator), builds and installs a **test page belonging to this app itself** (package name
   `com.mslxl.pennygrid.capturetest`, not any real payment app), enables the accessibility service, and verifies that a pending-confirmation
-  record appears, the ledger list is unchanged before confirmation, and the ledger entry appears after confirmation. Test page sources are in `app/android/capture/fixture/`,
+  record appears, the ledger list is unchanged before confirmation, and the ledger entry appears after confirmation. Test page sources are in `android/capture/fixture/`,
   and build artifacts go to a temporary directory, not distributed with the release package. On Android 13+, if "Restricted settings" prevents enabling the
   accessibility service of a sideloaded app, you must first allow the app manually in system settings.
 
