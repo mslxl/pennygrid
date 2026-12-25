@@ -395,8 +395,8 @@ impl Wealth {
         ledger::price_history(&instrument_id)
     }
 
-    /// The daily return path of one investment account, or of all of them as
-    /// one portfolio when `account_id` is empty.
+    /// The daily return path of one investment account, of a portfolio's by its
+    /// id, or of all of them as one when `account_id` is empty.
     pub fn return_history(account_id: String) -> Result<Vec<PerformancePoint>, String> {
         ledger::return_history(&account_id)
     }
@@ -581,6 +581,12 @@ impl Wealth {
     /// occurrence of a confirm-mode plan, wait for review.
     pub fn plan_due(today: String) -> Result<PlanDue, String> {
         ledger::plan_due(&today)
+    }
+
+    /// What the plans of the active book do from `from` through `to`, oldest
+    /// first, whether posted, skipped or still planned.
+    pub fn plan_schedule(from: String, to: String) -> Result<Vec<PlanOccurrence>, String> {
+        ledger::plan_schedule(&from, &to)
     }
 
     /// Posts or skips reviewed occurrences. `items_json` is a JSON array of
@@ -1142,6 +1148,8 @@ pub struct Plan {
     pub scale: i64,
     /// The description each transaction gets.
     pub description: String,
+    /// The payee each transaction gets, or empty.
+    pub payee: String,
     /// `daily`, `weekly`, `monthly` or `yearly`.
     pub frequency: String,
     /// Every this many periods.
@@ -1245,6 +1253,8 @@ pub struct PlanOccurrence {
     pub currency: String,
     /// Decimal places for `amount_minor`.
     pub scale: i64,
+    /// `planned`, `posted` or `skipped`.
+    pub status: String,
 }
 
 /// What catching up on due plans did, and what still needs review.
@@ -2274,6 +2284,10 @@ pub struct Snapshot {
     pub accounts: Vec<Account>,
     /// Account groups, in display order.
     pub groups: Vec<AccountGroup>,
+    /// Events entries can belong to, latest first.
+    pub events: Vec<Event>,
+    /// Investment accounts looked at together, by name.
+    pub portfolios: Vec<Portfolio>,
     /// The latest rate of each currency pair.
     pub fx_rates: Vec<FxRate>,
     /// Book-wide fiat conversion ratios for benchmark cryptocurrencies.
@@ -2663,6 +2677,32 @@ pub struct AccountGroup {
     pub name: String,
 }
 
+/// What entries were spent on across categories, such as a trip.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Event {
+    /// Stable id.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+    /// Its first day, `YYYY-MM-DD`, or empty.
+    pub start_on: String,
+    /// Its last day, or empty.
+    pub end_on: String,
+    /// No longer offered; its entries keep it.
+    pub archived: bool,
+}
+
+/// Investment accounts looked at together.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Portfolio {
+    /// Stable id.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+    /// The accounts in it.
+    pub account_ids: Vec<String>,
+}
+
 /// One conversion rate, scaled by 100,000,000.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct FxRate {
@@ -2819,6 +2859,10 @@ pub struct Transaction {
     pub reimbursable: bool,
     /// Files kept with it, such as receipts.
     pub attachments: Vec<Attachment>,
+    /// Who was paid, or who paid; empty when not said.
+    pub payee: String,
+    /// The event it belongs to, or empty.
+    pub event_id: String,
 }
 
 /// A file kept with a transaction, in the app's data directory.

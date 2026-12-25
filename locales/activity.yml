@@ -123,6 +123,12 @@ activity:
       en: Opening adjustments are read-only; separate adjustment editing will come later.
       zh: 期初调整只读；后续会提供单独的调整编辑。
   field:
+    payee:
+      en: "Payee"
+      zh: "商户"
+    event:
+      en: "Event"
+      zh: "事件"
     amountWithCurrency:
       en: "Amount (%{currency})"
       zh: 金额（%{currency}）
@@ -238,6 +244,9 @@ activity:
       en: Clear selection
       zh: 清空选择
   filter:
+    export:
+      en: "Export %{count} as CSV"
+      zh: "导出 %{count} 笔为 CSV"
     queryPlaceholder:
       en: Search note, account, category, date or amount
       zh: 搜索备注、账户、分类、日期或金额

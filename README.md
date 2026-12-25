@@ -12,11 +12,15 @@ through an optional relay, with end-to-end encryption.
   and a data-health card.
 - **Record / Activity**: record expenses, income, transfers, trades and adjustments;
   edit, link refunds/reimbursements, reverse mistakes, search, filter and batch
-  edit/reverse without deleting history.
+  edit/reverse without deleting history. Entries can name a payee and belong to an
+  event such as a trip; any filtered list exports as CSV.
 - **Analytics**: spending, investment and net-worth dashboards, annual reports and
   share templates.
 - **Plans**: recurring plans, installments, loans, saving plans, budgets and
-  credit-card statements.
+  credit-card statements; the bills view shows what is still due this month, what
+  subscriptions cost a year, and regular payments without a plan.
+- **Investments**: every holding on one page, a page per asset, portfolios of
+  several accounts, and risk figures (Sharpe, Sortino, Calmar, drawdown).
 - **Import**: third-party ledger JSON/CSV/XLSX, Alipay, WeChat and broker CSVs with preview,
   mapping, opening-balance reconciliation and duplicate detection.
 - **Security and sync**: local identity and recovery code, signed commands,
@@ -43,16 +47,16 @@ src/
   data/                  ledger snapshot, persistence and settings storage
   i18n/                  language, and English for text the Rust side produces
   accounts/              account forms, settings, cards, banks and institutions
-  transactions/          recording, the ledger list, categories, file import and
+  transactions/          recording, the ledger list, categories, payees, events, file import and
                          accessibility/OCR candidates awaiting confirmation
-  plans/                 recurring plans, installments, loans, savings, budgets,
+  plans/                 recurring plans, bills, installments, loans, savings, budgets,
                          goals, retirement and the risk lab
-  investments/           positions, the asset catalog and investment charts
+  investments/           positions, asset pages, portfolios, the asset catalog and charts
   quotes/                exchange rates, prices and price history
   brokers/               read-only broker sync, one file per broker
   analytics/             dashboards, reports and share templates
   sharing/               identity, books, members, device sync and the relay
-  settings/              security, backup and deletion, language, data health
+  settings/              security, backup and deletion, CSV export, language, data health
   widgets/               widgets, what they say, and reminders
   dev/                   the data of `--empty` and `--demo` runs
 locales/                 UI text, one file per area

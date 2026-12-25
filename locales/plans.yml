@@ -724,6 +724,9 @@ plans:
       en: "New savings plan"
       zh: "新建存钱计划"
   plan:
+    payeePlaceholder:
+      en: "Payee (optional)"
+      zh: "商户（可选）"
     accountIncome:
       en: "Deposit account"
       zh: "入账账户"

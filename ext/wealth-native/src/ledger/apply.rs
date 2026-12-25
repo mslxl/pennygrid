@@ -215,6 +215,8 @@ impl CommandPayload {
                 category_id,
                 occurred_on,
                 description,
+                payee,
+                event_id,
                 ..
             } => {
                 if let Some(reimbursable) = reimbursable {
@@ -224,6 +226,8 @@ impl CommandPayload {
                     || category_id.is_some()
                     || occurred_on.is_some()
                     || description.is_some()
+                    || payee.is_some()
+                    || event_id.is_some()
                     || reimbursable.is_none()
                 {
                     update_transaction(
@@ -233,6 +237,8 @@ impl CommandPayload {
                         category_id.as_deref(),
                         occurred_on.as_deref(),
                         description.as_deref(),
+                        payee.as_deref(),
+                        event_id.as_deref(),
                     )?
                 }
             }
@@ -263,13 +269,31 @@ impl CommandPayload {
                 category_id,
                 occurred_on,
                 description,
+                payee,
+                event_id,
             } => bulk_update_transactions(
                 book,
                 transaction_ids,
                 category_id.as_deref(),
                 occurred_on.as_deref(),
                 description.as_deref(),
+                payee.as_deref(),
+                event_id.as_deref(),
             )?,
+            CommandPayload::RenamePayee { from, to } => rename_payee(book, from, to)?,
+            CommandPayload::CreateEvent { name, start_on, end_on } => {
+                create_event(book, &command.command_id, name, start_on, end_on)?
+            }
+            CommandPayload::UpdateEvent { event_id, name, start_on, end_on, archived } => {
+                update_event(book, event_id, name, start_on, end_on, *archived)?
+            }
+            CommandPayload::CreatePortfolio { name, account_ids } => {
+                create_portfolio(book, &command.command_id, name, account_ids)?
+            }
+            CommandPayload::UpdatePortfolio { portfolio_id, name, account_ids } => {
+                update_portfolio(book, portfolio_id, name, account_ids)?
+            }
+            CommandPayload::DeletePortfolio { portfolio_id } => delete_portfolio(book, portfolio_id)?,
             CommandPayload::BulkReverseTransactions {
                 transaction_ids,
                 occurred_on,
@@ -392,6 +416,7 @@ impl CommandPayload {
                 start_on,
                 end_on,
                 auto_post,
+                payee,
             } => create_plan(
                 book,
                 &format!("plan-{}", command.command_id),
@@ -410,6 +435,7 @@ impl CommandPayload {
                     start_on,
                     end_on,
                     auto_post: *auto_post,
+                    payee,
                 },
             )?,
             CommandPayload::ConfigureCreditCard {

@@ -5,21 +5,25 @@
 // values once and keeps drawing them after the rows change.
 
 import { computed, signal, Text, token, View } from "nsh";
+import { Input } from "nsh/base";
 import { Bar, Dot, Grid, Line, Plot, PlotAxis, PlotLabel, Treemap } from "nsh/base/plot";
 import { t } from "nsh/i18n";
 import { compactMoney, Donut, LegendChip, percentText, SERIES, seriesColor, sliceColorOf, tickIndices, TooltipCard } from "../ui/charts";
 import { compareOptions, growthOf, RangeChips, rangeStart } from "./investmentCharts";
+import { scoped } from "./portfolios";
 import { AssetDetails, holdingTiles, type HoldingTile } from "./positions";
 import {
   EXPOSURE_LENSES,
   exposureBy,
-  riskReturn,
+  riskMetrics,
   type ExposureLens,
   type ExposureSlice,
   type IncomeMonth,
   type InvestmentIncomeReport,
 } from "../analytics/reports";
 import { money, shown } from "../data/state";
+import { historyBusy, loadPriceHistory } from "../quotes/priceHistory";
+import { secureGet, secureSet } from "../settings/security";
 import { Button, Chip } from "../ui/ui";
 
 const AXIS_CLASS = "text-[10px] text-muted-foreground";
@@ -136,7 +140,7 @@ const lens = signal<ExposureLens>("type");
 export function PortfolioExplorer() {
   const groupId = signal("");
   const assetId = signal("");
-  const groups = computed(() => exposureBy(shown(), lens()));
+  const groups = computed(() => exposureBy(scoped(), lens()));
   const group = () => groups().find((item) => item.id === groupId()) ?? null;
   const slices = (): ExposureSlice[] => group()?.parts ?? groups();
   const total = () => slices().reduce((sum, slice) => sum + slice.minor, 0);
@@ -424,18 +428,117 @@ export function IncomeCurrencies(props: { report: InvestmentIncomeReport }) {
 // ---------- risk against return ----------
 
 const RATIOS = [0.5, 1, 2];
+const RISK_FREE_KEY = "wealth.analytics.riskFree";
 const riskRange = signal("1y");
+/** The yearly risk-free rate in percent, as typed. */
+const riskFreeText = signal("");
+let riskFreeLoaded = false;
+
+function loadRiskFree() {
+  if (riskFreeLoaded) return;
+  riskFreeLoaded = true;
+  void secureGet(RISK_FREE_KEY).then((raw) => {
+    if (raw && !riskFreeText()) riskFreeText.set(raw);
+  }).catch(() => undefined);
+}
+
+function riskFree(): number {
+  const percent = Number(riskFreeText());
+  return Number.isFinite(percent) && Math.abs(percent) < 100 ? percent / 100 : 0;
+}
+
+function RiskFreeField() {
+  return (
+    <View class="flex-row items-center gap-2">
+      <Text class="text-xs text-muted-foreground">{t("charts.scatter.riskFree")}</Text>
+      <Input
+        testID="risk-free"
+        value={riskFreeText()}
+        placeholder="0"
+        keyboardType="decimal-pad"
+        accessibilityLabel={t("charts.scatter.riskFree")}
+        onChange={(event) => {
+          riskFreeText.set(event.value);
+          void secureSet(RISK_FREE_KEY, event.value);
+        }}
+        class="w-16 rounded-(--radius) border border-input bg-background px-2 py-1 text-xs text-foreground"
+      />
+      <Text class="text-xs text-muted-foreground">%</Text>
+    </View>
+  );
+}
+
+const ratioText = (value: number) => (Number.isFinite(value) ? value.toFixed(2) : "—");
+
+/** The risk figures of one line of the return comparison (`compareOptions`),
+ * with a range and risk-free rate every such card shares. */
+export function RiskStats(props: { id: string }) {
+  loadRiskFree();
+  const item = shown().instruments.find((candidate) => props.id === `instrument:${candidate.id}`);
+  if (item) void loadPriceHistory([item]);
+  const metrics = computed(() => {
+    void shown();
+    const start = rangeStart(riskRange());
+    return riskMetrics(growthOf(props.id).filter((point) => point.day >= start), riskFree());
+  });
+  return (
+    <View testID="risk-stats" class="gap-3">
+      <View class="flex-row flex-wrap items-center justify-between gap-2">
+        <RangeChips value={riskRange()} onChange={(next) => riskRange.set(next)} testPrefix="risk-stats-range" />
+        <RiskFreeField />
+      </View>
+      <If when={metrics()} else={<Text class="text-sm text-muted-foreground">{t(historyBusy() ? "charts.price.loading" : "charts.scatter.empty")}</Text>}>
+        {(found) => (
+          <View class="gap-2">
+            <View class="flex-row flex-wrap">
+              <Each
+                of={[
+                  ["return", percentText(found().annual)],
+                  ["volatility", percentText(found().volatility)],
+                  ["drawdown", percentText(-found().drawdown)],
+                  ["ratio", ratioText(found().sharpe)],
+                  ["sortino", ratioText(found().sortino)],
+                  ["calmar", ratioText(found().calmar)],
+                ]}
+                key={(row) => row[0]}
+              >
+                {(row) => (
+                  <View class="gap-0.5 pb-2" style={{ width: "33.3%" }}>
+                    <Text class="text-xs text-muted-foreground">{t(`charts.scatter.${row()[0]}`)}</Text>
+                    <Text testID={`risk-stat-${row()[0]}`} class="text-sm font-medium text-foreground">{row()[1]}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+            <If when={found().troughOn !== ""}>
+              <Text testID="risk-recovery" class="text-xs text-muted-foreground">
+                {t(found().recoveredOn ? "charts.scatter.recovered" : "charts.scatter.unrecovered", {
+                  peak: found().peakOn,
+                  trough: found().troughOn,
+                  day: found().recoveredOn,
+                })}
+              </Text>
+            </If>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
 
 export function RiskReturnPanel() {
+  loadRiskFree();
+  // The line whose figures show under the list.
+  const picked = signal("");
   const hover = signal<number | null>(null);
   const rows = computed(() => {
     const start = rangeStart(riskRange());
     const used = new Set(shown().holdings.map((holding) => `instrument:${holding.instrumentId}`));
     if (shown().benchmarkInstrumentId) used.add(`instrument:${shown().benchmarkInstrumentId}`);
     return compareOptions().flatMap((option) => {
-      const account = option.id.startsWith("account:");
+      const account = !option.id.startsWith("instrument:");
       if (!account && !used.has(option.id)) return [];
-      const point = riskReturn(growthOf(option.id).filter((entry) => entry.day >= start));
+      const point = riskMetrics(growthOf(option.id).filter((entry) => entry.day >= start), riskFree());
       return point ? [{ ...option, ...point, account, kind: account ? "account" : "asset" }] : [];
     });
   });
@@ -443,11 +546,10 @@ export function RiskReturnPanel() {
   const top = () => Math.max(0.05, ...rows().map((row) => row.annual)) * 1.15;
   // With room for a name under the lowest dot.
   const bottom = () => Math.min(-0.12 * top(), Math.min(...rows().map((row) => row.annual)) - 0.12 * top());
-  const ratio = (row: { annual: number; volatility: number }) => (row.volatility > 0 ? row.annual / row.volatility : Number.NaN);
-  /** From the origin to where the line of this ratio leaves the plot. */
+  /** From the risk-free rate to where the line of this ratio leaves the plot. */
   const slope = (value: number) => {
-    const end = Math.min(right(), top() / value);
-    return [{ x: 0, y: 0 }, { x: end, y: end * value }];
+    const end = Math.max(0, Math.min(right(), (top() - riskFree()) / value));
+    return [{ x: 0, y: riskFree() }, { x: end, y: riskFree() + end * value }];
   };
   /** The names that fit: one that would cover another is left to the tooltip
    * and the list below. */
@@ -464,7 +566,10 @@ export function RiskReturnPanel() {
   const hovered = () => rows()[hover() ?? -1] ?? null;
   return (
     <View class="gap-3">
-      <RangeChips value={riskRange()} onChange={(next) => { hover.set(null); riskRange.set(next); }} testPrefix="risk-range" />
+      <View class="flex-row flex-wrap items-center justify-between gap-2">
+        <RangeChips value={riskRange()} onChange={(next) => { hover.set(null); riskRange.set(next); }} testPrefix="risk-range" />
+        <RiskFreeField />
+      </View>
       <If when={rows().length > 0} else={<Text class="text-sm text-muted-foreground">{t("charts.scatter.empty")}</Text>}>
         <Plot
           testID="analytics-risk-chart"
@@ -514,15 +619,25 @@ export function RiskReturnPanel() {
           </View>
           <Each of={rows()} key={(row) => row.id}>
             {(row) => (
-              <View testID={`risk-point-${row().name}`} class="flex-row items-center gap-2">
+              <View
+                role="button"
+                testID={`risk-point-${row().name}`}
+                accessibilityState={{ expanded: picked() === row().id }}
+                onPress={() => picked.set(picked() === row().id ? "" : row().id)}
+                class="flex-row items-center gap-2 rounded-md py-0.5 active:opacity-70"
+                classList={{ "bg-muted": picked() === row().id }}
+              >
                 <Text class="line-clamp-1 flex-1 text-xs text-foreground">{row().name}</Text>
                 <Text class="w-20 text-right text-xs text-foreground">{percentText(row().annual)}</Text>
                 <Text class="w-20 text-right text-xs text-foreground">{percentText(row().volatility)}</Text>
-                <Text class="w-20 text-right text-xs text-foreground">{Number.isFinite(ratio(row())) ? ratio(row()).toFixed(2) : "—"}</Text>
+                <Text class="w-20 text-right text-xs text-foreground">{ratioText(row().sharpe)}</Text>
               </View>
             )}
           </Each>
         </View>
+        <If when={rows().some((row) => row.id === picked())} else={<Text class="text-xs text-muted-foreground">{t("charts.scatter.pick")}</Text>}>
+          <Each of={[picked()]} key={(id) => id}>{(id) => <RiskStats id={id()} />}</Each>
+        </If>
       </If>
     </View>
   );

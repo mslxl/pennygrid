@@ -79,6 +79,8 @@ pub(super) struct ImportRowCommand {
     pub(super) source_created_by: String,
     #[serde(default)]
     pub(super) broker: ImportBrokerDetails,
+    #[serde(default)]
+    pub(super) payee: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,8 +258,13 @@ pub(super) enum CommandPayload {
         /// A new time of day, `HH:MM`, or empty to keep only the day.
         #[serde(default)]
         occurred_time: Option<String>,
+        #[serde(default)]
+        payee: Option<String>,
+        /// An event's id, or empty to take it out of its event.
+        #[serde(default)]
+        event_id: Option<String>,
     },
-    /// Edits the same category, date or note on several expense/income rows.
+    /// Edits the same category, date, note, payee or event on several expense/income rows.
     /// Each row keeps its previous values in the document history.
     BulkUpdateTransactions {
         transaction_ids: Vec<String>,
@@ -267,6 +274,50 @@ pub(super) enum CommandPayload {
         occurred_on: Option<String>,
         #[serde(default)]
         description: Option<String>,
+        #[serde(default)]
+        payee: Option<String>,
+        /// An event's id, or empty to take it out of its event.
+        #[serde(default)]
+        event_id: Option<String>,
+    },
+    /// Renames a payee everywhere; a name already in use merges the two, an
+    /// empty one removes the payee.
+    RenamePayee {
+        from: String,
+        #[serde(default)]
+        to: String,
+    },
+    CreateEvent {
+        name: String,
+        /// `YYYY-MM-DD`, or empty for no fixed day.
+        #[serde(default)]
+        start_on: String,
+        #[serde(default)]
+        end_on: String,
+    },
+    UpdateEvent {
+        event_id: String,
+        name: String,
+        #[serde(default)]
+        start_on: String,
+        #[serde(default)]
+        end_on: String,
+        /// No longer offered; its entries keep it.
+        #[serde(default)]
+        archived: bool,
+    },
+    /// Names a set of investment accounts to look at together.
+    CreatePortfolio {
+        name: String,
+        account_ids: Vec<String>,
+    },
+    UpdatePortfolio {
+        portfolio_id: String,
+        name: String,
+        account_ids: Vec<String>,
+    },
+    DeletePortfolio {
+        portfolio_id: String,
     },
     /// Reverses several rows at once. The originals stay in the ledger, and
     /// each reversal is its own linked transaction.
@@ -356,6 +407,9 @@ pub(super) enum CommandPayload {
         end_on: String,
         #[serde(default)]
         auto_post: bool,
+        /// Who each entry pays, or who pays it; empty when not said.
+        #[serde(default)]
+        payee: String,
     },
     /// Stores a credit card's statement day, due day and grace period. The
     /// statement itself stays derived from the account's postings.
@@ -1015,6 +1069,12 @@ impl CommandPayload {
             Self::UpdateCategory { .. } => "update_category",
             Self::BulkUpdateTransactions { .. } => "bulk_update_transactions",
             Self::BulkReverseTransactions { .. } => "bulk_reverse_transactions",
+            Self::RenamePayee { .. } => "rename_payee",
+            Self::CreateEvent { .. } => "create_event",
+            Self::UpdateEvent { .. } => "update_event",
+            Self::CreatePortfolio { .. } => "create_portfolio",
+            Self::UpdatePortfolio { .. } => "update_portfolio",
+            Self::DeletePortfolio { .. } => "delete_portfolio",
             Self::SetFxRate { .. } => "set_fx_rate",
             Self::CreateAccountGroup { .. } => "create_account_group",
             Self::UpdateAccount { .. } => "update_account",

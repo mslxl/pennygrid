@@ -103,18 +103,18 @@ function dailyLife(commands: Commands): void {
     seed = (seed * 48_271) % 2_147_483_647;
     return seed / 2_147_483_647;
   };
-  // Category, account, note, times a month, and the usual amount.
-  const habits: [string, string, string, number, number][] = [
-    ["cat-food-meals", "acc-alipay", "午餐", 9, 32],
-    ["cat-food-meals", "acc-card", "聚餐", 3, 186],
-    ["cat-food-snacks", "acc-alipay", "咖啡", 5, 21],
-    ["cat-transport-transit", "acc-alipay", "地铁", 6, 6],
-    ["cat-shopping-daily", "acc-card", "超市", 3, 148],
-    ["cat-shopping-clothes", "acc-card", "衣服", 1, 420],
-    ["cat-entertainment-leisure", "acc-card", "电影", 1, 96],
-    ["cat-entertainment-sports", "acc-alipay", "羽毛球", 2, 60],
-    ["cat-housing-utilities", "acc-cash-bank", "水电煤", 1, 268],
-    ["cat-housing-phone", "acc-cash-bank", "话费宽带", 1, 129],
+  // Category, account, note, times a month, the usual amount and the payee.
+  const habits: [string, string, string, number, number, string][] = [
+    ["cat-food-meals", "acc-alipay", "午餐", 9, 32, "楼下食堂"],
+    ["cat-food-meals", "acc-card", "聚餐", 3, 186, "海底捞"],
+    ["cat-food-snacks", "acc-alipay", "咖啡", 5, 21, "瑞幸咖啡"],
+    ["cat-transport-transit", "acc-alipay", "地铁", 6, 6, "地铁"],
+    ["cat-shopping-daily", "acc-card", "超市", 3, 148, "盒马"],
+    ["cat-shopping-clothes", "acc-card", "衣服", 1, 420, "优衣库"],
+    ["cat-entertainment-leisure", "acc-card", "电影", 1, 96, "万达影城"],
+    ["cat-entertainment-sports", "acc-alipay", "羽毛球", 2, 60, ""],
+    ["cat-housing-utilities", "acc-cash-bank", "水电煤", 1, 268, "国家电网"],
+    ["cat-housing-phone", "acc-cash-bank", "话费宽带", 1, 129, "中国移动"],
   ];
   for (let back = 12; back >= 0; back -= 1) {
     const post = (id: string, day: number, payload: object) => {
@@ -129,7 +129,8 @@ function dailyLife(commands: Commands): void {
     post("topup", 2, { type: "post_transfer", from_account_id: BANK, to_account_id: "acc-alipay", amount_minor: cents(1_000), description: "支付宝充值" });
     post("repay", 23, { type: "post_transfer", from_account_id: BANK, to_account_id: "acc-card", amount_minor: cents(1_500), description: "信用卡还款" });
     post("reserve", 12, { type: "post_transfer", from_account_id: BANK, to_account_id: "acc-saving", amount_minor: cents(2_000), description: "存应急金" });
-    for (const [category, account, note, times, amount] of habits) {
+    post("music", 8, { type: "post_expense", account_id: "acc-card", category_id: "cat-entertainment-leisure", amount_minor: cents(15), description: "音乐会员", payee: "网易云音乐" });
+    for (const [category, account, note, times, amount, payee] of habits) {
       for (let index = 0; index < times; index += 1) {
         const day = 1 + Math.floor(random() * 28);
         post(`${category}-${account}-${index}`, day, {
@@ -138,14 +139,20 @@ function dailyLife(commands: Commands): void {
           category_id: category,
           amount_minor: cents(amount * (0.6 + random() * 0.8)),
           description: note,
+          payee,
           occurred_time: `${String(9 + Math.floor(random() * 12)).padStart(2, "0")}:${String(Math.floor(random() * 60)).padStart(2, "0")}`,
         });
       }
     }
   }
+  commands.add("yunnan", { type: "create_event", name: "云南旅行", start_on: dayBefore(130), end_on: dayBefore(124) });
+  commands.add("trip-meal", {
+    type: "post_expense", account_id: "acc-card", category_id: "cat-food-meals", amount_minor: cents(326), currency: "CNY",
+    occurred_on: dayBefore(127), description: "菌子火锅", event_id: "event-yunnan",
+  });
   commands.add("trip", {
     type: "post_expense", account_id: "acc-card", category_id: "cat-transport-travel", amount_minor: cents(4_680), currency: "CNY",
-    occurred_on: dayBefore(130), description: "云南旅行",
+    occurred_on: dayBefore(130), description: "机票酒店", payee: "携程", event_id: "event-yunnan",
   });
   commands.add("headphones", {
     type: "post_expense", account_id: "acc-card", category_id: "cat-shopping-digital", amount_minor: cents(1_299), currency: "CNY",
@@ -199,6 +206,7 @@ function investments(commands: Commands, book: Snapshot): void {
       gross_minor: cents(18 + index), tax_minor: cents(1.8), currency: "USD", occurred_on: dayBefore(week * 7),
     });
   }
+  commands.add("core", { type: "create_portfolio", name: "长期组合", account_ids: ["acc-broker", "acc-fund"] });
   commands.add("benchmark", { type: "set_benchmark", instrument_id: idOf("WORLD") });
   commands.add("targets", {
     type: "set_allocation_targets",

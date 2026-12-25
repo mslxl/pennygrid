@@ -11,6 +11,9 @@ import { secureGet, secureSet } from "../settings/security";
 import { ComparePanel, MonthlyReturnsPanel, RealizedPanel, TargetsPanel } from "../investments/investmentCharts";
 import { HoldingsMap, IncomeCurrencies, IncomeHistoryChart, IncomeSources, PortfolioExplorer, RiskReturnPanel } from "../investments/portfolioCharts";
 import { HoldingsPnlChart, Positions } from "../investments/positions";
+import { scoped } from "../investments/portfolios";
+import { showEntries } from "../transactions/activity";
+import { eventName } from "../transactions/search";
 import type { Budget, NetWorthReport } from "wealth-native";
 import {
   compactMoney,
@@ -42,6 +45,8 @@ import {
   investmentExposure,
   investmentIncomeReport,
   investmentSummary,
+  spendingBy,
+  type SpendGroup,
   parseLayout,
   serializeLayout,
   periodBounds,
@@ -564,6 +569,36 @@ function CategoryRank() {
             );
           }}
         </Each>
+      </If>
+    </View>
+  );
+}
+
+const TOP_GROUPS = 10;
+
+/** Payees or events by what they cost; one opens its entries. */
+function SpendRank(props: { groups: SpendGroup[]; name: (id: string) => string; empty: string; testPrefix: string; onOpen: (id: string) => void }) {
+  const most = () => Math.max(1, ...props.groups.map((group) => group.minor));
+  return (
+    <View class="gap-2">
+      <If when={props.groups.length > 0} else={<Text class="text-sm text-muted-foreground">{props.empty}</Text>}>
+        <Each of={props.groups.slice(0, TOP_GROUPS)} key={(group) => group.id}>
+          {(group) => (
+            <View role="button" testID={`${props.testPrefix}-${props.name(group().id)}`} onPress={() => props.onOpen(group().id)} class="gap-1 active:opacity-70">
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="line-clamp-1 flex-1 text-sm text-foreground">{props.name(group().id)}</Text>
+                <Text class="text-xs text-muted-foreground">{t("analytics.consumption.payments", { count: group().count })}</Text>
+                <Text class="text-sm font-medium text-foreground">{reportAmount(group().minor)}</Text>
+              </View>
+              <View class="h-1.5 overflow-hidden rounded-full bg-muted">
+                <View class="h-1.5 rounded-full bg-primary" style={{ width: `${Math.max(0, (group().minor / most()) * 100)}%` as `${number}%` }} />
+              </View>
+            </View>
+          )}
+        </Each>
+        <If when={props.groups.some((group) => group.missingFx)}>
+          <Text class="text-xs text-down">{t("analytics.consumption.missingFx")}</Text>
+        </If>
       </If>
     </View>
   );
@@ -1375,6 +1410,25 @@ export function ConsumptionPanel(props: { id: string }) {
           <SpendingCalendar />
         </Panel>
       );
+    case "payees":
+    case "events": {
+      const payees = props.id === "payees";
+      const groups = () => {
+        const bounds = periodBounds(period(), today());
+        return spendingBy(shown(), bounds.start, bounds.end, payees ? "payee" : "eventId");
+      };
+      return (
+        <Panel page="consumption" id={props.id}>
+          <SpendRank
+            groups={groups()}
+            name={(id) => (payees ? id : eventName(id))}
+            empty={t(payees ? "payees.empty" : "analytics.consumption.noEvents")}
+            testPrefix={payees ? "analytics-payee" : "analytics-event"}
+            onOpen={(id) => showEntries(payees ? { payee: id } : { eventId: id })}
+          />
+        </Panel>
+      );
+    }
     case "accounts":
       return (
         <Panel page="consumption" id={props.id}>
@@ -1452,7 +1506,7 @@ export function ConsumptionPanel(props: { id: string }) {
 }
 
 function InvestmentSummaryPanel() {
-  const summary = () => investmentSummary(shown());
+  const summary = () => investmentSummary(scoped());
   return (
     <View class="gap-3">
       <View class="flex-row flex-wrap gap-4">
@@ -1568,7 +1622,7 @@ function MomentumChart(props: { report: NetWorthReport | null }) {
 
 function IncomePanel() {
   const bounds = () => periodBounds(investmentPeriod(), today());
-  const report = () => investmentIncomeReport(shown(), bounds().start, bounds().end);
+  const report = () => investmentIncomeReport(scoped(), bounds().start, bounds().end);
   return (
     <View class="gap-3">
       <PeriodChooser value={investmentPeriod()} onChange={(next) => investmentPeriod.set(next)} testPrefix="analytics-investment-period" />
@@ -1615,7 +1669,7 @@ function IncomePanel() {
 }
 
 function ExposurePanel() {
-  const exposure = () => investmentExposure(shown());
+  const exposure = () => investmentExposure(scoped());
   const share = (minor: number) => {
     if (exposure().holdingValueMinor <= 0) return "—";
     return percent(minor / exposure().holdingValueMinor);
@@ -1660,7 +1714,7 @@ function ExposurePanel() {
 }
 
 function PerformancePanel() {
-  const performance = () => shown().performance;
+  const performance = () => scoped().performance;
   return (
     <View class="gap-3">
       <If

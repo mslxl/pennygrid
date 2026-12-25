@@ -133,6 +133,16 @@ export const PANELS: Record<AnalyticsPage, PanelDefinition[]> = {
       note: "analytics.panels.consumption.calendar.note",
     },
     {
+      id: "payees",
+      title: "reports.panel.consumption.payees.title",
+      note: "analytics.panels.consumption.payees.note",
+    },
+    {
+      id: "events",
+      title: "reports.panel.consumption.events.title",
+      note: "analytics.panels.consumption.events.note",
+    },
+    {
       id: "accounts",
       title: "reports.panel.consumption.accounts.title",
     },
@@ -598,6 +608,37 @@ export function consumptionBetween(
     count: rows.length,
     missingFx,
   };
+}
+
+export interface SpendGroup {
+  /** The payee's name or the event's id. */
+  id: string;
+  minor: number;
+  /** Payments, refunds not counted. */
+  count: number;
+  missingFx: boolean;
+}
+
+/** Net spending in `[start, end)` by payee or by event, largest first. A
+ * refund or reimbursement counts for the expense it recovers. */
+export function spendingBy(
+  snapshot: Snapshot,
+  start: string,
+  end: string,
+  field: "payee" | "eventId",
+): SpendGroup[] {
+  const byId = new Map(snapshot.transactions.map((transaction) => [transaction.id, transaction]));
+  const groups = new Map<string, SpendGroup>();
+  for (const row of spendingRows(snapshot, { start, end, label: "" })) {
+    const id = (byId.get(row.transaction.recovers) ?? row.transaction)[field];
+    if (!id) continue;
+    const group = groups.get(id) ?? { id, minor: 0, count: 0, missingFx: false };
+    group.minor += row.baseMinor;
+    group.missingFx ||= row.missingFx;
+    if (row.signedMinor > 0) group.count += 1;
+    groups.set(id, group);
+  }
+  return [...groups.values()].sort((left, right) => right.minor - left.minor);
 }
 
 /** Net spending per calendar day in `[start, end)`, under the same
@@ -1244,6 +1285,67 @@ export function riskReturn(points: { day: string; value: number }[]): { annual: 
   return {
     annual: (last.value / first.value) ** (365 / days) - 1,
     volatility: Math.sqrt(variance * steps.length * (365 / days)),
+  };
+}
+
+export interface RiskMetrics {
+  annual: number;
+  volatility: number;
+  /** Return over the risk-free rate per unit of volatility, of downside
+   * volatility, and annual return per unit of the largest drawdown; NaN where
+   * there is none to divide by. */
+  sharpe: number;
+  sortino: number;
+  calmar: number;
+  /** The largest fall from a peak, 0 to 1. */
+  drawdown: number;
+  peakOn: string;
+  troughOn: string;
+  /** The first day back at that peak, or empty while below it. */
+  recoveredOn: string;
+}
+
+/** The risk of a value over time against a yearly `riskFree` rate, or `null`
+ * where `riskReturn` is. */
+export function riskMetrics(points: { day: string; value: number }[], riskFree: number): RiskMetrics | null {
+  const base = riskReturn(points);
+  if (!base) return null;
+  const days = (Date.parse(points[points.length - 1].day) - Date.parse(points[0].day)) / 86_400_000;
+  const perYear = ((points.length - 1) * 365) / days;
+  const freeStep = (1 + riskFree) ** (1 / perYear) - 1;
+  let shortfall = 0;
+  let peak = points[0];
+  let drawdown = 0;
+  let peakOn = "";
+  let peakValue = 0;
+  let troughOn = "";
+  let recoveredOn = "";
+  for (let index = 1; index < points.length; index += 1) {
+    const point = points[index];
+    shortfall += Math.min(0, point.value / points[index - 1].value - 1 - freeStep) ** 2;
+    if (point.value >= peak.value) peak = point;
+    const fall = 1 - point.value / peak.value;
+    if (fall > drawdown + 1e-12) {
+      drawdown = fall;
+      peakOn = peak.day;
+      peakValue = peak.value;
+      troughOn = point.day;
+      recoveredOn = "";
+    } else if (troughOn && !recoveredOn && point.value >= peakValue) {
+      recoveredOn = point.day;
+    }
+  }
+  const downside = Math.sqrt((shortfall / (points.length - 1)) * perYear);
+  const per = (value: number, risk: number) => (risk > 0 ? value / risk : Number.NaN);
+  return {
+    ...base,
+    sharpe: per(base.annual - riskFree, base.volatility),
+    sortino: per(base.annual - riskFree, downside),
+    calmar: per(base.annual, drawdown),
+    drawdown,
+    peakOn,
+    troughOn,
+    recoveredOn,
   };
 }
 

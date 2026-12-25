@@ -44,6 +44,20 @@ analytics:
 
   panels:
     consumption:
+      payees:
+        title:
+          en: "Top payees"
+          zh: "商户排行"
+        note:
+          en: "Net of refunds and reimbursements; press one for its entries"
+          zh: "已扣除退款与报销；点按查看流水"
+      events:
+        title:
+          en: "Events"
+          zh: "事件支出"
+        note:
+          en: "Spending in this period by event"
+          zh: "这个期间各事件的支出"
       summary:
         title:
           en: "Consumption overview"
@@ -244,6 +258,12 @@ analytics:
       zh: "有预算目标缺少汇率，未折算的分录没有进入实际支出。"
 
   consumption:
+    payments:
+      en: "%{count}×"
+      zh: "%{count} 笔"
+    noEvents:
+      en: "No event spending in this period"
+      zh: "这个期间没有归入事件的支出"
     empty:
       en: "No spending in this period"
       zh: "这个期间还没有消费"

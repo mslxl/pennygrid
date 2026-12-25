@@ -49,6 +49,7 @@ export const exact: Record<string, string> = {
   "账户1": "Account 1",
   "账户2": "Account 2",
   "备注": "Note",
+  "商户": "Payee",
   "手续费": "Fee",
   "优惠券": "Coupon",
   "记账者": "Recorder",

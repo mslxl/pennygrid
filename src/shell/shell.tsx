@@ -8,17 +8,22 @@ import { t } from "nsh/i18n";
 import { Activity } from "../transactions/activity";
 import { PeriodSettings } from "../analytics/analytics";
 import { CategoryManager, CategoryWindow } from "../transactions/categories";
+import { EventManager } from "../transactions/events";
+import { PayeeManager } from "../transactions/payees";
+import { HoldingsPage, InstrumentPage } from "../investments/assetPages";
 import { AssetWindow } from "../investments/assetPicker";
+import { PortfolioWindow } from "../investments/portfolios";
 import { CommonCurrencyChoices, CurrencyWindow } from "../ui/pickers";
 import { BookCryptoRates } from "../investments/positions";
 import { BackupCard } from "../settings/backup";
+import { ExportCard } from "../settings/export";
 import { CaptureInbox } from "../transactions/capture";
 import { HealthCard } from "../settings/health";
 import { AppearancePicker, GlassLayer, glassOn } from "../ui/appearance";
 import { Icon } from "../ui/icons";
 import { Import } from "../transactions/import";
 import { LanguageCard } from "../settings/language";
-import { openRecord, openedAccount, recordOpen, settingOpen, tab, type Tab } from "./links";
+import { closeOverlays, holdingsOpen, openRecord, openedAccount, openedInstrument, recordOpen, settingOpen, tab, type Tab } from "./links";
 import { AuditCard } from "../sharing/audit";
 import { BookCard, CrossBookCard } from "../sharing/books";
 import { IdentityCard } from "../sharing/identity";
@@ -44,6 +49,8 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
       { id: "books", icon: "books", label: "app.settings.books", body: () => <BookCard /> },
       { id: "cross", icon: "fx", label: "app.settings.cross", body: () => <CrossBookCard /> },
       { id: "categories", icon: "tag", label: "app.settings.categories", body: () => <CategoryManager /> },
+      { id: "payees", icon: "shopping", label: "app.settings.payees", body: () => <PayeeManager /> },
+      { id: "events", icon: "goal", label: "app.settings.events", body: () => <EventManager /> },
       { id: "currencies", icon: "fx", label: "app.settings.currencies", body: () => (
           <View class="gap-4">
             <Card>
@@ -81,6 +88,7 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
     rows: [
       { id: "security", icon: "security", label: "app.settings.security", body: () => <SecurityCard /> },
       { id: "backup", icon: "backup", label: "app.settings.backup", body: () => <BackupCard /> },
+      { id: "export", icon: "audit", label: "app.settings.export", body: () => <ExportCard /> },
       { id: "health", icon: "health", label: "app.settings.health", body: () => <HealthCard /> },
       { id: "audit", icon: "audit", label: "app.settings.audit", body: () => <AuditCard /> },
     ],
@@ -280,6 +288,7 @@ export function Shell() {
     moreOpen.set(false);
     settingOpen.set(null);
     recordOpen.set(false);
+    closeOverlays();
   };
   const rail = () => layout() === "medium";
   const content = (
@@ -334,7 +343,13 @@ export function Shell() {
       </View>
 
       <View class="flex-1" classList={{ invisible: compact() && recordOpen() }}>
-        {content}
+        <View class="flex-1" classList={{ invisible: holdingsOpen() || openedInstrument() !== null }}>{content}</View>
+        <If when={holdingsOpen()}>
+          <View class="absolute inset-0" classList={{ invisible: openedInstrument() !== null }}><HoldingsPage /></View>
+        </If>
+        <If when={openedInstrument()}>
+          {(id) => <View class="absolute inset-0"><InstrumentPage instrumentId={id()} /></View>}
+        </If>
       </View>
 
       <If when={recordOpen()}>
@@ -392,6 +407,7 @@ export function Shell() {
       <CategoryWindow />
       <CurrencyWindow />
       <AssetWindow />
+      <PortfolioWindow />
     </View>
   );
 }

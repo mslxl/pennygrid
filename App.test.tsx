@@ -3989,3 +3989,99 @@ test("shows the portfolio from every side: risk, make-up, income and assets", as
   await app.press("id:explorer-lens-sector");
   await app.waitFor("id:explorer-diversified");
 }, 60000);
+
+test("records a payee and an event, then finds, renames and totals them", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000");
+  await tab(app, "settings");
+  await app.press("text:事件");
+  await app.press("id:event-new");
+  await app.type("id:event-name", "杭州周末");
+  await app.press("id:event-save");
+  await app.waitFor("id:event-杭州周末");
+
+  const spend = async (amount: string, payee: string, event: boolean) => {
+    await openRecord(app);
+    await app.type("id:record-amount", amount);
+    await app.type("id:record-payee", payee);
+    if (event) {
+      await app.press("id:record-event");
+      await app.press("id:record-event-杭州周末");
+    }
+    await app.press("id:save-record");
+    await app.waitFor("id:record-saved");
+  };
+  await spend("30", "Starbucks", true);
+  await spend("12", "星巴克", false);
+  await app.press("id:record-close");
+
+  await tab(app, "settings");
+  await app.press("text:商户");
+  await app.press("id:payee-Starbucks");
+  await app.clear("id:payee-name");
+  await app.type("id:payee-name", "星巴克");
+  await app.press("id:payee-rename");
+  await app.waitFor("id:payee-message");
+  expect(app.shows("id:payee-Starbucks")).toBe(false);
+
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-event-杭州周末");
+  await app.press("id:analytics-payee-星巴克");
+  await app.waitFor("已筛选 2 / 3 笔");
+  await app.press("id:filter-toggle");
+  await app.press("id:filter-event-杭州周末");
+  await app.waitFor("已筛选 1 / 3 笔");
+  await app.press("id:filter-export");
+  await app.waitFor("id:export-message");
+});
+
+test("lists bills and subscriptions and plans a payment that keeps coming back", async () => {
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  await tab(app, "plans");
+  await app.press("id:seg-bills");
+  await app.waitFor("id:subscription-健身房");
+  await app.waitFor("text:¥3,588.00 / 年");
+  // A steady monthly payment is offered; the many lunches are not.
+  expect(app.shows("id:bills-plan-楼下食堂")).toBe(false);
+  await app.press("id:bills-plan-网易云音乐");
+  expect(app.value("id:plan-amount")).toBe("15.00");
+  expect(app.value("id:plan-payee")).toBe("网易云音乐");
+  await app.press("id:plan-save");
+  await app.waitFor("id:subscription-网易云音乐");
+  await app.waitUntil(() => !app.shows("id:bills-plan-网易云音乐"));
+}, 60000);
+
+test("opens every holding, one asset's page and a portfolio of accounts", async () => {
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  await assetsList(app);
+  await app.press("id:assets-holdings");
+  await app.waitFor("id:position-HARBOR");
+  await app.press("id:portfolio-manage");
+  await app.press("id:portfolio-new");
+  await app.type("id:portfolio-name", "只看美股");
+  await app.press("id:portfolio-account-美股账户");
+  await app.press("id:portfolio-save");
+  await app.press("id:portfolio-window-close");
+  await app.press("id:portfolio-只看美股");
+  await app.waitUntil(() => !app.shows("id:position-HARBOR"));
+  await app.waitFor("id:risk-stat-sortino");
+
+  await app.press("id:position-NOVA");
+  await app.waitFor("id:price-chart-NOVA");
+  await app.waitFor("id:position-realized-NOVA");
+  await app.press("id:instrument-back");
+  await app.waitFor("id:position-NOVA");
+  await app.press("id:holdings-back");
+  await app.waitFor("id:assets-holdings");
+
+  // The same choice narrows the investment panels, and is a line to compare.
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
+  await app.waitFor("id:compare-portfolio:portfolio-core");
+  expect(app.shows("id:explorer-fund")).toBe(false);
+  await app.press("id:portfolio-all");
+  await app.waitFor("id:explorer-fund");
+}, 60000);

@@ -1,0 +1,60 @@
+_version: 2
+
+bills:
+  title:
+    en: "Bills"
+    zh: "账单"
+  due:
+    en: "Still due this month"
+    zh: "本月待付"
+  paidThisMonth:
+    en: "Paid this month"
+    zh: "本月已付"
+  yearly:
+    en: "Subscriptions per year"
+    zh: "订阅每年合计"
+  missingFx:
+    en: "Amounts without an FX rate are left out of the totals."
+    zh: "缺少汇率的金额没有计入合计。"
+  guesses:
+    en: "Looks recurring"
+    zh: "可能是周期付款"
+  guessesHint:
+    en: "Paid regularly for about the same amount, with no plan yet"
+    zh: "金额相近、间隔固定，但还没有建立计划"
+  guess:
+    en: "%{frequency} · %{amount} · next about %{day}"
+    zh: "%{frequency} · %{amount} · 下次约 %{day}"
+  plan:
+    en: "Make a plan"
+    zh: "建立计划"
+  ignore:
+    en: "Ignore"
+    zh: "忽略"
+  month:
+    en: "This month"
+    zh: "本月账单"
+  monthEmpty:
+    en: "Nothing due this month"
+    zh: "本月没有账单"
+  paid:
+    en: "Paid"
+    zh: "已付"
+  toConfirm:
+    en: "Waiting for confirmation"
+    zh: "待确认"
+  upcoming:
+    en: "Upcoming"
+    zh: "未到期"
+  cards:
+    en: "Card statements"
+    zh: "信用卡账单"
+  cardDue:
+    en: "Due %{day}"
+    zh: "%{day} 到期"
+  subscriptions:
+    en: "Subscriptions and recurring spending"
+    zh: "订阅与固定支出"
+  perYear:
+    en: "%{amount} / year"
+    zh: "%{amount} / 年"

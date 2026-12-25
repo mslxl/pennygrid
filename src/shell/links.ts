@@ -27,13 +27,25 @@ export function openRecord(): void {
 
 export function openSetting(id: string): void {
   recordOpen.set(false);
+  closeOverlays();
   tab.set("settings");
   settingOpen.set(id);
+}
+
+/** Every holding, and one asset's page: both lie over the current screen. */
+export const holdingsOpen = signal(false);
+export const openedInstrument = signal<string | null>(null);
+
+/** Leaves the pages that lie over the current screen. */
+export function closeOverlays(): void {
+  holdingsOpen.set(false);
+  openedInstrument.set(null);
 }
 
 /** Opens one account's detail from a widget, notification or deep link. */
 export function openAccountDetail(accountId: string): void {
   recordOpen.set(false);
+  closeOverlays();
   tab.set("assets");
   openedAccount.set(accountId);
 }
@@ -43,6 +55,7 @@ let started = false;
 /** Routes one link. Unknown links stay inert; a capture link keeps its payload
  * handling in `capture.tsx`. */
 export function routeUrl(url: string): void {
+  closeOverlays();
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -121,6 +134,7 @@ export function routeUrl(url: string): void {
 
 /** Opens the screen a reminder's action refers to. */
 export function routeTarget(target: ReminderTarget): void {
+  closeOverlays();
   switch (target.type) {
     case "record":
       openRecord();

@@ -139,6 +139,7 @@ pub(super) struct PlanFields<'a> {
     pub(super) start_on: &'a str,
     pub(super) end_on: &'a str,
     pub(super) auto_post: bool,
+    pub(super) payee: &'a str,
 }
 
 pub(super) fn create_plan(
@@ -163,6 +164,9 @@ pub(super) fn create_plan(
                 return Err(format!("the category is for {kind}, not {}", fields.kind));
             }
         }
+        "transfer" if !fields.payee.trim().is_empty() => {
+            return Err("only an expense or income has a payee or an event".into());
+        }
         "transfer" => {
             require_account(book, fields.to_account_id)?;
             if fields.to_account_id == fields.account_id {
@@ -184,6 +188,7 @@ pub(super) fn create_plan(
     if !end_on.is_empty() && (plan::parse_day(end_on).is_none() || end_on < fields.start_on) {
         return Err("the end day must be a date on or after the start day".into());
     }
+    let payee = checked_payee(fields.payee)?;
     let plans = book
         .ensure_mergeable_map("plans")
         .map_err(|error| error.to_string())?;
@@ -201,6 +206,7 @@ pub(super) fn create_plan(
         ("category_id", fields.category_id),
         ("currency", fields.currency),
         ("description", fields.description.trim()),
+        ("payee", payee),
         ("frequency", fields.frequency),
         ("start_on", fields.start_on.trim()),
         ("end_on", end_on),
@@ -453,7 +459,10 @@ fn post_occurrence(
                 &currency,
                 day,
                 &description,
-                &EntryExtras::default(),
+                &EntryExtras {
+                    payee: map_string(plan, "payee").unwrap_or_default(),
+                    ..EntryExtras::default()
+                },
             )?;
         }
     }
@@ -553,6 +562,7 @@ pub(super) fn read_plans(
                 scale: currency_scale(currencies, &currency).unwrap_or(base_scale),
                 currency,
                 description: string_of(Some(map), "description").unwrap_or_default(),
+                payee: string_of(Some(map), "payee").unwrap_or_default(),
                 frequency: string_of(Some(map), "frequency").unwrap_or_default(),
                 interval: int_of(Some(map), "interval").max(1),
                 start_on: string_of(Some(map), "start_on").unwrap_or_default(),
@@ -593,6 +603,14 @@ const CATCH_UP_LIMIT: usize = 100;
 /// Every due, unmaterialized occurrence of the active book through `today`,
 /// oldest first, with whether its plan posts automatically.
 pub(super) fn due_occurrences(book: &LoroMap, today: &str) -> Vec<(PlanOccurrence, bool, i64)> {
+    let mut due = scheduled_occurrences(book, today);
+    due.retain(|(occurrence, _, _)| occurrence.status == "planned");
+    due
+}
+
+/// Every occurrence through `through`, oldest first: those already posted or
+/// skipped, and those planned while their plan runs.
+pub(super) fn scheduled_occurrences(book: &LoroMap, through: &str) -> Vec<(PlanOccurrence, bool, i64)> {
     let Some(plans) = book.get("plans").and_then(ValueExt::map) else {
         return Vec::new();
     };
@@ -608,13 +626,10 @@ pub(super) fn due_occurrences(book: &LoroMap, today: &str) -> Vec<(PlanOccurrenc
         let currency = map_string(&plan, "currency").unwrap_or_default();
         let scale = currency_scale_in(book, &currency);
         let plan_type = map_string(&plan, "plan_type").unwrap_or_else(|| "recurring".into());
-        if plan_type == "loan"
+        let settled = plan_type == "loan"
             && !map_string(&plan, "settled_on")
                 .unwrap_or_default()
-                .is_empty()
-        {
-            continue;
-        }
+                .is_empty();
         let start_on = map_string(&plan, "start_on").unwrap_or_default();
         let schedule = if matches!(plan_type.as_str(), "installment" | "loan") {
             plan::installment_dates(&start_on, map_int(&plan, "periods"))
@@ -624,7 +639,7 @@ pub(super) fn due_occurrences(book: &LoroMap, today: &str) -> Vec<(PlanOccurrenc
                 &map_string(&plan, "end_on").unwrap_or_default(),
                 &map_string(&plan, "frequency").unwrap_or_default(),
                 map_int(&plan, "interval"),
-                today,
+                through,
             )
         };
         let periods = map_int(&plan, "periods");
@@ -637,17 +652,19 @@ pub(super) fn due_occurrences(book: &LoroMap, today: &str) -> Vec<(PlanOccurrenc
             Vec::new()
         };
         for (sequence, day) in schedule {
-            if day.as_str() > today {
-                continue;
-            }
-            if (!paused_on.is_empty() && day >= paused_on) || plan::in_ranges(&ranges, &day) {
+            if day.as_str() > through {
                 continue;
             }
             let id = plan::occurrence_id(&plan_id, sequence, &day);
-            if occurrences
+            let status = occurrences
                 .as_ref()
-                .is_some_and(|occurrences| occurrences.get(&id).is_some())
-            {
+                .and_then(|occurrences| occurrences.get(&id))
+                .and_then(ValueExt::map)
+                .map_or_else(|| "planned".into(), |occurrence| map_string(&occurrence, "status").unwrap_or_default());
+            let stopped = settled
+                || (!paused_on.is_empty() && day >= paused_on)
+                || plan::in_ranges(&ranges, &day);
+            if status == "planned" && stopped {
                 continue;
             }
             let amount_minor = if plan_type == "installment" {
@@ -671,6 +688,7 @@ pub(super) fn due_occurrences(book: &LoroMap, today: &str) -> Vec<(PlanOccurrenc
                     amount_minor,
                     currency: currency.clone(),
                     scale,
+                    status,
                 },
                 map_bool(&plan, "auto_post"),
                 map_int(&plan, "rev"),
@@ -767,6 +785,17 @@ pub(super) fn plan_due_on(store: &mut Ledger, today: &str) -> Result<PlanDue, St
 
 pub(crate) fn plan_due(today: &str) -> Result<PlanDue, String> {
     plan_due_on(&mut store(), today)
+}
+
+/// The active book's plan occurrences from `from` through `to`, oldest first.
+pub(crate) fn plan_schedule(from: &str, to: &str) -> Result<Vec<PlanOccurrence>, String> {
+    require_date(from)?;
+    require_date(to)?;
+    Ok(scheduled_occurrences(&store().book.get_map(BOOK_ROOT), to)
+        .into_iter()
+        .map(|(occurrence, _, _)| occurrence)
+        .filter(|occurrence| occurrence.scheduled_on.as_str() >= from)
+        .collect())
 }
 
 pub(super) fn plan_resolve_on(store: &mut Ledger, items_json: &str, action: &str) -> Result<Snapshot, String> {

@@ -37,6 +37,8 @@ pub(crate) struct ParsedRow {
     pub target_ref: String,
     pub category_name: String,
     pub description: String,
+    /// Who was paid, or who paid, when the file says.
+    pub payee: String,
     pub source_created_by: String,
     pub original_source_key: String,
     pub exclude_income_expense: bool,
@@ -113,6 +115,7 @@ pub(crate) fn parse_qianji_json(raw: &str, default_currency: &str) -> Result<Par
                 target_ref: String::new(),
                 category_name: String::new(),
                 description: String::new(),
+                payee: String::new(),
                 source_created_by: String::new(),
                 original_source_key: String::new(),
                 exclude_income_expense: false,
@@ -223,6 +226,7 @@ fn parse_row(
         target_ref: String::new(),
         category_name: text(object, "category").unwrap_or_default(),
         description: text(object, "remark").unwrap_or_default(),
+        payee: text(object, "payee").unwrap_or_default(),
         source_created_by: text(object, "username").unwrap_or_default(),
         original_source_key,
         exclude_income_expense,
@@ -415,6 +419,7 @@ pub(crate) const COLUMN_FIELDS: &[(&str, &str)] = &[
     ("account", "账户1"),
     ("target", "账户2"),
     ("remark", "备注"),
+    ("payee", "商户"),
     ("fee", "手续费"),
     ("discount", "优惠券"),
     ("member", "记账者"),
@@ -446,6 +451,7 @@ fn aliases(field: &str) -> &'static [&'static str] {
         "account" => &["账户1", "账户", "资产", "account", "asset"],
         "target" => &["账户2", "转入账户", "目标账户", "target"],
         "remark" => &["备注", "说明", "remark", "description"],
+        "payee" => &["商户", "商家", "交易对方", "payee", "merchant"],
         "fee" => &["手续费", "服务费", "fee"],
         "discount" => &["优惠券", "优惠", "discount"],
         "member" => &["记账者", "成员", "username"],
@@ -878,9 +884,14 @@ fn parse_external(
             "退款" => "退款".to_string(),
             _ => String::new(),
         };
+        let payee = if matches!(qianji_type, "支出" | "收入") {
+            counterparty_text.clone()
+        } else {
+            String::new()
+        };
         let description = if product_text.is_empty() {
             counterparty_text.clone()
-        } else if counterparty_text.is_empty() {
+        } else if counterparty_text.is_empty() || !payee.is_empty() {
             product_text.clone()
         } else {
             format!("{product_text} · {counterparty_text}")
@@ -924,6 +935,7 @@ fn parse_external(
             }),
         );
         object.insert("remark".into(), Value::String(description));
+        object.insert("payee".into(), Value::String(payee));
         object.insert("username".into(), Value::String(String::new()));
         object.insert(
             "billflag".into(),
@@ -1365,6 +1377,7 @@ fn parse_broker(
             target_ref: String::new(),
             category_name: String::new(),
             description,
+            payee: String::new(),
             source_created_by: String::new(),
             original_source_key: String::new(),
             exclude_income_expense: false,
@@ -1616,6 +1629,7 @@ fn parse_table(
         object.insert("from".into(), Value::String(account));
         object.insert("target".into(), Value::String(get(record, "target")));
         object.insert("remark".into(), Value::String(remark));
+        object.insert("payee".into(), Value::String(get(record, "payee")));
         object.insert("username".into(), Value::String(get(record, "member")));
         object.insert("billflag".into(), Value::String(get(record, "flag")));
         object.insert("sourceid".into(), Value::String(link));

@@ -36,14 +36,16 @@ import { GoalForm, GoalsSection } from "../plans/goals";
 import { InstallmentForm } from "../plans/installments";
 import { LoanForm } from "../plans/loans";
 import { PlanRow } from "../plans/planRow";
-import { PlanForm } from "../plans/recurring";
+import { BillsSection } from "../plans/bills";
+import { PlanForm, prefillPlan } from "../plans/recurring";
+import { PortfolioChooser } from "../investments/portfolios";
 import { Review } from "../plans/review";
 import { RiskLabSection } from "../plans/risk";
 import { SavingForm } from "../plans/savings";
 import { message as planMessage } from "../plans/shared";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "../ui/icons";
 import { AccountBadge, CategoryBadge, categoryLabel, CurrencyBadge, currencyName } from "../ui/pickers";
-import { openedAccount, recordOpen } from "./links";
+import { holdingsOpen, openedAccount, recordOpen } from "./links";
 import { prefillRecord } from "../transactions/record";
 import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, today } from "../data/state";
 import { Action, Chip, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "../ui/ui";
@@ -504,6 +506,7 @@ export function AnalyticsPage() {
               <CategoryTotals />
             </If>
             <If when={analyticsPage() === "investment"}>
+              <PortfolioChooser />
               <PanelGrid ids={panelLayout().investment} render={(id) => <InvestmentPanel id={id} />} />
             </If>
             <If when={analyticsPage() === "networth"}>
@@ -586,7 +589,7 @@ export function PlansPage() {
             )}
           </If>
           <Segmented
-            items={[{ id: "budgets", label: t("pages.budget.title") }, { id: "plans", label: t("pages.plans.plans") }, { id: "goals", label: t("pages.plans.goals") }]}
+            items={[{ id: "budgets", label: t("pages.budget.title") }, { id: "plans", label: t("pages.plans.plans") }, { id: "bills", label: t("bills.title") }, { id: "goals", label: t("pages.plans.goals") }]}
             value={plansTab()}
             onChange={(id) => plansTab.set(id)}
           />
@@ -617,6 +620,9 @@ export function PlansPage() {
                 </Each>
               </View>
             </If>
+          </If>
+          <If when={plansTab() === "bills"}>
+            <BillsSection onPlan={(guess) => { prefillPlan(guess); goalDetail.set(false); newKind.set("plan"); }} />
           </If>
           <If when={plansTab() === "goals"}>
             <GoalsSection />
@@ -678,6 +684,13 @@ export function AssetsPage() {
                 />
               </View>
             </View>
+            <If when={shown().accounts.some((item) => item.kind === "investment" && !item.archived)}>
+              <View role="button" testID="assets-holdings" onPress={() => holdingsOpen.set(true)} class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card px-4 py-3 active:opacity-70">
+                <Icon name="investment" />
+                <Text class="flex-1 text-sm text-foreground">{t("holdings.title")}</Text>
+                <Text class="text-sm text-muted-foreground">›</Text>
+              </View>
+            </If>
             <AccountList onOpen={(id) => { assetsSheet.set(null); openedAccount.set(id); }} />
           </View>
         </Scroll>
