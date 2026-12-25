@@ -12,6 +12,7 @@ import { ComparePanel, MonthlyReturnsPanel, RealizedPanel, TargetsPanel } from "
 import { HoldingsMap, IncomeCurrencies, IncomeHistoryChart, IncomeSources, PortfolioExplorer, RiskReturnPanel } from "../investments/portfolioCharts";
 import { HoldingsPnlChart, Positions } from "../investments/positions";
 import { scoped } from "../investments/portfolios";
+import { budgetTargetName } from "../plans/budgets";
 import { showEntries } from "../transactions/activity";
 import { eventName } from "../transactions/search";
 import type { Budget, NetWorthReport } from "wealth-native";
@@ -1111,7 +1112,7 @@ function BudgetRing(props: { budget: Budget; target: Budget["targets"][number] }
           data={[0]}
           interactive={false}
           class="h-14 w-14"
-          accessibilityLabel={`${props.target.name} ${used()}%`}
+          accessibilityLabel={`${budgetTargetName(props.target)} ${used()}%`}
         >
           <Arc innerRadius="76%" class="fill-muted" />
           <Arc
@@ -1125,7 +1126,7 @@ function BudgetRing(props: { budget: Budget; target: Budget["targets"][number] }
           <Text class="text-xs font-semibold text-foreground">{`${used()}%`}</Text>
         </View>
       </View>
-      <Text class="line-clamp-1 text-center text-[11px] text-muted-foreground">{props.target.name}</Text>
+      <Text class="line-clamp-1 text-center text-[11px] text-muted-foreground">{budgetTargetName(props.target)}</Text>
     </View>
   );
 }
@@ -1165,11 +1166,11 @@ function BudgetUsage() {
                       {target().missingFx
                         ? t("analytics.budget.targetMissingFx", {
                             scope: budgetScopeLabel(target().scope),
-                            name: target().name,
+                            name: budgetTargetName(target()),
                           })
                         : t("analytics.budget.target", {
                             scope: budgetScopeLabel(target().scope),
-                            name: target().name,
+                            name: budgetTargetName(target()),
                           })}
                     </Text>
                     <Text class="text-xs text-foreground">

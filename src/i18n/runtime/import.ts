@@ -1,5 +1,8 @@
 // English text for strings produced by wealth-native/src/import.rs.
 export const exact: Record<string, string> = {
+  // The two halves of one warning, for when it is joined to another.
+  "历史分期/周期账单已导入": "Historical installment/recurring entries were imported",
+  "未来计划未自动创建": "future plans were not created automatically",
   "钱迹 JSON 顶层应是一个账单数组": "Qianji JSON top level must be an array of bills",
   "未知": "Unknown",
   "这一行不是 JSON 对象": "This row is not a JSON object",
@@ -247,5 +250,6 @@ export const patterns: [string, string][] = [
   ["^发生金额 (.+?) 与价格×数量±费用不一致；按价格×数量±费用入账$", "Cash amount $1 does not match price × quantity ± fees; recording at price × quantity ± fees"],
   ["^暂不支持的券商业务：(.+)$", "Unsupported broker business: $1"],
   ["^金额按含(.+?)总额解读，已减去(.+)$", "Amount interpreted as gross including $1; $2 deducted"],
-  ["^(.+?)；(.+)$", "$1; $2"],
+  // Joined messages. The last rule of all, so that a message with its own "；" matches first.
+  ["^(.+)；(.+)$", "$1; $2"],
 ];

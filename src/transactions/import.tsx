@@ -520,7 +520,7 @@ export function Import() {
                   <View class="gap-1">
                     <Text class="text-base font-semibold text-foreground">{t("import.preview.title")}</Text>
                     <Text testID="import-summary" class="text-xs text-muted-foreground">
-                      {current()?.message ?? ""}
+                      {lt(current()?.message ?? "")}
                     </Text>
                     <Text testID="import-format" class="text-xs text-muted-foreground">
                       {(current()?.headers.length ?? 0) > 0

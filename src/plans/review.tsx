@@ -3,6 +3,7 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { canWrite, catchUpPlans, money, planDue, resolvePlans } from "../data/state";
+import { lt } from "../i18n/runtime";
 import { Button, Card, SectionLabel } from "../ui/ui";
 import { message } from "./shared";
 
@@ -29,7 +30,7 @@ export function Review() {
         <View class="gap-0.5">
           <SectionLabel>{t("plans.sections.review")}</SectionLabel>
           <Text testID="plan-due-message" class="text-xs text-muted-foreground">
-            {planDue()?.message ?? t("plans.review.notChecked")}
+            {lt(planDue()?.message ?? "") || t("plans.review.notChecked")}
           </Text>
         </View>
         <Button label={t("plans.review.checkDue")} variant="ghost" testID="plan-check" onPress={() => message.set(catchUpPlans())} />

@@ -47,6 +47,11 @@ function budgetScopeLabel(scope: string): string {
       : t("plans.budget.scope.total");
 }
 
+/** A target's name; the ledger names the total target in Chinese only. */
+export function budgetTargetName(target: Budget["targets"][number]): string {
+  return target.scope === "total" ? t("plans.budget.allExpenses") : target.name;
+}
+
 function addBudgetTarget() {
   const amount = parseMinor(budgetAmount(), shown().baseScale);
   if (amount === null || amount <= 0) {
@@ -327,7 +332,7 @@ export function BudgetRow(props: { budget: Budget }) {
             <Text class="flex-1 text-xs text-muted-foreground">
               {t("plans.budget.targetLineWithStatus", {
                 scope: budgetScopeLabel(target().scope),
-                name: target().name,
+                name: budgetTargetName(target()),
                 carry:
                   target().carryMinor > 0
                     ? t("plans.budget.carry", {

@@ -326,7 +326,6 @@ export const patterns: [string, string][] = [
   ["^ACL 声明的所有者 (.+?) 不在成员列表里。$", "The ACL declares owner $1, who is not in the member list."],
   ["^epoch 是 (.+?)，key id 是「(.+?)」。$", "Epoch is $1 and key id is \"$2\"."],
   ["^(.+?) 持仓无法折算为 (.+?)，净资产会暂时排除它们。$", "$1 holdings cannot be converted to $2; net worth will temporarily exclude them."],
-  ["^(.+?)不存在$", "$1 does not exist"],
   ["^(.+?)（待解释）$", "$1 (unexplained)"],
   ["^(.+?)；候选重复 (.+?)，未自动合并$", "$1; $2 possible duplicate(s) found, not merged automatically"],
   ["^(.+?)；可能与已有流水重复（同日期同金额），未自动合并$", "$1; may duplicate an existing transaction (same date and amount), not merged automatically"],
@@ -416,5 +415,6 @@ export const patterns: [string, string][] = [
   ["^钱迹账户 …(.+?)$", "Qianji account …$1"],
   ["^预算「(.+?)」引用了(.+?) (.+?)。$", "Budget \"$1\" references $2 $3."],
   ["^预算引用的(.+?)不存在$", "The $1 referenced by the budget does not exist"],
-  ["^(.+?)；(.+?)$", "$1; $2"],
+  // Last, so that it does not hide the specific rules above.
+  ["^(.+?)不存在$", "$1 does not exist"],
 ];

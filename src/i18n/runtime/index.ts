@@ -22,6 +22,10 @@ const rules: [RegExp, string][] = [
   ...importPatterns,
 ].map(([source, text]) => [new RegExp(source), text]);
 
+/** Rules whose captured parts are messages themselves: parts joined by "；",
+ * or the reason after "failed" or "skipped". */
+const NESTED = /；|失败：|已跳过：/;
+
 /** Translates a message or label produced by the native module; Chinese and
  * unknown text pass through, so a missing entry never hides the original. */
 export function lt(text: string): string {
@@ -35,7 +39,7 @@ export function lt(text: string): string {
     // Some templates interpolate a label ("计划引用的{label}不存在"), so the
     // captured Chinese label is translated too when the dictionary knows it.
     for (const part of match.slice(1)) {
-      const translated = exact[part];
+      const translated = NESTED.test(rule.source) ? lt(part) : exact[part];
       if (translated !== undefined) result = result.split(part).join(translated);
     }
     return result;

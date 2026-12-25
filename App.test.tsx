@@ -2948,6 +2948,10 @@ test("switches the interface language and remembers the choice", async () => {
   await app.waitFor("text:Net worth");
   await openRecord(app);
   await app.waitFor("text:Record");
+  // Text built by the native module is translated too.
+  await tab(app, "plans");
+  await app.press("id:seg-plans");
+  await app.waitFor("No recurring entries are due");
   await goSetting(app, "language");
   await app.press("id:language-zh");
   await tab(app, "home");

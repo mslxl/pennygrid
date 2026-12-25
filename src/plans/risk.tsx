@@ -7,6 +7,7 @@ import { secureGet, secureSet } from "../settings/security";
 import { Wealth } from "wealth-native";
 import type { FirePlan, RiskLabReport } from "wealth-native";
 import { money, shown } from "../data/state";
+import { lt } from "../i18n/runtime";
 import { Button, Card, Chip, SectionLabel } from "../ui/ui";
 import { compactMoney, LegendChip, MarkerRule, tickIndices, TooltipCard } from "../ui/charts";
 import { firePlanForSelectedGoal } from "./fire";
@@ -418,7 +419,7 @@ function RiskReportView(props: { report: RiskLabReport }) {
       <If when={report().warnings.length > 0}>
         <View testID="risk-warnings" class="gap-0.5">
           <Each of={report().warnings} key={(line) => line}>
-            {(line) => <Text class="text-xs text-down">{line()}</Text>}
+            {(line) => <Text class="text-xs text-down">{lt(line())}</Text>}
           </Each>
         </View>
       </If>
