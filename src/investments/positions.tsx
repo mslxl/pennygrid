@@ -7,6 +7,7 @@ import { accountTotal, convertCode } from "../accounts/accountCurrencies";
 import { compactMoney, Donut, percentText, TooltipCard, type DonutSlice } from "../ui/charts";
 import { defaultPairPrice } from "../quotes/cryptoQuotes";
 import { anyQuotesBusy, refreshAllQuotes } from "../quotes/marketQuotes";
+import { CandleChart } from "./candleChart";
 import { PriceChart } from "./investmentCharts";
 import { scoped } from "./portfolios";
 import { openedInstrument } from "../shell/links";
@@ -165,6 +166,30 @@ export function holdingTiles(): HoldingTile[] {
       pnl: pnl === null ? Number.NaN : convertCode(pnl, valueCurrency(row.item), shown().baseCurrency)?.minor ?? Number.NaN,
     }];
   });
+}
+
+/** What one unit cost on average, in the valuation currency. */
+function averageCost(row: Position): number | null {
+  return row.units ? Math.abs(row.cost / 10 ** row.item.scale / (row.units / 1e8) / row.item.multiplier) : null;
+}
+
+/** An asset's candles with the user's trades on them, or the prices the book
+ * knows where no source lists it. */
+export function InstrumentChart(props: { item: Instrument }) {
+  const row = () => positions(undefined, shown()).find((candidate) => candidate.item.id === props.item.id);
+  const trades = () => row()?.trades ?? [];
+  const cost = () => {
+    const held = row();
+    return held ? averageCost(held) : null;
+  };
+  return (
+    <CandleChart
+      asset={props.item}
+      trades={trades()}
+      averageCost={props.item.instrumentType === "crypto" ? null : cost()}
+      empty={() => <PriceChart item={props.item} trades={trades()} averageCost={cost()} />}
+    />
+  );
 }
 
 /** One asset across the chosen portfolio, wherever a chart names it; on its
@@ -571,8 +596,8 @@ function PositionDetails(props: { row: Position; weight: number | null; merged: 
           item().multiplier > 1 ? `× ${item().multiplier}` : ""].filter(Boolean).join(" · ")}
       </Text>
       <If when={["stock", "etf", "fund", "bond"].includes(item().instrumentType)}><InstrumentClass item={item()} /></If>
-      <PriceChart item={item()} trades={row().trades}
-        averageCost={row().units ? Math.abs(row().cost / 10 ** item().scale / (row().units / 1e8) / item().multiplier) : null} />
+      {/* On its own page the market's candles are above. */}
+      <If when={!props.page}><PriceChart item={item()} trades={row().trades} averageCost={averageCost(row())} /></If>
       <If when={quoteTarget() !== ""}>
         <View class="gap-1 py-1">
           <View class="flex-row items-center gap-2">

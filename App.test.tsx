@@ -4085,3 +4085,50 @@ test("opens every holding, one asset's page and a portfolio of accounts", async 
   await app.press("id:portfolio-all");
   await app.waitFor("id:explorer-fund");
 }, 60000);
+
+test("searches the market and shows candles without adding the asset to the book", async () => {
+  const day = 86_400;
+  const first = Date.UTC(2026, 9, 1, 14, 30) / 1000;
+  // Forty days, then the live price as a row of its own in the last one.
+  const stamps = [...Array(40).keys()].map((index) => first + index * day);
+  const closes = stamps.map((_, index) => 100 + index);
+  const chart = (request: StubRequest): StubResponse => {
+    if (!request.url.includes("interval=1d")) return { status: 404, body: "" };
+    return {
+      body: JSON.stringify({ chart: { result: [{
+        meta: { currency: "USD", gmtoffset: -18_000, regularMarketPrice: 141 },
+        timestamp: [...stamps, stamps[39] + 3_600],
+        indicators: { quote: [{
+          open: [...closes.map((close) => close - 1), 139],
+          high: [...closes.map((close) => close + 2), 142],
+          low: [...closes.map((close) => close - 2), 138],
+          close: [...closes, 141],
+          volume: [...closes.map(() => 2_500_000), 0],
+        }] },
+      }] } }),
+    };
+  };
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN",
+    network: { "https://query1.finance.yahoo.com/v8/finance/chart/*": chart },
+  });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-market");
+  await app.type("id:market-search", "AAPL");
+  await app.press("id:market-item-AAPL");
+  await app.waitFor("id:candles-chart");
+  // The live row closed the last day instead of opening another.
+  await app.waitFor("141.00");
+  await app.waitFor("+3.00 (2.17%)");
+  await app.waitFor("开 138.00");
+  await app.waitFor("高 142.00");
+  await app.waitFor("量 2.50M");
+
+  // An interval the source lacks falls back to days.
+  await app.press("id:candles-5m");
+  await app.waitFor("id:candles-chart");
+  await app.press("id:quote-back");
+  await app.waitFor("id:market-item-AAPL");
+  expect(app.shows("id:market-book-AAPL")).toBe(false);
+});

@@ -87,7 +87,7 @@ export function openAssetWindow(request: AssetRequest): void {
 }
 
 /** One choice in the asset window: a full-width row, checked when chosen. */
-function AssetRow(props: {
+export function AssetRow(props: {
   testID: string;
   title: string;
   detail: string;
@@ -124,7 +124,7 @@ function AssetRow(props: {
   );
 }
 
-function AssetSection(props: { title: string; shown: boolean; children: JSX.Element }) {
+export function AssetSection(props: { title: string; shown: boolean; children: JSX.Element }) {
   return (
     <If when={props.shown}>
       <View>
@@ -135,12 +135,12 @@ function AssetSection(props: { title: string; shown: boolean; children: JSX.Elem
   );
 }
 
-function catalogKey(item: { instrumentType: string; ticker: string; mic: string }): string {
+export function catalogKey(item: { instrumentType: string; ticker: string; mic: string }): string {
   const ticker = item.ticker.toUpperCase();
   return item.instrumentType === "crypto" ? `crypto:${ticker}` : `${item.instrumentType}:${ticker}:${item.mic.toUpperCase()}`;
 }
 
-function catalogDetail(item: CatalogAsset): string {
+export function catalogDetail(item: CatalogAsset): string {
   return [
     item.name !== item.ticker ? item.name : "",
     (item.exchanges ?? []).map(exchangeLabel).join(" / "),

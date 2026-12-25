@@ -11,7 +11,7 @@ import { percentText } from "../ui/charts";
 import { Card, Hero, pad, PushedPage, SectionTitle } from "../ui/ui";
 import { PortfolioChooser, portfolioId, scoped } from "./portfolios";
 import { RiskStats } from "./portfolioCharts";
-import { AssetDetails, holdingTiles, Positions, type HoldingTile } from "./positions";
+import { AssetDetails, holdingTiles, InstrumentChart, Positions, type HoldingTile } from "./positions";
 
 const MOVERS = 3;
 
@@ -85,6 +85,10 @@ export function InstrumentPage(props: { instrumentId: string }) {
     <PushedPage title={item()?.ticker ?? ""} backTestID="instrument-back" onBack={() => openedInstrument.set(null)}>
       <Scroll testID="instrument-page" class="flex-1">
         <View class={`gap-5 ${pad()}`}>
+          {/* Made anew for another asset, not when a quote changes this one. */}
+          <Each of={item() ? [props.instrumentId] : []} key={(id) => id}>
+            {() => <Card class="gap-3"><InstrumentChart item={item()!} /></Card>}
+          </Each>
           <AssetDetails instrumentId={props.instrumentId} page />
           <Card class="gap-3">
             <Text class="text-sm font-semibold text-foreground">{t("holdings.risk")}</Text>

@@ -45,7 +45,7 @@ import { SavingForm } from "../plans/savings";
 import { message as planMessage } from "../plans/shared";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "../ui/icons";
 import { AccountBadge, CategoryBadge, categoryLabel, CurrencyBadge, currencyName } from "../ui/pickers";
-import { holdingsOpen, openedAccount, recordOpen } from "./links";
+import { holdingsOpen, marketOpen, openedAccount, recordOpen } from "./links";
 import { prefillRecord } from "../transactions/record";
 import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, today } from "../data/state";
 import { Action, Chip, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "../ui/ui";
@@ -353,6 +353,7 @@ export function HomePage(props: { navigate: Navigate }) {
             testID="home-more"
             items={[
               ...shown().books.filter((book) => !book.active).map((book) => ({ label: t("pages.home.switchBook", { name: book.name }), icon: "books", testID: `menu-switch-${book.id}`, onPress: () => void switchBook(book.id) })),
+              { label: t("market.title"), icon: "search", testID: "menu-market", onPress: () => marketOpen.set(true) },
               { label: t("app.settings.import"), icon: "import", testID: "menu-import", onPress: () => props.navigate("settings", "import") },
               { label: t("pages.home.syncNow"), icon: "sync", testID: "menu-sync", onPress: () => props.navigate("settings", "sync") },
             ]}
@@ -691,6 +692,11 @@ export function AssetsPage() {
                 <Text class="text-sm text-muted-foreground">›</Text>
               </View>
             </If>
+            <View role="button" testID="assets-market" onPress={() => marketOpen.set(true)} class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card px-4 py-3 active:opacity-70">
+              <Icon name="search" />
+              <Text class="flex-1 text-sm text-foreground">{t("market.entry")}</Text>
+              <Text class="text-sm text-muted-foreground">›</Text>
+            </View>
             <AccountList onOpen={(id) => { assetsSheet.set(null); openedAccount.set(id); }} />
           </View>
         </Scroll>

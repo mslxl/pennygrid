@@ -39,13 +39,16 @@ function previousDayOf(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function isCnOpenFund(item: Instrument): boolean {
+/** What tells one listing from another. */
+export type ListedAsset = Pick<Instrument, "ticker" | "instrumentType" | "mic" | "currency">;
+
+export function isCnOpenFund(item: ListedAsset): boolean {
   return item.instrumentType === "fund" && item.currency === "CNY" && /^\d{6}$/.test(item.ticker.trim());
 }
 
 /** Maps an instrument to a Yahoo Finance v8 chart symbol, or null when
  * unsupported (options, bonds, an exchange not known here). */
-export function yahooSymbol(item: Instrument): string | null {
+export function yahooSymbol(item: ListedAsset): string | null {
   const ticker = item.ticker.trim().toUpperCase();
   if (!ticker) return null;
   if (item.instrumentType === "metal_oz" || item.instrumentType === "metal_g") {

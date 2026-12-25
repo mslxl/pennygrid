@@ -19,6 +19,8 @@ through an optional relay, with end-to-end encryption.
 - **Plans**: recurring plans, installments, loans, saving plans, budgets and
   credit-card statements; the bills view shows what is still due this month, what
   subscriptions cost a year, and regular payments without a plan.
+- **Market**: search stocks, ETFs, funds, coins and metals and look at their candles
+  (5 minutes to months) without adding them to the book.
 - **Investments**: every holding on one page, a page per asset, portfolios of
   several accounts, and risk figures (Sharpe, Sortino, Calmar, drawdown).
 - **Import**: third-party ledger JSON/CSV/XLSX, Alipay, WeChat and broker CSVs with preview,

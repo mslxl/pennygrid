@@ -11,6 +11,7 @@ import { CategoryManager, CategoryWindow } from "../transactions/categories";
 import { EventManager } from "../transactions/events";
 import { PayeeManager } from "../transactions/payees";
 import { HoldingsPage, InstrumentPage } from "../investments/assetPages";
+import { MarketPage, QuotePage } from "../investments/marketPages";
 import { AssetWindow } from "../investments/assetPicker";
 import { PortfolioWindow } from "../investments/portfolios";
 import { CommonCurrencyChoices, CurrencyWindow } from "../ui/pickers";
@@ -23,7 +24,7 @@ import { AppearancePicker, GlassLayer, glassOn } from "../ui/appearance";
 import { Icon } from "../ui/icons";
 import { Import } from "../transactions/import";
 import { LanguageCard } from "../settings/language";
-import { closeOverlays, holdingsOpen, openRecord, openedAccount, openedInstrument, recordOpen, settingOpen, tab, type Tab } from "./links";
+import { closeOverlays, holdingsOpen, openRecord, openedAccount, marketOpen, openedInstrument, quotedAsset, recordOpen, settingOpen, tab, type Tab } from "./links";
 import { AuditCard } from "../sharing/audit";
 import { BookCard, CrossBookCard } from "../sharing/books";
 import { IdentityCard } from "../sharing/identity";
@@ -343,9 +344,15 @@ export function Shell() {
       </View>
 
       <View class="flex-1" classList={{ invisible: compact() && recordOpen() }}>
-        <View class="flex-1" classList={{ invisible: holdingsOpen() || openedInstrument() !== null }}>{content}</View>
+        <View class="flex-1" classList={{ invisible: holdingsOpen() || marketOpen() || quotedAsset() !== null || openedInstrument() !== null }}>{content}</View>
         <If when={holdingsOpen()}>
-          <View class="absolute inset-0" classList={{ invisible: openedInstrument() !== null }}><HoldingsPage /></View>
+          <View class="absolute inset-0" classList={{ invisible: marketOpen() || openedInstrument() !== null }}><HoldingsPage /></View>
+        </If>
+        <If when={marketOpen()}>
+          <View class="absolute inset-0" classList={{ invisible: quotedAsset() !== null || openedInstrument() !== null }}><MarketPage /></View>
+        </If>
+        <If when={quotedAsset()}>
+          {(asset) => <View class="absolute inset-0"><QuotePage asset={asset()} /></View>}
         </If>
         <If when={openedInstrument()}>
           {(id) => <View class="absolute inset-0"><InstrumentPage instrumentId={id()} /></View>}
