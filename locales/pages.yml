@@ -167,9 +167,6 @@ pages:
       zh: "资产 %{assets}  ·  负债 %{liabilities}"
   account:
     records:
-      trade:
-        en: Buy / sell
-        zh: 买卖
       action:
         en: Corporate action
         zh: 拆股送配

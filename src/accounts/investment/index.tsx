@@ -1,4 +1,5 @@
-// What an investment account records: trades, income, corporate actions and prices.
+// What an investment account records besides trades, which the record form's
+// transfers make: income, corporate actions and prices.
 
 import { View } from "nsh";
 import { Positions } from "../../investments/positions";
@@ -9,17 +10,15 @@ import { incomeForm } from "./incomeForm";
 import { instrumentForm } from "./instrumentForm";
 import { optionForm } from "./optionForm";
 import { priceForm } from "./priceForm";
-import { tradeForm } from "./tradeForm";
 import type { InvestmentFormProps } from "./shared";
 
 /** One part of an investment account: its holdings, its cost-basis method, a
- * new security, or one of the six records (trade, corporate action, option,
+ * new security, or one of the five records (corporate action, option,
  * bond, income, price). Each part is shown on its own where it belongs. */
 export type InvestmentSection =
   | "holdings"
   | "costBasis"
   | "instrument"
-  | "trade"
   | "action"
   | "option"
   | "bond"
@@ -30,14 +29,12 @@ export type InvestmentSection =
  * one stays while another is open, and a new security is selected in all. */
 export function InvestmentCard(props: InvestmentFormProps & { section: InvestmentSection }) {
   const costBasis = costBasisForm(props);
-  const trade = tradeForm(props);
   const action = corporateActionForm(props);
   const option = optionForm(props);
   const bond = bondForm(props);
   const income = incomeForm(props);
   const price = priceForm(props);
   const instrument = instrumentForm(props, (added) => {
-    trade.select(added.id);
     income.select(added.id);
     price.select(added.id);
     action.select(added.id);
@@ -55,9 +52,6 @@ export function InvestmentCard(props: InvestmentFormProps & { section: Investmen
       </If>
       <If when={props.section === "instrument"}>
         <instrument.Form />
-      </If>
-      <If when={props.section === "trade"}>
-        <trade.Form />
       </If>
       <If when={props.section === "action"}>
         <action.Form />
