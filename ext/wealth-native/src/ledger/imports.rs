@@ -1541,6 +1541,7 @@ pub(super) fn commit_import_to_store(
             source_row: row.row_number as i64,
             source_created_by: row.source_created_by.clone(),
             broker,
+            payee: row.payee.clone(),
         });
         if matches!(row.kind.as_str(), "expense" | "income") {
             group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor +=
@@ -1598,6 +1599,7 @@ pub(super) fn commit_import_to_store(
                 source_row: row.row_number as i64,
                 source_created_by: row.source_created_by.clone(),
                 broker: ImportBrokerDetails::default(),
+                payee: String::new(),
             });
             group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor -= fee;
         }
@@ -1711,6 +1713,7 @@ pub(super) fn commit_import_to_store(
                 source_row: 0,
                 source_created_by: String::new(),
                 broker: ImportBrokerDetails::default(),
+                payee: String::new(),
             }],
         )
     };
@@ -2177,7 +2180,11 @@ pub(super) fn apply_import_batch(
                 &row.currency,
                 &row.occurred_on,
                 &row.description,
-                &EntryExtras::default(),
+                &EntryExtras {
+                    // A name longer than a payee may be is cut, not refused.
+                    payee: row.payee.trim().chars().take(80).collect(),
+                    ..EntryExtras::default()
+                },
             ),
             "transfer" | "payment" => post_transfer(
                 book,

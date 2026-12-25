@@ -41,6 +41,7 @@ mod commands;
 mod corporate_actions;
 mod credit_cards;
 mod currencies;
+mod events;
 mod goals;
 mod health;
 mod holdings;
@@ -54,6 +55,7 @@ mod net_worth;
 mod pairing;
 mod payload;
 mod plans;
+mod portfolios;
 mod prices;
 mod replica;
 mod returns;
@@ -72,6 +74,7 @@ use commands::*;
 use corporate_actions::*;
 use credit_cards::*;
 pub(crate) use currencies::*;
+use events::*;
 use goals::*;
 use health::*;
 use holdings::*;
@@ -85,6 +88,7 @@ use net_worth::*;
 pub(crate) use pairing::*;
 use payload::*;
 pub(crate) use plans::*;
+use portfolios::*;
 use prices::*;
 pub(crate) use replica::*;
 use returns::*;
@@ -100,14 +104,14 @@ use crate::plan;
 use crate::{
     Account, AllocationTarget, AllocationTargets, Attachment, AccountGroup, AccountPerformance, AclMember, AclMemberDevice, AclSummary, AuditEntry,
     Balance, BookAccount, BookAccounts, BookSummary, Budget, BudgetTarget, Category, CommandRecord,
-    CreditCardBill, CrossBookOrphan, CryptoFiatRate, Currency, DeleteBookReceipt, Device, FireIncomeStream,
+    CreditCardBill, CrossBookOrphan, CryptoFiatRate, Currency, DeleteBookReceipt, Device, Event, FireIncomeStream,
     FireMilestone, FirePlan, FireScenario, FxRate, Goal, HealthIssue, HealthReport, Holding,
     Identity, ImportAccount,
     ImportAccountOption, ImportBalance, ImportCategory, ImportCategoryOption, ImportIssue,
     ImportMappingField, ImportPreview, ImportReconcile, ImportReport, ImportRow, ImportSourceBook,
     ImportTemplate, Instrument, LeaveReceipt, LoanPayment, LoanRateRevision, Lot, PairPrice,
     NetWorthAttribution, NetWorthPoint, NetWorthReport, PerformancePoint, PriceHistory, PriceHistoryPoint, Plan, PlanDue,
-    PlanOccurrence, RelayStatus,
+    PlanOccurrence, Portfolio, RelayStatus,
     Snapshot, Totals, Transaction, Version, crypto, import::ParsedFile,
 };
 

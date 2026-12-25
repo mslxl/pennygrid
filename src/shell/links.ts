@@ -7,6 +7,7 @@ import { UrlScheme, signal } from "nsh";
 import { handleCaptureLink } from "../transactions/capture";
 import { focusPlansItem } from "../plans/focus";
 import { prefillRecord } from "../transactions/record";
+import type { CatalogAsset } from "../investments/assetCatalog";
 import type { ReminderTarget } from "../widgets/reminders";
 
 export type Tab = "home" | "activity" | "analytics" | "plans" | "assets" | "settings";
@@ -27,13 +28,30 @@ export function openRecord(): void {
 
 export function openSetting(id: string): void {
   recordOpen.set(false);
+  closeOverlays();
   tab.set("settings");
   settingOpen.set(id);
+}
+
+/** Every holding, the market search, an asset outside the book and one in it:
+ * pages that lie over the current screen, each over the ones before. */
+export const holdingsOpen = signal(false);
+export const marketOpen = signal(false);
+export const quotedAsset = signal<CatalogAsset | null>(null);
+export const openedInstrument = signal<string | null>(null);
+
+/** Leaves the pages that lie over the current screen. */
+export function closeOverlays(): void {
+  holdingsOpen.set(false);
+  marketOpen.set(false);
+  quotedAsset.set(null);
+  openedInstrument.set(null);
 }
 
 /** Opens one account's detail from a widget, notification or deep link. */
 export function openAccountDetail(accountId: string): void {
   recordOpen.set(false);
+  closeOverlays();
   tab.set("assets");
   openedAccount.set(accountId);
 }
@@ -43,6 +61,7 @@ let started = false;
 /** Routes one link. Unknown links stay inert; a capture link keeps its payload
  * handling in `capture.tsx`. */
 export function routeUrl(url: string): void {
+  closeOverlays();
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -121,6 +140,7 @@ export function routeUrl(url: string): void {
 
 /** Opens the screen a reminder's action refers to. */
 export function routeTarget(target: ReminderTarget): void {
+  closeOverlays();
   switch (target.type) {
     case "record":
       openRecord();

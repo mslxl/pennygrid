@@ -9,19 +9,24 @@ import { colorScheme, platform, setColorScheme, setTheme, signal, Text, token, V
 import { Storage } from "../data/storage";
 import type { Theme } from "nsh";
 import { t } from "nsh/i18n";
+import classic from "../../theme.json";
 import { Chip } from "./ui";
 
 export type ThemeId = "classic" | "glass";
 export type SchemeChoice = "system" | "light" | "dark";
+/** The color of a rising price; a falling one takes the other. */
+export type RiseColor = "green" | "red";
 
 const THEME_KEY = "wealth.appearance.theme";
 const SCHEME_KEY = "wealth.appearance.scheme";
+const RISE_KEY = "wealth.appearance.rise";
 
 /** Until one is chosen: Liquid Glass where it is the system's own look. */
 const DEFAULT_THEME: ThemeId = platform.os === "macos" || platform.os === "ios" ? "glass" : "classic";
 
 export const themeId = signal<ThemeId>(DEFAULT_THEME);
 export const schemeChoice = signal<SchemeChoice>("system");
+export const riseColor = signal<RiseColor>("green");
 
 const GLASS: Theme = {
   cssVars: {
@@ -89,8 +94,12 @@ const GLASS: Theme = {
   },
 };
 
+/** `rise` and `fall` color prices, returns and gains. `up` and `down` stay
+ * green and red whatever is chosen: they also mean fine and wrong. */
 function apply() {
-  setTheme(themeId() === "glass" ? GLASS : null);
+  const { cssVars } = themeId() === "glass" ? GLASS : (classic as Theme);
+  const [rise, fall] = riseColor() === "red" ? ["var(--down)", "var(--up)"] : ["var(--up)", "var(--down)"];
+  setTheme({ cssVars: { ...cssVars, theme: { ...cssVars.theme, rise, fall } } });
   setColorScheme(schemeChoice());
 }
 
@@ -101,9 +110,10 @@ export async function startAppearance(): Promise<void> {
   if (loaded) return;
   loaded = true;
   try {
-    const [theme, scheme] = await Promise.all([Storage.getItem(THEME_KEY), Storage.getItem(SCHEME_KEY)]);
+    const [theme, scheme, rise] = await Promise.all([THEME_KEY, SCHEME_KEY, RISE_KEY].map((key) => Storage.getItem(key)));
     if (theme === "glass" || theme === "classic") themeId.set(theme);
     if (scheme === "light" || scheme === "dark" || scheme === "system") schemeChoice.set(scheme);
+    if (rise === "green" || rise === "red") riseColor.set(rise);
   } catch {
     // An unreadable choice leaves the defaults.
   }
@@ -120,6 +130,12 @@ export function chooseScheme(next: SchemeChoice): void {
   schemeChoice.set(next);
   apply();
   void Storage.setItem(SCHEME_KEY, next);
+}
+
+export function chooseRise(next: RiseColor): void {
+  riseColor.set(next);
+  apply();
+  void Storage.setItem(RISE_KEY, next);
 }
 
 export const glassOn = () => themeId() === "glass";
@@ -183,7 +199,7 @@ function ThemePreview(props: { swatch: (typeof THEMES)[number]["swatch"] }) {
       <View class="flex-1 justify-between rounded-lg p-2" style={{ backgroundColor: props.swatch.card }}>
         <View class="gap-1">
           <View class="h-2 w-12 rounded-full" style={{ backgroundColor: props.swatch.ink }} />
-          <View class="h-3 w-20 rounded-full" style={{ backgroundColor: props.swatch.accent }} />
+          <View class="h-3 w-16 rounded-full" style={{ backgroundColor: props.swatch.accent }} />
         </View>
         <View class="h-4 w-10 self-end rounded-full" style={{ backgroundColor: props.swatch.accent }} />
       </View>
@@ -191,9 +207,43 @@ function ThemePreview(props: { swatch: (typeof THEMES)[number]["swatch"] }) {
   );
 }
 
+const RISES: RiseColor[] = ["green", "red"];
+
+/** Which color rises, each choice drawn in its own colors. */
+function RisePicker() {
+  const colors = (id: RiseColor) => (id === "red" ? [token("down"), token("up")] : [token("up"), token("down")]);
+  return (
+    <View class="gap-2">
+      <Text class="text-sm font-semibold text-foreground">{t("appearance.rise.title")}</Text>
+      <View class="flex-row flex-wrap gap-3">
+        <Each of={RISES} key={(id) => id}>
+          {(id) => (
+            <View
+              role="button"
+              testID={`rise-${id()}`}
+              accessibilityLabel={t(`appearance.rise.${id()}`)}
+              accessibilityState={{ selected: riseColor() === id() }}
+              onPress={() => chooseRise(id())}
+              class="min-w-36 max-w-48 flex-1 gap-1.5 rounded-2xl border-2 bg-card p-3 active:opacity-80"
+              style={{ borderColor: riseColor() === id() ? token("primary") : token("border") }}
+            >
+              <Text class="text-sm font-medium text-foreground">{t(`appearance.rise.${id()}`)}</Text>
+              <View class="flex-row gap-3">
+                <Text class="text-sm font-medium" style={{ color: colors(id())[0] }}>▲ 1.25%</Text>
+                <Text class="text-sm font-medium" style={{ color: colors(id())[1] }}>▼ 0.86%</Text>
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
+      <Text class="text-xs text-muted-foreground">{t("appearance.rise.hint")}</Text>
+    </View>
+  );
+}
+
 export function AppearancePicker() {
   return (
-    <View testID="appearance-picker" class="gap-5">
+    <View testID="appearance-picker" class="w-full gap-5" style={{ maxWidth: 396 }}>
       <View class="flex-row flex-wrap gap-3">
         <Each of={THEMES} key={(item) => item.id}>
           {(item) => (
@@ -202,7 +252,7 @@ export function AppearancePicker() {
               testID={`theme-${item().id}`}
               accessibilityLabel={t(item().label)}
               onPress={() => chooseTheme(item().id)}
-              class="w-48 gap-2 rounded-2xl border-2 p-2 active:opacity-80"
+              class="min-w-36 max-w-48 flex-1 gap-2 rounded-2xl border-2 p-2 active:opacity-80"
               style={{ borderColor: themeId() === item().id ? token("primary") : token("border") }}
             >
               <ThemePreview swatch={item().swatch} />
@@ -223,6 +273,7 @@ export function AppearancePicker() {
           )}
         </Each>
       </View>
+      <RisePicker />
     </View>
   );
 }

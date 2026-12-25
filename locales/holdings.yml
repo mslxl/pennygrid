@@ -1,0 +1,58 @@
+_version: 2
+
+holdings:
+  title:
+    en: "All holdings"
+    zh: "全部持仓"
+  totals:
+    en: "Holdings %{holdings}  ·  Cash %{cash}"
+    zh: "持仓 %{holdings}  ·  现金 %{cash}"
+  movers:
+    en: "Today's movers"
+    zh: "今日涨跌"
+  up:
+    en: "Up"
+    zh: "上涨"
+  down:
+    en: "Down"
+    zh: "下跌"
+  risk:
+    en: "Risk"
+    zh: "风险指标"
+  open:
+    en: "Open page ›"
+    zh: "查看详情页 ›"
+  allAccounts:
+    en: "All accounts"
+    zh: "全部账户"
+  manage:
+    en: "Portfolios"
+    zh: "管理组合"
+  portfolios:
+    en: "Portfolios"
+    zh: "投资组合"
+  portfoliosHint:
+    en: "Look at several investment accounts as one. Balances do not change."
+    zh: "把几个投资账户合在一起看，不影响账户余额。"
+  new:
+    en: "New portfolio"
+    zh: "新建组合"
+  name:
+    en: "Portfolio name"
+    zh: "组合名称"
+  save:
+    en: "Save"
+    zh: "保存"
+  delete:
+    en: "Delete"
+    zh: "删除"
+  error:
+    name:
+      en: "Enter a name"
+      zh: "请填写名称"
+    accounts:
+      en: "Pick at least one account"
+      zh: "请至少选择一个账户"
+    save:
+      en: "The portfolio could not be saved"
+      zh: "组合保存失败"

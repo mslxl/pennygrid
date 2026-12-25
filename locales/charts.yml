@@ -392,6 +392,27 @@ charts:
       en: "Could not save the targets."
       zh: "目标未能保存。"
   scatter:
+    drawdown:
+      en: "Largest drawdown"
+      zh: "最大回撤"
+    sortino:
+      en: "Sortino"
+      zh: "Sortino"
+    calmar:
+      en: "Calmar"
+      zh: "Calmar"
+    riskFree:
+      en: "Risk-free rate"
+      zh: "无风险利率"
+    recovered:
+      en: "Fell from %{peak} to %{trough}; recovered on %{day}"
+      zh: "%{peak} 起回撤，%{trough} 见底，%{day} 恢复"
+    unrecovered:
+      en: "Fell from %{peak} to %{trough}; not recovered yet"
+      zh: "%{peak} 起回撤，%{trough} 见底，尚未恢复"
+    pick:
+      en: "Press a row for its drawdown, Sortino and Calmar"
+      zh: "点按一行查看回撤、Sortino 与 Calmar"
     label:
       en: "Annual return against volatility"
       zh: "年化收益率与波动率"
@@ -402,8 +423,8 @@ charts:
       en: "Volatility"
       zh: "波动率"
     ratio:
-      en: "Return ÷ volatility"
-      zh: "收益 ÷ 波动"
+      en: "Sharpe"
+      zh: "Sharpe"
     accounts:
       en: "Accounts"
       zh: "账户"
@@ -411,8 +432,8 @@ charts:
       en: "Assets"
       zh: "标的"
     lines:
-      en: "Dashed lines: return ÷ volatility of 0.5, 1 and 2"
-      zh: "虚线：收益 ÷ 波动为 0.5、1、2"
+      en: "Dashed lines: Sharpe of 0.5, 1 and 2"
+      zh: "虚线：Sharpe 为 0.5、1、2"
     empty:
       en: "It takes about three months of prices to show risk."
       zh: "需要约三个月的价格数据才能显示风险。"

@@ -78,6 +78,15 @@ app:
       en: More
       zh: 更多
   settings:
+    payees:
+      en: "Payees"
+      zh: "商户"
+    events:
+      en: "Events"
+      zh: "事件"
+    export:
+      en: "Export CSV"
+      zh: "导出 CSV"
     groupBooks:
       en: Books
       zh: 账本

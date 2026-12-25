@@ -46,6 +46,9 @@ import { convertCode, settlement } from "../accounts/accountCurrencies";
 import { canHoldCurrencies } from "../accounts/accountTypes";
 import { institutionSupportsMultiCurrency } from "../accounts/institutions";
 import { categoryWindow } from "./categories";
+import { EventPicker, liveEvents } from "./events";
+import { PayeeSuggestions } from "./payees";
+import { eventName } from "./search";
 import { Button, Card, layout } from "../ui/ui";
 
 type EntryKind = "expense" | "income" | "transfer" | "refund" | "reimbursement";
@@ -86,6 +89,10 @@ const attachments = signal<Attachment[]>([]);
 /** When it happened, `YYYY-MM-DD HH:MM`. */
 const when = signal(nowMinute());
 const description = signal("");
+const payee = signal("");
+const eventId = signal("");
+/** The events are on offer under the details. */
+const eventsOpen = signal(false);
 const formError = signal<string | null>(null);
 const saved = signal(false);
 const closeAfterSave = signal(false);
@@ -720,6 +727,9 @@ export function Record() {
     reimbursable.set(false);
     attachments.set([]);
     description.set("");
+    payee.set("");
+    eventId.set("");
+    eventsOpen.set(false);
     recoversId.set("");
     formError.set(null);
     saved.set(!returnToParent);
@@ -1044,6 +1054,8 @@ export function Record() {
       occurred_on: moment.date,
       occurred_time: moment.time,
       description: description(),
+      payee: payee().trim(),
+      event_id: eventId(),
       ...(foreign() ? { price_minor: price, price_currency: entryCurrency() } : {}),
       ...(isExpense()
         ? {
@@ -1541,6 +1553,8 @@ export function Record() {
     </Card>
   );
 
+  const hasPayee = () => !isTransfer() && !isRecovery();
+
   /** Account, date, extras and note: above the keypad when it is on. */
   const details = () => (
     <View class="gap-2">
@@ -1612,7 +1626,19 @@ export function Record() {
             onPress={() => void addAttachments()}
           />
         </If>
+        <If when={hasPayee() && liveEvents().length > 0}>
+          <DetailChip
+            icon="goal"
+            testID="record-event"
+            label={eventName(eventId()) || t("record.field.event")}
+            active={eventId() !== ""}
+            onPress={() => eventsOpen.set(!eventsOpen())}
+          />
+        </If>
       </View>
+      <If when={hasPayee() && eventsOpen()}>
+        <EventPicker testID="record-event" value={eventId()} onPick={(id) => { eventId.set(id); eventsOpen.set(false); }} />
+      </If>
       <If when={attachments().length > 0}>
         <View class="flex-row flex-wrap gap-2">
           <Each of={attachments()} key={(item) => item.file}>
@@ -1630,22 +1656,41 @@ export function Record() {
       <If when={isTransfer() && (targetAccount()?.kind === "credit" || targetAccount()?.kind === "loan")}>
         <Text class="text-xs text-muted-foreground">{t("record.hint.repayment")}</Text>
       </If>
-      <View class="flex-row items-center gap-2 rounded-(--radius) border border-input bg-background px-3">
-        <Icon size="sm" name="note" color={token("muted-foreground")} />
-        <Input
-          testID="record-description"
-          value={description()}
-          placeholder={
-            isTransfer()
-              ? t("record.placeholder.noteTransfer")
-              : isRecovery()
-                ? t("record.placeholder.noteRecovery")
-                : t("record.placeholder.noteCategory")
-          }
-          onFocus={() => activeField.set(null)}
-          onChange={(event) => description.set(event.value)}
-          class="min-w-0 flex-1 bg-transparent py-2 text-sm text-foreground"
-        />
+      <If when={hasPayee()}>
+        <PayeeSuggestions testID="record-payee-pick" value={payee()} onPick={(name) => payee.set(name)} />
+      </If>
+      {/* One line for both, so the categories keep their room on phones. */}
+      <View class="flex-row gap-2">
+        <If when={hasPayee()}>
+          <View class="min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) border border-input bg-background px-3">
+            <Icon size="sm" name="shopping" color={token("muted-foreground")} />
+            <Input
+              testID="record-payee"
+              value={payee()}
+              placeholder={t(isExpense() ? "record.placeholder.payee" : "record.placeholder.payer")}
+              onFocus={() => activeField.set(null)}
+              onChange={(event) => payee.set(event.value)}
+              class="min-w-0 flex-1 bg-transparent py-2 text-sm text-foreground"
+            />
+          </View>
+        </If>
+        <View class="min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) border border-input bg-background px-3">
+          <Icon size="sm" name="note" color={token("muted-foreground")} />
+          <Input
+            testID="record-description"
+            value={description()}
+            placeholder={
+              isTransfer()
+                ? t("record.placeholder.noteTransfer")
+                : isRecovery()
+                  ? t("record.placeholder.noteRecovery")
+                  : t("record.placeholder.noteCategory")
+            }
+            onFocus={() => activeField.set(null)}
+            onChange={(event) => description.set(event.value)}
+            class="min-w-0 flex-1 bg-transparent py-2 text-sm text-foreground"
+          />
+        </View>
       </View>
     </View>
   );

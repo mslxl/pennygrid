@@ -20,7 +20,10 @@ import {
   shown,
   today,
 } from "../data/state";
-import { filterTransactions, type TransactionFilter } from "./search";
+import { exportCsv, ExportMessage, transactionsCsv } from "../settings/export";
+import { EventPicker, liveEvents } from "./events";
+import { payees, PayeeSuggestions } from "./payees";
+import { eventName, filterTransactions, type TransactionFilter } from "./search";
 import {
   AttachmentTile,
   CategoryBadge,
@@ -37,7 +40,7 @@ const occurredAt = (transaction: Transaction) =>
   transaction.occurredTime ? `${transaction.occurredOn} ${transaction.occurredTime}` : transaction.occurredOn;
 import { positionQuantity } from "../investments/positions";
 import { Icon } from "../ui/icons";
-import { recordOpen, tab } from "../shell/links";
+import { closeOverlays, recordOpen, tab } from "../shell/links";
 import { startRecovery } from "./record";
 import { Action, Button, Card, Chip, pad, WithSheet } from "../ui/ui";
 
@@ -47,6 +50,8 @@ const query = signal("");
 const kindFilter = signal("all");
 const accountFilter = signal("");
 const categoryFilter = signal("");
+const payeeFilter = signal("");
+const eventFilter = signal("");
 const fromFilter = signal("");
 const toFilter = signal("");
 const minFilter = signal("");
@@ -59,8 +64,29 @@ const selectedIds = signal<string[]>([]);
 const batchCategory = signal("");
 const batchDate = signal("");
 const batchDescription = signal("");
+const batchPayee = signal("");
+const batchEvent = signal("");
 const batchMessage = signal<string | null>(null);
 const confirmingReverse = signal(false);
+
+function clearFilters() {
+  for (const filter of [query, accountFilter, categoryFilter, payeeFilter, eventFilter, fromFilter, toFilter, minFilter, maxFilter]) {
+    filter.set("");
+  }
+  kindFilter.set("all");
+  limit.set(PAGE);
+}
+
+/** Opens the ledger on the entries of one payee or event. */
+export function showEntries(filter: { payee?: string; eventId?: string }): void {
+  clearFilters();
+  payeeFilter.set(filter.payee ?? "");
+  eventFilter.set(filter.eventId ?? "");
+  opened.set(null);
+  recordOpen.set(false);
+  closeOverlays();
+  tab.set("activity");
+}
 
 function primitiveLabel(primitive: string): string {
   return primitive === "expense"
@@ -99,10 +125,15 @@ function Row(props: {
   selected: boolean;
   onPress: () => void;
 }) {
-  const route = () =>
+  const place = () =>
     props.transaction.primitive === "transfer"
       ? `${props.transaction.accountName} → ${props.transaction.toAccountName}`
       : `${props.transaction.accountName}${props.transaction.categoryName ? ` · ${categoryPath(props.transaction.categoryId, props.transaction.categoryName)}` : ""}`;
+  const route = () => {
+    // A payee the note already names is not said twice.
+    const payee = props.transaction.description.includes(props.transaction.payee) ? "" : props.transaction.payee;
+    return [payee, place(), eventName(props.transaction.eventId)].filter(Boolean).join(" · ");
+  };
 
   return (
     <View
@@ -195,6 +226,7 @@ export function TransactionDays(props: {
   const open = (transaction: Transaction) => {
     if (props.onPress) return props.onPress(transaction);
     recordOpen.set(false);
+    closeOverlays();
     tab.set("activity");
     opened.set(transaction);
   };
@@ -241,6 +273,8 @@ export function Detail(props: { transaction: Transaction }) {
   const categoryId = signal(transaction.categoryId);
   const when = signal(occurredAt(transaction));
   const description = signal(transaction.description);
+  const payee = signal(transaction.payee);
+  const eventId = signal(transaction.eventId);
   const formError = signal<string | null>(null);
   const categories = () => shown().categories.filter((category) => category.kind === transaction.primitive);
   const category = () => categories().find((item) => item.id === categoryId()) ?? categories()[0];
@@ -319,6 +353,8 @@ export function Detail(props: { transaction: Transaction }) {
           occurred_on: moment.date,
           occurred_time: moment.time,
           description: description(),
+          payee: payee().trim(),
+          event_id: eventId(),
         },
       }),
     );
@@ -588,6 +624,23 @@ export function Detail(props: { transaction: Transaction }) {
               />
             </View>
 
+            <View class="gap-1.5">
+              <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.payee")}</Text>
+              <Input
+                testID="edit-payee"
+                value={payee()}
+                onChange={(event) => payee.set(event.value)}
+                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+              />
+              <PayeeSuggestions testID="edit-payee-pick" value={payee()} onPick={(name) => payee.set(name)} />
+            </View>
+            <If when={liveEvents(eventId()).length > 0}>
+              <View class="gap-1.5">
+                <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.event")}</Text>
+                <EventPicker testID="edit-event" value={eventId()} onPick={(id) => eventId.set(id)} />
+              </View>
+            </If>
+
             <If when={formError() !== null}>
               <Text class="text-xs text-down">{formError() ?? ""}</Text>
             </If>
@@ -628,6 +681,8 @@ function HistoryList() {
     kind: kindFilter(),
     accountId: accountFilter(),
     categoryId: categoryFilter(),
+    payee: payeeFilter(),
+    eventId: eventFilter(),
     from: fromFilter().trim(),
     to: toFilter().trim(),
     minAmount: amountValue(minFilter()),
@@ -641,6 +696,8 @@ function HistoryList() {
         kindFilter() !== "all" ||
         accountFilter() ||
         categoryFilter() ||
+        payeeFilter() ||
+        eventFilter() ||
         fromFilter().trim() ||
         toFilter().trim() ||
         minFilter().trim() ||
@@ -651,6 +708,8 @@ function HistoryList() {
       kindFilter() !== "all",
       Boolean(accountFilter()),
       Boolean(categoryFilter()),
+      Boolean(payeeFilter()),
+      Boolean(eventFilter()),
       Boolean(fromFilter().trim()),
       Boolean(toFilter().trim()),
       Boolean(minFilter().trim()),
@@ -668,18 +727,6 @@ function HistoryList() {
   };
   const batchCategories = () =>
     shown().categories.filter((category) => category.kind === selectedKind());
-
-  const clearFilters = () => {
-    query.set("");
-    kindFilter.set("all");
-    accountFilter.set("");
-    categoryFilter.set("");
-    fromFilter.set("");
-    toFilter.set("");
-    minFilter.set("");
-    maxFilter.set("");
-    resetPage();
-  };
 
   const toggleSelection = (id: string) => {
     if (selectedIds().includes(id)) {
@@ -707,8 +754,10 @@ function HistoryList() {
       categoryId: batchCategory() || undefined,
       occurredOn: batchDate().trim() || undefined,
       description: batchDescription().trim() || undefined,
+      payee: batchPayee().trim() || undefined,
+      eventId: batchEvent() || undefined,
     };
-    if (!fields.categoryId && !fields.occurredOn && !fields.description) {
+    if (Object.values(fields).every((value) => value === undefined)) {
       batchMessage.set(t("activity.batch.nothingToEdit"));
       return;
     }
@@ -721,6 +770,8 @@ function HistoryList() {
     batchCategory.set("");
     batchDate.set("");
     batchDescription.set("");
+    batchPayee.set("");
+    batchEvent.set("");
     confirmingReverse.set(false);
   };
 
@@ -763,6 +814,12 @@ function HistoryList() {
         (kindFilter() === "all" || category.kind === kindFilter()) &&
         (!category.parentId || category.parentId === openTop),
     );
+  };
+
+  // The most used payees; the search box finds the others.
+  const payeeChoices = () => {
+    const names = payees().slice(0, 12).map((payee) => payee.name);
+    return payeeFilter() && !names.includes(payeeFilter()) ? [payeeFilter(), ...names] : names;
   };
 
   const filterFields = () => (
@@ -868,6 +925,32 @@ function HistoryList() {
           </Each>
         </View>
       </View>
+      <If when={payeeChoices().length > 0}>
+        <View class="gap-2">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.payee")}</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={payeeChoices()} key={(name) => name}>
+              {(name) => (
+                <Chip
+                  label={name()}
+                  testID={`filter-payee-${name()}`}
+                  selected={payeeFilter() === name()}
+                  onPress={() => {
+                    payeeFilter.set(payeeFilter() === name() ? "" : name());
+                    resetPage();
+                  }}
+                />
+              )}
+            </Each>
+          </View>
+        </View>
+      </If>
+      <If when={liveEvents(eventFilter()).length > 0}>
+        <View class="gap-2">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.event")}</Text>
+          <EventPicker testID="filter-event" value={eventFilter()} onPick={(id) => { eventFilter.set(id); resetPage(); }} />
+        </View>
+      </If>
       <View class="flex-row gap-3">
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.min")}</Text>
@@ -897,6 +980,14 @@ function HistoryList() {
         </View>
       </View>
       <Button label={t("activity.filter.clear")} testID="filter-clear" variant="ghost" onPress={clearFilters} />
+      <Button
+        label={t("activity.filter.export", { count: filtered().length })}
+        testID="filter-export"
+        variant="ghost"
+        disabled={filtered().length === 0}
+        onPress={() => void exportCsv("transactions", transactionsCsv(filtered()))}
+      />
+      <ExportMessage />
     </View>
   );
 
@@ -940,6 +1031,24 @@ function HistoryList() {
           />
         </View>
       </View>
+      <If when={selectedKind() === "expense" || selectedKind() === "income"}>
+        <View class="gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.payee")}</Text>
+          <Input
+            testID="batch-payee"
+            value={batchPayee()}
+            onChange={(event) => batchPayee.set(event.value)}
+            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
+          />
+          <PayeeSuggestions testID="batch-payee-pick" value={batchPayee()} onPick={(name) => batchPayee.set(name)} />
+        </View>
+        <If when={liveEvents().length > 0}>
+          <View class="gap-1.5">
+            <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.event")}</Text>
+            <EventPicker testID="batch-event" value={batchEvent()} onPick={(id) => batchEvent.set(id)} />
+          </View>
+        </If>
+      </If>
       <Button label={t("activity.batch.apply")} testID="batch-apply" onPress={applyBatch} />
       <If when={batchMessage() !== null}>
         <Text class="text-xs text-foreground">{batchMessage() ?? ""}</Text>

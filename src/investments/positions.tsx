@@ -7,7 +7,10 @@ import { accountTotal, convertCode } from "../accounts/accountCurrencies";
 import { compactMoney, Donut, percentText, TooltipCard, type DonutSlice } from "../ui/charts";
 import { defaultPairPrice } from "../quotes/cryptoQuotes";
 import { anyQuotesBusy, refreshAllQuotes } from "../quotes/marketQuotes";
+import { CandleChart } from "./candleChart";
 import { PriceChart } from "./investmentCharts";
+import { scoped } from "./portfolios";
+import { openedInstrument } from "../shell/links";
 import { instrumentClass, instrumentName, realizedOf, REGIONS, SECTORS } from "../analytics/reports";
 import { applyPayload, canWrite, decimalText, money, parseMinor, shown, today, validDate } from "../data/state";
 import { amountsMasked, secureGet, secureSet } from "../settings/security";
@@ -106,8 +109,7 @@ function position(item: Instrument, holdings: Holding[], trades: Transaction[]) 
 type Position = ReturnType<typeof position>;
 
 // One instrument ID identifies the ticker, market and instrument type.
-function positions(accountId?: string) {
-  const snapshot = shown();
+function positions(accountId?: string, snapshot = accountId ? shown() : scoped()) {
   const holdings = new Map<string, Holding[]>();
   const trades = new Map<string, Transaction[]>();
   for (const h of snapshot.holdings) {
@@ -134,7 +136,7 @@ function quote(amount: number | null, source: string, target: string) {
 
 function PerformanceNumber(props: { testID?: string; amount: number | null; text: string }) {
   return <Text testID={props.testID} class="text-sm font-medium" classList={{
-    "text-up": (props.amount ?? 0) > 0, "text-down": (props.amount ?? 0) < 0,
+    "text-rise": (props.amount ?? 0) > 0, "text-fall": (props.amount ?? 0) < 0,
     "text-foreground": !props.amount,
   }}>{props.text}</Text>;
 }
@@ -150,7 +152,7 @@ export interface HoldingTile {
   pnl: number;
 }
 
-/** Every long position of the book, valued in the base currency. */
+/** Every long position of the chosen portfolio, valued in the base currency. */
 export function holdingTiles(): HoldingTile[] {
   return positions().flatMap((row): HoldingTile[] => {
     if (row.baseValue === null || row.baseValue <= 0) return [];
@@ -166,16 +168,42 @@ export function holdingTiles(): HoldingTile[] {
   });
 }
 
-/** One asset across all accounts, wherever a chart names it. */
-export function AssetDetails(props: { instrumentId: string }) {
-  const row = () => positions().find((candidate) => candidate.item.id === props.instrumentId) ?? null;
+/** What one unit cost on average, in the valuation currency. */
+function averageCost(row: Position): number | null {
+  return row.units ? Math.abs(row.cost / 10 ** row.item.scale / (row.units / 1e8) / row.item.multiplier) : null;
+}
+
+/** An asset's candles with the user's trades on them, or the prices the book
+ * knows where no source lists it. */
+export function InstrumentChart(props: { item: Instrument }) {
+  const row = () => positions(undefined, shown()).find((candidate) => candidate.item.id === props.item.id);
+  const trades = () => row()?.trades ?? [];
+  const cost = () => {
+    const held = row();
+    return held ? averageCost(held) : null;
+  };
+  return (
+    <CandleChart
+      asset={props.item}
+      trades={trades()}
+      averageCost={props.item.instrumentType === "crypto" ? null : cost()}
+      empty={() => <PriceChart item={props.item} trades={trades()} averageCost={cost()} />}
+    />
+  );
+}
+
+/** One asset across the chosen portfolio, wherever a chart names it; on its
+ * own `page` across all accounts, with its lots. */
+export function AssetDetails(props: { instrumentId: string; page?: boolean }) {
+  const all = () => positions(undefined, props.page ? shown() : scoped());
+  const row = () => all().find((candidate) => candidate.item.id === props.instrumentId) ?? null;
   const weight = () => {
-    const rows = positions();
+    const rows = all();
     const value = row()?.baseValue ?? null;
     if (value === null || rows.some((other) => other.baseValue === null)) return null;
     return ratio(Math.abs(value), rows.reduce((sum, other) => sum + Math.abs(other.baseValue ?? 0), 0));
   };
-  return <If when={row()}>{(found) => <PositionDetails row={found()} weight={weight()} merged />}</If>;
+  return <If when={row()}>{(found) => <PositionDetails row={found()} weight={weight()} merged page={props.page} />}</If>;
 }
 
 /** The region and industry an asset is counted in. */
@@ -520,7 +548,7 @@ function fields(row: Position, weight: number | null): [string, string, number |
   ];
 }
 
-function PositionDetails(props: { row: Position; weight: number | null; merged: boolean; account?: Account }) {
+function PositionDetails(props: { row: Position; weight: number | null; merged: boolean; account?: Account; page?: boolean }) {
   const row = () => props.row;
   const item = () => row().item;
   const lots = () => shown().lots.filter(lot => lot.instrumentId === item().id &&
@@ -553,16 +581,23 @@ function PositionDetails(props: { row: Position; weight: number | null; merged: 
     }
   };
   return (
-    <View class="gap-2 bg-muted px-3 py-3 rounded-(--radius)">
-      <Text class="text-sm font-medium text-foreground">{[item().name, item().mic, instrumentName(item().instrumentType)].filter(Boolean).join(" · ")}</Text>
+    <View class="gap-2 rounded-(--radius)" classList={{ "bg-muted px-3 py-3": !props.page, "border border-border bg-card p-4": props.page === true }}>
+      <View class="flex-row items-center justify-between gap-2">
+        <Text class="flex-1 text-sm font-medium text-foreground">{[item().name, item().mic, instrumentName(item().instrumentType)].filter(Boolean).join(" · ")}</Text>
+        <If when={!props.page}>
+          <View role="button" testID={`instrument-open-${item().ticker}`} hitSlop={8} onPress={() => openedInstrument.set(item().id)} class="active:opacity-70">
+            <Text class="text-xs font-medium text-primary">{t("holdings.open")}</Text>
+          </View>
+        </If>
+      </View>
       <Text class="text-xs text-muted-foreground">
         {[item().priceCurrency || valueCurrency(item()), row().holdings[0]?.priceOn || item().priceOn,
           (row().holdings[0]?.priceSource || item().priceSource) ? t(`portfolio.${row().holdings[0]?.priceSource || item().priceSource}`) : "",
           item().multiplier > 1 ? `× ${item().multiplier}` : ""].filter(Boolean).join(" · ")}
       </Text>
       <If when={["stock", "etf", "fund", "bond"].includes(item().instrumentType)}><InstrumentClass item={item()} /></If>
-      <PriceChart item={item()} trades={row().trades}
-        averageCost={row().units ? Math.abs(row().cost / 10 ** item().scale / (row().units / 1e8) / item().multiplier) : null} />
+      {/* On its own page the market's candles are above. */}
+      <If when={!props.page}><PriceChart item={item()} trades={row().trades} averageCost={averageCost(row())} /></If>
       <If when={quoteTarget() !== ""}>
         <View class="gap-1 py-1">
           <View class="flex-row items-center gap-2">
@@ -624,11 +659,13 @@ function PositionDetails(props: { row: Position; weight: number | null; merged: 
           </View>}
         </Each>
       </View>
-      <If when={!props.merged && lots().length > 0}>
+      <If when={(!props.merged || props.page) && lots().length > 0}>
         <Text class="text-sm font-medium text-foreground">{t("portfolio.lots")}</Text>
         <Each of={lots()} key={lot => lot.transactionId}>
           {lot => <View class="flex-row justify-between gap-1">
-            <Text class="text-xs text-muted-foreground">{lot().acquiredOn}</Text>
+            <Text class="text-xs text-muted-foreground">
+              {[lot().acquiredOn, props.merged ? shown().accounts.find((account) => account.id === lot().accountId)?.name : ""].filter(Boolean).join(" · ")}
+            </Text>
             <Text class="text-xs" classList={{ "text-down": lot().remainingScaled < 0, "text-foreground": lot().remainingScaled >= 0 }}>
               {positionQuantity(lot().remainingScaled) + " " + unit(item())}
             </Text>
@@ -642,8 +679,8 @@ function PositionDetails(props: { row: Position; weight: number | null; merged: 
           </View>}
         </Each>
       </If>
-      <Text class="text-sm font-medium text-foreground">{t("portfolio.activity")}</Text>
-      <Each of={row().trades} key={tx => tx.id}>
+      <If when={!props.page}><Text class="text-sm font-medium text-foreground">{t("portfolio.activity")}</Text></If>
+      <Each of={props.page ? [] : row().trades} key={tx => tx.id}>
         {tx => <View class="flex-row items-center justify-between gap-2 py-1">
           <View class="flex-1">
             <Text class="text-xs text-foreground">{tx().description}</Text>
@@ -666,7 +703,8 @@ function PositionDetails(props: { row: Position; weight: number | null; merged: 
   );
 }
 
-export function Positions(props: { account?: Account }) {
+/** `onOpen` takes a pressed row; without it the row opens in place. */
+export function Positions(props: { account?: Account; onOpen?: (instrumentId: string) => void }) {
   const key = `wealth.positions.${JSON.stringify([shown().bookId, props.account?.id ?? "overview"])}`;
   const preference = signal<Preferences>({ ...defaults, currency: props.account ? "native" : "base" });
   const settings = signal(false);
@@ -837,7 +875,7 @@ export function Positions(props: { account?: Account }) {
               return (
                 <View class="border-b border-border">
                   <View role="button" testID={`position-${item().ticker}`} accessibilityState={{ expanded: open() }}
-                    onPress={() => expanded.set(open() ? "" : item().id)} class="flex-row items-center gap-2 py-3 active:bg-muted">
+                    onPress={() => props.onOpen ? props.onOpen(item().id) : expanded.set(open() ? "" : item().id)} class="flex-row items-center gap-2 py-3 active:bg-muted">
                     <View class="flex-1 gap-1">
                       <Text class="text-sm font-semibold text-foreground">{item().ticker}</Text>
                       <Text class="text-xs" classList={{ "text-down": row().units < 0, "text-muted-foreground": row().units >= 0 }}>
@@ -1300,7 +1338,7 @@ export function HoldingsPnlChart(props: { account?: Account; testID?: string }) 
           xScale={{ type: "band", paddingInner: 0.3, maxBandWidth: 32 }}
           class="h-36 mb-6 ml-11 text-muted-foreground"
           accessibilityLabel={t("charts.performance.pnlLabel")}
-          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("rise"), token("fall")] }}
           crossLineClass="w-full bg-muted/60"
           onHoverChange={(event) => hover.set(event.index)}
           tooltipContent={

@@ -158,11 +158,16 @@ impl Store {
             string_of(meta, "base_currency").unwrap_or_else(|| BASE_CURRENCY.into());
         let base_scale = currency_scale(currencies, &base_currency).unwrap_or(BASE_SCALE);
         let accounts = read_accounts(book, currencies, &account_balances(book));
+        let portfolios = read_portfolios(book);
+        let members = portfolios.iter().find(|portfolio| portfolio.id == account_id);
         let ids: Vec<&str> = accounts
             .iter()
             .filter(|account| account.kind == "investment")
             .map(|account| account.id.as_str())
-            .filter(|id| account_id.is_empty() || *id == account_id)
+            .filter(|id| match members {
+                Some(portfolio) => portfolio.account_ids.iter().any(|member| member == id),
+                None => account_id.is_empty() || *id == account_id,
+            })
             .collect();
         let price_histories = read_price_histories(book, &self.quotes);
         let instruments = read_instruments(book, currencies, &price_histories);

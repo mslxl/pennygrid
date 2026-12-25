@@ -40,6 +40,14 @@ reports:
         zh: "近 %{count} 个月"
   panel:
     consumption:
+      payees:
+        title:
+          en: "Top payees"
+          zh: "商户排行"
+      events:
+        title:
+          en: "Events"
+          zh: "事件支出"
       summary:
         title:
           en: Consumption overview

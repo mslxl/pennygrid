@@ -18,3 +18,16 @@ appearance:
     dark:
       en: Dark
       zh: 深色
+  rise:
+    title:
+      en: Price colors
+      zh: 涨跌颜色
+    green:
+      en: Green up, red down
+      zh: 绿涨红跌
+    red:
+      en: Red up, green down
+      zh: 红涨绿跌
+    hint:
+      en: For prices, returns and gains. Spending and warnings keep their colors.
+      zh: 用于行情、收益和盈亏；支出和提醒的颜色不变。

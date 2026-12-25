@@ -31,6 +31,9 @@ record:
       en: Reimbursement
       zh: 报销
   field:
+    event:
+      en: "Event"
+      zh: "事件"
     discount:
       en: "Discount"
       zh: "优惠"
@@ -170,6 +173,12 @@ record:
       en: Note
       zh: 备注
   placeholder:
+    payee:
+      en: "Payee (optional)"
+      zh: "商户（可选）"
+    payer:
+      en: "Payer (optional)"
+      zh: "付款方（可选）"
     noteTransfer:
       en: Optional; named as a transfer or repayment by default
       zh: 可留空，默认按转账/还款命名

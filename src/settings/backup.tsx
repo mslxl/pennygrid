@@ -5,11 +5,11 @@
 // Owner tombstone, and destroying the local profile each have their own
 // boundary and their own warning.
 
-import { Clipboard, Picker, Share, signal, Text, View } from "nsh";
+import { Clipboard, Picker, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "../i18n/runtime";
-import { dataDir, devDataDir, writeDataFile } from "../data/storage";
+import { saveText } from "./export";
 import { lockEnabled, verifyPin } from "./security";
 import {
   deleteBook,
@@ -55,26 +55,10 @@ async function exportBackup() {
   try {
     const text = exportWealthPackage(passphrase());
     packageText.set(text);
-    if (dataDir === null) {
-      await Clipboard.writeText(text);
-      message.set(t("backup.copiedClipboard"));
-      return;
-    }
-    const file = `backups/pennygrid-${today()}.pennygrid`;
-    await writeDataFile(file, text);
-    const path = `${dataDir}/${file}`;
-    // The share sheet reads only the system's data folder (`capabilities.fs`).
-    if (devDataDir || !(await Share.available())) {
-      await Clipboard.writeText(text);
-      message.set(t("backup.savedAndCopied", { path }));
-      return;
-    }
-    const result = await Share.show({ title: t("backup.shareTitle"), files: [path] });
-    message.set(
-      result.action === "shared"
-        ? t("backup.exported", { path })
-        : t("backup.saved", { path }),
-    );
+    const saved = await saveText(`backups/pennygrid-${today()}.pennygrid`, text, t("backup.shareTitle"));
+    const path = saved.path ?? "";
+    if (saved.path === null) message.set(t("backup.copiedClipboard"));
+    else message.set(t(saved.copied ? "backup.savedAndCopied" : saved.shared ? "backup.exported" : "backup.saved", { path }));
   } catch (reason) {
     message.set(clean(reason));
   } finally {

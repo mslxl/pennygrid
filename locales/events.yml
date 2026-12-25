@@ -1,0 +1,46 @@
+_version: 2
+
+events:
+  hint:
+    en: "Group entries across categories, such as a trip or a move."
+    zh: "把不同分类的流水归到一起，例如一次旅行或搬家。"
+  empty:
+    en: "No events yet"
+    zh: "还没有事件"
+  new:
+    en: "New event"
+    zh: "新建事件"
+  name:
+    en: "Event name"
+    zh: "事件名称"
+  start:
+    en: "First day, 2026-12-01"
+    zh: "开始日期，如 2026-12-01"
+  end:
+    en: "Last day (optional)"
+    zh: "结束日期（可选）"
+  archive:
+    en: "Archive: no longer offered when recording"
+    zh: "归档：记账时不再显示"
+  archived:
+    en: "Archived"
+    zh: "已归档"
+  create:
+    en: "Create"
+    zh: "创建"
+  save:
+    en: "Save"
+    zh: "保存"
+  entries:
+    en: "View entries"
+    zh: "查看流水"
+  error:
+    name:
+      en: "Enter a name"
+      zh: "请填写名称"
+    days:
+      en: "Days should look like 2026-12-07, and the last must not come before the first"
+      zh: "日期格式应为 2026-12-07，且结束日期不能早于开始日期"
+    save:
+      en: "The event could not be saved"
+      zh: "事件保存失败"

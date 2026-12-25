@@ -1,0 +1,42 @@
+_version: 2
+
+payees:
+  hint:
+    en: "A payee is its name. Rename one to another's name to merge the two."
+    zh: "商户以名称区分。把一个改成另一个的名称，两者就会合并。"
+  search:
+    en: "Search payees"
+    zh: "搜索商户"
+  empty:
+    en: "No entries have a payee yet"
+    zh: "还没有填写商户的流水"
+  count:
+    en: "%{count} entries"
+    zh: "%{count} 笔"
+  name:
+    en: "Payee name"
+    zh: "商户名称"
+  rename:
+    en: "Rename"
+    zh: "改名"
+  merge:
+    en: "Merge"
+    zh: "合并"
+  remove:
+    en: "Remove payee"
+    zh: "移除商户"
+  entries:
+    en: "View entries"
+    zh: "查看流水"
+  more:
+    en: "Show more (%{count} left)"
+    zh: "显示更多（还有 %{count} 个）"
+  renamed:
+    en: "“%{from}” is now “%{to}”"
+    zh: "「%{from}」已改为「%{to}」"
+  removed:
+    en: "Removed “%{from}” from its entries"
+    zh: "已从流水中移除「%{from}」"
+  error:
+    en: "The payee could not be changed"
+    zh: "商户修改失败"

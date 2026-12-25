@@ -3989,3 +3989,217 @@ test("shows the portfolio from every side: risk, make-up, income and assets", as
   await app.press("id:explorer-lens-sector");
   await app.waitFor("id:explorer-diversified");
 }, 60000);
+
+test("records a payee and an event, then finds, renames and totals them", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000");
+  await tab(app, "settings");
+  await app.press("text:事件");
+  await app.press("id:event-new");
+  await app.type("id:event-name", "杭州周末");
+  await app.press("id:event-save");
+  await app.waitFor("id:event-杭州周末");
+
+  const spend = async (amount: string, payee: string, event: boolean) => {
+    await openRecord(app);
+    await app.type("id:record-amount", amount);
+    await app.type("id:record-payee", payee);
+    if (event) {
+      await app.press("id:record-event");
+      await app.press("id:record-event-杭州周末");
+    }
+    await app.press("id:save-record");
+    await app.waitFor("id:record-saved");
+  };
+  await spend("30", "Starbucks", true);
+  await spend("12", "星巴克", false);
+  await app.press("id:record-close");
+
+  await tab(app, "settings");
+  await app.press("text:商户");
+  await app.press("id:payee-Starbucks");
+  await app.clear("id:payee-name");
+  await app.type("id:payee-name", "星巴克");
+  await app.press("id:payee-rename");
+  await app.waitFor("id:payee-message");
+  expect(app.shows("id:payee-Starbucks")).toBe(false);
+
+  await tab(app, "analytics");
+  await app.waitFor("id:analytics-event-杭州周末");
+  await app.press("id:analytics-payee-星巴克");
+  await app.waitFor("已筛选 2 / 3 笔");
+  await app.press("id:filter-toggle");
+  await app.press("id:filter-event-杭州周末");
+  await app.waitFor("已筛选 1 / 3 笔");
+  await app.press("id:filter-export");
+  await app.waitFor("id:export-message");
+});
+
+test("lists bills and subscriptions and plans a payment that keeps coming back", async () => {
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  await tab(app, "plans");
+  await app.press("id:seg-bills");
+  await app.waitFor("id:subscription-健身房");
+  await app.waitFor("text:¥3,588.00 / 年");
+  // A steady monthly payment is offered; the many lunches are not.
+  expect(app.shows("id:bills-plan-楼下食堂")).toBe(false);
+  await app.press("id:bills-plan-网易云音乐");
+  expect(app.value("id:plan-amount")).toBe("15.00");
+  expect(app.value("id:plan-payee")).toBe("网易云音乐");
+  await app.press("id:plan-save");
+  await app.waitFor("id:subscription-网易云音乐");
+  await app.waitUntil(() => !app.shows("id:bills-plan-网易云音乐"));
+}, 60000);
+
+test("opens every holding, one asset's page and a portfolio of accounts", async () => {
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  await assetsList(app);
+  await app.press("id:assets-holdings");
+  await app.waitFor("id:position-HARBOR");
+  await app.press("id:portfolio-manage");
+  await app.press("id:portfolio-new");
+  await app.type("id:portfolio-name", "只看美股");
+  await app.press("id:portfolio-account-美股账户");
+  await app.press("id:portfolio-save");
+  await app.press("id:portfolio-window-close");
+  await app.press("id:portfolio-只看美股");
+  await app.waitUntil(() => !app.shows("id:position-HARBOR"));
+  await app.waitFor("id:risk-stat-sortino");
+
+  await app.press("id:position-NOVA");
+  await app.waitFor("id:price-chart-NOVA");
+  await app.waitFor("id:position-realized-NOVA");
+  await app.press("id:instrument-back");
+  await app.waitFor("id:position-NOVA");
+  await app.press("id:holdings-back");
+  await app.waitFor("id:assets-holdings");
+
+  // The same choice narrows the investment panels, and is a line to compare.
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
+  await app.waitFor("id:compare-portfolio:portfolio-core");
+  expect(app.shows("id:explorer-fund")).toBe(false);
+  await app.press("id:portfolio-all");
+  await app.waitFor("id:explorer-fund");
+}, 60000);
+
+test("searches the market and shows candles without adding the asset to the book", async () => {
+  const day = 86_400;
+  const first = Date.UTC(2026, 9, 1, 14, 30) / 1000;
+  // Forty days, then the live price as a row of its own in the last one.
+  const stamps = [...Array(40).keys()].map((index) => first + index * day);
+  const closes = stamps.map((_, index) => 100 + index);
+  const chart = (request: StubRequest): StubResponse => {
+    if (!request.url.includes("interval=1d")) return { status: 404, body: "" };
+    return {
+      body: JSON.stringify({ chart: { result: [{
+        meta: { currency: "USD", gmtoffset: -18_000, regularMarketPrice: 141 },
+        timestamp: [...stamps, stamps[39] + 3_600],
+        indicators: { quote: [{
+          open: [...closes.map((close) => close - 1), 139],
+          high: [...closes.map((close) => close + 2), 142],
+          low: [...closes.map((close) => close - 2), 138],
+          close: [...closes, 141],
+          volume: [...closes.map(() => 2_500_000), 0],
+        }] },
+      }] } }),
+    };
+  };
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN",
+    network: { "https://query1.finance.yahoo.com/v8/finance/chart/*": chart },
+  });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-market");
+  await app.type("id:market-search", "AAPL");
+  await app.press("id:market-item-AAPL");
+  await app.waitFor("id:candles-chart");
+  // The live row closed the last day instead of opening another.
+  await app.waitFor("141.00");
+  await app.waitFor("+3.00 (2.17%)");
+  await app.waitFor("开 138.00");
+  await app.waitFor("高 142.00");
+  await app.waitFor("量 2.50M");
+
+  // An interval the source lacks falls back to days.
+  await app.press("id:candles-5m");
+  await app.waitFor("id:candles-chart");
+  await app.press("id:quote-back");
+  await app.waitFor("id:market-item-AAPL");
+  expect(app.shows("id:market-book-AAPL")).toBe(false);
+});
+
+test("asks for the price colors at first launch and opens with them again", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: {}, locale: "zh-CN" });
+  await app.waitFor("id:onboarding");
+  await app.press("id:onboarding-next");
+  await app.press("id:onboarding-next");
+  await app.press("id:rise-red");
+  await app.press("id:onboarding-finish");
+  await app.waitUntil(() => app.storage()["wealth.appearance.rise"] === "red");
+
+  const again = await open("./App.tsx", { width: 1280, height: 900, storage: app.storage(), locale: "zh-CN" });
+  await again.waitFor("净资产");
+  await goSetting(again, "appearance");
+  expect(again.accessibility("id:rise-red")?.selected).toBe(true);
+});
+
+test("turns rising prices red without touching what red means elsewhere", async () => {
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  const colors = async () => {
+    await assetsList(app);
+    await app.press("id:assets-holdings");
+    const loss = app.spanStyle("id:mover-NOVA >> nth=0 >> text:−3.10%").color;
+    await app.press("id:holdings-back");
+    await tab(app, "activity");
+    return { loss, spent: app.spanStyle("text:-¥5.59 >> nth=0").color };
+  };
+  const before = await colors();
+  await goSetting(app, "appearance");
+  await app.press("id:rise-red");
+  const after = await colors();
+  // A fall and an expense were the same red; now only the expense is.
+  expect(before.loss).toBe(before.spent);
+  expect(after.loss).not.toBe(before.loss);
+  expect(after.spent).toBe(before.spent);
+}, 60000);
+
+test("draws the coin that was asked for, and none rather than another", async () => {
+  const day = 86_400_000;
+  const start = Math.floor(Date.now() / day) * day;
+  const row = (index: number, price: number) => [String(start - index * day), ...[price, price * 1.1, price * 0.9, price].map(String), "1000"];
+  const none = { body: JSON.stringify({ code: "51001", data: [] }) };
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN",
+    network: {
+      "https://www.okx.com/api/v5/market/candles?*": (request: StubRequest) =>
+        request.url.includes("instId=PEPE-USDT") ? { body: JSON.stringify({ code: "0", data: [row(0, 0.0000039413), row(1, 0.0000038)] }) } : none,
+      "https://api.binance.com/api/v3/klines?*": (request: StubRequest) =>
+        // Taken off the exchange years ago, the bars still there.
+        request.url.includes("symbol=TONUSDT") ? { body: JSON.stringify([row(1, 1.5), row(0, 1.6)]) } : { body: JSON.stringify([row(900, 5)]) },
+      "https://query1.finance.yahoo.com/*": { body: JSON.stringify({ chart: { result: [{
+        meta: { currency: "USD", gmtoffset: 0 }, timestamp: [start / 1000],
+        indicators: { quote: [{ open: [390], high: [400], low: [380], close: [392.5], volume: [1] }] },
+      }] } }) },
+    },
+  });
+  await app.waitFor("净资产");
+  await assetsList(app);
+  await app.press("id:assets-market");
+  const look = async (ticker: string, shows: string) => {
+    await app.clear("id:market-search");
+    await app.type("id:market-search", ticker);
+    await app.press(`id:market-item-${ticker}`);
+    await app.waitFor(shows);
+    await app.press("id:quote-back");
+  };
+  await look("PEPE", "text:0.000003941");
+  await look("TON", "text:1.60");
+  await look("XMR", "text:392.50");
+  await look("ARB", "id:quote-empty");
+});

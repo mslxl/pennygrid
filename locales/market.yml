@@ -1,0 +1,61 @@
+_version: 2
+
+market:
+  title:
+    en: "Market"
+    zh: "行情"
+  entry:
+    en: "Market: search and candles"
+    zh: "行情：搜索标的看 K 线"
+  search:
+    en: "Name or code: Apple, 600519, BTC"
+    zh: "名称或代码，如 Apple、600519、BTC"
+  loading:
+    en: "Loading prices…"
+    zh: "正在加载行情…"
+  empty:
+    en: "No prices for this asset, or the source cannot be reached."
+    zh: "没有这个标的的行情，或暂时连不上行情源。"
+  asOf:
+    en: "Last trading day %{day}; may be delayed"
+    zh: "最近交易日 %{day}，行情可能有延迟"
+  chart:
+    en: "Candles of %{name}"
+    zh: "%{name} 的 K 线"
+  open:
+    en: "O"
+    zh: "开"
+  high:
+    en: "H"
+    zh: "高"
+  low:
+    en: "L"
+    zh: "低"
+  close:
+    en: "C"
+    zh: "收"
+  volume:
+    en: "Vol"
+    zh: "量"
+  hint:
+    en: "Point at a candle for its prices. Refreshes every minute while open."
+    zh: "移到或点按某根 K 线查看价格；打开时每分钟刷新。"
+  fundHint:
+    en: "Open-end funds publish one value a day, so there are no candles."
+    zh: "场外基金每天只公布一个净值，所以没有 K 线。"
+  interval:
+    "5m":
+      en: "5 min"
+      zh: "5 分"
+    "60m":
+      en: "1 h"
+      zh: "1 时"
+    "1d":
+      en: "Day"
+      zh: "日 K"
+    "1wk":
+      en: "Week"
+      zh: "周 K"
+    "1mo":
+      en: "Month"
+      zh: "月 K"

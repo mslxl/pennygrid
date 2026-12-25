@@ -11,6 +11,7 @@ import {
   apply,
   canWrite,
   catchUpPlans,
+  decimalText,
   nextCommandId,
   parseMinor,
   shown,
@@ -19,7 +20,9 @@ import {
 } from "../data/state";
 import { Button, Card, Chip, SectionLabel } from "../ui/ui";
 import { CategoryPicker } from "../ui/pickers";
+import type { RecurringGuess } from "./bills";
 import { FREQUENCIES, accounts, message } from "./shared";
+import { PayeeSuggestions } from "../transactions/payees";
 
 type PlanKind = "expense" | "income" | "transfer";
 
@@ -30,6 +33,7 @@ const KINDS: { id: PlanKind; label: string }[] = [
 ];
 
 const name = signal("");
+const payee = signal("");
 const kind = signal<PlanKind>("expense");
 const accountId = signal("");
 const toAccountId = signal("");
@@ -40,6 +44,23 @@ const interval = signal("1");
 const startOn = signal(today());
 const endOn = signal("");
 const autoPost = signal(true);
+
+/** Fills the form in from a payment that comes back; the user still saves. */
+export function prefillPlan(guess: RecurringGuess): void {
+  const account = accounts().find((item) => item.id === guess.accountId);
+  name.set(guess.payee);
+  payee.set(guess.payee);
+  kind.set("expense");
+  accountId.set(guess.accountId);
+  categoryId.set(guess.categoryId);
+  // A plan pays in its account's main currency.
+  amount.set(account?.primaryCurrency === guess.currency ? decimalText(guess.amountMinor, guess.scale) : "");
+  frequency.set(guess.frequency);
+  interval.set("1");
+  startOn.set(guess.nextOn);
+  endOn.set("");
+}
+
 function createPlan() {
   message.set(null);
   if (!canWrite()) {
@@ -101,6 +122,7 @@ function createPlan() {
         start_on: startOn().trim(),
         end_on: endOn().trim(),
         auto_post: autoPost(),
+        payee: kind() === "transfer" ? "" : payee().trim(),
       },
     }),
   );
@@ -109,6 +131,7 @@ function createPlan() {
     return;
   }
   name.set("");
+  payee.set("");
   amount.set("");
   const failure = catchUpPlans();
   message.set(failure ?? t("plans.plan.saved"));
@@ -197,6 +220,14 @@ export function PlanForm() {
           selected={categoryId() || categories()[0]?.id || ""}
           onPick={(id) => categoryId.set(id)}
         />
+        <Input
+          testID="plan-payee"
+          value={payee()}
+          placeholder={t("plans.plan.payeePlaceholder")}
+          onChange={(event) => payee.set(event.value)}
+          class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+        />
+        <PayeeSuggestions testID="plan-payee-pick" value={payee()} onPick={(picked) => payee.set(picked)} />
       </If>
       <Input
         testID="plan-amount"

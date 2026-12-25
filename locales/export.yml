@@ -1,0 +1,155 @@
+_version: 2
+
+export:
+  hint:
+    en: "Plain CSV files for spreadsheets. They are not encrypted and cannot be restored; use a backup for that."
+    zh: "用于电子表格的 CSV 文件，未加密，也不能用来恢复账本；需要恢复请使用备份。"
+  transactions:
+    en: "Transactions"
+    zh: "流水"
+  holdings:
+    en: "Holdings"
+    zh: "持仓"
+  accounts:
+    en: "Accounts"
+    zh: "账户"
+  copied:
+    en: "Copied to the clipboard"
+    zh: "已复制到剪贴板"
+  savedAndCopied:
+    en: "Saved to %{path} and copied to the clipboard"
+    zh: "已保存到 %{path}，并复制到剪贴板"
+  saved:
+    en: "Saved to %{path}"
+    zh: "已保存到 %{path}"
+  reversed:
+    en: "Reversed"
+    zh: "已冲正"
+  posted:
+    en: "Posted"
+    zh: "已入账"
+  type:
+    expense:
+      en: "Expense"
+      zh: "支出"
+    income:
+      en: "Income"
+      zh: "收入"
+    transfer:
+      en: "Transfer"
+      zh: "转账"
+    trade:
+      en: "Trade"
+      zh: "交易"
+    adjustment:
+      en: "Adjustment"
+      zh: "调整"
+    fee:
+      en: "Fee"
+      zh: "费用"
+    buy:
+      en: "Buy"
+      zh: "买入"
+    sell:
+      en: "Sell"
+      zh: "卖出"
+    refund:
+      en: "Refund"
+      zh: "退款"
+    reimbursement:
+      en: "Reimbursement"
+      zh: "报销"
+    reversal:
+      en: "Reversal"
+      zh: "冲正"
+    corporate_action:
+      en: "Corporate action"
+      zh: "公司行动"
+    option_action:
+      en: "Option action"
+      zh: "期权操作"
+    bond_action:
+      en: "Bond action"
+      zh: "债券操作"
+  column:
+    date:
+      en: "Date"
+      zh: "日期"
+    time:
+      en: "Time"
+      zh: "时间"
+    type:
+      en: "Type"
+      zh: "类型"
+    amount:
+      en: "Amount"
+      zh: "金额"
+    currency:
+      en: "Currency"
+      zh: "币种"
+    description:
+      en: "Note"
+      zh: "备注"
+    payee:
+      en: "Payee"
+      zh: "商户"
+    event:
+      en: "Event"
+      zh: "事件"
+    category:
+      en: "Category"
+      zh: "分类"
+    account:
+      en: "Account"
+      zh: "账户"
+    toAccount:
+      en: "To account"
+      zh: "转入账户"
+    toAmount:
+      en: "To amount"
+      zh: "转入金额"
+    toCurrency:
+      en: "To currency"
+      zh: "转入币种"
+    asset:
+      en: "Asset"
+      zh: "标的"
+    quantity:
+      en: "Quantity"
+      zh: "数量"
+    fee:
+      en: "Fee"
+      zh: "手续费"
+    refunded:
+      en: "Refunded"
+      zh: "已退款"
+    reimbursed:
+      en: "Reimbursed"
+      zh: "已报销"
+    status:
+      en: "Status"
+      zh: "状态"
+    id:
+      en: "ID"
+      zh: "编号"
+    name:
+      en: "Name"
+      zh: "名称"
+    cost:
+      en: "Cost"
+      zh: "成本"
+    value:
+      en: "Market value"
+      zh: "市值"
+    gain:
+      en: "Unrealized P&L"
+      zh: "未实现盈亏"
+    priceOn:
+      en: "Price date"
+      zh: "价格日期"
+    balance:
+      en: "Balance"
+      zh: "余额"
+    baseValue:
+      en: "Market value (%{currency})"
+      zh: "市值（%{currency}）"

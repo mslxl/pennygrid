@@ -87,12 +87,14 @@ export function openAssetWindow(request: AssetRequest): void {
 }
 
 /** One choice in the asset window: a full-width row, checked when chosen. */
-function AssetRow(props: {
+export function AssetRow(props: {
   testID: string;
   title: string;
   detail: string;
   trailing?: string;
   negative?: boolean;
+  /** `trailing` is a price change: colored as it rises or falls. */
+  change?: number;
   selected?: boolean;
   badge?: JSX.Element;
   onPress: () => void;
@@ -113,7 +115,12 @@ function AssetRow(props: {
         </If>
       </View>
       <If when={props.trailing}>
-        <Text class="text-xs" classList={{ "text-down": props.negative === true, "text-muted-foreground": !props.negative }}>
+        <Text class="text-xs" classList={{
+          "text-down": props.negative === true,
+          "text-rise": (props.change ?? 0) > 0,
+          "text-fall": (props.change ?? 0) < 0,
+          "text-muted-foreground": !props.negative && !props.change,
+        }}>
           {props.trailing ?? ""}
         </Text>
       </If>
@@ -124,7 +131,7 @@ function AssetRow(props: {
   );
 }
 
-function AssetSection(props: { title: string; shown: boolean; children: JSX.Element }) {
+export function AssetSection(props: { title: string; shown: boolean; children: JSX.Element }) {
   return (
     <If when={props.shown}>
       <View>
@@ -135,12 +142,12 @@ function AssetSection(props: { title: string; shown: boolean; children: JSX.Elem
   );
 }
 
-function catalogKey(item: { instrumentType: string; ticker: string; mic: string }): string {
+export function catalogKey(item: { instrumentType: string; ticker: string; mic: string }): string {
   const ticker = item.ticker.toUpperCase();
   return item.instrumentType === "crypto" ? `crypto:${ticker}` : `${item.instrumentType}:${ticker}:${item.mic.toUpperCase()}`;
 }
 
-function catalogDetail(item: CatalogAsset): string {
+export function catalogDetail(item: CatalogAsset): string {
   return [
     item.name !== item.ticker ? item.name : "",
     (item.exchanges ?? []).map(exchangeLabel).join(" / "),

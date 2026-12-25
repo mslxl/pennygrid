@@ -5,7 +5,7 @@ import type { Transaction } from "wealth-native";
 import { shown } from "../data/state";
 
 export interface TransactionFilter {
-  /** Case-insensitive text over description, account, category, date and amount. */
+  /** Case-insensitive text over description, payee, event, account, category, date and amount. */
   query: string;
   /** `all` or one transaction primitive. */
   kind: string;
@@ -13,6 +13,10 @@ export interface TransactionFilter {
   accountId: string;
   /** A category id, or empty for all. */
   categoryId: string;
+  /** A payee's name, or empty for all. */
+  payee: string;
+  /** An event id, or empty for all. */
+  eventId: string;
   /** Inclusive first day, `YYYY-MM-DD`, or empty. */
   from: string;
   /** Inclusive last day, `YYYY-MM-DD`, or empty. */
@@ -28,11 +32,17 @@ export const EMPTY_FILTER: TransactionFilter = {
   kind: "all",
   accountId: "",
   categoryId: "",
+  payee: "",
+  eventId: "",
   from: "",
   to: "",
   minAmount: null,
   maxAmount: null,
 };
+
+export function eventName(id: string): string {
+  return id ? shown().events.find((event) => event.id === id)?.name ?? "" : "";
+}
 
 function amountOf(transaction: Transaction): number {
   return transaction.amountMinor / 10 ** transaction.scale;
@@ -56,6 +66,8 @@ export function matchesFilter(transaction: Transaction, filter: TransactionFilte
   ) {
     return false;
   }
+  if (filter.payee && transaction.payee !== filter.payee) return false;
+  if (filter.eventId && transaction.eventId !== filter.eventId) return false;
   if (filter.from && transaction.occurredOn < filter.from) return false;
   if (filter.to && transaction.occurredOn > filter.to) return false;
   const amount = amountOf(transaction);
@@ -65,6 +77,8 @@ export function matchesFilter(transaction: Transaction, filter: TransactionFilte
   if (!query) return true;
   const haystack = [
     transaction.description,
+    transaction.payee,
+    eventName(transaction.eventId),
     transaction.accountName,
     transaction.toAccountName,
     transaction.categoryName,

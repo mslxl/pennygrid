@@ -25,6 +25,7 @@ import {
 import { amountsMasked, secureGet, secureSet } from "../settings/security";
 import { applyPayload, decimalText, money, parseMinor, priceHistory, returnHistory, shown, today } from "../data/state";
 import { Button, Chip } from "../ui/ui";
+import { scoped } from "./portfolios";
 
 const PRICE_SCALE = 1e8;
 const AXIS_CLASS = "text-[10px] text-muted-foreground";
@@ -57,7 +58,7 @@ export function RangeChips(props: { value: string; onChange: (range: string) => 
 }
 
 function signColor(value: number): string {
-  return value > 0 ? "text-up" : value < 0 ? "text-down" : "text-foreground";
+  return value > 0 ? "text-rise" : value < 0 ? "text-fall" : "text-foreground";
 }
 
 function baseMoney(minor: number): string {
@@ -217,7 +218,8 @@ const compared = signal<string[] | null>(null);
 const compareRange = signal("1y");
 let compareLoaded = false;
 
-/** What can be compared: `account:<id>` (empty id: all as one) and `instrument:<id>`. */
+/** What can be compared: `account:<id>` (empty id: all as one),
+ * `portfolio:<id>` and `instrument:<id>`. */
 export function compareOptions(): { id: string; name: string }[] {
   const accounts = shown().performance.map((row) => ({ id: `account:${row.accountId}`, name: row.accountName }));
   const instruments = shown().instruments
@@ -225,6 +227,7 @@ export function compareOptions(): { id: string; name: string }[] {
     .map((item) => ({ id: `instrument:${item.id}`, name: item.ticker }));
   return [
     ...(accounts.length > 1 ? [{ id: ALL_ACCOUNTS, name: t("charts.returns.all") }] : []),
+    ...shown().portfolios.map((item) => ({ id: `portfolio:${item.id}`, name: item.name })),
     ...accounts,
     ...instruments,
   ];
@@ -242,7 +245,7 @@ function compareSelection(): string[] {
 /** One line's growth index by day. */
 export function growthOf(id: string): { day: string; value: number }[] {
   const [kind, key] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
-  if (kind === "account") {
+  if (kind !== "instrument") {
     return returnHistory(key).filter((point) => point.priced).map((point) => ({ day: point.day, value: 1 + point.twr }));
   }
   // The user's own trade price is no market price to measure a return from.
@@ -393,8 +396,12 @@ export function ComparePanel() {
 const monthlyAccount = signal("");
 
 export function MonthlyReturnsPanel() {
-  const accounts = () => shown().performance;
+  const accounts = () => [
+    ...shown().portfolios.map((item) => ({ accountId: item.id, accountName: item.name })),
+    ...shown().performance,
+  ];
   const account = () => (accounts().some((row) => row.accountId === monthlyAccount()) ? monthlyAccount() : "");
+  const members = () => shown().portfolios.find((item) => item.id === account())?.accountIds ?? [];
   const years = computed(() => {
     void shown();
     return monthlyReturns(returnHistory(account()));
@@ -437,7 +444,7 @@ export function MonthlyReturnsPanel() {
                       <View class="items-center overflow-hidden rounded-md bg-muted/40 py-1.5">
                         <View
                           class="absolute inset-0"
-                          style={{ backgroundColor: token((cell().value ?? 0) >= 0 ? "up" : "down"), opacity: tint(cell().value) }}
+                          style={{ backgroundColor: token((cell().value ?? 0) >= 0 ? "rise" : "fall"), opacity: tint(cell().value) }}
                         />
                         <Text class={AXIS_CLASS}>{t("charts.monthly.month", { month: cell().month })}</Text>
                         <Text testID={`monthly-${row().year}-${cell().month}`} class="text-xs text-foreground">
@@ -451,7 +458,7 @@ export function MonthlyReturnsPanel() {
             </View>
           )}
         </Each>
-        <If when={accounts().some((row) => (account() === "" || row.accountId === account()) && (row.missingPrices || row.missingFx || row.estimatedFx))}>
+        <If when={shown().performance.some((row) => (account() === "" || members().includes(row.accountId) || row.accountId === account()) && (row.missingPrices || row.missingFx || row.estimatedFx))}>
           <Text testID="monthly-partial" class="text-xs text-down">{t("charts.monthly.partial")}</Text>
         </If>
       </If>
@@ -465,7 +472,7 @@ export function RealizedPanel(props: { period: ConsumptionPeriod }) {
   const hover = signal<number | null>(null);
   const report = computed(() => {
     const bounds = periodBounds(props.period, today());
-    return realizedReport(shown(), bounds.start, bounds.end);
+    return realizedReport(scoped(), bounds.start, bounds.end);
   });
   const months = () => report().months.slice(-24).map((row) => ({ ...row, sign: row.minor >= 0 ? "up" : "down" }));
   const hovered = () => {
@@ -500,7 +507,7 @@ export function RealizedPanel(props: { period: ConsumptionPeriod }) {
           accessibilityLabel={t("charts.realized.label")}
           crossLineClass="w-full bg-muted/60"
           onHoverChange={(event) => hover.set(event.index)}
-          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("rise"), token("fall")] }}
           tooltipContent={
             <TooltipCard
               title={hovered()?.month ?? ""}

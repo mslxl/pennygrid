@@ -157,6 +157,12 @@ pub(super) struct EntryExtras {
     /// receipts, invoices as PDF or XML…
     #[serde(default)]
     pub(super) attachments: Vec<AttachmentInput>,
+    /// Who was paid, or who paid; empty when not said.
+    #[serde(default)]
+    pub(super) payee: String,
+    /// The event it belongs to, or empty.
+    #[serde(default)]
+    pub(super) event_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -206,6 +212,11 @@ impl EntryExtras {
         if self.price_minor > 0 && discount_currency == price_currency && self.discount_minor >= self.price_minor {
             return Err("the discount must be less than the price".into());
         }
+        if !matches!(primitive, "expense" | "income") && !(self.payee.is_empty() && self.event_id.is_empty()) {
+            return Err("only an expense or income has a payee or an event".into());
+        }
+        checked_payee(&self.payee)?;
+        require_event(book, &self.event_id)?;
         for attachment in &self.attachments {
             if !valid_attachment_file(&attachment.file) || attachment.name.chars().count() > 120 {
                 return Err(format!("{} is not an attachment file", attachment.file));
@@ -244,8 +255,48 @@ impl EntryExtras {
                 .insert("attachments", text)
                 .map_err(|error| error.to_string())?;
         }
+        for (key, value) in [("payee", self.payee.trim()), ("event_id", self.event_id.as_str())] {
+            if !value.is_empty() {
+                transaction.insert(key, value).map_err(|error| error.to_string())?;
+            }
+        }
         Ok(())
     }
+}
+
+/// A payee is its name, so entries with the same name have the same payee.
+pub(super) fn checked_payee(payee: &str) -> Result<&str, String> {
+    let payee = payee.trim();
+    if payee.chars().count() > 80 {
+        return Err("the payee's name is too long".into());
+    }
+    Ok(payee)
+}
+
+/// Gives every entry and plan of the payee `from` the name `to`. A name
+/// already in use merges the two; an empty one removes the payee.
+pub(super) fn rename_payee(book: &LoroMap, from: &str, to: &str) -> Result<(), String> {
+    let from = from.trim();
+    let to = checked_payee(to)?;
+    if from.is_empty() {
+        return Err("no payee to rename".into());
+    }
+    let mut found = false;
+    for part in ["transactions", "plans"] {
+        let Some(rows) = book.get(part).and_then(ValueExt::map) else {
+            continue;
+        };
+        for key in rows.keys() {
+            let Some(row) = rows.get(&key.to_string()).and_then(ValueExt::map) else {
+                continue;
+            };
+            if map_string(&row, "payee").as_deref() == Some(from) {
+                row.insert("payee", to).map_err(|error| error.to_string())?;
+                found = true;
+            }
+        }
+    }
+    if found { Ok(()) } else { Err(format!("no entry has the payee {from}")) }
 }
 
 /// `attachments/<name>`: one plain file name, so it never leaves that folder.
@@ -1172,6 +1223,8 @@ pub(super) fn update_transaction(
     category_id: Option<&str>,
     occurred_on: Option<&str>,
     description: Option<&str>,
+    payee: Option<&str>,
+    event_id: Option<&str>,
 ) -> Result<(), String> {
     let transactions = book
         .get("transactions")
@@ -1239,6 +1292,10 @@ pub(super) fn update_transaction(
     if let Some(date) = occurred_on {
         require_date(date)?;
     }
+    let payee = payee.map(checked_payee).transpose()?;
+    if let Some(id) = event_id {
+        require_event(book, id)?;
+    }
 
     if let Some(amount) = amount_minor {
         let (account_amount, category_amount) = if primitive == "expense" {
@@ -1276,6 +1333,11 @@ pub(super) fn update_transaction(
                 .map_err(|error| error.to_string())?;
         }
     }
+    for (key, value) in [("payee", payee), ("event_id", event_id)] {
+        if let Some(value) = value {
+            transaction.insert(key, value).map_err(|error| error.to_string())?;
+        }
+    }
     Ok(())
 }
 
@@ -1302,7 +1364,7 @@ fn bulk_ids(transaction_ids: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Applies the same category, date or note to several expense/income rows.
+/// Applies the same category, date, note, payee or event to several expense/income rows.
 /// Every row is validated before the first write, so a bad selection changes
 /// nothing.
 pub(super) fn bulk_update_transactions(
@@ -1311,9 +1373,11 @@ pub(super) fn bulk_update_transactions(
     category_id: Option<&str>,
     occurred_on: Option<&str>,
     description: Option<&str>,
+    payee: Option<&str>,
+    event_id: Option<&str>,
 ) -> Result<(), String> {
     let ids = bulk_ids(transaction_ids)?;
-    if category_id.is_none() && occurred_on.is_none() && description.is_none() {
+    if [category_id, occurred_on, description, payee, event_id].iter().all(Option::is_none) {
         return Err("没有要修改的内容".into());
     }
     if let Some(day) = occurred_on {
@@ -1324,6 +1388,8 @@ pub(super) fn bulk_update_transactions(
             return Err("备注不能为空".into());
         }
     }
+    checked_payee(payee.unwrap_or_default())?;
+    require_event(book, event_id.unwrap_or_default())?;
     let category_kind = match category_id {
         Some(category) => Some(category_kind(book, category)?),
         None => None,
@@ -1361,6 +1427,8 @@ pub(super) fn bulk_update_transactions(
             category_id,
             occurred_on,
             description,
+            payee,
+            event_id,
         )?;
     }
     Ok(())
@@ -1747,6 +1815,8 @@ pub(super) fn read_transactions(
                 price_currency: string_of(map, "price_currency").unwrap_or_default(),
                 reimbursable: bool_of(map, "reimbursable"),
                 attachments: read_attachments(map),
+                payee: string_of(map, "payee").unwrap_or_default(),
+                event_id: string_of(map, "event_id").unwrap_or_default(),
             }
         })
         .collect();

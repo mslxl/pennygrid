@@ -154,3 +154,15 @@ impl ValueExt for loro::ValueOrContainer {
         }
     }
 }
+
+/// The name of something the user made, such as an event or a portfolio.
+pub(super) fn checked_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a name is needed".into());
+    }
+    if name.chars().count() > 40 {
+        return Err("the name is too long".into());
+    }
+    Ok(name)
+}

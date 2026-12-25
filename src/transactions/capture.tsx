@@ -365,6 +365,7 @@ async function confirmCapture(item: PendingCapture) {
         currency,
         occurred_on: draft.date,
         description: draft.description.trim(),
+        payee: item.parse.candidate?.merchant.trim() ?? "",
       },
     }),
   );

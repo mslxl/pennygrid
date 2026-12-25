@@ -36,6 +36,7 @@ import {
   type PerformancePoint,
   type PriceHistory,
   type PlanDue,
+  type PlanOccurrence,
   type Snapshot,
   type SyncStatus,
 } from "wealth-native";
@@ -280,11 +281,16 @@ export function applyPayload(payload: object): boolean {
   );
 }
 
-/** Edits the same category, date or note on several expense/income rows in
+/** What the plans do from `from` through `to`: posted, skipped or planned. */
+export function planSchedule(from: string, to: string): PlanOccurrence[] {
+  return Wealth.planSchedule(from, to);
+}
+
+/** Edits the same category, date, note, payee or event on several expense/income rows in
  * one signed command. Returns a message on failure. */
 export function bulkUpdateTransactions(
   transactionIds: string[],
-  fields: { categoryId?: string; occurredOn?: string; description?: string },
+  fields: { categoryId?: string; occurredOn?: string; description?: string; payee?: string; eventId?: string },
 ): string | null {
   const payload: Record<string, unknown> = {
     type: "bulk_update_transactions",
@@ -293,6 +299,8 @@ export function bulkUpdateTransactions(
   if (fields.categoryId) payload.category_id = fields.categoryId;
   if (fields.occurredOn) payload.occurred_on = fields.occurredOn;
   if (fields.description) payload.description = fields.description;
+  if (fields.payee) payload.payee = fields.payee;
+  if (fields.eventId) payload.event_id = fields.eventId;
   if (applyPayload(payload)) return null;
   return error() ?? t("state.error.bulkUpdate");
 }

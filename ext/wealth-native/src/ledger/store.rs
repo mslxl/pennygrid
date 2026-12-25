@@ -565,6 +565,8 @@ impl Store {
             currencies: read_currencies(currencies),
             accounts,
             groups: read_groups(book),
+            events: read_events(book),
+            portfolios: read_portfolios(book),
             fx_rates: read_fx_rates(book),
             crypto_fiat_rates,
             pair_prices,
