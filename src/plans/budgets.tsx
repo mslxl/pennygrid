@@ -6,7 +6,7 @@ import { t } from "nsh/i18n";
 import type { Budget } from "wealth-native";
 import { apply, canWrite, money, nextCommandId, parseMinor, shown, today } from "../data/state";
 import { Button, Card, Chip, SectionLabel } from "../ui/ui";
-import { CategoryPicker } from "../ui/pickers";
+import { categoryPath, CategoryPicker } from "../ui/pickers";
 
 type BudgetDraft = { scope: string; targetId: string; amountMinor: number };
 const budgetName = signal("");
@@ -47,9 +47,13 @@ function budgetScopeLabel(scope: string): string {
       : t("plans.budget.scope.total");
 }
 
-/** A target's name; the ledger names the total target in Chinese only. */
-export function budgetTargetName(target: Budget["targets"][number]): string {
-  return target.scope === "total" ? t("plans.budget.allExpenses") : target.name;
+/** A target's name in the app's language; the ledger names the total target and
+ * the built-in categories in Chinese only. */
+export function budgetTargetName(target: { scope: string; targetId: string; name?: string }): string {
+  const fallback = target.name ?? target.targetId;
+  if (target.scope === "total") return t("plans.budget.allExpenses");
+  if (target.scope === "category") return categoryPath(target.targetId, fallback);
+  return shown().groups.find((group) => group.id === target.targetId)?.name ?? fallback;
 }
 
 function addBudgetTarget() {
@@ -259,8 +263,7 @@ export function BudgetForm() {
             <Text class="text-sm text-foreground">
               {t("plans.budget.targetLine", {
                 scope: budgetScopeLabel(item().scope),
-                target:
-                  item().targetId === "" ? t("plans.budget.allExpenses") : item().targetId,
+                target: budgetTargetName(item()),
                 amount: money(
                   item().amountMinor,
                   shown().baseScale,

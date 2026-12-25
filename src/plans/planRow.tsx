@@ -5,6 +5,7 @@ import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Plan } from "wealth-native";
 import { canWrite, money } from "../data/state";
+import { categoryPath } from "../ui/pickers";
 import { Button } from "../ui/ui";
 import {
   LoanChart,
@@ -72,7 +73,7 @@ export function PlanRow(props: { plan: Plan }) {
                           target:
                             plan().kind === "transfer"
                               ? `${plan().accountName} → ${plan().toAccountName}`
-                              : `${plan().accountName} · ${plan().categoryName}`,
+                              : `${plan().accountName} · ${categoryPath(plan().categoryId, plan().categoryName)}`,
                           status: plan().autoPost
                             ? t("plans.status.auto")
                             : t("plans.status.pendingConfirm"),

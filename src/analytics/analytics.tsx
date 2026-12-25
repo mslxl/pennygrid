@@ -378,7 +378,7 @@ function templateText(template: ShareTemplate): string {
           : t("analytics.report.annual.noCategory"),
         largest
           ? t("analytics.report.annual.largest", {
-              name: largest.transaction.description || largest.transaction.categoryName,
+              name: largest.transaction.description || categoryPath(largest.transaction.categoryId, largest.transaction.categoryName),
               amount: amount(largest.baseMinor),
             })
           : t("analytics.report.annual.noLargest"),

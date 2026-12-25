@@ -29,6 +29,7 @@ import {
   today,
   validDate,
 } from "../data/state";
+import { categoryLabel } from "../ui/pickers";
 import { Button, Card, Chip, SectionLabel } from "../ui/ui";
 
 const preview = signal<ImportPreview | null>(null);
@@ -52,6 +53,13 @@ const PAGE = 50;
 
 function cleanError(reason: unknown): string {
   return errorText(reason);
+}
+
+/** A preview row's category in the app's language. The ledger sends a category's
+ * stored name, or a label of its own such as "new: …". */
+function rowCategory(label: string): string {
+  const category = preview()?.availableCategories.find((item) => item.name === label);
+  return category ? categoryLabel(category) : lt(label);
 }
 
 function statusLabel(status: string): string {
@@ -732,7 +740,7 @@ export function Import() {
                         >
                           {(option) => (
                             <Chip
-                              label={option().name}
+                              label={categoryLabel(option())}
                               selected={
                                 !category().createNew &&
                                 category().mappedCategoryId === option().id
@@ -857,7 +865,7 @@ export function Import() {
                             {`${row().occurredOn} · ${row().description || row().sourceType}`}
                           </Text>
                           <Text class="text-xs text-muted-foreground">
-                            {`${row().sourceType} · ${row().accountLabel} · ${row().categoryLabel || t("import.rows.uncategorized")} · ${money(
+                            {`${row().sourceType} · ${row().accountLabel} · ${rowCategory(row().categoryLabel) || t("import.rows.uncategorized")} · ${money(
                               row().amountMinor,
                               row().scale,
                               row().currency,
