@@ -3,6 +3,7 @@
 
 import type { Transaction } from "wealth-native";
 import { shown } from "../data/state";
+import { categoryPath } from "../ui/pickers";
 import { awaitsReimbursement } from "./reimburse";
 
 export interface TransactionFilter {
@@ -87,6 +88,7 @@ export function matchesFilter(transaction: Transaction, filter: TransactionFilte
     transaction.accountName,
     transaction.toAccountName,
     transaction.categoryName,
+    categoryPath(transaction.categoryId),
     transaction.occurredOn,
     transaction.currency,
     String(amount),

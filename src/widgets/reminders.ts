@@ -12,6 +12,7 @@ import { Notifications, signal } from "nsh";
 import type { NotificationPermission } from "nsh";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "../i18n/runtime";
+import { budgetTargetName } from "../plans/budgets";
 import { secureGet, secureSet } from "../settings/security";
 import {
   daysBetween,
@@ -451,13 +452,13 @@ export function dueReminders(now = new Date()): Reminder[] {
                 : t("reminders.budget.titleNear", { name: budget.name }),
             body: settings.showAmounts
               ? t("reminders.budget.bodyWithAmount", {
-                  name: target.name,
+                  name: budgetTargetName(target),
                   actual: money(target.actualMinor, budget.scale, budget.currency),
                   total: money(target.amountMinor, budget.scale, budget.currency),
                   days,
                 })
               : t("reminders.budget.body", {
-                  name: target.name,
+                  name: budgetTargetName(target),
                   percent: `${target.usedPercent}%`,
                   days,
                 }),

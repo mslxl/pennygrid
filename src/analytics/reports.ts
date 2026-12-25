@@ -10,7 +10,7 @@
 
 import { t } from "nsh/i18n";
 import { inferInstrumentCurrency } from "../accounts/institutions";
-import { categoryById, categoryLabel, topCategoryId } from "../ui/pickers";
+import { categoryById, categoryLabel, categoryPath, topCategoryId } from "../ui/pickers";
 import type {
   Account,
   Budget,
@@ -894,7 +894,7 @@ export function investmentIncomeReport(
     totalMinor += converted.minor;
     count += 1;
     seen.push(month);
-    add(maps.categories, transaction.categoryId, transaction.categoryName || t("reports.income.uncategorized"), converted.minor);
+    add(maps.categories, transaction.categoryId, categoryPath(transaction.categoryId, transaction.categoryName) || t("reports.income.uncategorized"), converted.minor);
     const source = tickers.get(transaction.instrumentId);
     add(maps.sources, source ? transaction.instrumentId : "__none", source ?? t("charts.income.noSource"), converted.minor);
     add(maps.currencies, transaction.currency, transaction.currency, converted.minor);
