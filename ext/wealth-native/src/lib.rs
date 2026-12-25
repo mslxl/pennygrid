@@ -2857,6 +2857,8 @@ pub struct Transaction {
     pub price_currency: String,
     /// Whether the expense is to be reimbursed later.
     pub reimbursable: bool,
+    /// Whether no more is expected for what was not reimbursed.
+    pub reimbursement_closed: bool,
     /// Files kept with it, such as receipts.
     pub attachments: Vec<Attachment>,
     /// Who was paid, or who paid; empty when not said.

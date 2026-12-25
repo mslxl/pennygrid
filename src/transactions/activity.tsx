@@ -23,6 +23,18 @@ import {
 import { exportCsv, ExportMessage, transactionsCsv } from "../settings/export";
 import { EventPicker, liveEvents } from "./events";
 import { payees, PayeeSuggestions } from "./payees";
+import {
+  awaited,
+  canReimburse,
+  openMinor,
+  openTotal,
+  ReimburseForm,
+  reimbursing,
+  ReimbursementTag,
+  reimbursementLabel,
+  reimbursementState,
+  startReimbursement,
+} from "./reimburse";
 import { eventName, filterTransactions, type TransactionFilter } from "./search";
 import {
   AttachmentTile,
@@ -41,10 +53,30 @@ const occurredAt = (transaction: Transaction) =>
 import { positionQuantity } from "../investments/positions";
 import { Icon } from "../ui/icons";
 import { closeOverlays, recordOpen, tab } from "../shell/links";
-import { startRecovery } from "./record";
-import { Action, Button, Card, Chip, pad, WithSheet } from "../ui/ui";
+import { startRefund } from "./record";
+import { Action, Button, Card, Chip, layout, pad, WithSheet } from "../ui/ui";
 
 export const opened = signal<Transaction | null>(null);
+/** The details passed on the way to the open one, by its linked entries. */
+const trail = signal<string[]>([]);
+
+function openDetail(transaction: Transaction | null) {
+  trail.set([]);
+  opened.set(transaction);
+}
+
+/** Goes from the open detail to a linked entry; back returns. */
+function followLink(transaction: Transaction) {
+  const from = opened();
+  if (from) trail.set([...trail(), from.id]);
+  opened.set(transaction);
+}
+
+function backToLinked() {
+  const id = trail()[trail().length - 1];
+  trail.set(trail().slice(0, -1));
+  opened.set(shown().transactions.find((item) => item.id === id) ?? null);
+}
 const PAGE = 200;
 const query = signal("");
 const kindFilter = signal("all");
@@ -52,6 +84,7 @@ const accountFilter = signal("");
 const categoryFilter = signal("");
 const payeeFilter = signal("");
 const eventFilter = signal("");
+const awaitingFilter = signal(false);
 const fromFilter = signal("");
 const toFilter = signal("");
 const minFilter = signal("");
@@ -74,15 +107,18 @@ function clearFilters() {
     filter.set("");
   }
   kindFilter.set("all");
+  awaitingFilter.set(false);
   limit.set(PAGE);
 }
 
-/** Opens the ledger on the entries of one payee or event. */
-export function showEntries(filter: { payee?: string; eventId?: string }): void {
+/** Opens the ledger on the entries of one payee or event, or on those waiting
+ * for reimbursement. */
+export function showEntries(filter: { payee?: string; eventId?: string; awaiting?: boolean }): void {
   clearFilters();
+  awaitingFilter.set(filter.awaiting ?? false);
   payeeFilter.set(filter.payee ?? "");
   eventFilter.set(filter.eventId ?? "");
-  opened.set(null);
+  openDetail(null);
   recordOpen.set(false);
   closeOverlays();
   tab.set("activity");
@@ -106,17 +142,10 @@ function labelOf(transaction: Transaction): string {
   return primitiveLabel(transaction.primitive);
 }
 
-function reimbursementLabel(status: string): string {
-  return status === "full"
-    ? t("activity.reimbursement.full")
-    : status === "partial"
-      ? t("activity.reimbursement.partial")
-      : t("activity.reimbursement.none");
-}
-
 function signedAmount(transaction: Transaction): string {
   const value = money(transaction.amountMinor, transaction.scale, transaction.currency);
-  return transaction.primitive === "expense" ? `-${value}` : transaction.primitive === "income" ? `+${value}` : value;
+  if (transaction.primitive === "expense") return `-${value}`;
+  return transaction.primitive === "income" || transaction.recoveryKind ? `+${value}` : value;
 }
 
 function Row(props: {
@@ -134,6 +163,7 @@ function Row(props: {
     const payee = props.transaction.description.includes(props.transaction.payee) ? "" : props.transaction.payee;
     return [payee, place(), eventName(props.transaction.eventId)].filter(Boolean).join(" · ");
   };
+  const reimbursed = () => reimbursementState(props.transaction) === "done";
 
   return (
     <View
@@ -158,11 +188,7 @@ function Row(props: {
       <View class="flex-1 gap-0.5">
         <View class="flex-row items-center gap-1.5">
           <Text class="text-sm text-foreground">{props.transaction.description}</Text>
-          <If when={props.transaction.reimbursable && props.transaction.reimbursementStatus !== "full"}>
-            <Text testID={`tx-pending-${props.transaction.id}`} class="rounded-full bg-muted px-1.5 text-xs text-primary">
-              {t("activity.detail.reimbursableYes")}
-            </Text>
-          </If>
+          <ReimbursementTag expense={props.transaction} />
           <If when={props.transaction.attachments.length > 0}>
             <Icon size="sm" name="attach" color={token("muted-foreground")} />
           </If>
@@ -181,25 +207,37 @@ function Row(props: {
               })}
         </Text>
       </View>
-      <Text
-        class="text-sm font-medium"
-        style={{
-          color:
-            props.transaction.primitive === "expense"
-              ? token("down")
-              : props.transaction.primitive === "income"
-                ? token("up")
-                : token("foreground"),
-        }}
-      >
-        {signedAmount(props.transaction)}
-      </Text>
+      <View class="items-end">
+        <Text
+          class="text-sm font-medium"
+          // Money that all came back no longer reads as spent.
+          classList={{ "line-through": reimbursed() }}
+          style={{
+            color: reimbursed()
+              ? token("muted-foreground")
+              : props.transaction.primitive === "expense"
+                ? token("down")
+                : props.transaction.primitive === "income" || props.transaction.recoveryKind
+                  ? token("up")
+                  : token("foreground"),
+          }}
+        >
+          {signedAmount(props.transaction)}
+        </Text>
+        <If when={reimbursementState(props.transaction) === "partial"}>
+          <Text class="text-xs text-muted-foreground">
+            {t("activity.net", {
+              amount: money(openMinor(props.transaction), props.transaction.scale, props.transaction.currency),
+            })}
+          </Text>
+        </If>
+      </View>
     </View>
   );
 }
 
 /** Rows under one heading per day, with that day's spending and income in the
- * book currency. */
+ * book currency. Spending leaves out what was refunded or reimbursed. */
 export function TransactionDays(props: {
   transactions: Transaction[];
   selecting?: boolean;
@@ -216,7 +254,7 @@ export function TransactionDays(props: {
       }
       last.rows.push(transaction);
       if (transaction.currency !== shown().totals.currency || transaction.reversedBy) continue;
-      if (transaction.primitive === "expense") last.expense += transaction.amountMinor;
+      if (transaction.primitive === "expense") last.expense += openMinor(transaction);
       if (transaction.primitive === "income") last.income += transaction.amountMinor;
     }
     return groups;
@@ -228,7 +266,7 @@ export function TransactionDays(props: {
     recordOpen.set(false);
     closeOverlays();
     tab.set("activity");
-    opened.set(transaction);
+    openDetail(transaction);
   };
   return (
     <View class="gap-4">
@@ -282,6 +320,15 @@ export function Detail(props: { transaction: Transaction }) {
     shown().transactions.find(
       (item) => item.id === (transaction.recovers || transaction.reverses),
     );
+  /** What it recovers or reverses, and what recovers or reverses it. */
+  const related = () =>
+    shown().transactions.filter(
+      (item) =>
+        item.recovers === transaction.id ||
+        item.reverses === transaction.id ||
+        item.id === transaction.recovers ||
+        item.id === transaction.reverses,
+    );
   const hasRecoveries = () =>
     transaction.primitive === "expense" &&
     transaction.refundedMinor + transaction.reimbursedMinor > 0;
@@ -322,7 +369,7 @@ export function Detail(props: { transaction: Transaction }) {
       formError.set(t("activity.error.amountPositive"));
       return;
     }
-    if (minor < transaction.refundedMinor + transaction.reimbursedMinor) {
+    if (minor !== transaction.amountMinor && minor < transaction.refundedMinor + transaction.reimbursedMinor) {
       formError.set(t("activity.error.amountBelowRecovered"));
       return;
     }
@@ -359,7 +406,7 @@ export function Detail(props: { transaction: Transaction }) {
       }),
     );
     if (ok) {
-      opened.set(null);
+      openDetail(null);
     } else {
       formError.set(t("activity.error.saveFailed"));
     }
@@ -413,7 +460,7 @@ export function Detail(props: { transaction: Transaction }) {
       }),
     );
     if (ok) {
-      opened.set(null);
+      openDetail(null);
     } else {
       formError.set(t("activity.error.reverseFailed"));
     }
@@ -422,11 +469,7 @@ export function Detail(props: { transaction: Transaction }) {
   // The row as it is now: toggles below change it while the detail is open.
   const live = () => shown().transactions.find((item) => item.id === transaction.id) ?? transaction;
   // Only an expense with money still open can be refunded or reimbursed.
-  const canRecover = () =>
-    canWrite() &&
-    transaction.primitive === "expense" &&
-    transaction.reversedBy === "" &&
-    transaction.amountMinor - transaction.refundedMinor - transaction.reimbursedMinor > 0;
+  const canRecover = () => canWrite() && canReimburse(transaction);
   return (
     <View testID="tx-detail" class="gap-5">
         <View class="flex-row items-center gap-3">
@@ -470,8 +513,8 @@ export function Detail(props: { transaction: Transaction }) {
               icon="fx"
               label={t("activity.action.refund")}
               onPress={() => {
-                opened.set(null);
-                startRecovery("refund", transaction);
+                openDetail(null);
+                startRefund(transaction);
               }}
             />
             <Action
@@ -479,8 +522,8 @@ export function Detail(props: { transaction: Transaction }) {
               icon="fee"
               label={t("activity.action.reimburse")}
               onPress={() => {
-                opened.set(null);
-                startRecovery("reimbursement", transaction);
+                openDetail(null);
+                startReimbursement([transaction]);
               }}
             />
           </View>
@@ -500,26 +543,29 @@ export function Detail(props: { transaction: Transaction }) {
         <If when={transaction.primitive === "expense"}>
           <Card class="gap-3">
             {priceRows()}
-            <View
-              role="button"
-              testID="tx-reimbursable"
-              disabled={!canWrite() || transaction.reversedBy !== ""}
-              onPress={() => {
-                if (!applyPayload({ type: "update_transaction", transaction_id: transaction.id, reimbursable: !live().reimbursable })) {
-                  formError.set(t("activity.error.saveFailed"));
-                }
-              }}
-              class="flex-row items-center justify-between active:opacity-70"
-            >
-              <Text class="text-sm text-muted-foreground">{t("activity.detail.reimbursable")}</Text>
-              <Text class="text-sm font-medium" classList={{ "text-primary": live().reimbursable, "text-muted-foreground": !live().reimbursable }}>
-                {t(live().reimbursable ? "activity.detail.reimbursableYes" : "activity.detail.reimbursableNo")}
-              </Text>
-            </View>
-            <View class="flex-row items-center justify-between">
+            {/* Nothing is left to await once all the money came back. */}
+            <If when={openMinor(live()) > 0}>
+              <View
+                role="button"
+                testID="tx-reimbursable"
+                disabled={!canWrite() || transaction.reversedBy !== ""}
+                onPress={() => {
+                  if (!applyPayload({ type: "update_transaction", transaction_id: transaction.id, reimbursable: !live().reimbursable })) {
+                    formError.set(t("activity.error.saveFailed"));
+                  }
+                }}
+                class="flex-row items-center justify-between active:opacity-70"
+              >
+                <Text class="text-sm text-muted-foreground">{t("activity.detail.reimbursable")}</Text>
+                <Text class="text-sm font-medium" classList={{ "text-primary": live().reimbursable, "text-muted-foreground": !live().reimbursable }}>
+                  {t(live().reimbursable ? "activity.detail.reimbursableYes" : "activity.detail.reimbursableNo")}
+                </Text>
+              </View>
+            </If>
+            <View class="flex-row items-start justify-between gap-3">
               <Text class="text-sm text-muted-foreground">{t("activity.detail.reimbursementStatus")}</Text>
-              <Text testID="reimbursement-status" class="text-sm font-medium text-foreground">
-                {reimbursementLabel(transaction.reimbursementStatus)}
+              <Text testID="reimbursement-status" class="min-w-0 flex-1 text-right text-sm font-medium text-foreground">
+                {reimbursementLabel(live())}
               </Text>
             </View>
             <View class="flex-row items-center justify-between">
@@ -537,13 +583,18 @@ export function Detail(props: { transaction: Transaction }) {
             <View class="flex-row items-center justify-between">
               <Text class="text-sm text-muted-foreground">{t("activity.detail.unreimbursed")}</Text>
               <Text testID="unreimbursed" class="text-sm font-semibold text-foreground">
-                {money(
-                  transaction.amountMinor - transaction.reimbursedMinor,
-                  transaction.scale,
-                  transaction.currency,
-                )}
+                {money(openMinor(transaction), transaction.scale, transaction.currency)}
               </Text>
             </View>
+          </Card>
+        </If>
+
+        <If when={related().length > 0}>
+          <Card testID="tx-related" class="gap-1">
+            <Text class="text-xs font-medium text-muted-foreground">{t("activity.related")}</Text>
+            <Each of={related()} key={(item) => item.id}>
+              {(item) => <Row transaction={item()} selecting={false} selected={false} onPress={() => followLink(item())} />}
+            </Each>
           </Card>
         </If>
 
@@ -683,6 +734,7 @@ function HistoryList() {
     categoryId: categoryFilter(),
     payee: payeeFilter(),
     eventId: eventFilter(),
+    awaiting: awaitingFilter(),
     from: fromFilter().trim(),
     to: toFilter().trim(),
     minAmount: amountValue(minFilter()),
@@ -698,6 +750,7 @@ function HistoryList() {
         categoryFilter() ||
         payeeFilter() ||
         eventFilter() ||
+        awaitingFilter() ||
         fromFilter().trim() ||
         toFilter().trim() ||
         minFilter().trim() ||
@@ -795,6 +848,20 @@ function HistoryList() {
     batchMessage.set(t("activity.batch.reversed", { count: ids.length }));
     selectedIds.set([]);
     confirmingReverse.set(false);
+  };
+
+  /** Opens the sheet for the selected expenses. */
+  const reimburseBatch = () => {
+    const rows = selectedRows();
+    if (rows.length === 0 || !rows.every(canReimburse)) {
+      batchMessage.set(t("reimburse.notEligible"));
+      return;
+    }
+    batchMessage.set(null);
+    openDetail(null);
+    filtersOpen.set(false);
+    batchEditOpen.set(false);
+    startReimbursement(rows);
   };
 
   const kinds = [
@@ -1057,27 +1124,49 @@ function HistoryList() {
   );
 
   const sheetTitle = () =>
-    opened()
-      ? t("activity.sheet.detail")
-      : batchEditOpen() && selecting()
-        ? t("activity.batch.title")
-        : filtersOpen()
-          ? t("activity.sheet.filters")
-          : null;
+    reimbursing()
+      ? t("reimburse.title")
+      : opened()
+        ? t("activity.sheet.detail")
+        : batchEditOpen() && selecting()
+          ? t("activity.batch.title")
+          : filtersOpen()
+            ? t("activity.sheet.filters")
+            : null;
 
   return (
     <WithSheet
       title={sheetTitle()}
       // A row's detail is gone into; filters and batch edits are tasks.
       entrance={opened() ? "side" : "up"}
+      canBack={opened() !== null && trail().length > 0}
+      onBack={backToLinked}
       onClose={() => {
-        opened.set(null);
+        openDetail(null);
         filtersOpen.set(false);
         batchEditOpen.set(false);
+        reimbursing.set(null);
       }}
       sheet={() => (
-        <If when={opened()} else={batchEditOpen() && selecting() ? batchFields() : filterFields()}>
-          {(transaction) => <Detail transaction={transaction()} />}
+        <If
+          when={reimbursing() === null}
+          else={
+            <ReimburseForm
+              onDone={() => {
+                reimbursing.set(null);
+                if (selecting()) toggleSelecting();
+              }}
+            />
+          }
+        >
+          <If when={opened()} else={batchEditOpen() && selecting() ? batchFields() : filterFields()}>
+            {/* Keyed: a linked entry gets a detail of its own. */}
+            {(transaction) => (
+              <Each of={[transaction()]} key={(item) => item.id}>
+                {(item) => <Detail transaction={item()} />}
+              </Each>
+            )}
+          </If>
         </If>
       )}
     >
@@ -1113,7 +1202,7 @@ function HistoryList() {
                     : t("activity.filter.show")
                 }
                 onPress={() => {
-                  opened.set(null);
+                  openDetail(null);
                   batchEditOpen.set(false);
                   filtersOpen.set(!filtersOpen());
                 }}
@@ -1129,6 +1218,34 @@ function HistoryList() {
                 }}
               />
             </View>
+            <If when={awaitingFilter() || awaited().length > 0}>
+              <View class="flex-row flex-wrap items-center gap-2 rounded-(--radius) border border-border bg-card px-4 py-3">
+                <View class="min-w-48 flex-1 flex-row items-center gap-2">
+                  <Icon size="sm" name="reimburse" color={token("primary")} />
+                  <Text testID="awaiting-summary" class="flex-1 text-sm text-foreground">
+                    {awaited().length > 0
+                      ? t("reimburse.pending", { count: awaited().length, amount: openTotal(awaited()) })
+                      : t("reimburse.none")}
+                  </Text>
+                </View>
+                <If when={awaited().length > 0 && canWrite()}>
+                  <Action
+                    testID="awaiting-reimburse"
+                    label={t("reimburse.action")}
+                    onPress={() => startReimbursement(awaited(), "")}
+                  />
+                </If>
+                <Action
+                  testID="awaiting-toggle"
+                  label={t(awaitingFilter() ? "reimburse.showAll" : "reimburse.view")}
+                  onPress={() => {
+                    const next = !awaitingFilter();
+                    clearFilters();
+                    awaitingFilter.set(next);
+                  }}
+                />
+              </View>
+            </If>
             <If when={filtered().length === 0}>
               <Text class="py-8 text-center text-sm text-muted-foreground">
                 {shown().transactions.length === 0 ? t("activity.empty.none") : t("activity.empty.filtered")}
@@ -1142,7 +1259,7 @@ function HistoryList() {
                 if (selecting()) return toggleSelection(transaction.id);
                 filtersOpen.set(false);
                 batchEditOpen.set(false);
-                opened.set(transaction);
+                openDetail(transaction);
               }}
             />
             <If when={filtered().length > visible().length}>
@@ -1156,9 +1273,10 @@ function HistoryList() {
           </View>
         </Scroll>
         <If when={selecting()}>
-          <View class="gap-2 border-t border-border bg-card px-5 py-3">
+          {/* On phones its buttons sit above the floating tab bar. */}
+          <View class="gap-2 border-t border-border bg-card px-5 py-3" classList={{ "pb-28": layout() === "compact" }}>
             <View class="flex-row flex-wrap items-center gap-2">
-              <Text class="flex-1 text-sm text-foreground">
+              <Text class="text-sm text-foreground" classList={{ "w-full": layout() === "compact", "flex-1": layout() !== "compact" }}>
                 {t("activity.batch.selected", { count: selectedIds().length })}
               </Text>
               <Action
@@ -1166,12 +1284,13 @@ function HistoryList() {
                 label={t("activity.batch.selectAll")}
                 onPress={() => selectedIds.set([...new Set([...selectedIds(), ...visible().map((row) => row.id)])])}
               />
+              <Action testID="batch-reimburse" label={t("reimburse.action")} onPress={reimburseBatch} />
               <Action
                 testID="batch-edit"
                 label={t("activity.batch.edit")}
                 active={batchEditOpen()}
                 onPress={() => {
-                  opened.set(null);
+                  openDetail(null);
                   filtersOpen.set(false);
                   batchEditOpen.set(!batchEditOpen());
                 }}

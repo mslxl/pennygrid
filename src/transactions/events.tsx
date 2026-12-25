@@ -9,6 +9,7 @@ import { applyPayload, canWrite, money, shown, validDate } from "../data/state";
 import { AppSwitch } from "../ui/pickers";
 import { Button, Card, Chip } from "../ui/ui";
 import { showEntries } from "./activity";
+import { eventExpenses, startReimbursement } from "./reimburse";
 
 const FIELD = "rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground";
 
@@ -79,6 +80,19 @@ function EventForm(props: { event?: Event; onDone: () => void }) {
         <Button testID="event-save" label={t(props.event ? "events.save" : "events.create")} onPress={save} />
         <If when={props.event}>
           {(event) => <Button testID="event-entries" variant="ghost" label={t("events.entries")} onPress={() => showEntries({ eventId: event().id })} />}
+        </If>
+        <If when={props.event && eventExpenses(props.event.id).length > 0 ? props.event : undefined}>
+          {(event) => (
+            <Button
+              testID="event-reimburse"
+              variant="ghost"
+              label={t("reimburse.action")}
+              onPress={() => {
+                showEntries({ eventId: event().id });
+                startReimbursement(eventExpenses(event().id), event().id);
+              }}
+            />
+          )}
         </If>
       </View>
     </View>

@@ -993,3 +993,141 @@ fn bulk_edit_refuses_a_mixed_selection_before_writing() {
         .iter()
         .all(|transaction| transaction.category_id != "cat-shopping"));
 }
+
+fn reimburse(store: &mut Store, id: &str, currency: &str, items: serde_json::Value, close: bool) -> Result<Snapshot, String> {
+    store.dispatch(&command(
+        id,
+        json!({
+            "type": "reimburse_expenses",
+            "account_id": "acc-cash",
+            "currency": currency,
+            "occurred_on": "2026-12-09",
+            "occurred_time": "09:30",
+            "items": items,
+            "close_rest": close,
+        }),
+    ))
+}
+
+#[test]
+fn reimburses_several_expenses_with_what_was_received() {
+    let mut store = Store::new();
+    store.seed_for_test().unwrap();
+    let short = expense_of(&mut store, "cmd-expense-r1", 20_000);
+    let over = expense_of(&mut store, "cmd-expense-r2", 10_000);
+
+    // One bad row writes nothing.
+    assert!(reimburse(
+        &mut store,
+        "cmd-r-bad",
+        "CNY",
+        json!([{ "expense_id": short, "amount_minor": 100 }, { "expense_id": over, "amount_minor": -1 }]),
+        false,
+    )
+    .is_err());
+
+    let snapshot = reimburse(
+        &mut store,
+        "cmd-r-1",
+        "CNY",
+        json!([{ "expense_id": short, "amount_minor": 15_000 }, { "expense_id": over, "amount_minor": 12_000 }]),
+        false,
+    )
+    .unwrap();
+    let row = transaction_of(&snapshot, &short);
+    assert_eq!((row.reimbursed_minor, row.reimbursement_status.as_str(), row.reimbursable), (15_000, "partial", true));
+    let row = transaction_of(&snapshot, &over);
+    assert_eq!((row.reimbursed_minor, row.reimbursement_status.as_str()), (12_000, "full"));
+    assert_eq!(transaction_of(&snapshot, "tx-cmd-r-1-2").occurred_time, "09:30");
+    assert_eq!(category_total(&snapshot, "cat-food"), 3_000);
+
+    // The rest is given up: no longer awaited, still only partly reimbursed.
+    let snapshot = reimburse(
+        &mut store,
+        "cmd-r-2",
+        "CNY",
+        json!([{ "expense_id": short, "amount_minor": 1_000 }]),
+        true,
+    )
+    .unwrap();
+    let row = transaction_of(&snapshot, &short);
+    assert_eq!((row.reimbursement_status.as_str(), row.reimbursable, row.reimbursement_closed), ("partial", false, true));
+    // Reversing a reimbursement puts its expense back on the list.
+    let snapshot = store
+        .dispatch(&command(
+            "cmd-r-undo",
+            json!({ "type": "reverse_transaction", "transaction_id": "tx-cmd-r-2-1", "occurred_on": "2026-12-10" }),
+        ))
+        .unwrap();
+    let row = transaction_of(&snapshot, &short);
+    assert_eq!((row.reimbursed_minor, row.reimbursable, row.reimbursement_closed), (15_000, true, false));
+    let snapshot = store
+        .dispatch(&command("cmd-r-self", json!({ "type": "close_reimbursements", "transaction_ids": [short] })))
+        .unwrap();
+    let row = transaction_of(&snapshot, &short);
+    assert_eq!((row.reimbursable, row.reimbursement_closed), (false, true));
+    // Money that does not reach an expense leaves it awaited.
+    let first = expense_of(&mut store, "cmd-expense-r3", 1_000);
+    let unreached = expense_of(&mut store, "cmd-expense-r4", 1_000);
+    let items = json!([{ "expense_id": first, "amount_minor": 1_000 }, { "expense_id": unreached, "amount_minor": 0 }]);
+    assert!(reimburse(&mut store, "cmd-r-4", "CNY", items.clone(), true).is_err());
+    let snapshot = reimburse(&mut store, "cmd-r-5", "CNY", items, false).unwrap();
+    let row = transaction_of(&snapshot, &unreached);
+    assert_eq!((row.reimbursed_minor, row.reimbursable), (0, true));
+
+    // Nothing is open on the other one.
+    assert!(reimburse(&mut store, "cmd-r-3", "CNY", json!([{ "expense_id": over, "amount_minor": 1 }]), false).is_err());
+}
+
+#[test]
+fn a_refund_and_a_reimbursement_together_settle_an_expense() {
+    let mut store = Store::new();
+    store.seed_for_test().unwrap();
+    let expense = expense_of(&mut store, "cmd-expense-s1", 10_000);
+    store
+        .dispatch(&command(
+            "cmd-s-refund",
+            json!({
+                "type": "post_refund", "account_id": "acc-cash", "expense_id": expense,
+                "amount_minor": 4_000, "currency": "CNY", "occurred_on": "2026-12-08",
+            }),
+        ))
+        .unwrap();
+    let snapshot =
+        reimburse(&mut store, "cmd-s-1", "CNY", json!([{ "expense_id": expense, "amount_minor": 6_000 }]), false).unwrap();
+    assert_eq!(transaction_of(&snapshot, &expense).reimbursement_status, "full");
+}
+
+#[test]
+fn reimburses_in_another_currency_and_account() {
+    let mut store = Store::new();
+    store.seed_for_test().unwrap();
+    let expense = expense_of(&mut store, "cmd-expense-f1", 70_000);
+    let snapshot = store
+        .dispatch(&command(
+            "cmd-usd",
+            json!({ "type": "create_account", "name": "USD bank", "kind": "wallet", "subtype": "bank", "currency": "USD" }),
+        ))
+        .unwrap();
+    let account = snapshot.accounts.iter().find(|item| item.name == "USD bank").unwrap().id.clone();
+    let mut send = |id: &str, item: serde_json::Value| {
+        store.dispatch(&command(
+            id,
+            json!({
+                "type": "reimburse_expenses", "account_id": account, "currency": "USD",
+                "occurred_on": "2026-12-09", "items": [item],
+            }),
+        ))
+    };
+    assert!(send("cmd-f-0", json!({ "expense_id": expense, "amount_minor": 9_900 })).is_err());
+    let snapshot =
+        send("cmd-f-2", json!({ "expense_id": expense, "amount_minor": 4_200, "covers_minor": 30_000 })).unwrap();
+    let row = transaction_of(&snapshot, &expense);
+    assert_eq!((row.reimbursed_minor, row.reimbursement_status.as_str(), row.reimbursable), (30_000, "partial", true));
+    let snapshot =
+        send("cmd-f-1", json!({ "expense_id": expense, "amount_minor": 9_900, "covers_minor": 40_000 })).unwrap();
+    let row = transaction_of(&snapshot, &expense);
+    assert_eq!((row.reimbursed_minor, row.reimbursement_status.as_str()), (70_000, "full"));
+    let received = transaction_of(&snapshot, "tx-cmd-f-1-1");
+    assert_eq!((received.amount_minor, received.currency.as_str()), (9_900, "USD"));
+}

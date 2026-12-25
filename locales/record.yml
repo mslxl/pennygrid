@@ -183,8 +183,8 @@ record:
       en: Optional; named as a transfer or repayment by default
       zh: 可留空，默认按转账/还款命名
     noteRecovery:
-      en: Optional; named as a refund or reimbursement by default
-      zh: 可留空，默认用退款/报销
+      en: Optional; named as a refund by default
+      zh: 可留空，默认用退款
     noteCategory:
       en: Optional; defaults to the category name
       zh: 可留空，默认用分类名
@@ -275,9 +275,6 @@ record:
     saveRefund:
       en: Save refund
       zh: 保存退款
-    saveReimbursement:
-      en: Save reimbursement
-      zh: 保存报销
   status:
     saved:
       en: Saved; balances were recalculated from the postings.
@@ -375,9 +372,6 @@ record:
     refundOf:
       en: "Refund of %{description}"
       zh: "退款 · %{description}"
-    reimbursementOf:
-      en: "Reimbursement of %{description}"
-      zh: "报销 · %{description}"
     remaining:
       en: "%{amount} still open · %{date}"
       zh: "剩余 %{amount} · %{date}"

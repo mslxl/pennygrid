@@ -172,13 +172,13 @@ async function planForm(
 }
 
 /** Opens an expense's detail in Activity and starts a linked refund or
- * reimbursement from it in the record panel. */
+ * reimbursement from it. */
 async function startRecovery(app: AppHandle, description: string, kind: "refund" | "reimbursement") {
   await tab(app, "activity");
   await app.press(`id:activity-scroll >> text:${description}`);
   await app.waitFor("id:tx-detail");
   await app.press(`id:start-${kind}`);
-  await app.waitFor("id:recovery-target");
+  await app.waitFor(kind === "refund" ? "id:recovery-target" : "id:reimburse-form");
 }
 
 /** Scrolls the scroll view around `selector` until it is fully on screen. */
@@ -324,10 +324,12 @@ test("links a refund and a reimbursement to an expense", async () => {
   await app.waitFor("id:record-saved");
 
   await startRecovery(app, "午饭", "reimbursement");
-  await app.clear("id:record-amount");
-  await app.type("id:record-amount", "120");
-  await app.press("id:save-record");
-  await app.waitFor("id:record-saved");
+  expect(app.value("id:reimburse-amount")).toBe("150.00");
+  await app.clear("id:reimburse-amount");
+  await app.type("id:reimburse-amount", "120");
+  await app.waitFor("text:还差的 ¥30.00 之后会到账");
+  await app.press("id:reimburse-save");
+  await app.waitUntil(() => !app.shows("id:reimburse-form"));
 
   await tab(app, "home");
   await app.waitFor("¥970.00");
@@ -340,10 +342,125 @@ test("links a refund and a reimbursement to an expense", async () => {
   await app.press("text:午饭");
   await app.waitFor("id:tx-detail");
   expect(app.texts()).toContain("部分报销");
+  // The expense and its reimbursement lead to each other.
+  await app.press("id:tx-related >> text:报销 · 午饭");
+  await app.waitFor("text:关联原支出「午饭」，冲减其分类合计。");
+  await app.press("id:tx-related >> text:午饭");
+  await app.waitFor("id:edit-amount");
+  await app.press("id:sheet-back");
+  await app.waitFor("text:关联原支出「午饭」，冲减其分类合计。");
+  await app.press("id:sheet-back");
+  await app.waitFor("id:edit-amount");
   expect(app.texts()).toContain("¥120.00");
-  expect(app.texts()).toContain("¥80.00");
+  expect(app.texts()).toContain("¥30.00");
   await closeSheet(app);
   await app.waitFor("id:activity-scroll");
+});
+
+test("reimburses everything awaited, or an event's expenses, with one total", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000");
+  await app.waitFor("¥1,000.00");
+  await createAccount(app, "工资卡", "bank");
+  await goSetting(app, "events");
+  await app.press("id:event-new");
+  await app.type("id:event-name", "出差");
+  await app.press("id:event-save");
+  await app.waitFor("id:event-出差");
+  const spend = async (amount: string, name: string, mark: boolean, event: boolean) => {
+    await openRecord(app);
+    await app.type("id:record-amount", amount);
+    await app.type("id:record-description", name);
+    if (mark) await app.press("id:record-reimbursable");
+    if (event) {
+      await app.press("id:record-event");
+      await app.press("id:record-event-出差");
+    }
+    await app.press("id:save-record");
+    await app.waitFor("id:record-saved");
+    await closeRecord(app);
+  };
+  await spend("100", "打车", true, false);
+  await spend("200", "住宿", true, false);
+  await spend("30", "高铁", false, true);
+  await spend("50", "晚饭", false, true);
+
+  await tab(app, "home");
+  await app.waitFor("text:待报销 2 笔 · ¥300.00");
+  await app.press("id:home-awaiting");
+  await app.waitFor("id:awaiting-reimburse");
+  expect(app.shows("id:activity-scroll >> text:高铁")).toBe(false);
+
+  // Less arrives, in another account than the paying one, with more to come:
+  // the older expense is settled first.
+  await app.press("id:awaiting-reimburse");
+  await app.waitFor("id:reimburse-form");
+  await app.press("id:reimburse-account");
+  await app.press("id:reimburse-account-acc-cash");
+  await app.clear("id:reimburse-amount");
+  await app.type("id:reimburse-amount", "250");
+  await app.press("id:reimburse-more");
+  await app.press("text:确认 ¥250.00 到账 现金");
+  await app.waitUntil(() => !app.shows("id:reimburse-form"));
+  await app.waitFor("text:待报销 1 笔 · ¥50.00");
+
+  // The rest comes short and is settled with it.
+  await app.press("id:awaiting-reimburse");
+  await app.clear("id:reimburse-amount");
+  await app.type("id:reimburse-amount", "40");
+  await app.press("text:确认 ¥40.00 到账 现金");
+  await app.waitUntil(() => !app.shows("id:reimburse-form"));
+  await app.waitFor("text:没有待报销的支出");
+  await app.press("id:awaiting-toggle");
+  await app.waitFor("text:实际支出 ¥10.00");
+
+  // An event's expenses need no mark; one is left out, and more arrives.
+  await goSetting(app, "events");
+  await app.press("id:event-出差");
+  await app.press("id:event-reimburse");
+  await app.waitFor("id:reimburse-form");
+  expect(app.value("id:reimburse-amount")).toBe("80.00");
+  await app.press("id:reimburse-row-晚饭");
+  expect(app.value("id:reimburse-amount")).toBe("30.00");
+  await app.clear("id:reimburse-amount");
+  await app.type("id:reimburse-amount", "35");
+  expect(app.shows("id:reimburse-more")).toBe(false);
+  await app.press("id:reimburse-save");
+  await app.waitUntil(() => !app.shows("id:reimburse-form"));
+  await tab(app, "home");
+  await app.waitFor("¥1,325.00");
+
+  // An account in another currency: what arrives settles the open amount.
+  await createAccount(app, "美元卡", "bank", "USD");
+  await tab(app, "activity");
+  await startRecovery(app, "晚饭", "reimbursement");
+  await app.press("id:reimburse-account");
+  await app.press("text:美元卡");
+  await app.clear("id:reimburse-amount");
+  await app.type("id:reimburse-amount", "70");
+  await app.press("text:确认 $70.00 到账 美元卡");
+  await app.waitUntil(() => !app.shows("id:reimburse-form"));
+  await app.press("id:activity-scroll >> text:晚饭");
+  await app.waitFor("id:tx-detail");
+  expect(app.texts()).toContain("已报销");
+  expect(app.texts()).toContain("¥0.00");
+  expect(app.shows("id:tx-reimbursable")).toBe(false);
+  await closeSheet(app);
+
+  // What nobody pays back is self-paid, until it is marked again.
+  await spend("60", "加班餐", true, false);
+  await tab(app, "activity");
+  await app.press("id:awaiting-toggle");
+  await app.press("id:awaiting-reimburse");
+  await app.press("text:把勾选的 1 笔标为未通过");
+  await app.waitUntil(() => !app.shows("id:reimburse-form"));
+  await app.press("id:awaiting-toggle");
+  await app.press("id:activity-scroll >> text:加班餐");
+  await app.waitFor("id:tx-detail");
+  expect(app.texts()).toContain("报销未通过");
+  await app.press("id:tx-reimbursable");
+  await app.waitFor("text:待报销 1 笔 · ¥60.00");
 });
 
 test("reverses a mistaken transaction and keeps the original", async () => {

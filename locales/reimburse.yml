@@ -1,0 +1,86 @@
+_version: 2
+
+reimburse:
+  title:
+    en: "Confirm reimbursement"
+    zh: "确认报销"
+  pending:
+    en: "To reimburse: %{count} · %{amount}"
+    zh: "待报销 %{count} 笔 · %{amount}"
+  none:
+    en: "Nothing waits for reimbursement"
+    zh: "没有待报销的支出"
+  view:
+    en: "View"
+    zh: "查看"
+  showAll:
+    en: "Show all entries"
+    zh: "显示全部流水"
+  action:
+    en: "Reimburse"
+    zh: "报销"
+  notEligible:
+    en: "Select only expenses that still have an open amount."
+    zh: "只能选择还有未报金额的支出。"
+  scopeAll:
+    en: "All to reimburse"
+    zh: "全部待报销"
+  pickAccount:
+    en: "Choose the receiving account"
+    zh: "选择到账账户"
+  date:
+    en: "Date received"
+    zh: "到账时间"
+  received:
+    en: "Total received"
+    zh: "实收总额"
+  moreToCome:
+    en: "%{amount} is still to come"
+    zh: "还差的 %{amount} 之后会到账"
+  restWaits:
+    en: "The rest stays to be reimbursed"
+    zh: "差额留在待报销清单"
+  restDropped:
+    en: "Off: the rest is no longer expected"
+    zh: "不打开，就不再等这笔差额"
+  markFailed:
+    en: "Mark %{count} selected as not approved"
+    zh: "把勾选的 %{count} 笔标为未通过"
+  state:
+    awaiting:
+      en: "To reimburse"
+      zh: "待报销"
+    awaitingRest:
+      en: "To reimburse %{amount}"
+      zh: "待报销 %{amount}"
+    partial:
+      en: "Partly reimbursed"
+      zh: "部分报销"
+    done:
+      en: "Reimbursed"
+      zh: "已报销"
+    failed:
+      en: "Not approved"
+      zh: "报销未通过"
+    none:
+      en: "Not reimbursed"
+      zh: "未报销"
+  confirm:
+    en: "Record %{amount} into %{account}"
+    zh: "确认 %{amount} 到账 %{account}"
+  description:
+    en: "Reimbursement · %{description}"
+    zh: "报销 · %{description}"
+  error:
+    none:
+      en: "Choose at least one expense"
+      zh: "请至少勾选一笔支出"
+    amount:
+      en: "Enter the total received"
+      zh: "请填写实收总额"
+    rate:
+      en: "An exchange rate is missing; reimburse one currency at a time"
+      zh: "缺少汇率，请按币种分开报销"
+    failed:
+      en: "Saving the reimbursement failed"
+      zh: "保存报销失败"

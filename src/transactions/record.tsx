@@ -1,7 +1,7 @@
-// The capture screen: an expense, income, transfer, refund or reimbursement.
+// The capture screen: an expense, income, transfer or refund.
 // It builds the same signed command envelope every write uses; the ledger turns
 // an expense or income into two balanced postings, a transfer into an
-// account-only pair, and a refund or reimbursement into an account credit plus
+// account-only pair, and a refund into an account credit plus
 // a debit of the original expense's category (never income).
 //
 // The amount comes first. With the app's keypad on, the details (account,
@@ -51,7 +51,7 @@ import { PayeeSuggestions } from "./payees";
 import { eventName } from "./search";
 import { Button, Card, layout } from "../ui/ui";
 
-type EntryKind = "expense" | "income" | "transfer" | "refund" | "reimbursement";
+type EntryKind = "expense" | "income" | "transfer" | "refund";
 type AmountKey = "amount" | "toAmount" | "discount" | "paid" | "fee";
 
 const kind = signal<EntryKind>("expense");
@@ -128,11 +128,11 @@ function pickKind(next: EntryKind) {
   saved.set(false);
 }
 
-/** Starts a refund or reimbursement of one expense: the account, currency
- * and the amount still open come from the expense. Only an expense's detail
- * calls this, so a recovery is always linked to what it recovers. */
-export function startRecovery(next: "refund" | "reimbursement", expense: Transaction): void {
-  pickKind(next);
+/** Starts a refund of one expense: the account, currency and the amount still
+ * open come from the expense. Only an expense's detail calls this, so a
+ * refund is always linked to what it recovers. */
+export function startRefund(expense: Transaction): void {
+  pickKind("refund");
   recoversId.set(expense.id);
   accountId.set(expense.accountId);
   currency.set(expense.currency);
@@ -277,7 +277,7 @@ function AmountField(props: { testID: string; field: AmountKey; label: string; s
 }
 
 export function Record() {
-  const isRecovery = () => kind() === "refund" || kind() === "reimbursement";
+  const isRecovery = () => kind() === "refund";
   const accounts = () => shown().accounts.filter(
     (item) => !item.archived && (!isRecovery() || item.currencies.includes(currency())),
   );
@@ -1012,7 +1012,7 @@ export function Record() {
         }
       }
       const ok = send({
-        type: kind() === "refund" ? "post_refund" : "post_reimbursement",
+        type: "post_refund",
         account_id: from.id,
         expense_id: original?.id ?? "",
         amount_minor: minor,
@@ -1095,7 +1095,7 @@ export function Record() {
     }
     if (kind() === "expense") return t("record.button.saveExpense");
     if (kind() === "income") return t("record.button.saveIncome");
-    return t(kind() === "refund" ? "record.button.saveRefund" : "record.button.saveReimbursement");
+    return t("record.button.saveRefund");
   };
 
   /** The keypad's main key: works out a sum, else saves. */
@@ -1726,7 +1726,7 @@ export function Record() {
           <View testID="recovery-target" class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card p-3">
             <View class="flex-1 gap-0.5">
               <Text class="text-sm font-medium text-foreground">
-                {t(kind() === "refund" ? "record.recovery.refundOf" : "record.recovery.reimbursementOf", {
+                {t("record.recovery.refundOf", {
                   description: original().description,
                 })}
               </Text>

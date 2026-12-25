@@ -8,7 +8,8 @@ import { createMotion, effect, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import type { Account, Budget, NetWorthReport } from "wealth-native";
-import { TransactionDays } from "../transactions/activity";
+import { showEntries, TransactionDays } from "../transactions/activity";
+import { awaited, openTotal } from "../transactions/reimburse";
 import { NetWorthChart } from "../ui/charts";
 import {
   AnnualReport,
@@ -359,6 +360,20 @@ export function HomePage(props: { navigate: Navigate }) {
             ]}
           />
         </View>
+        <If when={awaited().length > 0}>
+          <View
+            role="button"
+            testID="home-awaiting"
+            onPress={() => showEntries({ awaiting: true })}
+            class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card px-4 py-3 active:opacity-70"
+          >
+            <Icon size="sm" name="reimburse" color={token("primary")} />
+            <Text class="flex-1 text-sm text-foreground">
+              {t("reimburse.pending", { count: awaited().length, amount: openTotal(awaited()) })}
+            </Text>
+            <Text class="text-sm text-muted-foreground">›</Text>
+          </View>
+        </If>
         <If when={shown().budgets.length > 0}>
           <View class="gap-3">
             <SectionTitle right={shown().budgets.length > 3 ? t("pages.budget.count", { count: shown().budgets.length }) : undefined}>{t("pages.budget.title")}</SectionTitle>

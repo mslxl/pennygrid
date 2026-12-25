@@ -154,6 +154,28 @@ function dailyLife(commands: Commands): void {
     type: "post_expense", account_id: "acc-card", category_id: "cat-transport-travel", amount_minor: cents(4_680), currency: "CNY",
     occurred_on: dayBefore(130), description: "机票酒店", payee: "携程", event_id: "event-yunnan",
   });
+  commands.add("work", { type: "create_event", name: "上海出差", start_on: dayBefore(9), end_on: dayBefore(8) });
+  for (const [id, category, amount, note, back] of [
+    ["work-hotel", "cat-transport-travel", 860, "出差住宿", 9],
+    ["work-taxi", "cat-transport-travel", 186, "出差打车", 8],
+    ["work-train", "cat-transport-travel", 553, "出差高铁", 9],
+    ["work-dinner", "cat-food-meals", 420, "客户晚餐", 8],
+    ["work-snack", "cat-food-snacks", 68, "机场咖啡", 8],
+  ] as const) {
+    commands.add(id, {
+      type: "post_expense", account_id: "acc-card", category_id: category, amount_minor: cents(amount), currency: "CNY",
+      occurred_on: dayBefore(back), description: note, reimbursable: true, event_id: "event-work",
+    });
+  }
+  // One of each outcome: paid back, partly paid back and refused.
+  commands.add("work-repaid", {
+    type: "reimburse_expenses", account_id: BANK, currency: "CNY", occurred_on: dayBefore(3), close_rest: true,
+    items: [
+      { expense_id: "tx-work-train", amount_minor: cents(553), description: "报销 · 出差高铁" },
+      { expense_id: "tx-work-dinner", amount_minor: cents(300), description: "报销 · 客户晚餐" },
+    ],
+  });
+  commands.add("work-refused", { type: "close_reimbursements", transaction_ids: ["tx-work-snack"] });
   commands.add("headphones", {
     type: "post_expense", account_id: "acc-card", category_id: "cat-shopping-digital", amount_minor: cents(1_299), currency: "CNY",
     occurred_on: dayBefore(40), description: "耳机",

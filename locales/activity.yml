@@ -27,16 +27,6 @@ activity:
     reimbursement:
       en: Reimbursement
       zh: 报销
-  reimbursement:
-    full:
-      en: Reimbursed
-      zh: 已报销
-    partial:
-      en: Partially reimbursed
-      zh: 部分报销
-    none:
-      en: Not reimbursed
-      zh: 未报销
   kind:
     all:
       en: All
@@ -106,6 +96,12 @@ activity:
     recoveriesHint:
       en: This expense has refunds or reimbursements. Reverse those first, then the original.
       zh: 已有关联退款/报销；先冲正这些事务，才能冲正原支出。
+  related:
+    en: Linked entries
+    zh: 关联流水
+  net:
+    en: "Net %{amount}"
+    zh: "实际支出 %{amount}"
   context:
     reversed:
       en: This transaction has been reversed; the original record stays in the ledger.

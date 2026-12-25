@@ -12,6 +12,7 @@ import { ComparePanel, MonthlyReturnsPanel, RealizedPanel, TargetsPanel } from "
 import { HoldingsMap, IncomeCurrencies, IncomeHistoryChart, IncomeSources, PortfolioExplorer, RiskReturnPanel } from "../investments/portfolioCharts";
 import { HoldingsPnlChart, Positions } from "../investments/positions";
 import { scoped } from "../investments/portfolios";
+import { ReimbursementTag } from "../transactions/reimburse";
 import { budgetTargetName } from "../plans/budgets";
 import { showEntries } from "../transactions/activity";
 import { eventName } from "../transactions/search";
@@ -1470,11 +1471,14 @@ export function ConsumptionPanel(props: { id: string }) {
                     class="flex-row items-center justify-between gap-2"
                   >
                     <View class="flex-1 gap-0.5">
-                      <Text class="text-sm text-foreground">
-                        {row().transaction.description ||
-                          categoryPath(row().transaction.categoryId, row().transaction.categoryName) ||
-                          t("analytics.consumption.topFallback")}
-                      </Text>
+                      <View class="flex-row items-center gap-1.5">
+                        <Text class="text-sm text-foreground">
+                          {row().transaction.description ||
+                            categoryPath(row().transaction.categoryId, row().transaction.categoryName) ||
+                            t("analytics.consumption.topFallback")}
+                        </Text>
+                        <ReimbursementTag expense={row().transaction} />
+                      </View>
                       <Text class="text-xs text-muted-foreground">
                         {t("analytics.consumption.topMeta", {
                           date: row().transaction.occurredOn,

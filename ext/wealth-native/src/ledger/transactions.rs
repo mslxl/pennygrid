@@ -102,7 +102,11 @@ fn recovery_totals(book: &LoroMap) -> BTreeMap<String, (i64, i64)> {
         if kind.is_empty() || recovers.is_empty() {
             continue;
         }
-        let amount = transaction_amount(book, &id).unwrap_or(0);
+        // Money in another currency says how much of the expense it covers.
+        let amount = match map_int(&transaction, "covers_minor") {
+            0 => transaction_amount(book, &id).unwrap_or(0),
+            covers => covers,
+        };
         let entry = totals.entry(recovers).or_insert((0, 0));
         if kind == "refund" {
             entry.0 += amount;
@@ -335,6 +339,31 @@ pub(super) fn set_reimbursable(book: &LoroMap, transaction_id: &str, reimbursabl
     transaction
         .insert("reimbursable", json!(reimbursable))
         .map_err(|error| error.to_string())?;
+    transaction
+        .insert("reimbursement_closed", json!(false))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Nothing more is expected for the expense, whatever is still open.
+fn close_reimbursement(book: &LoroMap, transaction_id: &str) -> Result<(), String> {
+    set_reimbursable(book, transaction_id, false)?;
+    transaction_map(book, transaction_id)?
+        .insert("reimbursement_closed", json!(true))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Takes expenses that were not reimbursed off the list of awaited ones.
+/// Marking one to be reimbursed again undoes it.
+pub(super) fn close_reimbursements(book: &LoroMap, transaction_ids: &[String]) -> Result<(), String> {
+    let ids = bulk_ids(transaction_ids)?;
+    for id in &ids {
+        check_recovery(book, "reimbursement", id, 1, &transaction_currency(book, id)?, 0)?;
+    }
+    for id in &ids {
+        close_reimbursement(book, id)?;
+    }
     Ok(())
 }
 
@@ -866,6 +895,123 @@ pub(super) fn post_cross_book_leg(
     Ok(())
 }
 
+/// Whether `amount_minor` can come back for an expense. A refund never exceeds
+/// what is open; a reimbursement may (a fixed allowance). One in another
+/// currency names the part of the expense it covers.
+fn check_recovery(
+    book: &LoroMap,
+    recovery_kind: &str,
+    expense_id: &str,
+    amount_minor: i64,
+    currency: &str,
+    covers_minor: i64,
+) -> Result<(), String> {
+    if amount_minor <= 0 {
+        return Err("the amount must be greater than zero".into());
+    }
+    let original = transaction_map(book, expense_id)?;
+    if map_string(&original, "primitive").as_deref() != Some("expense") {
+        return Err("only an expense can be refunded or reimbursed".into());
+    }
+    if !map_string(&original, "reversed_by")
+        .unwrap_or_default()
+        .is_empty()
+    {
+        return Err("the expense was already reversed".into());
+    }
+    let (refunded, reimbursed) = recovery_totals(book)
+        .get(expense_id)
+        .copied()
+        .unwrap_or((0, 0));
+    let open = transaction_amount(book, expense_id)? - refunded - reimbursed;
+    if open <= 0 {
+        return Err("the expense has nothing left to refund or reimburse".into());
+    }
+    let same_currency = transaction_currency(book, expense_id)? == currency;
+    if same_currency && covers_minor != 0 {
+        return Err("only a reimbursement in another currency names what it covers".into());
+    }
+    if !same_currency && (recovery_kind != "reimbursement" || covers_minor <= 0) {
+        return Err("the recovery must use the expense's currency".into());
+    }
+    let bounded = if same_currency { amount_minor } else { covers_minor };
+    if bounded > open && !(same_currency && recovery_kind == "reimbursement") {
+        return Err("the refund and reimbursement exceed the expense".into());
+    }
+    Ok(())
+}
+
+/// Records the money received for several expenses as one signed command: one
+/// linked reimbursement each, all into one account. Every row is checked
+/// before the first write. What stays open is still awaited, unless
+/// `close_rest` ends the wait for it. An amount of zero only marks its expense as
+/// awaited: the money received did not reach it.
+pub(super) fn reimburse_expenses(
+    book: &LoroMap,
+    command_id: &str,
+    issued_at: &str,
+    account_id: &str,
+    currency: &str,
+    occurred_on: &str,
+    occurred_time: &str,
+    items: &[ReimbursedExpense],
+    close_rest: bool,
+) -> Result<(), String> {
+    let ids = bulk_ids(&items.iter().map(|item| item.expense_id.clone()).collect::<Vec<_>>())?;
+    if ids.len() != items.len() {
+        return Err("an expense is listed twice".into());
+    }
+    if items.iter().all(|item| item.amount_minor == 0) {
+        return Err("the amount must be greater than zero".into());
+    }
+    for item in items {
+        let unreached = item.amount_minor == 0 && !close_rest;
+        check_recovery(
+            book,
+            "reimbursement",
+            &item.expense_id,
+            if unreached { 1 } else { item.amount_minor },
+            currency,
+            item.covers_minor,
+        )?;
+    }
+    for (index, item) in items.iter().enumerate() {
+        if item.amount_minor == 0 {
+            set_reimbursable(book, &item.expense_id, true)?;
+            continue;
+        }
+        let id = format!("{command_id}-{}", index + 1);
+        post_recovery(
+            book,
+            &id,
+            issued_at,
+            "reimbursement",
+            account_id,
+            &item.expense_id,
+            item.amount_minor,
+            currency,
+            item.covers_minor,
+            occurred_on,
+            &item.description,
+        )?;
+        if !occurred_time.trim().is_empty() {
+            set_occurred_time(book, &format!("tx-{id}"), occurred_time)?;
+        }
+        let (refunded, reimbursed) = recovery_totals(book)
+            .get(&item.expense_id)
+            .copied()
+            .unwrap_or((0, 0));
+        if refunded + reimbursed < transaction_amount(book, &item.expense_id)? {
+            if close_rest {
+                close_reimbursement(book, &item.expense_id)?;
+            } else {
+                set_reimbursable(book, &item.expense_id, true)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Records a refund or reimbursement. Linked to an expense, it credits the
 /// account and debits the expense's own category, so spending falls and the
 /// money never appears as income. Unlinked, the category leg goes to the
@@ -880,6 +1026,7 @@ pub(super) fn post_recovery(
     expense_id: &str,
     amount_minor: i64,
     currency: &str,
+    covers_minor: i64,
     occurred_on: &str,
     description: &str,
 ) -> Result<(), String> {
@@ -893,27 +1040,7 @@ pub(super) fn post_recovery(
     let mut category_id = "cat-suspense".to_string();
     let mut recovers = String::new();
     if !expense_id.trim().is_empty() {
-        let original = transaction_map(book, expense_id)?;
-        if map_string(&original, "primitive").as_deref() != Some("expense") {
-            return Err("only an expense can be refunded or reimbursed".into());
-        }
-        if !map_string(&original, "reversed_by")
-            .unwrap_or_default()
-            .is_empty()
-        {
-            return Err("the expense was already reversed".into());
-        }
-        if transaction_currency(book, expense_id)? != currency {
-            return Err("the recovery must use the expense's currency".into());
-        }
-        let original_amount = transaction_amount(book, expense_id)?;
-        let (refunded, reimbursed) = recovery_totals(book)
-            .get(expense_id)
-            .copied()
-            .unwrap_or((0, 0));
-        if refunded + reimbursed + amount_minor > original_amount {
-            return Err("the refund and reimbursement exceed the expense".into());
-        }
+        check_recovery(book, recovery_kind, expense_id, amount_minor, currency, covers_minor)?;
         category_id = transaction_category(book, expense_id)?;
         recovers = expense_id.to_string();
     }
@@ -953,6 +1080,11 @@ pub(super) fn post_recovery(
     transaction
         .insert("recovers", recovers.as_str())
         .map_err(|error| error.to_string())?;
+    if covers_minor != 0 {
+        transaction
+            .insert("covers_minor", json!(covers_minor))
+            .map_err(|error| error.to_string())?;
+    }
     transaction
         .insert("occurred_on", occurred_on.trim())
         .map_err(|error| error.to_string())?;
@@ -1186,6 +1318,11 @@ fn mirror_transaction(
     original
         .insert("reversed_by", tx_id)
         .map_err(|error| error.to_string())?;
+    // Without its reimbursement the expense waits for one again.
+    let expense = map_string(&original, "recovers").unwrap_or_default();
+    if map_string(&original, "recovery_kind").as_deref() == Some("reimbursement") && !expense.is_empty() {
+        set_reimbursable(book, &expense, true)?;
+    }
     Ok(())
 }
 
@@ -1270,7 +1407,8 @@ pub(super) fn update_transaction(
             .get(transaction_id)
             .copied()
             .unwrap_or((0, 0));
-        if amount < refunded + reimbursed {
+        // A reimbursement above the expense must not lock its other fields.
+        if amount < refunded + reimbursed && amount != transaction_amount(book, transaction_id)? {
             return Err("the amount is below the linked refunds and reimbursements".into());
         }
     }
@@ -1555,6 +1693,13 @@ pub(super) fn read_transactions(
                 amount = amount.max(int_of(Some(posting), "amount_minor").abs());
             }
         }
+        let covers = int_of(
+            transactions.get(transaction_id).and_then(LoroValue::as_map),
+            "covers_minor",
+        );
+        if covers != 0 {
+            amount = covers;
+        }
         let entry = recovery_totals
             .entry(recovers.to_string())
             .or_insert((0, 0));
@@ -1743,7 +1888,7 @@ pub(super) fn read_transactions(
             let reimbursement_status = if primitive == "expense" {
                 if reimbursed_minor <= 0 {
                     "none"
-                } else if reimbursed_minor >= amount_minor {
+                } else if refunded_minor + reimbursed_minor >= amount_minor {
                     "full"
                 } else {
                     "partial"
@@ -1814,6 +1959,7 @@ pub(super) fn read_transactions(
                 price_minor: int_of(map, "price_minor"),
                 price_currency: string_of(map, "price_currency").unwrap_or_default(),
                 reimbursable: bool_of(map, "reimbursable"),
+                reimbursement_closed: bool_of(map, "reimbursement_closed"),
                 attachments: read_attachments(map),
                 payee: string_of(map, "payee").unwrap_or_default(),
                 event_id: string_of(map, "event_id").unwrap_or_default(),

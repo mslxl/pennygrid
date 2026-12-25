@@ -237,6 +237,22 @@ pub(super) enum CommandPayload {
         #[serde(default)]
         occurred_time: String,
     },
+    /// Money received for one or more expenses, in one account.
+    ReimburseExpenses {
+        account_id: String,
+        currency: String,
+        occurred_on: String,
+        #[serde(default)]
+        occurred_time: String,
+        items: Vec<ReimbursedExpense>,
+        /// Nothing more is expected for what stays open.
+        #[serde(default)]
+        close_rest: bool,
+    },
+    /// Expenses that were not approved: no more is expected for them.
+    CloseReimbursements {
+        transaction_ids: Vec<String>,
+    },
     ReverseTransaction {
         transaction_id: String,
         occurred_on: String,
@@ -932,6 +948,19 @@ pub(super) struct BudgetTargetCommand {
     pub(super) amount_minor: i64,
 }
 
+/// What was received for one expense.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(super) struct ReimbursedExpense {
+    pub(super) expense_id: String,
+    pub(super) amount_minor: i64,
+    /// The part of the expense this covers, in the expense's currency; only
+    /// for money received in another one.
+    #[serde(default)]
+    pub(super) covers_minor: i64,
+    #[serde(default)]
+    pub(super) description: String,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(super) struct OccurrenceAction {
     pub(super) scheduled_on: String,
@@ -964,6 +993,7 @@ impl CommandPayload {
             | Self::PostValuation { account_id, currency, .. }
             | Self::PostRefund { account_id, currency, .. }
             | Self::PostReimbursement { account_id, currency, .. }
+            | Self::ReimburseExpenses { account_id, currency, .. }
             | Self::PostCrossBookTransfer { account_id, currency, .. }
             | Self::RecordInvestmentIncome { account_id, currency, .. }
             | Self::RecordInvestmentFee { account_id, currency, .. } => check(account_id, currency)?,
@@ -1062,6 +1092,8 @@ impl CommandPayload {
             Self::PostTransfer { .. } => "post_transfer",
             Self::PostRefund { .. } => "post_refund",
             Self::PostReimbursement { .. } => "post_reimbursement",
+            Self::ReimburseExpenses { .. } => "reimburse_expenses",
+            Self::CloseReimbursements { .. } => "close_reimbursements",
             Self::ReverseTransaction { .. } => "reverse_transaction",
             Self::UpdateTransaction { .. } => "update_transaction",
             Self::CreateCategory { .. } => "create_category",

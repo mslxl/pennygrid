@@ -3,6 +3,7 @@
 
 import type { Transaction } from "wealth-native";
 import { shown } from "../data/state";
+import { awaitsReimbursement } from "./reimburse";
 
 export interface TransactionFilter {
   /** Case-insensitive text over description, payee, event, account, category, date and amount. */
@@ -17,6 +18,8 @@ export interface TransactionFilter {
   payee: string;
   /** An event id, or empty for all. */
   eventId: string;
+  /** Only expenses waiting for reimbursement. */
+  awaiting: boolean;
   /** Inclusive first day, `YYYY-MM-DD`, or empty. */
   from: string;
   /** Inclusive last day, `YYYY-MM-DD`, or empty. */
@@ -34,6 +37,7 @@ export const EMPTY_FILTER: TransactionFilter = {
   categoryId: "",
   payee: "",
   eventId: "",
+  awaiting: false,
   from: "",
   to: "",
   minAmount: null,
@@ -68,6 +72,7 @@ export function matchesFilter(transaction: Transaction, filter: TransactionFilte
   }
   if (filter.payee && transaction.payee !== filter.payee) return false;
   if (filter.eventId && transaction.eventId !== filter.eventId) return false;
+  if (filter.awaiting && !awaitsReimbursement(transaction)) return false;
   if (filter.from && transaction.occurredOn < filter.from) return false;
   if (filter.to && transaction.occurredOn > filter.to) return false;
   const amount = amountOf(transaction);
