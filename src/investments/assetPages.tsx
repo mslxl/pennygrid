@@ -26,7 +26,7 @@ function Movers() {
         {(tile) => (
           <View role="button" testID={`mover-${tile().name}`} onPress={() => openedInstrument.set(tile().id)} class="flex-row items-center justify-between gap-2 py-1 active:opacity-70">
             <Text class="line-clamp-1 flex-1 text-sm text-foreground">{tile().name}</Text>
-            <Text class="text-sm font-medium" classList={{ "text-up": tile().daily > 0, "text-down": tile().daily < 0 }}>{percentText(tile().daily, 2)}</Text>
+            <Text class="text-sm font-medium" classList={{ "text-rise": tile().daily > 0, "text-fall": tile().daily < 0 }}>{percentText(tile().daily, 2)}</Text>
           </View>
         )}
       </Each>

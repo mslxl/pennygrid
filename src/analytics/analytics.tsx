@@ -1589,7 +1589,7 @@ function MomentumChart(props: { report: NetWorthReport | null }) {
           testID="analytics-nw-momentum"
           data={rows()}
           xScale={{ type: "band", paddingInner: 0.3 }}
-          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("rise"), token("fall")] }}
           class="h-28 mb-6 ml-11 text-muted-foreground"
           accessibilityLabel={t("charts.momentum.title")}
           crossLineClass="w-full bg-muted/60"

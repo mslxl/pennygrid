@@ -74,7 +74,7 @@ export function HoldingsMap() {
             type: "diverging",
             domain: [-limit(), limit()],
             pivot: 0,
-            range: [token("down"), token("muted"), token("up")],
+            range: [token("fall"), token("muted"), token("rise")],
             unknown: token("muted"),
           }}
           accessibilityLabel={t("charts.holdings.label")}

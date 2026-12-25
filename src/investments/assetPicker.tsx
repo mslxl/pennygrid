@@ -93,6 +93,8 @@ export function AssetRow(props: {
   detail: string;
   trailing?: string;
   negative?: boolean;
+  /** `trailing` is a price change: colored as it rises or falls. */
+  change?: number;
   selected?: boolean;
   badge?: JSX.Element;
   onPress: () => void;
@@ -113,7 +115,12 @@ export function AssetRow(props: {
         </If>
       </View>
       <If when={props.trailing}>
-        <Text class="text-xs" classList={{ "text-down": props.negative === true, "text-muted-foreground": !props.negative }}>
+        <Text class="text-xs" classList={{
+          "text-down": props.negative === true,
+          "text-rise": (props.change ?? 0) > 0,
+          "text-fall": (props.change ?? 0) < 0,
+          "text-muted-foreground": !props.negative && !props.change,
+        }}>
           {props.trailing ?? ""}
         </Text>
       </If>

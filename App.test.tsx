@@ -4132,3 +4132,39 @@ test("searches the market and shows candles without adding the asset to the book
   await app.waitFor("id:market-item-AAPL");
   expect(app.shows("id:market-book-AAPL")).toBe(false);
 });
+
+test("asks for the price colors at first launch and opens with them again", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: {}, locale: "zh-CN" });
+  await app.waitFor("id:onboarding");
+  await app.press("id:onboarding-next");
+  await app.press("id:onboarding-next");
+  await app.press("id:rise-red");
+  await app.press("id:onboarding-finish");
+  await app.waitUntil(() => app.storage()["wealth.appearance.rise"] === "red");
+
+  const again = await open("./App.tsx", { width: 1280, height: 900, storage: app.storage(), locale: "zh-CN" });
+  await again.waitFor("净资产");
+  await goSetting(again, "appearance");
+  expect(again.accessibility("id:rise-red")?.selected).toBe(true);
+});
+
+test("turns rising prices red without touching what red means elsewhere", async () => {
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("美股账户", { timeout: 20000 });
+  const colors = async () => {
+    await assetsList(app);
+    await app.press("id:assets-holdings");
+    const loss = app.spanStyle("id:mover-NOVA >> nth=0 >> text:−3.10%").color;
+    await app.press("id:holdings-back");
+    await tab(app, "activity");
+    return { loss, spent: app.spanStyle("text:-¥5.59 >> nth=0").color };
+  };
+  const before = await colors();
+  await goSetting(app, "appearance");
+  await app.press("id:rise-red");
+  const after = await colors();
+  // A fall and an expense were the same red; now only the expense is.
+  expect(before.loss).toBe(before.spent);
+  expect(after.loss).not.toBe(before.loss);
+  expect(after.spent).toBe(before.spent);
+}, 60000);

@@ -65,7 +65,7 @@ export function MarketPage() {
       title={item().ticker}
       detail={item().name}
       trailing={change(item()) === null ? item().currency : percentText(change(item()) ?? 0, 2)}
-      negative={(change(item()) ?? 0) < 0}
+      change={change(item()) ?? 0}
       onPress={() => openedInstrument.set(item().id)}
     />
   );

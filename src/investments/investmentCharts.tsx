@@ -58,7 +58,7 @@ export function RangeChips(props: { value: string; onChange: (range: string) => 
 }
 
 function signColor(value: number): string {
-  return value > 0 ? "text-up" : value < 0 ? "text-down" : "text-foreground";
+  return value > 0 ? "text-rise" : value < 0 ? "text-fall" : "text-foreground";
 }
 
 function baseMoney(minor: number): string {
@@ -444,7 +444,7 @@ export function MonthlyReturnsPanel() {
                       <View class="items-center overflow-hidden rounded-md bg-muted/40 py-1.5">
                         <View
                           class="absolute inset-0"
-                          style={{ backgroundColor: token((cell().value ?? 0) >= 0 ? "up" : "down"), opacity: tint(cell().value) }}
+                          style={{ backgroundColor: token((cell().value ?? 0) >= 0 ? "rise" : "fall"), opacity: tint(cell().value) }}
                         />
                         <Text class={AXIS_CLASS}>{t("charts.monthly.month", { month: cell().month })}</Text>
                         <Text testID={`monthly-${row().year}-${cell().month}`} class="text-xs text-foreground">
@@ -507,7 +507,7 @@ export function RealizedPanel(props: { period: ConsumptionPeriod }) {
           accessibilityLabel={t("charts.realized.label")}
           crossLineClass="w-full bg-muted/60"
           onHoverChange={(event) => hover.set(event.index)}
-          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("rise"), token("fall")] }}
           tooltipContent={
             <TooltipCard
               title={hovered()?.month ?? ""}

@@ -136,7 +136,7 @@ function quote(amount: number | null, source: string, target: string) {
 
 function PerformanceNumber(props: { testID?: string; amount: number | null; text: string }) {
   return <Text testID={props.testID} class="text-sm font-medium" classList={{
-    "text-up": (props.amount ?? 0) > 0, "text-down": (props.amount ?? 0) < 0,
+    "text-rise": (props.amount ?? 0) > 0, "text-fall": (props.amount ?? 0) < 0,
     "text-foreground": !props.amount,
   }}>{props.text}</Text>;
 }
@@ -1338,7 +1338,7 @@ export function HoldingsPnlChart(props: { account?: Account; testID?: string }) 
           xScale={{ type: "band", paddingInner: 0.3, maxBandWidth: 32 }}
           class="h-36 mb-6 ml-11 text-muted-foreground"
           accessibilityLabel={t("charts.performance.pnlLabel")}
-          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+          colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("rise"), token("fall")] }}
           crossLineClass="w-full bg-muted/60"
           onHoverChange={(event) => hover.set(event.index)}
           tooltipContent={

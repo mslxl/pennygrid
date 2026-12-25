@@ -153,7 +153,7 @@ export function CandleChart(props: {
     const [before, last] = [days[days.length - 2], days[days.length - 1]];
     return last ? { price: last.close, at: last.at, change: before ? last.close - before.close : Number.NaN, rate: before ? last.close / before.close - 1 : Number.NaN } : null;
   };
-  const tone = (value: number) => (value > 0 ? "text-up" : value < 0 ? "text-down" : "text-foreground");
+  const tone = (value: number) => (value > 0 ? "text-rise" : value < 0 ? "text-fall" : "text-foreground");
   const move = (change: () => void) => {
     hover.set(null);
     change();
@@ -227,7 +227,7 @@ export function CandleChart(props: {
             y="close"
             xScale={{ type: "band", paddingInner: 0.3 }}
             yScale={{ type: "linear", domain: bounds() }}
-            colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+            colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("rise"), token("fall")] }}
             class="ml-12 h-64 text-muted-foreground"
             accessibilityLabel={t("market.chart", { name: props.asset.ticker })}
             crossLineClass="w-px bg-border"
@@ -251,7 +251,7 @@ export function CandleChart(props: {
             y="volume"
             interactive={false}
             xScale={{ type: "band", paddingInner: 0.3 }}
-            colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("up"), token("down")] }}
+            colorScale={{ type: "ordinal", domain: ["up", "down"], range: [token("rise"), token("fall")] }}
             class="mb-5 ml-12 mt-2 text-muted-foreground"
             classList={{ "h-14": !flat(), "h-px": flat() }}
             accessibilityLabel={t("market.volume")}
