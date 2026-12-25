@@ -373,8 +373,8 @@ pub(super) fn record_trade(
         let other_price = unit_price(cash_minor.abs(), settlement_quantity, scale)?;
         let recorded_pair = pair_price_scaled.filter(|p| *p > 0).unwrap_or_else(|| {
             rounded_ratio(
-                quantity_scaled as i128 * QUANTITY_SCALE as i128,
-                token.quantity_scaled as i128,
+                token.quantity_scaled as i128 * PRICE_SCALE as i128,
+                quantity_scaled as i128,
             ) as i64
         });
         Some((

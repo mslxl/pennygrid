@@ -173,6 +173,10 @@ fn crypto_pair_settlement_display_crypto_and_fiat_ratios() {
     let snapshot = store.dispatch(&command("sell-btc", sale)).unwrap();
     assert_eq!(holding_of(&snapshot, &usdt).quantity_scaled, 101 * unit);
     assert_eq!(transaction_of(&snapshot, "tx-sell-btc").realized_minor, 700);
+    // With no pair price given, the quantities make it: 50 USDT for 0.001 BTC.
+    let book = store.book.get_map(BOOK_ROOT);
+    let sold = transaction_map(&book, "tx-sell-btc").unwrap();
+    assert_eq!(map_int(&sold, "pair_price_scaled"), 50_000 * PRICE_SCALE);
     let account = snapshot
         .accounts
         .iter()

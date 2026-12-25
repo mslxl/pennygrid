@@ -332,6 +332,7 @@ export function Record() {
     const incomingAmount = toAmount();
     const destinationWasCash = !toInstrumentId();
     const sourceWasCash = !fromInstrumentId();
+    if (transferMode() === "swap") investUnitPrice.set("");
     accountId.set(toAccount);
     currency.set(destinationWasCash ? toUnit : destinationAccount?.primaryCurrency ?? "");
     fromInstrumentId.set(toInstrumentId());
@@ -507,7 +508,7 @@ export function Record() {
     const mode = transferMode();
     const inst = fromInstrument();
     if (!inst || (mode !== "sell" && mode !== "swap" && mode !== "holding_transfer")) return null;
-    const qty = parseMinor(amount(), 8);
+    const qty = parseMinor(fromText(), 8);
     const avail = holdingQtyOf(account()?.id, inst.id);
     if (qty === null || qty <= 0 || qty <= avail) return null;
     return {
@@ -549,7 +550,7 @@ export function Record() {
       const fQty = parseMinor(amount(), 8);
       const tQty = parseMinor(toAmount(), 8);
       if (fQty !== null && fQty > 0 && tQty !== null && tQty > 0) {
-        const p = tQty / fQty;
+        const p = fQty / tQty;
         if (Number.isFinite(p) && p > 0) return p.toFixed(8).replace(/\.?0+$/, "");
       }
       const f = fromInstrument();
@@ -561,46 +562,67 @@ export function Record() {
     }
     return "";
   };
-  const onInvestPriceChange = (raw: string) => {
-    investUnitPrice.set(raw);
-    const p = Number(raw.trim());
-    if (!raw.trim() || !Number.isFinite(p) || p <= 0) return;
+  /** The fee in the trade's money; a swap's fee is in coins and stays apart. */
+  const tradeFeeMinor = () => (feeOn() && fee().trim() ? (evaluateAmount(fee(), scaleOfCode(feeCode())) ?? 0) : 0);
+  /** The price a trade is worked out at: the typed one, else a swap's quote. */
+  const tradeUnitPrice = (): number | null => {
+    const typed = Number(investUnitPrice().trim());
+    if (investUnitPrice().trim()) return Number.isFinite(typed) && typed > 0 ? typed : null;
+    const from = fromInstrument();
+    const to = toInstrument();
+    return transferMode() === "swap" && from && to ? defaultPairPrice(to.ticker, from.ticker, account()?.institution) : null;
+  };
+  /** The money `quantity` trades for: with the fee when buying, less it when selling. */
+  const tradeTotal = (quantity: string): string => {
+    const buying = transferMode() === "buy";
+    const inst = buying ? toInstrument() : fromInstrument();
+    const price = tradeUnitPrice();
+    const qty = parseMinor(quantity, 8);
+    if (!inst || price === null || qty === null || qty <= 0) return "";
+    const scale = buying ? entryScale() : transferScale();
+    const gross = Math.round((qty / 1e8) * Math.max(1, inst.multiplier) * price * 10 ** scale);
+    return decimalText(buying ? gross + tradeFeeMinor() : Math.max(0, gross - tradeFeeMinor()), scale);
+  };
+  const quantityText = (scaled: number) => (Number.isFinite(scaled) && Math.round(scaled) > 0 ? trimScaled(Math.round(scaled)) : "");
+  // Of a trade's two amounts, one left empty follows the other and the price
+  // for as long as it is empty; one typed by hand is never changed.
+  const fromText = (): string => {
+    if (amount().trim() || !toAmount().trim()) return amount();
+    if (transferMode() === "buy") return tradeTotal(toAmount());
+    const price = tradeUnitPrice();
+    const qty = parseMinor(toAmount(), 8);
+    return transferMode() === "swap" && price !== null && qty !== null ? quantityText(qty * price) : "";
+  };
+  const toText = (): string => {
+    if (toAmount().trim() || !amount().trim()) return toAmount();
     const mode = transferMode();
-    if (mode === "buy") {
-      const inst = toInstrument();
-      const mult = Math.max(1, inst?.multiplier ?? 1);
-      const qty = parseMinor(toAmount(), 8);
-      const feeVal = feeOn() && fee().trim() ? (evaluateAmount(fee(), scaleOfCode(feeCode())) ?? 0) : 0;
-      if (qty !== null && qty > 0) {
-        const totalMinor = Math.round((qty / 1e8) * mult * p * 10 ** entryScale()) + feeVal;
-        amount.set(decimalText(totalMinor, entryScale()));
-      } else {
-        const cash = evaluateAmount(amount(), entryScale());
-        if (cash !== null && cash > feeVal) {
-          const derivedQty = ((cash - feeVal) / 10 ** entryScale()) / (p * mult);
-          if (Number.isFinite(derivedQty) && derivedQty > 0) {
-            toAmount.set(trimScaled(Math.round(derivedQty * 1e8)));
-          }
-        }
-      }
-    } else if (mode === "sell") {
-      const inst = fromInstrument();
-      const mult = Math.max(1, inst?.multiplier ?? 1);
+    if (mode === "sell") return tradeTotal(amount());
+    const price = tradeUnitPrice();
+    if (price === null) return "";
+    if (mode === "swap") {
       const qty = parseMinor(amount(), 8);
-      const feeVal = feeOn() && fee().trim() ? (evaluateAmount(fee(), scaleOfCode(feeCode())) ?? 0) : 0;
-      if (qty !== null && qty > 0) {
-        const netMinor = Math.max(0, Math.round((qty / 1e8) * mult * p * 10 ** transferScale()) - feeVal);
-        toAmount.set(decimalText(netMinor, transferScale()));
-      }
-    } else if (mode === "swap") {
-      const tQty = parseMinor(toAmount(), 8);
-      const fQty = parseMinor(amount(), 8);
-      if (tQty !== null && tQty > 0) {
-        amount.set(trimScaled(Math.round(tQty / p)));
-      } else if (fQty !== null && fQty > 0) {
-        toAmount.set(trimScaled(Math.round(fQty * p)));
-      }
+      return qty === null ? "" : quantityText(qty / price);
     }
+    const cash = mode === "buy" ? evaluateAmount(amount(), entryScale()) : null;
+    if (cash === null) return "";
+    return quantityText(((cash - tradeFeeMinor()) / 10 ** entryScale() / (price * Math.max(1, toInstrument()?.multiplier ?? 1))) * 1e8);
+  };
+  /** Two typed quantities are a swap's price; no other one can hold. */
+  const swapPriceFixed = () => transferMode() === "swap" && amount().trim() !== "" && toAmount().trim() !== "";
+  const onInvestPriceChange = (raw: string) => {
+    if (swapPriceFixed()) toAmount.set("");
+    investUnitPrice.set(raw);
+  };
+  /** The total by quantity and price, when the typed one differs from it. */
+  const calculatedTotal = () => {
+    const mode = transferMode();
+    if ((mode !== "buy" && mode !== "sell") || !amount().trim() || !toAmount().trim()) return null;
+    const [total, typed, scale, code] =
+      mode === "buy"
+        ? [tradeTotal(toAmount()), amount(), entryScale(), entryCurrency()]
+        : [tradeTotal(amount()), toAmount(), transferScale(), transferCurrency()];
+    const minor = parseMinor(total, scale);
+    return minor === null || minor === evaluateAmount(typed, scale) ? null : money(minor, scale, code);
   };
   const crossCurrencyNeedCost = () => {
     const mode = transferMode();
@@ -609,11 +631,11 @@ export function Record() {
     const cashCurr = mode === "buy" ? entryCurrency() : transferCurrency();
     const valuationCurrency = inst?.instrumentType === "crypto" ? shown().baseCurrency : inst?.currency;
     if (!inst || cashCurr === valuationCurrency) return null;
-    const cashVal = mode === "buy" ? evaluateAmount(amount(), entryScale()) : evaluateAmount(toAmount(), transferScale());
+    const cashVal = mode === "buy" ? evaluateAmount(fromText(), entryScale()) : evaluateAmount(toText(), transferScale());
     if (cashVal !== null && cashVal > 0 && convertCode(cashVal, cashCurr, valuationCurrency!) !== null) return null;
     return inst;
   };
-  const priceMinor = () => evaluateAmount(amount(), entryScale());
+  const priceMinor = () => evaluateAmount(fromText(), entryScale());
   const discountMinor = () =>
     discountable() && discountOn() ? (evaluateAmount(discount(), scaleOfCode(discountCode())) ?? 0) : 0;
   /** What was paid by the rates (the book's, else the market's), for the
@@ -811,15 +833,11 @@ export function Record() {
       if (mode === "swap") {
         const fromInst = fromInstrument()!;
         const toInst = toInstrument()!;
-        const fromQty = parseMinor(amount(), 8);
-        let toQty = toAmount().trim() ? parseMinor(toAmount(), 8) : null;
-        const pairPrice = investUnitPrice().trim() ? parseMinor(investUnitPrice(), 8) : null;
+        const fromQty = parseMinor(fromText(), 8);
+        const toQty = parseMinor(toText(), 8);
         if (fromQty === null || fromQty <= 0) {
           formError.set(t("overview.investment.error.invalidQuantity"));
           return;
-        }
-        if (toQty === null && pairPrice !== null && pairPrice > 0) {
-          toQty = Math.round((fromQty / pairPrice) * 1e8);
         }
         if (toQty === null || toQty <= 0) {
           formError.set(t("overview.investment.error.invalidQuantity"));
@@ -830,7 +848,7 @@ export function Record() {
           formError.set(t("record.error.feeInvalid"));
           return;
         }
-        const effectivePair = pairPrice ?? Math.round((toQty / fromQty) * 1e8);
+        const pairPrice = Math.round(((swapPriceFixed() ? null : tradeUnitPrice()) ?? fromQty / toQty) * 1e8);
         const ok = send({
           type: "record_trade",
           account_id: from.id,
@@ -842,7 +860,7 @@ export function Record() {
           paid_minor: null,
           settlement: { instrument_id: fromInst.id, quantity_scaled: fromQty },
           settlement_fee_quantity_scaled: feeQty,
-          pair_price_scaled: effectivePair > 0 ? effectivePair : null,
+          pair_price_scaled: pairPrice > 0 ? pairPrice : null,
           occurred_on: moment.date,
           description: description(),
           attachments: attachments(),
@@ -864,24 +882,12 @@ export function Record() {
           return;
         }
         const unitP = investUnitPrice().trim() ? Number(investUnitPrice().trim()) : null;
-        const qty = isBuy
-          ? toAmount().trim()
-            ? parseMinor(toAmount(), 8)
-            : unitP && unitP > 0 && price > feeMinorRaw
-              ? Math.round((((price - feeMinorRaw) / 10 ** cashScale) / (unitP * Math.max(1, inst.multiplier))) * 1e8)
-              : null
-          : parseMinor(amount(), 8);
+        const qty = parseMinor(isBuy ? toText() : amount(), 8);
         if (qty === null || qty <= 0) {
           formError.set(t("overview.investment.error.invalidQuantity"));
           return;
         }
-        const cashMinorVal = isBuy
-          ? minor
-          : toAmount().trim()
-            ? evaluateAmount(toAmount(), cashScale)
-            : unitP && unitP > 0
-              ? Math.max(0, Math.round((qty / 1e8) * Math.max(1, inst.multiplier) * unitP * 10 ** cashScale) - feeMinorRaw)
-              : null;
+        const cashMinorVal = isBuy ? minor : evaluateAmount(toText(), cashScale);
         if (cashMinorVal === null || cashMinorVal < 0) {
           formError.set(t("record.error.transferTargetAmount"));
           return;
@@ -1056,7 +1062,7 @@ export function Record() {
     if (isTransfer()) {
       const mode = transferMode();
       if (mode === "buy" && toInstrument()) {
-        const summary = [toAmount().trim() ? `${toAmount().trim()} ${toInstrument()!.ticker}` : toInstrument()!.ticker]
+        const summary = [toText().trim() ? `${toText().trim()} ${toInstrument()!.ticker}` : toInstrument()!.ticker]
           .filter(Boolean)
           .join(" ");
         return t("portfolio.buyAction", { summary });
@@ -1168,7 +1174,7 @@ export function Record() {
         <AmountField
           testID="record-amount"
           field="amount"
-          placeholder={fromInstrument() ? "0" : undefined}
+          placeholder={fromText() || (fromInstrument() ? "0" : undefined)}
           label={
             fromInstrument()
               ? t("record.invest.unitsOut", { ticker: fromInstrument()!.ticker })
@@ -1217,7 +1223,6 @@ export function Record() {
             onPress={() => {
               const qty = trimScaled(holdingQtyOf(account()?.id, fromInstrument()?.id));
               amount.set(qty);
-              if (investUnitPrice().trim()) onInvestPriceChange(investUnitPrice());
             }}
             class="rounded-full border border-primary/50 bg-muted px-2.5 py-0.5 active:opacity-70"
           >
@@ -1380,9 +1385,8 @@ export function Record() {
                   const f = fromInstrument();
                   const dst = shown().instruments.find((i) => i.id === instId);
                   if (f && dst && f.id !== dst.id && f.instrumentType === "crypto" && dst.instrumentType === "crypto") {
-                    const live = defaultPairPrice(dst.ticker, f.ticker, account()?.institution);
-                    if (live !== null) investUnitPrice.set(trimScaled(Math.round(live * 1e8)));
-                    else void refreshCryptoQuotes();
+                    investUnitPrice.set("");
+                    if (defaultPairPrice(dst.ticker, f.ticker, account()?.institution) === null) void refreshCryptoQuotes();
                   }
                 }}
               />
@@ -1405,6 +1409,8 @@ export function Record() {
                 placeholder={
                   transferMode() === "holding_transfer"
                     ? amount().trim() || "0"
+                    : transferMode() !== "cash" && toText()
+                    ? toText()
                     : toInstrument()
                       ? "0"
                       : receivedEstimate() === null
@@ -1444,13 +1450,23 @@ export function Record() {
               </Text>
               <Input
                 testID="record-invest-price"
-                value={investUnitPrice()}
+                value={swapPriceFixed() ? impliedInvestPrice() : investUnitPrice()}
                 placeholder={impliedInvestPrice() || "0"}
                 keyboardType="decimal-pad"
                 onFocus={() => activeField.set(null)}
                 onChange={(event) => onInvestPriceChange(event.value)}
                 class="w-full rounded-(--radius) border border-input bg-background px-2 py-1 text-sm text-foreground sm:w-32"
               />
+            </View>
+          </If>
+          <If when={calculatedTotal() !== null}>
+            <View
+              role="button"
+              testID="record-use-calculated"
+              onPress={() => (transferMode() === "buy" ? amount : toAmount).set("")}
+              class="self-start active:opacity-70"
+            >
+              <Text class="text-xs text-primary">{t("portfolio.useCalculated", { amount: calculatedTotal() ?? "" })}</Text>
             </View>
           </If>
           <If when={crossCurrencyNeedCost() !== null}>
