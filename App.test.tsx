@@ -2511,6 +2511,120 @@ test("unifies investment buy, crypto swap, holding withdrawal and Binance catalo
   await app.waitFor("¥2,800.00");
 });
 
+/** A crypto account holding 1000 USDT bought for ¥7,200, its swap USDT → BTC open. */
+async function openSwap(btcUsdt?: string) {
+  const quotes = "https://www.okx.com/api/v5/market/tickers?instType=SPOT";
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 1400,
+    storage: { ...ONBOARDED },
+    locale: "zh-CN",
+    clock: DEC_18,
+    network: {
+      [quotes]: {
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: "0", data: btcUsdt ? [{ instId: "BTC-USDT", last: btcUsdt }] : [] }),
+      },
+    },
+  });
+  await app.waitFor("净资产");
+  await createAccount(app, "币安", "crypto", undefined, "Binance");
+  await openAccount(app, "币安", "holdings");
+  await app.press("id:account-transfer");
+  await app.waitFor("id:transfer-operation-summary");
+  await app.press("id:transfer-from");
+  await app.press("label:从 现金");
+  await app.press("id:transfer-to-currency");
+  await app.press("id:asset-window-item-USDT");
+  await app.type("id:record-amount", "7200");
+  await app.type("id:record-to-amount", "1000");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+  await app.press("id:account-transfer");
+  await app.waitFor("id:transfer-operation-summary");
+  await app.press("id:transfer-from");
+  await app.press("label:从 币安");
+  await app.press("id:transfer-currency");
+  await app.press("id:asset-window-existing-USDT");
+  await app.press("id:transfer-to-currency");
+  await app.press("id:asset-window-item-BTC");
+  return app;
+}
+
+test("prices a swap in what is paid per coin received", async () => {
+  // No quote is known: the two quantities make the price.
+  const app = await openSwap();
+  await app.type("id:record-amount", "800");
+  await app.type("id:record-to-amount", "0.01");
+  expect(app.value("id:record-invest-price")).toBe("80000");
+  // Another price moves what comes in, which is then left to follow.
+  await app.clear("id:record-invest-price");
+  await app.type("id:record-invest-price", "100000");
+  expect(app.value("id:record-to-amount")).toBe("");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+  await app.waitFor("0.008 BTC");
+  await app.waitFor("200 USDT");
+  // 800 of the 1000 USDT, at the ¥7.2 each cost.
+  expect(app.texts().join(" ")).toContain("¥5,760.00");
+});
+
+test("books a swap at its quantities, not at the quote", async () => {
+  const app = await openSwap("80000");
+  await app.type("id:record-to-amount", "0.01");
+  await app.type("id:record-amount", "820");
+  expect(app.value("id:record-invest-price")).toBe("82000");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+  await app.waitFor("180 USDT");
+  expect(app.texts().join(" ")).toContain("¥5,904.00");
+});
+
+test("a trade's total follows quantity, price and fee until it is typed", async () => {
+  const app = await openSwap();
+  await app.press("id:transfer-from");
+  await app.press("label:从 现金");
+  await app.press("id:transfer-to-currency");
+  await app.press("id:asset-window-existing-USDT");
+  await app.type("id:record-to-amount", "10");
+  await app.type("id:record-invest-price", "7");
+  await app.press("id:record-fee-toggle");
+  await app.type("id:record-fee", "3");
+  await app.clear("id:record-to-amount");
+  await app.type("id:record-to-amount", "20");
+  expect(app.value("id:record-amount")).toBe("");
+  // A typed total stays, with the calculated one a press away.
+  await app.type("id:record-amount", "150");
+  await app.waitFor("使用计算值（¥143.00）");
+  await app.clear("id:record-invest-price");
+  await app.type("id:record-invest-price", "8");
+  expect(app.value("id:record-amount")).toBe("150");
+  await app.press("id:record-use-calculated");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+  await app.waitFor("1020 USDT");
+  // Selling follows the same way, less the fee.
+  await app.press("id:account-transfer");
+  await app.waitFor("id:transfer-operation-summary");
+  await app.press("id:transfer-from");
+  await app.press("label:从 币安");
+  await app.press("id:transfer-currency");
+  await app.press("id:asset-window-existing-USDT");
+  await app.press("id:transfer-to");
+  await app.press("label:到 现金");
+  await app.type("id:record-amount", "100");
+  await app.type("id:record-invest-price", "8");
+  await app.press("id:record-fee-toggle");
+  await app.type("id:record-fee", "3");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+  await app.waitFor("920 USDT");
+  // −7,200 − (20 × 8 + 3) + (100 × 8 − 3)
+  await openAccount(app, "现金");
+  await app.waitFor("-¥6,566.00");
+});
+
 test("syncs each supported public exchange directory from its investment account", async () => {
   const network = {
     "https://api.binance.com/api/v3/exchangeInfo?permissions=SPOT": {

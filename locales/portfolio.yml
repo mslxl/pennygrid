@@ -52,27 +52,12 @@ portfolio:
   cashValue:
     en: "Cash value"
     zh: "现金价值"
-  paid:
-    en: "Total paid including fees"
-    zh: "实付金额（含手续费）"
-  paidError:
-    en: "Total paid must exceed the fee"
-    zh: "实付金额须大于手续费"
-  units:
-    en: "Confirmed units"
-    zh: "确认份额"
   quote:
     en: "Price currency"
     zh: "价格货币"
   settle:
     en: "Settle in"
     zh: "结算币种"
-  tokenPaid:
-    en: "Total %{ticker} paid including fees"
-    zh: "实际支付的 %{ticker} 数量（含手续费）"
-  tokenReceived:
-    en: "Net %{ticker} received"
-    zh: "实际收到的 %{ticker} 数量（扣费后）"
   cash:
     en: "Cash"
     zh: "现金余额"
@@ -181,9 +166,6 @@ portfolio:
   editCash:
     en: "Edit cash"
     zh: "编辑现金"
-  date:
-    en: "Trade date"
-    zh: "成交日期"
   reverse:
     en: "Reverse trade and settlement"
     zh: "同时冲正交易与结算"
@@ -247,21 +229,12 @@ portfolio:
   remove:
     en: "Remove"
     zh: "删除"
-  totalDebit:
-    en: "Total paid (%{currency})"
-    zh: "实付总额（%{currency}）"
-  totalCredit:
-    en: "Net proceeds (%{currency})"
-    zh: "实收总额（%{currency}）"
   useCalculated:
     en: "Use calculated (%{amount})"
     zh: "使用计算值（%{amount}）"
   sellAll:
     en: "Sell all"
     zh: "全部卖出"
-  availableQty:
-    en: "Available: %{qty}"
-    zh: "当前可卖：%{qty}"
   oversellWarn:
     en: "Selling %{selling} exceeds current holding (%{available}). Historical back-entry is still allowed."
     zh: "卖出数量 %{selling} 大于当前持仓 %{available}（补录历史交易仍可保存）。"
@@ -382,18 +355,6 @@ portfolio:
   tokenShortWarn:
     en: "Needs %{need} %{ticker}, but only %{available} %{ticker} is held. Buy or calibrate %{ticker} first before settling with it."
     zh: "本次需支付 %{need} %{ticker}，当前持仓仅 %{available} %{ticker}。请先买入或通过「校准持仓」录入足够的 %{ticker}。"
-  noOtherCryptoHint:
-    en: "To settle with another cryptocurrency (such as USDT), add that coin first."
-    zh: "如需用其他加密货币（如 USDT）进行币币兑换，请先添加对应币种。"
-  refPrice:
-    en: "Ref %{price}"
-    zh: "参考 %{price}"
-  showAllInstruments:
-    en: "All (%{count})"
-    zh: "显示全部资产（%{count}）"
-  showAccountInstruments:
-    en: "Matched only"
-    zh: "仅看本账户相关"
   nounCrypto:
     en: "coin"
     zh: "币种"

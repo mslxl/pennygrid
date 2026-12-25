@@ -338,12 +338,6 @@ overview:
     instrumentAdded:
       en: "Asset added."
       zh: "资产已添加。"
-    tradeBuyRecorded:
-      en: "Purchase recorded."
-      zh: "买入已记录。"
-    tradeSellRecorded:
-      en: "Sale recorded."
-      zh: "卖出已记录。"
     feeRecorded:
       en: "Fee recorded."
       zh: "费用已记录。"
@@ -441,9 +435,6 @@ overview:
         en: "Add asset"
         zh: "添加资产"
     trade:
-      title:
-        en: "Buy / Sell"
-        zh: "买入 / 卖出"
       buy:
         en: "Buy"
         zh: "买入"
@@ -453,18 +444,9 @@ overview:
       quantity:
         en: "Quantity"
         zh: "数量"
-      price:
-        en: "Price"
-        zh: "单价"
-      priceWithCurrency:
-        en: "Price (%{currency})"
-        zh: "单价（%{currency}）"
       fee:
         en: "Fee (optional)"
         zh: "费用（可选）"
-      submit:
-        en: "Record trade"
-        zh: "记录交易"
     action:
       title:
         en: "Corporate actions"

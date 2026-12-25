@@ -704,7 +704,7 @@ const RECORD_SECTIONS: { id: InvestmentSection; icon: string; label: string }[] 
   { id: "price", icon: "price", label: "pages.account.records.price" },
 ];
 
-/** Opens the record sheet on one of the six records. */
+/** Opens the record sheet on one of its sections. */
 function openRecordSection(section: InvestmentSection) {
   balanceSheet.set(false);
   calibrateSheet.set(false);

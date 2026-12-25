@@ -45,5 +45,5 @@ export function accountInstruments(props: InvestmentFormProps) {
       ),
     ) ??
     null;
-  return { holdings, heldSet, sortedInstruments, instrumentChipLabel, pickOrHolding };
+  return { holdings, sortedInstruments, instrumentChipLabel, pickOrHolding };
 }
