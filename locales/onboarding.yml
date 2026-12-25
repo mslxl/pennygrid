@@ -71,11 +71,11 @@ onboarding:
         en: Join a book
         zh: 加入已有账本
       subtitle:
-        en: From another device
+        en: Sync from another device
         zh: 从另一台设备同步
       badge:
-        en: Best if you or your family already use Pennygrid.
-        zh: 适合自己或家人已在用拾格。
+        en: Best if you or a family member already uses Pennygrid.
+        zh: 适合你或家人已经在用拾格。
       features:
         devices:
           en: Your own second device
