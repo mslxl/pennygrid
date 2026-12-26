@@ -103,13 +103,14 @@ The extension has no Xcode project; `build.sh` compiles directly with `swiftc` a
   read simulator screenshots.
 - Simulator end to end: `task test-ios-capture`. The script builds the extension and app, packages the simulator app, installs it on
   a booted iPhone simulator, runs the harness to generate a link, delivers it with `simctl openurl`, then takes a screenshot and uses
-  Vision OCR to assert that `待确认记录（1）`, `好味道餐厅`, and `iOS 截图` appear.
+  Vision OCR to assert that the record form opened with `12.34` and `好味道餐厅`.
   - A headless simulator has no touch API, and the first time iOS opens a custom scheme from another process it shows the
     "Open in “Pennygrid”?" prompt. The script pre-writes approval in LaunchServices:
     the `com.apple.launchservices.schemeapproval` entry
     `com.apple.CoreSimulator.CoreSimulatorBridge-->pennygrid = com.mslxl.pennygrid`.
-  - Tapping the confirm button is covered by `nsh test` and the Android simulator tests; the iOS simulator is only verified up to
-    the appearance of the pending-confirmation record.
+  - For the same reason it stores the first-launch guide as done before the first launch.
+  - Saving the form is covered by `nsh test` and the Android simulator tests; the iOS simulator is only verified up to
+    the form opening filled in.
 
 ## Known limitations
 
