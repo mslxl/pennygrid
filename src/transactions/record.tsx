@@ -49,7 +49,7 @@ import { categoryWindow } from "./categories";
 import { EventPicker, liveEvents } from "./events";
 import { PayeeSuggestions } from "./payees";
 import { eventName } from "./search";
-import { Button, Card, layout } from "../ui/ui";
+import { Button, Card, Chip, layout } from "../ui/ui";
 
 type EntryKind = "expense" | "income" | "transfer" | "refund";
 type AmountKey = "amount" | "toAmount" | "discount" | "paid" | "fee";
@@ -87,6 +87,8 @@ const feeCurrency = signal("");
 const reimbursable = signal(false);
 const excludeFromIncomeExpense = signal(false);
 const excludeFromBudget = signal(false);
+/** What an expense can be kept out of is on offer under the details. */
+const excludeOpen = signal(false);
 const attachments = signal<Attachment[]>([]);
 /** When it happened, `YYYY-MM-DD HH:MM`. */
 const when = signal(nowMinute());
@@ -132,6 +134,7 @@ function pickKind(next: EntryKind) {
   reimbursable.set(false);
   excludeFromIncomeExpense.set(false);
   excludeFromBudget.set(false);
+  excludeOpen.set(false);
   activeField.set("amount");
   saved.set(false);
 }
@@ -153,6 +156,7 @@ function clearEntry() {
   reimbursable.set(false);
   excludeFromIncomeExpense.set(false);
   excludeFromBudget.set(false);
+  excludeOpen.set(false);
   attachments.set([]);
   description.set("");
   payee.set("");
@@ -1605,6 +1609,12 @@ export function Record() {
   );
 
   const hasPayee = () => !isTransfer() && !isRecovery();
+  /** What the entry is kept out of, in words; empty: nothing. */
+  const excludedFrom = () => {
+    if (excludeFromIncomeExpense() && excludeFromBudget()) return t("record.field.excludeFromBoth");
+    if (excludeFromIncomeExpense()) return t("record.field.excludeFromIncomeExpense");
+    return excludeFromBudget() ? t("record.field.excludeFromBudget") : "";
+  };
 
   /** Account, date, extras and note: above the keypad when it is on. */
   const details = () => (
@@ -1664,22 +1674,16 @@ export function Record() {
             onPress={() => reimbursable.set(!reimbursable())}
           />
         </If>
-        <If when={!isTransfer() && !isRecovery()}>
+        <If when={hasPayee()}>
           <DetailChip
             icon="exclude"
-            testID="record-exclude-income-expense"
-            label={t("record.field.excludeFromIncomeExpense")}
-            active={excludeFromIncomeExpense()}
-            onPress={() => excludeFromIncomeExpense.set(!excludeFromIncomeExpense())}
-          />
-        </If>
-        <If when={isExpense()}>
-          <DetailChip
-            icon="exclude"
-            testID="record-exclude-budget"
-            label={t("record.field.excludeFromBudget")}
-            active={excludeFromBudget()}
-            onPress={() => excludeFromBudget.set(!excludeFromBudget())}
+            testID="record-exclude"
+            label={excludedFrom() || t(isExpense() ? "record.field.exclude" : "record.field.excludeFromIncomeExpense")}
+            active={excludedFrom() !== ""}
+            onPress={() =>
+              // Income has only one to choose, so the chip is the choice.
+              isExpense() ? excludeOpen.set(!excludeOpen()) : excludeFromIncomeExpense.set(!excludeFromIncomeExpense())
+            }
           />
         </If>
         <If when={!isRecovery()}>
@@ -1705,6 +1709,22 @@ export function Record() {
           />
         </If>
       </View>
+      <If when={isExpense() && excludeOpen()}>
+        <View class="flex-row flex-wrap gap-1.5">
+          <Chip
+            testID="record-exclude-income-expense"
+            label={t("record.field.excludeFromIncomeExpense")}
+            selected={excludeFromIncomeExpense()}
+            onPress={() => excludeFromIncomeExpense.set(!excludeFromIncomeExpense())}
+          />
+          <Chip
+            testID="record-exclude-budget"
+            label={t("record.field.excludeFromBudget")}
+            selected={excludeFromBudget()}
+            onPress={() => excludeFromBudget.set(!excludeFromBudget())}
+          />
+        </View>
+      </If>
       <If when={hasPayee() && eventsOpen()}>
         <EventPicker testID="record-event" value={eventId()} onPick={(id) => { eventId.set(id); eventsOpen.set(false); }} />
       </If>

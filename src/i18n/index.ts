@@ -2,17 +2,19 @@
 // picked on the home screen. nsh reads `locales/` and provides `t`; only the
 // choice has to be saved here, because `setLocale` lasts for this run.
 
-import { locale, signal } from "nsh";
+import { signal } from "nsh";
 import { Storage } from "../data/storage";
-import { setLocale } from "nsh/i18n";
+import { setLocale, t } from "nsh/i18n";
 
 export const LOCALE_KEY = "wealth.locale";
 
 export type LocaleChoice = "system" | "zh" | "en";
 
-/** The language the UI is in, independent of whether it follows the system. */
+/** The language the UI is in, independent of whether it follows the system: the
+ * one `t` shows. `locale()` can name another, the region's, when the user's
+ * preferred language is not the system's. */
 export function language(): "zh" | "en" {
-  return locale().toLowerCase().startsWith("zh") ? "zh" : "en";
+  return t("app.languageCode") === "zh" ? "zh" : "en";
 }
 
 /** The saved choice; `system` until the user picks one. */

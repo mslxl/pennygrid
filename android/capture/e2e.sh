@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # End-to-end check on an emulator (or a connected device):
 #   1. installs Pennygrid and the fixture payment page (our own package),
-#   2. enables the accessibility service,
-#   3. opens the fixture's success page,
-#   4. asserts the page becomes a pending record, the ledger stays unchanged,
-#      then confirms and asserts the entry appears in the ledger.
+#   2. goes through the first-launch guide, in Chinese,
+#   3. enables the accessibility service and opens the fixture's success page,
+#   4. asserts the record form opens filled in and, closed without saving,
+#      leaves the ledger unchanged and the page pending,
+#   5. opens the form again from the inbox, keeps the entry out of income and
+#      spending and budgets, saves, and asserts the entry is in the ledger.
 #
 # The fixture stands in for Alipay/WeChat; no real payment app or account is
 # involved. From the repo root, run:
@@ -65,45 +67,35 @@ wait_text() {
   return 1
 }
 
-tap_text() {
-  local needle="$1" attempt xml coords=""
-  for attempt in 1 2 3 4; do
-    xml="$(dump)" || { echo "could not dump the screen" >&2; exit 1; }
+# Taps the element with the app's test id, waiting for it to appear.
+tap_id() {
+  local id="$1" deadline=$((SECONDS + 40)) xml coords
+  while ((SECONDS < deadline)); do
+    xml="$(dump)" || true
     if coords="$(printf '%s' "$xml" | python3 -I -c '
 import re, sys, xml.etree.ElementTree as ET
-needle = sys.argv[1]
-root = ET.fromstring(sys.stdin.read())
-exact, loose = [], []
-for node in root.iter("node"):
-    text = node.get("text", "")
-    desc = node.get("content-desc", "")
-    match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
-    if not match:
-        continue
-    x1, y1, x2, y2 = map(int, match.groups())
-    point = ((x1 + x2) // 2, (y1 + y2) // 2)
-    if needle in (text, desc):
-        exact.append(point)
-    elif needle in text + desc and len(text) + len(desc) <= 24:
-        loose.append(point)
-chosen = (exact or loose)
-if not chosen:
+try:
+    root = ET.fromstring(sys.stdin.read())
+except ET.ParseError:
     sys.exit(1)
-print(*chosen[0])
-' "$needle")"; then
-      break
+for node in root.iter("node"):
+    if node.get("resource-id") == sys.argv[1]:
+        x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+else:
+    sys.exit(1)
+' "$id")"; then
+      # shellcheck disable=SC2086
+      "$adb" shell input tap $coords
+      # Let what the tap opens settle before the next look.
+      sleep 2
+      return 0
     fi
-    coords=""
-    # The button may be below the fold; scroll the page and look again.
-    "$adb" shell input swipe 540 1800 540 700 250
     sleep 1
   done
-  if [[ -z "$coords" ]]; then
-    echo "no visible node containing '$needle'" >&2
-    exit 1
-  fi
-  # shellcheck disable=SC2086
-  "$adb" shell input tap $coords
+  echo "timed out waiting for the element '$id'" >&2
+  return 1
 }
 
 assert_absent() {
@@ -124,6 +116,13 @@ ANDROID_HOME="$sdk" bash "$root/fixture/build.sh" "$fixture_apk" >/dev/null
 "$adb" uninstall "$fixture_package" >/dev/null 2>&1 || true
 "$adb" install "$fixture_apk" >/dev/null
 
+echo "Going through the first-launch guide…"
+"$adb" shell am start -W -n "$activity" >/dev/null
+tap_id onboarding-next
+tap_id language-zh
+tap_id onboarding-next
+tap_id onboarding-finish
+
 echo "Enabling the accessibility service…"
 "$adb" shell settings put secure accessibility_enabled 1
 "$adb" shell settings put secure enabled_accessibility_services "$service"
@@ -132,26 +131,35 @@ echo "Opening the fixture success page…"
 "$adb" shell am force-stop "$fixture_package"
 "$adb" shell am start -W -n "$fixture_package/.CaptureFixtureActivity" >/dev/null
 
-echo "Waiting for the service to hand the page to Pennygrid…"
-sleep 3
-"$adb" shell am start -n "$activity" >/dev/null
-tap_text "导入"
-wait_text "待确认记录（1）"
+echo "Waiting for the record form to open filled in…"
+wait_text 'resource-id="keypad-done"'
+wait_text 'text="12.34"'
 wait_text "好味道餐厅"
 
-echo "Checking the ledger is untouched before confirmation…"
-tap_text "流水"
-sleep 1
+echo "Checking that closing it writes nothing and keeps the page pending…"
+tap_id record-close
+wait_text "待确认记录（1）"
+"$adb" shell input keyevent BACK
+tap_id tab-activity
+wait_text "流水"
 assert_absent "好味道餐厅"
-tap_text "导入"
-wait_text "待确认记录（1）"
 
-echo "Confirming the pending record…"
-tap_text "确认记账"
+echo "Recording the pending page, out of income and spending and budgets…"
+tap_id tab-more
+tap_id tab-settings
+tap_id setting-capture
+tap_id capture-record-0
+tap_id record-exclude
+tap_id record-exclude-income-expense
+tap_id record-exclude-budget
+tap_id keypad-done
 wait_text "已确认并写入账本"
+wait_text "待确认记录（0）"
 
-echo "Checking the confirmed entry reached the ledger…"
-tap_text "流水"
+echo "Checking the entry reached the ledger with its marks…"
+"$adb" shell input keyevent BACK
+tap_id tab-activity
 wait_text "好味道餐厅"
+wait_text "不计收支 · 不计预算"
 
 echo "Android capture e2e passed."

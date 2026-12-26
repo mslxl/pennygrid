@@ -2,9 +2,10 @@
 // one tooltip card, compact axis amounts that honor amount masking, date
 // ticks, and the donut and net-worth charts that several screens show.
 
-import { computed, locale, signal, Text, token, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 import { Area, Dot, Line, Pie, Plot, PlotAxis, Rule } from "nsh/base/plot";
 import { t } from "nsh/i18n";
+import { language } from "../i18n";
 import type { AccountPerformance, NetWorthPoint } from "wealth-native";
 import { amountsMasked } from "../settings/security";
 import { money, shown } from "../data/state";
@@ -22,7 +23,7 @@ export function seriesColor(index: number): string {
 export function compactMoney(minor: number, scale: number, currency: string): string {
   if (amountsMasked()) return "••";
   try {
-    return new Intl.NumberFormat(locale(), {
+    return new Intl.NumberFormat(language(), {
       style: "currency",
       currency,
       currencyDisplay: "narrowSymbol",

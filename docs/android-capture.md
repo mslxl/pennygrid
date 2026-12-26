@@ -87,8 +87,8 @@ and `android.libraries` in `nsh.json` merges it into the APK. Sources and resour
 - Android device/emulator: `task test-android-capture` (or
   `bash android/capture/e2e.sh`). The script reinstalls Pennygrid (clearing app data on the
   emulator), builds and installs a **test page belonging to this app itself** (package name
-  `com.mslxl.pennygrid.capturetest`, not any real payment app), enables the accessibility service, and verifies that a pending-confirmation
-  record appears, the ledger list is unchanged before confirmation, and the ledger entry appears after confirmation. Test page sources are in `android/capture/fixture/`,
+  `com.mslxl.pennygrid.capturetest`, not any real payment app), enables the accessibility service, and verifies that the record form
+  opens filled in, the ledger list is unchanged when it is closed, and the entry appears with its marks once saved. Test page sources are in `android/capture/fixture/`,
   and build artifacts go to a temporary directory, not distributed with the release package. On Android 13+, if "Restricted settings" prevents enabling the
   accessibility service of a sideloaded app, you must first allow the app manually in system settings.
 

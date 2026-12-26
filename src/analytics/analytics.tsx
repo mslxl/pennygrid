@@ -2,10 +2,11 @@
 // panel is a view over the current snapshot, so the numbers are the ledger's
 // own; only the panel order and visibility are saved, per device.
 
-import { Clipboard, effect, locale, Scroll, Share, signal, Text, token, View } from "nsh";
+import { Clipboard, effect, Scroll, Share, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { DatePicker, Input } from "nsh/base";
 import { t } from "nsh/i18n";
+import { language } from "../i18n";
 import { Arc, Bar, Cell, Grid, Line, Plot, PlotAxis, Sankey, Treemap } from "nsh/base/plot";
 import { secureGet, secureSet } from "../settings/security";
 import { ComparePanel, MonthlyReturnsPanel, RealizedPanel, TargetsPanel } from "../investments/investmentCharts";
@@ -998,7 +999,7 @@ function MoneyFlowChart() {
 }
 
 function weekdayNames(): string[] {
-  const format = new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "UTC" });
+  const format = new Intl.DateTimeFormat(language(), { weekday: "short", timeZone: "UTC" });
   // 2024-01-01 was a Monday.
   return [...Array(7).keys()].map((offset) => format.format(new Date(Date.UTC(2024, 0, 1 + offset))));
 }

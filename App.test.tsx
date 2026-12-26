@@ -472,7 +472,10 @@ test("keeps hand-entered entries out of income and spending, or out of budgets",
     await openRecord(app);
     await app.type("id:record-amount", amount);
     await app.type("id:record-description", name);
-    if (chip) await app.press(chip);
+    if (chip) {
+      await app.press("id:record-exclude");
+      await app.press(chip);
+    }
     await app.press("id:save-record");
     await app.waitFor("id:record-saved");
     await closeRecord(app);
@@ -2131,6 +2134,7 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   await app.waitFor("待确认记录（1）");
   await app.press("id:capture-record-0");
   await app.waitFor("id:save-record");
+  await app.press("id:record-exclude");
   await app.press("id:record-exclude-income-expense");
   await app.press("id:record-exclude-budget");
   await app.press("id:save-record");
@@ -3145,6 +3149,19 @@ test("switches the interface language and remembers the choice", async () => {
   const saved = app.storage();
   const second = await open("./App.tsx", { width: 1280, height: 900,  storage: saved, locale: "en-US" });
   await second.waitFor("text:净资产");
+});
+
+test("words every text in the preferred language when the region's is another", async () => {
+  // Chinese picked for this app in the settings of a system in English.
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "en-US", localeSettings: { languages: ["zh-CN", "en-US"] },
+  });
+  await app.waitFor("text:净资产");
+  await app.openWithUrl(captureUrl({ ...ALIPAY_PAGE, package: "com.example.pay" }));
+  await app.waitFor("id:record-read-warning");
+  expect(app.texts()).toContain("未知来源包名：com.example.pay");
+  // A new book's account is named in it too.
+  expect(app.texts()).toContain("现金");
 });
 
 async function openSecurity(app: AppHandle) {

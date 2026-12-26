@@ -1,6 +1,10 @@
 _version: 2
 
 app:
+  # Which language the texts are in, for `language()`.
+  languageCode:
+    en: en
+    zh: zh
   name:
     en: Pennygrid
     zh: 拾格

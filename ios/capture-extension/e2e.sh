@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # iOS end-to-end: build the App Intents extension, package the simulator app,
 # run the OCR harness on a generated payment page, deliver its pennygrid:// link to
-# the running app, then OCR the simulator screenshot and assert the page became
-# one pending record. Confirmation itself is covered by `nsh test` and the
-# Android emulator test, where a tap can be scripted.
+# the running app, then OCR the simulator screenshot and assert the record form
+# opened filled in. Saving it is covered by `nsh test` and the Android emulator
+# test, where a tap can be scripted.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")" && pwd)"
@@ -74,6 +74,12 @@ xcrun simctl spawn "$udid" defaults write \
   com.apple.launchservices.schemeapproval \
   "com.apple.CoreSimulator.CoreSimulatorBridge-->pennygrid" \
   -string com.mslxl.pennygrid
+# Nor can the first-launch guide be tapped through: store that it is done, and
+# the language the checks below read.
+data="$(xcrun simctl get_app_container "$udid" com.mslxl.pennygrid data)"
+mkdir -p "$data/Library/Application Support/nsh/com.mslxl.pennygrid"
+echo '{"wealth.onboarding":"done","wealth.locale":"zh"}' \
+  > "$data/Library/Application Support/nsh/com.mslxl.pennygrid/storage.json"
 xcrun simctl launch "$udid" com.mslxl.pennygrid >/dev/null
 sleep 3
 
@@ -85,22 +91,14 @@ xcrun simctl io "$udid" screenshot "$shot" >/dev/null
 
 echo "Reading the simulator screenshot…"
 "$selftest" ocr "$shot" > "$root/build/e2e-ocr.txt" 2>/dev/null || true
-if ! grep -q '待确认记录' "$root/build/e2e-ocr.txt"; then
-  echo "the app did not show a pending record; OCR saw:" >&2
-  cat "$root/build/e2e-ocr.txt" >&2
-  exit 1
-fi
 # Vision sometimes misreads the second glyph of 餐厅 at this screenshot scale;
-# the merchant prefix is what proves the OCR text reached the pending record.
-if ! grep -q '好味道' "$root/build/e2e-ocr.txt"; then
-  echo "the pending record has no merchant; OCR saw:" >&2
-  cat "$root/build/e2e-ocr.txt" >&2
-  exit 1
-fi
-if ! grep -q 'iOS 截图' "$root/build/e2e-ocr.txt"; then
-  echo "the pending record does not name the iOS source; OCR saw:" >&2
-  cat "$root/build/e2e-ocr.txt" >&2
-  exit 1
-fi
+# the merchant prefix is what proves the OCR text reached the form.
+for expected in '保存支出' '12.34' '好味道'; do
+  if ! grep -q "$expected" "$root/build/e2e-ocr.txt"; then
+    echo "the record form does not show '$expected'; OCR saw:" >&2
+    cat "$root/build/e2e-ocr.txt" >&2
+    exit 1
+  fi
+done
 
 echo "iOS capture e2e passed."
