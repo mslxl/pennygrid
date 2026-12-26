@@ -1,41 +1,62 @@
-// The Qianji JSON import. The file is parsed into an in-memory batch: accounts
-// and categories are mapped first, rows can be skipped one by one, and the
-// commit is a sequence of signed chunks. Opening balances come from the source
-// ending balance the user enters; a mismatch is reported instead of silently
-// balanced.
+// The import screen. The file is parsed into an in-memory batch: where every
+// account and category goes is decided first, and rows can be skipped one by
+// one. Nothing is written until both confirmations (`importReview.tsx`) are
+// given; the commit is then a sequence of signed chunks. Opening balances come
+// from the source ending balance the user enters; a mismatch is reported
+// instead of silently balanced.
 
 import { Picker, signal, Text, View } from "nsh";
+import type { JSX } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "../i18n/runtime";
-import type { ImportPreview, ImportReport, ImportTemplate } from "wealth-native";
+import type { ImportAccount, ImportCategory, ImportPreview, ImportReport, ImportReview, ImportTemplate } from "wealth-native";
 import {
   canWrite,
   cancelQianjiImport,
-  commitQianjiImport,
+  commitImport,
   importApplyTemplate,
-  importMapAccount,
   importMapCategory,
   importRows,
   importSaveTemplate,
   importSelectBook,
+  importSetAccount,
   importSetAmountMode,
   importSetMapping,
   importSetRow,
   importTemplates,
   money,
   previewQianjiImport,
+  reviewImport,
+  type ImportAccountTarget,
   shown,
   today,
   validDate,
 } from "../data/state";
-import { categoryLabel } from "../ui/pickers";
+import { ACCOUNT_TYPE_SECTIONS, accountType, typeName } from "../accounts/accountTypes";
+import { accountLabel, NO_ACCOUNT } from "../accounts/noAccount";
+import { allCurrencyCodes, categoryLabel, currencyName, OptionPicker } from "../ui/pickers";
+import { MAX_IMPORT_BYTES, readImportFile } from "./importFile";
+import { loadImportRates } from "./importRates";
+import { ImportConfirmation, importCategoryTarget, type ReviewStep } from "./importReview";
 import { Button, Card, Chip, SectionLabel } from "../ui/ui";
 
 const preview = signal<ImportPreview | null>(null);
 const report = signal<ImportReport | null>(null);
 const fileName = signal("");
-const rawBase64 = signal("");
+/** The picked file, kept to read it again for another book. */
+let picked: Uint8Array | null = null;
+const review = signal<ImportReview | null>(null);
+const reviewStep = signal<ReviewStep | null>(null);
+/** What the review was made with; the commit takes the same. */
+let reviewed: readonly [string, string, string, string] | null = null;
+/** Percent written of a confirmed import. */
+const progress = signal<number | null>(null);
+const ratesBusy = signal(false);
+/** The rates and prices already asked for, found or not. */
+const triedRates = new Set<string>();
+/** The account or category opened to change where it goes. */
+const editing = signal("");
 const mappingJson = signal("{}");
 const amountMode = signal("net");
 const templates = signal<ImportTemplate[]>(importTemplates());
@@ -95,15 +116,6 @@ function downloadError(reason: unknown) {
   message.set(cleanError(reason));
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return btoa(binary);
-}
-
 function mappingText(next: ImportPreview): string {
   const fields: Record<string, string> = {};
   for (const item of next.mapping) {
@@ -114,20 +126,21 @@ function mappingText(next: ImportPreview): string {
 
 async function pickFile() {
   try {
-    const [picked] = await Picker.pickFiles({
+    const [file] = await Picker.pickFiles({
       filters: [
         { name: t("import.pick.filterName"), extensions: ["json", "csv", "xlsx", "txt"] },
       ],
-      maxSize: 128 * 1024 * 1024,
+      maxSize: MAX_IMPORT_BYTES,
     });
-    if (!picked || !picked.file) return;
-    if (picked.status === "tooLarge") {
+    if (!file) return;
+    if (file.status === "tooLarge") {
       message.set(t("import.error.tooLarge"));
       return;
     }
-    const bytes = new Uint8Array(await picked.file.arrayBuffer());
-    fileName.set(picked.name);
-    rawBase64.set(toBase64(bytes));
+    if (!file.file) return;
+    busy.set(true);
+    picked = await readImportFile(file.file, file.name);
+    fileName.set(file.name);
     mappingJson.set("{}");
     amountMode.set("net");
     sourceBookId.set("");
@@ -137,13 +150,16 @@ async function pickFile() {
     message.set(null);
     rowOffset.set(0);
     balances.set({});
-    await loadPreview(rawBase64(), picked.name);
+    editing.set("");
+    await loadPreview(picked, file.name);
   } catch (reason) {
     downloadError(reason);
+  } finally {
+    busy.set(false);
   }
 }
 
-async function loadPreview(content: string, name: string) {
+async function loadPreview(content: Uint8Array, name: string) {
   busy.set(true);
   try {
     const next = previewQianjiImport(
@@ -154,7 +170,8 @@ async function loadPreview(content: string, name: string) {
       targetBookId() || shown().bookId,
       sourceBookId(),
     );
-    preview.set(next);
+    triedRates.clear();
+    refresh(next);
     mappingJson.set(mappingText(next));
     amountMode.set(next.amountMode);
     targetBookId.set(next.bookId);
@@ -233,25 +250,46 @@ function refresh(next: ImportPreview) {
   preview.set(next);
   rowOffset.set(next.rowOffset);
   message.set(null);
+  void fillRates();
 }
 
-function mapAccount(sourceId: string, targetAccountId: string) {
+/** Fetches the rates and prices the preview lacks, then works it out again. */
+async function fillRates() {
+  const current = preview();
+  if (!current || ratesBusy() || current.missingRates.every((need) => triedRates.has(need.code))) return;
+  ratesBusy.set(true);
+  try {
+    const next = await loadImportRates(current, triedRates);
+    // Another file may have been picked meanwhile.
+    if (next && preview()?.batchId === next.batchId) preview.set(next);
+  } catch (reason) {
+    downloadError(reason);
+  } finally {
+    ratesBusy.set(false);
+  }
+  void fillRates();
+}
+
+function retryRates() {
+  triedRates.clear();
+  void fillRates();
+}
+
+function setAccount(sourceId: string, target: ImportAccountTarget) {
   const current = preview();
   if (!current) return;
   try {
-    refresh(importMapAccount(current.batchId, sourceId, targetAccountId));
-    rowOffset.set(0);
+    refresh(importSetAccount(current.batchId, sourceId, target));
   } catch (reason) {
     downloadError(reason);
   }
 }
 
-function mapCategory(name: string, kind: string, targetCategoryId: string) {
+function mapCategory(category: ImportCategory, targetCategoryId: string) {
   const current = preview();
   if (!current) return;
   try {
-    refresh(importMapCategory(current.batchId, name, kind, targetCategoryId));
-    rowOffset.set(0);
+    refresh(importMapCategory(current.batchId, category, targetCategoryId));
   } catch (reason) {
     downloadError(reason);
   }
@@ -281,9 +319,7 @@ function page(offset: number) {
 
 function chooseTargetBook(bookId: string) {
   targetBookId.set(bookId);
-  if (rawBase64()) {
-    void loadPreview(rawBase64(), fileName());
-  }
+  if (picked) void loadPreview(picked, fileName());
 }
 
 function chooseSourceBook(bookId: string) {
@@ -291,9 +327,7 @@ function chooseSourceBook(bookId: string) {
   if (!current) return;
   try {
     sourceBookId.set(bookId);
-    const next = importSelectBook(current.batchId, bookId);
-    preview.set(next);
-    rowOffset.set(0);
+    refresh(importSelectBook(current.batchId, bookId));
   } catch (reason) {
     downloadError(reason);
   }
@@ -313,7 +347,8 @@ function setBalance(key: string, value: string) {
   balances.set(next);
 }
 
-function commit() {
+/** Shows what would be written, for the first of the two confirmations. */
+function startReview() {
   const current = preview();
   if (!current) return;
   if (!canWrite()) {
@@ -328,24 +363,34 @@ function commit() {
     message.set(t("import.error.badCutoff"));
     return;
   }
+  const input: Record<string, string> = {};
+  for (const [key, value] of Object.entries(balances())) {
+    if (value.trim() !== "") input[key] = value.trim();
+  }
+  try {
+    reviewed = [current.batchId, JSON.stringify(input), cutoffOn(), differenceMode()];
+    review.set(reviewImport(...reviewed));
+    message.set(null);
+    reviewStep.set("accounts");
+  } catch (reason) {
+    downloadError(reason);
+  }
+}
+
+/** Both confirmations are given. */
+async function commit() {
+  const confirmed = review();
+  if (!confirmed || !reviewed) return;
   busy.set(true);
   try {
-    const input: Record<string, string> = {};
-    for (const [key, value] of Object.entries(balances())) {
-      if (value.trim() !== "") input[key] = value.trim();
-    }
-    const result = commitQianjiImport(
-      current.batchId,
-      JSON.stringify(input),
-      cutoffOn(),
-      differenceMode(),
-    );
-    report.set(result);
+    report.set(await commitImport(...reviewed, confirmed.digest, (done, total) => progress.set(Math.floor((done / Math.max(1, total)) * 100))));
     preview.set(null);
     message.set(null);
   } catch (reason) {
     downloadError(reason);
   } finally {
+    reviewStep.set(null);
+    progress.set(null);
     busy.set(false);
   }
 }
@@ -362,7 +407,9 @@ function reset() {
   preview.set(null);
   report.set(null);
   fileName.set("");
-  rawBase64.set("");
+  picked = null;
+  review.set(null);
+  editing.set("");
   mappingJson.set("{}");
   amountMode.set("net");
   balances.set({});
@@ -470,11 +517,245 @@ function ReportView(props: { report: ImportReport }) {
   );
 }
 
+const list = (items: string[]) => items.join(t("import.mapping.listSeparator"));
+
+/** Whether rates and prices are being fetched, or some could not be. */
+function RatesNotice() {
+  const missing = () => (preview()?.missingRates ?? []).map((need) => need.code.split(":")[1]);
+  return (
+    <If when={ratesBusy() || missing().length > 0}>
+      <Card class="flex-row items-center justify-between gap-3">
+        <Text testID="import-rates" class="min-w-0 flex-1 text-xs text-muted-foreground">
+          {ratesBusy() ? t("import.rates.loading") : t("import.rates.missing", { codes: list(missing()) })}
+        </Text>
+        <If when={!ratesBusy()}>
+          <Button label={t("import.rates.retry")} variant="ghost" testID="import-rates-retry" onPress={retryRates} />
+        </If>
+      </Card>
+    </If>
+  );
+}
+
+/** One row of a list that opens in place to be changed. */
+function MappingRow(props: { id: string; title: string; detail: string; target: string; fixed?: boolean; children: JSX.Element }) {
+  const open = () => editing() === props.id;
+  return (
+    <View class="border-b border-border last:border-b-0">
+      <View
+        role="button"
+        testID={props.id}
+        disabled={props.fixed}
+        accessibilityState={{ expanded: open() }}
+        onPress={() => editing.set(open() ? "" : props.id)}
+        class="flex-row items-center gap-3 py-2.5 active:opacity-70"
+      >
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text class="text-sm font-medium text-foreground">{props.title}</Text>
+          <Text class="text-xs text-muted-foreground">{props.detail}</Text>
+        </View>
+        <Text testID={`${props.id}-target`} class="max-w-56 text-right text-sm text-foreground">{props.target}</Text>
+        <If when={!props.fixed}>
+          <Text class="text-sm text-muted-foreground">{open() ? "⌃" : "›"}</Text>
+        </If>
+      </View>
+      <If when={open()}>
+        <View class="gap-3 pb-3">{props.children}</View>
+      </If>
+    </View>
+  );
+}
+
+function Field(props: { label: string; children: JSX.Element }) {
+  return (
+    <View class="min-w-40 flex-1 gap-1">
+      <Text class="text-xs text-muted-foreground">{props.label}</Text>
+      {props.children}
+    </View>
+  );
+}
+
+const INPUT = "rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground";
+const COINS = ["USDT", "BTC", "ETH", "USDC", "SOL", "BNB", "XRP", "DOGE", "LTC", "ETC"];
+
+/** Where one source account goes: a new account and what it is, one of the
+ * book's, or the same as another source account. */
+function AccountEditor(props: { account: ImportAccount; preview: ImportPreview }) {
+  const account = () => props.account;
+  const id = () => `import-account-${account().sourceId}`;
+  const set = (target: ImportAccountTarget) => setAccount(account().sourceId, target);
+  // Another account can be merged into while it does not follow a third.
+  const others = () => props.preview.accounts.filter(
+    (item) => item.sourceId !== account().sourceId && item.sourceId !== NO_ACCOUNT && item.mode !== "merge",
+  );
+  const types = () => ACCOUNT_TYPE_SECTIONS.flatMap((section) => section.types).map((type) => ({ id: type.id, label: typeName(type.id) }));
+  const name = signal(account().name);
+  const rename = () => {
+    if (name().trim() !== account().name) set({ mode: "new", name: name().trim() });
+  };
+  return (
+    <>
+      <View class="flex-row flex-wrap gap-1.5">
+        <Chip
+          label={t("import.account.createNew")}
+          selected={account().mode === "new"}
+          testID={`${id()}-new`}
+          onPress={() => set({ mode: "new", target: "" })}
+        />
+        <Chip
+          label={accountLabel(NO_ACCOUNT, "")}
+          selected={account().target === NO_ACCOUNT}
+          testID={`${id()}-none`}
+          onPress={() => set({ mode: "existing", target: NO_ACCOUNT, coin: "" })}
+        />
+        <OptionPicker
+          testID={`${id()}-existing`}
+          label={t("import.account.existing")}
+          selected={account().mode === "existing"}
+          value={account().mode === "existing" ? account().target : ""}
+          options={props.preview.availableAccounts.map((option) => ({ id: option.id, label: `${option.name} · ${option.currency}` }))}
+          onPick={(target) => set({ mode: "existing", target })}
+        />
+        <OptionPicker
+          testID={`${id()}-merge`}
+          label={t("import.account.merge")}
+          selected={account().mode === "merge"}
+          value={account().mode === "merge" ? account().target : ""}
+          options={others().map((item) => ({ id: item.sourceId, label: item.label }))}
+          onPick={(target) => set({ mode: "merge", target })}
+        />
+      </View>
+      <View class="flex-row flex-wrap gap-3">
+        <If when={account().mode === "new"}>
+          <Field label={t("import.account.name")}>
+            <Input
+              testID={`${id()}-name`}
+              value={name()}
+              onChange={(event) => name.set(event.value)}
+              onBlur={rename}
+              onSubmit={rename}
+              class={INPUT}
+            />
+          </Field>
+          <Field label={t("import.account.type")}>
+            <OptionPicker
+              testID={`${id()}-type`}
+              label={typeName(account().subtype)}
+              value={account().subtype}
+              options={types()}
+              onPick={(subtype) => set({ subtype, kind: accountType(subtype)?.kind ?? "other" })}
+            />
+          </Field>
+        </If>
+        <Field label={t("import.account.currency")}>
+          <OptionPicker
+            testID={`${id()}-currency`}
+            label={account().currency}
+            value={account().currency}
+            options={allCurrencyCodes().map((code) => ({ id: code, label: `${code} · ${currencyName(code)}` }))}
+            onPick={(currency) => set({ currency })}
+          />
+        </Field>
+        <Field label={t("import.account.coin")}>
+          <OptionPicker
+            testID={`${id()}-coin`}
+            label={account().coin || t("import.account.noCoin")}
+            value={account().coin}
+            options={[{ id: "", label: t("import.account.noCoin") }, ...COINS.map((code) => ({ id: code, label: code }))]}
+            onPick={(coin) => set(coin && account().mode === "new" ? { coin, kind: "investment", subtype: "crypto" } : { coin })}
+          />
+        </Field>
+      </View>
+      <If when={account().coin !== ""}>
+        <Text class="text-xs text-muted-foreground">{t("import.account.coinHint", { coin: account().coin })}</Text>
+      </If>
+    </>
+  );
+}
+
+function AccountMapping(props: { preview: ImportPreview }) {
+  const target = (account: ImportAccount) => {
+    const name = accountLabel(account.accountId, account.accountName);
+    const own = account.coin ? `${name} · ${account.coin}` : name;
+    return account.createNew ? t("import.account.willCreate", { name: own }) : own;
+  };
+  const detail = (account: ImportAccount) =>
+    [
+      t("import.account.line", { count: account.rows, from: account.firstOn, to: account.lastOn, currency: account.currency }),
+      account.hint ? t(`import.account.hint.${account.hint}`) : "",
+    ].filter(Boolean).join(" · ");
+  return (
+    <Card testID="import-accounts" class="gap-1">
+      <SectionLabel>{t("import.account.section")}</SectionLabel>
+      <Text class="pb-1 text-xs text-muted-foreground">{t("import.account.intro")}</Text>
+      <Each of={props.preview.accounts} key={(account) => account.sourceId}>
+        {(account) => (
+          <MappingRow
+            id={`import-account-${account().sourceId}`}
+            title={accountLabel(account().sourceId, account().label)}
+            detail={detail(account())}
+            target={target(account())}
+          >
+            <AccountEditor account={account()} preview={props.preview} />
+          </MappingRow>
+        )}
+      </Each>
+    </Card>
+  );
+}
+
+function CategoryMapping(props: { preview: ImportPreview }) {
+  const options = (kind: string) => {
+    const all = props.preview.availableCategories.filter((option) => option.kind === kind);
+    return all.map((option) => ({ id: option.id, label: categoryLabel(option) }));
+  };
+  const target = (category: ImportCategory) => {
+    const name = importCategoryTarget(category);
+    return category.createNew ? t("import.account.willCreate", { name }) : name;
+  };
+  return (
+    <If when={props.preview.categories.length > 0}>
+      <Card testID="import-categories" class="gap-1">
+        <SectionLabel>{t("import.category.section")}</SectionLabel>
+        <Each of={props.preview.categories} key={(category) => `${category.kind}|${category.parent}|${category.name}`}>
+          {(category) => {
+            const id = () => `import-category-${category().kind}-${[category().parent, category().name].filter(Boolean).join("/")}`;
+            return (
+              <View classList={{ "pl-5": category().parent !== "" }}>
+                <MappingRow
+                  id={id()}
+                  title={category().name}
+                  detail={t(`import.category.${category().kind}Line`, { count: category().rows })}
+                  target={target(category())}
+                >
+                  <View class="flex-row flex-wrap gap-1.5">
+                    <Chip
+                      label={t("import.category.createNew")}
+                      selected={category().createNew}
+                      testID={`${id()}-new`}
+                      onPress={() => mapCategory(category(), "")}
+                    />
+                    <OptionPicker
+                      testID={`${id()}-existing`}
+                      label={t("import.category.existing")}
+                      selected={!category().createNew}
+                      value={category().mappedCategoryId}
+                      options={options(category().kind)}
+                      onPick={(picked) => mapCategory(category(), picked)}
+                    />
+                  </View>
+                </MappingRow>
+              </View>
+            );
+          }}
+        </Each>
+      </Card>
+    </If>
+  );
+}
+
 export function Import() {
   const books = () => shown().books;
   const current = () => preview();
-  const accounts = () => current()?.accounts ?? [];
-  const categories = () => current()?.categories ?? [];
   const rows = () => current()?.rows ?? [];
   const balancesToShow = () => current()?.balances ?? [];
 
@@ -542,8 +823,8 @@ export function Import() {
                   <Button
                     label={t("import.preview.commit")}
                     testID="import-commit"
-                    disabled={busy() || !(current()?.canCommit ?? false)}
-                    onPress={commit}
+                    disabled={busy() || ratesBusy() || !(current()?.canCommit ?? false)}
+                    onPress={startReview}
                   />
                 </View>
                 <If when={(current()?.sourceBooks.length ?? 0) > 1}>
@@ -660,104 +941,9 @@ export function Import() {
                 </Card>
               </If>
 
-              <Card class="gap-3">
-                <SectionLabel>{t("import.account.section")}</SectionLabel>
-                <Each of={accounts()} key={(account) => account.sourceId}>
-                  {(account) => (
-                    <View class="gap-1.5 rounded-(--radius) border border-border px-3 py-2">
-                      <Text class="text-sm font-medium text-foreground">
-                        {t("import.account.line", {
-                          label: account().label,
-                          currency: account().currency,
-                          count: account().rows,
-                        })}
-                      </Text>
-                      <Text class="text-xs text-muted-foreground">
-                        {t("import.account.existing", {
-                          name: lt(account().mappedAccountName),
-                          amount: money(
-                            account().currentMinor,
-                            account().scale,
-                            account().currency,
-                          ),
-                        })}
-                      </Text>
-                      <View class="flex-row flex-wrap gap-1.5">
-                        <Chip
-                          label={t("import.account.createNew")}
-                          selected={account().createNew}
-                          testID={`import-account-new-${account().sourceId}`}
-                          onPress={() => mapAccount(account().sourceId, "")}
-                        />
-                        <Each of={current()?.availableAccounts ?? []} key={(option) => option.id}>
-                          {(option) => (
-                            <Chip
-                              label={`${option().name} · ${option().currency}`}
-                              selected={!account().createNew && account().mappedAccountId === option().id}
-                              testID={`import-account-${account().sourceId}-${option().id}`}
-                              onPress={() => mapAccount(account().sourceId, option().id)}
-                            />
-                          )}
-                        </Each>
-                      </View>
-                    </View>
-                  )}
-                </Each>
-              </Card>
-
-              <If when={categories().length > 0}>
-              <Card class="gap-3">
-                <SectionLabel>{t("import.category.section")}</SectionLabel>
-                <Each of={categories()} key={(category) => `${category.kind}-${category.name}`}>
-                  {(category) => (
-                    <View class="gap-1.5 rounded-(--radius) border border-border px-3 py-2">
-                      <Text class="text-sm font-medium text-foreground">
-                        {category().kind === "expense"
-                          ? t("import.category.expenseLine", {
-                              name: category().name,
-                              count: category().rows,
-                            })
-                          : t("import.category.incomeLine", {
-                              name: category().name,
-                              count: category().rows,
-                            })}
-                      </Text>
-                      <Text class="text-xs text-muted-foreground">
-                        {lt(category().mappedCategoryName)}
-                      </Text>
-                      <View class="flex-row flex-wrap gap-1.5">
-                        <Chip
-                          label={t("import.category.createNew")}
-                          selected={category().createNew}
-                          testID={`import-category-new-${category().kind}-${category().name}`}
-                          onPress={() => mapCategory(category().name, category().kind, "")}
-                        />
-                        <Each
-                          of={(current()?.availableCategories ?? []).filter(
-                            (option) => option.kind === category().kind,
-                          )}
-                          key={(option) => option.id}
-                        >
-                          {(option) => (
-                            <Chip
-                              label={categoryLabel(option())}
-                              selected={
-                                !category().createNew &&
-                                category().mappedCategoryId === option().id
-                              }
-                              testID={`import-category-${category().kind}-${category().name}-${option().id}`}
-                              onPress={() =>
-                                mapCategory(category().name, category().kind, option().id)
-                              }
-                            />
-                          )}
-                        </Each>
-                      </View>
-                    </View>
-                  )}
-                </Each>
-              </Card>
-              </If>
+              <RatesNotice />
+              <AccountMapping preview={current() as ImportPreview} />
+              <CategoryMapping preview={current() as ImportPreview} />
 
               <Card class="gap-3">
                 <SectionLabel>{t("import.reconcile.section")}</SectionLabel>
@@ -768,22 +954,20 @@ export function Import() {
                       <View class="flex-row items-center gap-3">
                         <View class="flex-1 gap-0.5">
                           <Text class="text-sm text-foreground">
-                            {`${balance().accountLabel} · ${balance().currency}`}
+                            {`${accountLabel(balance().sourceId, balance().accountLabel)} · ${balance().currency}`}
                           </Text>
                           <Text class="text-xs text-muted-foreground">
                             {t("import.reconcile.current", {
-                              amount: money(
-                                balance().currentMinor,
-                                balance().scale,
-                                balance().currency,
-                              ),
+                              amount: balance().coin
+                                ? `${balance().currentMinor / 1e8} ${balance().currency}`
+                                : money(balance().currentMinor, balance().scale, balance().currency),
                             })}
                           </Text>
                         </View>
                         <Input
                           testID={`import-balance-${balance().sourceId}-${balance().currency}`}
                           value={balances()[key] ?? ""}
-                          placeholder={t("import.reconcile.placeholder")}
+                          placeholder={t(balance().coin ? "import.reconcile.quantity" : "import.reconcile.placeholder")}
                           keyboardType="decimal-pad"
                           onChange={(event) => setBalance(key, event.value)}
                           class="w-40 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
@@ -896,6 +1080,13 @@ export function Import() {
       }>
         <ReportView report={report() as ImportReport} />
       </If>
+      <ImportConfirmation
+        review={review()}
+        step={reviewStep()}
+        progress={progress()}
+        onStep={(step) => progress() === null && reviewStep.set(step)}
+        onConfirm={() => void commit()}
+      />
     </View>
   );
 }

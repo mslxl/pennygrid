@@ -366,7 +366,7 @@ fn budget_actual(
                 int_of(Some(map), "book_value_minor"),
                 string_of(Some(map), "currency").unwrap_or_else(|| base_currency.to_string()),
             ));
-        } else if target_type == "account" && target != "acc-clearing" {
+        } else if target_type == "account" && !is_internal_account(&target) {
             if let Some(group) = account_groups.get(&target) {
                 transaction_group
                     .entry(transaction_id)

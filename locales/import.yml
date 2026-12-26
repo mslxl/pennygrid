@@ -29,8 +29,8 @@ import:
       zh: 读取中…
   error:
     tooLarge:
-      en: The file is over 128 MiB and was not read
-      zh: 文件超过 128 MiB，未读取
+      en: The file is over 512 MiB and was not read
+      zh: 文件超过 512 MiB，未读取
     readOnly:
       en: Your current role is read-only and cannot import
       zh: 当前角色是只读，不能导入
@@ -55,8 +55,8 @@ import:
       en: "%{format} · %{count} columns"
       zh: "%{format} · %{count} 列"
     commit:
-      en: Commit import
-      zh: 提交导入
+      en: "Review and import"
+      zh: "核对并导入"
   sourceBook:
     section:
       en: Source Qianji book
@@ -244,32 +244,186 @@ import:
       id:
         en: Trade ID
         zh: 成交编号
+  rates:
+    loading:
+      en: "Fetching past exchange rates and prices…"
+      zh: "正在获取历史汇率和价格…"
+    missing:
+      en: "No past rate or price was found for %{codes}. Try again, or change where those accounts go."
+      zh: "没有找到 %{codes} 的历史汇率或价格。可以重试，或修改对应账户的导入方式。"
+    retry:
+      en: "Try again"
+      zh: "重试"
   account:
     section:
-      en: Account mapping
-      zh: 账户映射
+      en: "Where accounts go"
+      zh: "账户对应关系"
+    intro:
+      en: "Check where each account of the file goes. Tap one to change it: a new account, one you have, or together with another. Nothing is written until you confirm twice."
+      zh: "核对文件里的每个账户导入到哪里，点开可以修改：新建、导入已有账户，或与另一个账户合并。经你两次确认后才会写入。"
     line:
-      en: "%{label} · %{currency} · rows: %{count}"
-      zh: "%{label} · %{currency} · %{count} 行"
-    existing:
-      en: "%{name} (current %{amount})"
-      zh: "%{name}（现有 %{amount}）"
+      en: "%{count} entries · %{from} – %{to} · %{currency}"
+      zh: "%{count} 笔 · %{from} 至 %{to} · %{currency}"
+    willCreate:
+      en: "New: %{name}"
+      zh: "新建：%{name}"
     createNew:
-      en: New account
-      zh: 新建账户
+      en: "New account"
+      zh: "新建账户"
+    existing:
+      en: "Existing account"
+      zh: "已有账户"
+    merge:
+      en: "Together with"
+      zh: "合并到"
+    name:
+      en: "Name"
+      zh: "名称"
+    type:
+      en: "Type"
+      zh: "类型"
+    currency:
+      en: "Currency in the file"
+      zh: "文件中的账户币种"
+    coin:
+      en: "Holds a coin"
+      zh: "记的是哪种币"
+    noCoin:
+      en: "No, money"
+      zh: "不是加密货币"
+    coinHint:
+      en: "The file keeps this account's value in money. Amounts are turned into %{coin} at the price of the day, and entries that only follow the price are left out."
+      zh: "文件里记的是这个账户的市值。金额会按当天价格换算成 %{coin} 的数量，只反映涨跌的流水不会导入。"
+    hint:
+      renamed:
+        en: "Looks renamed, merged"
+        zh: "疑似改名，已合并"
+      currencies:
+        en: "Same account in another currency"
+        zh: "同一账户的不同币种"
+      coins:
+        en: "Kept by quantity in one account"
+        zh: "按数量记到同一账户"
+      remembered:
+        en: "As imported before"
+        zh: "沿用上次的选择"
   category:
     section:
-      en: Category mapping
-      zh: 分类映射
+      en: "Where categories go"
+      zh: "分类对应关系"
     expenseLine:
-      en: "%{name} · Expense · rows: %{count}"
-      zh: "%{name} · 支出 · %{count} 行"
+      en: "Expense · %{count} entries"
+      zh: "支出 · %{count} 笔"
     incomeLine:
-      en: "%{name} · Income · rows: %{count}"
-      zh: "%{name} · 收入 · %{count} 行"
+      en: "Income · %{count} entries"
+      zh: "收入 · %{count} 笔"
     createNew:
-      en: New category
-      zh: 新建分类
+      en: "New category"
+      zh: "新建分类"
+    existing:
+      en: "Existing category"
+      zh: "已有分类"
+  review:
+    title:
+      accounts:
+        en: "Confirm accounts (1 of 2)"
+        zh: "确认账户（1/2）"
+      contents:
+        en: "Confirm categories and entries (2 of 2)"
+        zh: "确认分类和流水（2/2）"
+    hint:
+      accounts:
+        en: "These accounts are created or changed, and this is what goes into each."
+        zh: "将新建或修改下面这些账户，并把对应的流水导入进去。"
+      contents:
+        en: "This is what will be written. Nothing has changed yet."
+        zh: "确认后会写入下面的内容。目前还没有任何改动。"
+    changed:
+      en: "Your accounts · %{count}"
+      zh: "导入到已有账户 · %{count}"
+    created:
+      en: "New accounts · %{count}"
+      zh: "新建账户 · %{count}"
+    entries:
+      en: "%{count} entries"
+      zh: "%{count} 笔"
+    from:
+      en: "From %{names}"
+      zh: "来自：%{names}"
+    addsCurrencies:
+      en: "Will also hold %{codes}"
+      zh: "将增加币种：%{codes}"
+    unassigned:
+      en: "%{count} entries name no account. They count as income and spending but not in your assets."
+      zh: "有 %{count} 笔没有账户，会记到「无账户」：计入收支，不计入资产。"
+    total:
+      en: "%{count} entries, %{from} – %{to}"
+      zh: "共 %{count} 笔，%{from} 至 %{to}"
+    estimated:
+      en: "%{count} are converted at the rate or price of the day, so balances may differ a little."
+      zh: "其中 %{count} 笔按当天汇率或价格换算，余额可能有少量出入。"
+    unlinked:
+      en: "%{count} refunds or reimbursements have no expense to go with."
+      zh: "其中 %{count} 笔退款或报销没有找到原支出。"
+    openings:
+      en: "%{count} coins were sold without being bought first; what was missing becomes the opening holding."
+      zh: "有 %{count} 种币在文件里先卖后买，缺少的数量会记为期初持仓。"
+    skipped:
+      en: "%{count} rows are left out."
+      zh: "跳过 %{count} 行。"
+    duplicates:
+      en: "%{count} rows were imported before."
+      zh: "%{count} 行以前导入过，不会重复导入。"
+    kind:
+      expense:
+        en: "Expenses"
+        zh: "支出"
+      income:
+        en: "Income"
+        zh: "收入"
+      to_reimburse:
+        en: "Expenses to reimburse"
+        zh: "待报销支出"
+      transfer:
+        en: "Transfers"
+        zh: "转账"
+      repayment:
+        en: "Repayments"
+        zh: "还款"
+      debt:
+        en: "Debts"
+        zh: "债务"
+      refund:
+        en: "Refunds"
+        zh: "退款"
+      reimbursement:
+        en: "Reimbursements"
+        zh: "报销到账"
+      trade:
+        en: "Investment trades"
+        zh: "投资交易"
+    categories:
+      new:
+        en: "New categories · %{count}"
+        zh: "新建分类 · %{count}"
+      matched:
+        en: "Your categories · %{count}"
+        zh: "导入到已有分类 · %{count}"
+    back:
+      en: "Go back and change"
+      zh: "返回修改"
+    next:
+      en: "Accounts are right"
+      zh: "账户无误，继续"
+    previous:
+      en: "Previous"
+      zh: "上一步"
+    commit:
+      en: "Import %{count} entries"
+      zh: "确认导入 %{count} 笔"
+    writing:
+      en: "Importing… %{percent}%"
+      zh: "正在导入… %{percent}%"
   reconcile:
     section:
       en: Ending reconciliation
@@ -280,6 +434,9 @@ import:
     placeholder:
       en: Source ending balance
       zh: 源期末余额
+    quantity:
+      en: "Quantity held"
+      zh: "期末持有数量"
     cutoff:
       en: Reconciliation date
       zh: 对账日

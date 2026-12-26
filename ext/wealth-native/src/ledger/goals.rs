@@ -141,8 +141,8 @@ pub(super) fn create_goal(
         if matches!(kind.as_str(), "credit" | "loan") {
             return Err("a goal can only link an asset account".into());
         }
-        if id == "acc-clearing" {
-            return Err("the clearing account cannot fund a goal".into());
+        if is_internal_account(id) {
+            return Err("an internal account cannot fund a goal".into());
         }
     }
     let groups = unique_ids(fields.linked_group_ids);

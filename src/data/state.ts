@@ -30,6 +30,7 @@ import {
   type HealthReport,
   type ImportPreview,
   type ImportReport,
+  type ImportReview,
   type ImportTemplate,
   type InvitePreview,
   type NetWorthReport,
@@ -831,23 +832,16 @@ export function configureRelay(
   }
 }
 
-/** Parses a Qianji JSON export into an in-memory preview batch. */
+/** Parses a picked file into an in-memory preview batch. */
 export function previewQianjiImport(
   fileName: string,
-  contentBase64: string,
+  bytes: Uint8Array,
   mappingJson: string,
   amountMode: string,
   targetBookId: string,
   sourceBookId: string,
 ): ImportPreview {
-  return Wealth.importPreviewBytes(
-    fileName,
-    contentBase64,
-    mappingJson,
-    amountMode,
-    targetBookId,
-    sourceBookId,
-  );
+  return Wealth.importPreview(fileName, bytes, mappingJson, amountMode, targetBookId, sourceBookId);
 }
 
 /** Column mapping templates saved on this device. */
@@ -889,23 +883,35 @@ export function importSelectBook(batchId: string, sourceBookId: string): ImportP
   return Wealth.importSelectBook(batchId, sourceBookId);
 }
 
-/** Maps a source account id to an existing target account, or to new when empty. */
-export function importMapAccount(
-  batchId: string,
-  sourceId: string,
-  targetAccountId: string,
-): ImportPreview {
-  return Wealth.importMapAccount(batchId, sourceId, targetAccountId);
+/** What can be decided about a source account; what is left out stays. */
+export interface ImportAccountTarget {
+  mode?: "new" | "existing" | "merge";
+  /** An account's id, or the source account to merge into. */
+  target?: string;
+  name?: string;
+  kind?: string;
+  subtype?: string;
+  currency?: string;
+  coin?: string;
 }
 
-/** Maps a source category to an existing target category, or to new when empty. */
+/** Decides where a source account's entries go. */
+export function importSetAccount(batchId: string, sourceId: string, target: ImportAccountTarget): ImportPreview {
+  return Wealth.importSetAccount(batchId, sourceId, JSON.stringify(target));
+}
+
+/** Gives a batch daily values in US dollars, by `fiat:CNY` or `coin:BTC`. */
+export function importSetRates(batchId: string, rates: Record<string, [string, number][]>): ImportPreview {
+  return Wealth.importSetRates(batchId, JSON.stringify(rates));
+}
+
+/** Maps a source category to an existing category, or to a new one when empty. */
 export function importMapCategory(
   batchId: string,
-  categoryName: string,
-  kind: string,
+  category: { parent: string; name: string; kind: string },
   targetCategoryId: string,
 ): ImportPreview {
-  return Wealth.importMapCategory(batchId, categoryName, kind, targetCategoryId);
+  return Wealth.importMapCategory(batchId, category.parent, category.name, category.kind, targetCategoryId);
 }
 
 /** Includes or skips one source row. */
@@ -917,33 +923,41 @@ export function importSetRow(
   return Wealth.importSetRow(batchId, rowNumber, included);
 }
 
-/** Commits a preview batch in signed chunks and shows the result. */
-export function commitQianjiImport(
+/** What committing with the same arguments would change. Writes nothing. */
+export function reviewImport(
   batchId: string,
   balancesJson: string,
   cutoffOn: string,
   differenceMode: string,
-): ImportReport {
-  const report = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode);
-  portfolio.set(Wealth.current());
-  preview.set(null);
-  error.set(null);
-  void save();
-  return report;
+): ImportReview {
+  return Wealth.importReview(batchId, balancesJson, cutoffOn, differenceMode);
 }
 
-/** Commits a provider sync batch without touching the manual import preview. */
-export function commitBrokerImport(
+/** Commits a preview batch in signed blocks and shows the result. `confirmed`
+ * is the digest of the review agreed to; nothing else is ever written. The app
+ * gets a turn after each block, told how far it is. */
+export async function commitImport(
   batchId: string,
   balancesJson: string,
   cutoffOn: string,
   differenceMode: string,
-): ImportReport {
-  const report = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode);
-  portfolio.set(Wealth.current());
-  error.set(null);
-  void save();
-  return report;
+  confirmed: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<ImportReport> {
+  let progress = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode, confirmed);
+  try {
+    while (!progress.report) {
+      onProgress?.(progress.done, progress.total);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      progress = Wealth.importStep(batchId);
+    }
+  } finally {
+    // What is written stays, whatever stopped the rest.
+    portfolio.set(Wealth.current());
+    error.set(null);
+    void save();
+  }
+  return progress.report;
 }
 
 /** Drops an uncommitted import batch. */

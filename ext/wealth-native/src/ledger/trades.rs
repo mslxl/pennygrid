@@ -829,7 +829,11 @@ pub(super) fn sync_position(
         return Err("trades need an investment account".into());
     }
     let instrument = instrument_map(book, instrument_id)?;
-    let currency = map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
+    let currency = if map_string(&instrument, "instrument_type").as_deref() == Some("crypto") {
+        book_base_currency(book)
+    } else {
+        map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into())
+    };
     require_currency(book, &currency)?;
     require_date(occurred_on)?;
     let ticker = map_string(&instrument, "ticker").unwrap_or_default();

@@ -595,31 +595,21 @@ impl Wealth {
         ledger::plan_resolve(&items_json, &action)
     }
 
-    /// Parses a Qianji JSON export and remembers it as an in-memory batch.
-    /// `source_book_id` selects one Qianji book; empty picks the first.
+    /// Parses a picked CSV/XLSX/JSON file and remembers it as an in-memory
+    /// batch; nothing is written. `mapping_json` maps canonical fields to
+    /// source headers; `amount_mode` is `net` or `gross`; `source_book_id`
+    /// selects one Qianji book, empty the first.
     pub fn import_preview(
         file_name: String,
-        json: String,
-        target_book_id: String,
-        source_book_id: String,
-    ) -> Result<ImportPreview, String> {
-        ledger::import_preview(&file_name, &json, &target_book_id, &source_book_id)
-    }
-
-    /// Parses a picked CSV/XLSX/JSON file from its bytes (base64), so a
-    /// GB18030 export keeps its encoding. `mapping_json` maps canonical fields
-    /// to source headers; `amount_mode` is `net` or `gross`.
-    pub fn import_preview_bytes(
-        file_name: String,
-        content_base64: String,
+        bytes: Vec<u8>,
         mapping_json: String,
         amount_mode: String,
         target_book_id: String,
         source_book_id: String,
     ) -> Result<ImportPreview, String> {
-        ledger::import_preview_bytes(
+        ledger::import_preview(
             &file_name,
-            &content_base64,
+            bytes,
             &mapping_json,
             &amount_mode,
             &target_book_id,
@@ -675,25 +665,33 @@ impl Wealth {
         ledger::import_select_book(&batch_id, &source_book_id)
     }
 
-    /// Maps one source account id to an existing target account, or to a new
-    /// account when `target_account_id` is empty.
-    pub fn import_map_account(
+    /// Decides where a source account goes. `target_json` has any of `mode`
+    /// (`new`, `existing`, `merge`), `target` (an account id, or the source
+    /// account to merge into), `name`, `kind`, `subtype`, `currency` and `coin`.
+    pub fn import_set_account(
         batch_id: String,
         source_id: String,
-        target_account_id: String,
+        target_json: String,
     ) -> Result<ImportPreview, String> {
-        ledger::import_map_account(&batch_id, &source_id, &target_account_id)
+        ledger::import_set_account(&batch_id, &source_id, &target_json)
     }
 
-    /// Maps one source category name + kind to an existing target category, or
-    /// to a new category when `target_category_id` is empty.
+    /// Gives the batch daily values in US dollars by code (`fiat:CNY`,
+    /// `coin:BTC`), as `{code: [[day, value], …]}`.
+    pub fn import_set_rates(batch_id: String, rates_json: String) -> Result<ImportPreview, String> {
+        ledger::import_set_rates(&batch_id, &rates_json)
+    }
+
+    /// Maps one source category to an existing category, or to a new one when
+    /// `target_category_id` is empty. `parent` is empty for a top-level one.
     pub fn import_map_category(
         batch_id: String,
-        category_name: String,
+        parent: String,
+        name: String,
         kind: String,
         target_category_id: String,
     ) -> Result<ImportPreview, String> {
-        ledger::import_map_category(&batch_id, &category_name, &kind, &target_category_id)
+        ledger::import_map_category(&batch_id, &parent, &name, &kind, &target_category_id)
     }
 
     /// Includes or skips one preview row.
@@ -705,16 +703,35 @@ impl Wealth {
         ledger::import_set_row(&batch_id, row_number, included)
     }
 
-    /// Commits the batch in signed chunks. `balances_json` maps
+    /// What committing with the same arguments would change, for the user to
+    /// confirm. Nothing is written.
+    pub fn import_review(
+        batch_id: String,
+        balances_json: String,
+        cutoff_on: String,
+        difference_mode: String,
+    ) -> Result<ImportReview, String> {
+        ledger::import_review(&batch_id, &balances_json, &cutoff_on, &difference_mode)
+    }
+
+    /// Starts committing the batch; `import_step` writes it block by block.
+    /// `balances_json` maps
     /// `sourceAccountId|CURRENCY` to the source ending balance as a decimal
     /// string. `difference_mode` is `suspense`, `opening`, or `leave`.
+    /// `confirmed` is the `digest` of the review the user agreed to.
     pub fn import_commit(
         batch_id: String,
         balances_json: String,
         cutoff_on: String,
         difference_mode: String,
-    ) -> Result<ImportReport, String> {
-        ledger::import_commit(&batch_id, &balances_json, &cutoff_on, &difference_mode)
+        confirmed: String,
+    ) -> Result<ImportProgress, String> {
+        ledger::import_commit(&batch_id, &balances_json, &cutoff_on, &difference_mode, &confirmed)
+    }
+
+    /// Writes the next block of a started import. `report` is set once all are.
+    pub fn import_step(batch_id: String) -> Result<ImportProgress, String> {
+        ledger::import_step(&batch_id)
     }
 
     /// Drops the in-memory batch.
@@ -841,26 +858,39 @@ pub struct ImportSourceBook {
     pub selected: bool,
 }
 
-/// A source account id and the account it maps to in the target book.
+/// A source account and where its entries go.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ImportAccount {
-    /// Qianji's asset id.
+    /// The source's id or name; `acc-none` for entries without an account.
     pub source_id: String,
-    /// A readable name derived from the id, since the JSON export has no names.
+    /// A readable name.
     pub label: String,
     /// Rows that use this account.
     pub rows: i64,
-    /// The most common currency of its rows.
-    pub currency: String,
-    /// The inferred account kind: `cash`, `credit`, or `investment`.
+    /// The first and the last day of its rows.
+    pub first_on: String,
+    pub last_on: String,
+    /// `new`, `existing` or `merge`.
+    pub mode: String,
+    /// The chosen account's id, or the source account it is merged into.
+    pub target: String,
+    /// The new account's name, kind and type.
+    pub name: String,
     pub kind: String,
-    /// The target account id, or empty when a new account will be created.
-    pub mapped_account_id: String,
-    /// The target account's name, or `新建：…`.
-    pub mapped_account_name: String,
-    /// Whether committing creates this account.
+    pub subtype: String,
+    /// The currency the source account is in.
+    pub currency: String,
+    /// The coin whose value it keeps, or empty.
+    pub coin: String,
+    /// Why it goes there by default: `renamed`, `currencies`, `coins`,
+    /// `remembered`, or empty.
+    pub hint: String,
+    /// The account its entries post to, merges followed.
+    pub account_id: String,
+    pub account_name: String,
+    /// Whether committing creates that account.
     pub create_new: bool,
-    /// The target account's current balance in `currency`, before import.
+    /// That account's balance in `currency` before the import.
     pub current_minor: i64,
     /// Decimal places for `current_minor`.
     pub scale: i64,
@@ -871,16 +901,97 @@ pub struct ImportAccount {
 pub struct ImportCategory {
     /// The category name written in the export.
     pub name: String,
+    /// The source category above it, or empty.
+    pub parent: String,
     /// `expense` or `income`.
     pub kind: String,
-    /// Rows that use it.
+    /// Rows that use it, its subcategories' not counted.
     pub rows: i64,
+    /// Those of them that would be written.
+    pub included_rows: i64,
+    /// Whether anything goes to it or to a subcategory of it.
+    pub used: bool,
     /// The target category id, or empty when a new category will be created.
     pub mapped_category_id: String,
-    /// The target category's name, or `新建：…`.
+    /// The target category's name.
     pub mapped_category_name: String,
+    /// The category above the target, or empty.
+    pub mapped_parent_id: String,
+    pub mapped_parent_name: String,
     /// Whether committing creates this category.
     pub create_new: bool,
+}
+
+/// A currency or coin whose daily values the preview still lacks.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportRateNeed {
+    /// `fiat:CNY` or `coin:BTC`.
+    pub code: String,
+    /// The first day it is needed on.
+    pub first_on: String,
+}
+
+/// An account the import creates or changes.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportAccountChange {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub subtype: String,
+    pub create_new: bool,
+    /// Its main currency, and the others the import posts in.
+    pub currency: String,
+    pub currencies: Vec<String>,
+    /// Currencies an existing account starts to hold.
+    pub added_currencies: Vec<String>,
+    /// The source accounts that go into it.
+    pub sources: Vec<String>,
+    /// The coins it holds from them.
+    pub coins: Vec<String>,
+    /// Entries that post to it.
+    pub rows: i64,
+}
+
+/// How many entries are imported as one kind.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportKindCount {
+    /// `expense`, `income`, `to_reimburse`, `transfer`, `repayment`, `debt`,
+    /// `refund`, `reimbursement` or `trade`.
+    pub kind: String,
+    pub rows: i64,
+}
+
+/// How far a confirmed import is.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportProgress {
+    pub done: i64,
+    pub total: i64,
+    /// The result, once everything is written.
+    pub report: Option<ImportReport>,
+}
+
+/// Everything committing a batch would change.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportReview {
+    /// Identifies exactly this content; the commit takes it as confirmation.
+    pub digest: String,
+    pub accounts: Vec<ImportAccountChange>,
+    /// Entries without an account.
+    pub unassigned_rows: i64,
+    pub categories: Vec<ImportCategory>,
+    pub kinds: Vec<ImportKindCount>,
+    /// Entries to be written, and their first and last day.
+    pub rows: i64,
+    pub first_on: String,
+    pub last_on: String,
+    /// Those converted at the day's rate or price.
+    pub estimated_rows: i64,
+    /// Refunds and reimbursements without their expense.
+    pub unlinked_rows: i64,
+    /// Holdings that must have been there before the file starts.
+    pub opening_holdings: i64,
+    pub skipped_rows: i64,
+    pub duplicate_rows: i64,
 }
 
 /// An existing account a source account can map to.
@@ -920,6 +1031,8 @@ pub struct ImportBalance {
     pub scale: i64,
     /// Rows in this bucket.
     pub rows: i64,
+    /// `currency` is a coin's ticker and the balance its quantity.
+    pub coin: bool,
     /// The target account's balance before import.
     pub current_minor: i64,
 }
@@ -1028,6 +1141,8 @@ pub struct ImportPreview {
     pub available_categories: Vec<ImportCategoryOption>,
     /// Account + currency balances for reconciliation inputs.
     pub balances: Vec<ImportBalance>,
+    /// Rates and prices to look up; until then the book's rates are used.
+    pub missing_rates: Vec<ImportRateNeed>,
     /// The requested page of rows.
     pub rows: Vec<ImportRow>,
     /// The page's first index.

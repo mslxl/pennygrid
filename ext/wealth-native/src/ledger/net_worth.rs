@@ -60,7 +60,7 @@ pub(super) fn net_worth_postings(book: &LoroMapValue) -> Vec<NetWorthPosting> {
                 return None;
             }
             let account_id = string_of(Some(map), "target_id")?;
-            if account_id == "acc-clearing" {
+            if is_internal_account(&account_id) {
                 return None;
             }
             let transaction_id = string_of(Some(map), "transaction_id")?;
@@ -592,9 +592,6 @@ pub(super) fn totals_of(
     let mut missing_fx = false;
     let mut missing_prices = false;
     for account in accounts {
-        if account.kind == "clearing" {
-            continue;
-        }
         // A currency held at zero needs no rate.
         for balance in account.balances.iter().filter(|balance| balance.amount_minor != 0) {
             let Some(value) = convert_to_base(

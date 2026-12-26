@@ -152,6 +152,15 @@ async function historyOf(key: string, refresh: boolean): Promise<StoredHistory |
   return stored;
 }
 
+/** What one unit of `code` (`fiat:CNY`, `coin:BTC`) was worth in US dollars,
+ * day by day and oldest first; null when no source tells. */
+export async function dollarHistory(code: string): Promise<[string, number][] | null> {
+  const [type, unit] = code.split(":");
+  const history = await historyOf(type === "coin" ? `crypto:${unit}` : `yahoo:${unit}USD=X`, true);
+  if (!history || history.currency !== "USD") return null;
+  return history.days.map((day, index) => [new Date(day * DAY_MS).toISOString().slice(0, 10), history.prices[index]]);
+}
+
 async function load(items: Instrument[]): Promise<void> {
   const bookId = shown().bookId;
   const held = new Set(shown().holdings.map((holding) => holding.instrumentId));

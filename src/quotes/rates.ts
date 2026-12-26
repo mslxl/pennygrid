@@ -56,7 +56,7 @@ export function refreshLiveRates(): Promise<void> {
 }
 
 /** Units of `code` per US dollar at the market, or null. */
-function marketRate(code: string): number | null {
+export function marketRate(code: string): number | null {
   if (code === "USD") return 1;
   const rate = live()?.rates[code];
   return rate && rate > 0 ? rate : null;

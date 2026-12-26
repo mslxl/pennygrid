@@ -55,6 +55,7 @@ import { positionQuantity } from "../investments/positions";
 import { Icon } from "../ui/icons";
 import { closeOverlays, recordOpen, tab } from "../shell/links";
 import { startRefund } from "./record";
+import { accountLabel, noAccount } from "../accounts/noAccount";
 import { Action, Button, Card, Chip, layout, pad, WithSheet } from "../ui/ui";
 
 export const opened = signal<Transaction | null>(null);
@@ -157,8 +158,8 @@ function Row(props: {
 }) {
   const place = () =>
     props.transaction.primitive === "transfer"
-      ? `${props.transaction.accountName} → ${props.transaction.toAccountName}`
-      : `${props.transaction.accountName}${props.transaction.categoryName ? ` · ${categoryPath(props.transaction.categoryId, props.transaction.categoryName)}` : ""}`;
+      ? `${accountLabel(props.transaction.accountId, props.transaction.accountName)} → ${accountLabel(props.transaction.toAccountId, props.transaction.toAccountName)}`
+      : `${accountLabel(props.transaction.accountId, props.transaction.accountName)}${props.transaction.categoryName ? ` · ${categoryPath(props.transaction.categoryId, props.transaction.categoryName)}` : ""}`;
   const route = () => {
     // A payee the note already names is not said twice.
     const payee = props.transaction.description.includes(props.transaction.payee) ? "" : props.transaction.payee;
@@ -495,7 +496,7 @@ export function Detail(props: { transaction: Transaction }) {
             <Text class="text-sm text-muted-foreground">
               {t("activity.detail.subtitle", {
                 label: labelOf(transaction),
-                account: transaction.accountName,
+                account: accountLabel(transaction.accountId, transaction.accountName),
               })}
             </Text>
           </View>
@@ -649,7 +650,7 @@ export function Detail(props: { transaction: Transaction }) {
               </Text>
               <If when={transaction.primitive === "transfer"}>
                 <Text class="text-sm text-foreground">
-                  {`${transaction.accountName} → ${transaction.toAccountName}`}
+                  {`${accountLabel(transaction.accountId, transaction.accountName)} → ${accountLabel(transaction.toAccountId, transaction.toAccountName)}`}
                 </Text>
                 <If when={transaction.toCurrency !== transaction.currency}>
                   <Text testID="transfer-to-amount" class="text-sm text-foreground">
@@ -913,7 +914,7 @@ function HistoryList() {
     { id: "trade", labelKey: "activity.kind.trade" },
     { id: "adjustment", labelKey: "activity.primitive.adjustment" },
   ];
-  const accounts = shown().accounts.filter((account) => !account.archived);
+  const accounts = [...shown().accounts.filter((account) => !account.archived), noAccount()];
   // Top-level categories, and the subcategories of the one filtered by.
   const categories = () => {
     const openTop = topCategoryId(categoryFilter());

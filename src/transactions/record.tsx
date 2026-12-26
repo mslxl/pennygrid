@@ -44,6 +44,7 @@ import {
 import { recordOpen } from "../shell/links";
 import { convertCode, settlement } from "../accounts/accountCurrencies";
 import { canHoldCurrencies } from "../accounts/accountTypes";
+import { noAccount } from "../accounts/noAccount";
 import { institutionSupportsMultiCurrency } from "../accounts/institutions";
 import { categoryWindow } from "./categories";
 import { EventPicker, liveEvents } from "./events";
@@ -347,7 +348,7 @@ function AmountField(props: { testID: string; field: AmountKey; label: string; s
 
 export function Record() {
   const isRecovery = () => kind() === "refund";
-  const accounts = () => shown().accounts.filter(
+  const accounts = () => [...shown().accounts, noAccount()].filter(
     (item) => !item.archived && (!isRecovery() || item.currencies.includes(currency())),
   );
   const account = () => accounts().find((item) => item.id === accountId()) ?? accounts()[0];

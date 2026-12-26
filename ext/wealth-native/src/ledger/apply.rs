@@ -20,7 +20,7 @@ impl CommandPayload {
                 display_crypto,
             } => create_account(
                 book,
-                &command.command_id,
+                &format!("acc-{}", command.command_id),
                 NewAccount {
                     name,
                     kind,

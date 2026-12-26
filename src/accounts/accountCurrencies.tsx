@@ -4,6 +4,7 @@
 // shows its total in one of them.
 
 import { signal, Text, View } from "nsh";
+import { NO_ACCOUNT } from "./noAccount";
 import { Storage } from "../data/storage";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
@@ -125,7 +126,7 @@ export interface Settlement {
  * the account holds it, whatever its settings). */
 export function settlement(account: Account | undefined, spend: string, amountMinor: number | null, outflow: boolean): Settlement {
   const none = { short: null, overLimit: null };
-  if (!account) return { currency: spend, ...none };
+  if (!account || account.id === NO_ACCOUNT) return { currency: spend, ...none };
   const credit = account.kind === "credit";
   const overLimit = (currency: string) => {
     const available = creditLeft(account);

@@ -10,6 +10,7 @@ import type { Account, Transaction } from "wealth-native";
 import { convertCode } from "../accounts/accountCurrencies";
 import { applyPayload, canWrite, decimalText, error, money, parseMinor, shown } from "../data/state";
 import { Icon } from "../ui/icons";
+import { accountLabel } from "../accounts/noAccount";
 import { AccountPicker, AppSwitch, CurrencyPicker, DateTimeField, nowMinute, splitDateTime } from "../ui/pickers";
 import { Button, Chip } from "../ui/ui";
 
@@ -301,7 +302,7 @@ export function ReimburseForm(props: { onDone: () => void }) {
                 </If>
                 <View class="min-w-0 flex-1 gap-0.5">
                   <Text class="text-sm text-foreground">{row().description}</Text>
-                  <Text class="text-xs text-muted-foreground">{`${row().accountName} · ${row().occurredOn}`}</Text>
+                  <Text class="text-xs text-muted-foreground">{`${accountLabel(row().accountId, row().accountName)} · ${row().occurredOn}`}</Text>
                 </View>
                 <Text class="text-sm text-foreground">{money(openMinor(row()), row().scale, row().currency)}</Text>
               </View>

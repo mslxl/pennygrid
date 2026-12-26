@@ -7,6 +7,7 @@ import type { JSX } from "nsh";
 import { DatePicker, Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { language } from "../i18n";
+import { accountLabel } from "../accounts/noAccount";
 import { Arc, Bar, Cell, Grid, Line, Plot, PlotAxis, Sankey, Treemap } from "nsh/base/plot";
 import { secureGet, secureSet } from "../settings/security";
 import { ComparePanel, MonthlyReturnsPanel, RealizedPanel, TargetsPanel } from "../investments/investmentCharts";
@@ -1486,7 +1487,7 @@ export function ConsumptionPanel(props: { id: string }) {
                           category:
                             categoryPath(row().transaction.categoryId, row().transaction.categoryName) ||
                             t("reports.consumption.uncategorized"),
-                          account: row().transaction.accountName,
+                          account: accountLabel(row().transaction.accountId, row().transaction.accountName),
                         })}
                       </Text>
                     </View>

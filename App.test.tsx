@@ -158,6 +158,15 @@ async function openRecord(app: AppHandle) {
   await app.waitFor("id:record-amount");
 }
 
+/** Gives both confirmations an import asks for. */
+async function confirmImport(app: AppHandle) {
+  await app.press("id:import-commit");
+  await app.waitFor("id:import-confirm-accounts");
+  await app.press("id:import-confirm-accounts");
+  await app.waitFor("id:import-confirm-contents");
+  await app.press("id:import-confirm-contents");
+}
+
 /** Opens a Plans form (`plan`, `installment`, `loan`, `saving`, `budget`,
  * `goal`) in the sheet, on the sub-view that lists what it creates. */
 async function planForm(
@@ -1311,7 +1320,7 @@ test("imports a Qianji export with preview, reconciliation and idempotency", asy
   // The entered source ending balance back-derives the opening balance, so the
   // imported flow reconciles exactly.
   await app.type("id:import-balance-a1-CNY", "1000");
-  await app.press("id:import-commit");
+  await confirmImport(app);
   await app.waitFor("id:import-report");
   expect(app.texts()).toContain("3");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
@@ -1358,7 +1367,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   expect(app.texts().some((text) => text.includes("BROKER"))).toBe(true);
 
   await app.type("id:import-balance-券商账户-CNY", "200000");
-  await app.press("id:import-commit");
+  await confirmImport(app);
   await app.waitFor("id:import-report");
   expect(app.texts()).toContain("3");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
@@ -1426,7 +1435,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   expect(app.texts().some((text) => text.includes("共 5 行：可导入 5"))).toBe(true);
   // a1 starts at 1000: 100 + 30 + 50 out, 20 refund in, 200 transferred out.
   await app.type("id:import-balance-a1-CNY", "640");
-  await app.press("id:import-commit");
+  await confirmImport(app);
   await app.waitFor("id:import-report");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
@@ -1628,7 +1637,7 @@ test("imports a Qianji CSV with header mapping and a saved template", async () =
 
   // The source ending balance reconciles through the CSV path too.
   await app.type("id:import-balance-现金-CNY", "1000");
-  await app.press("id:import-commit");
+  await confirmImport(app);
   await app.waitFor("id:import-report");
   expect(app.texts()).toContain("3");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
@@ -1680,7 +1689,7 @@ test("imports Alipay and WeChat bills and flags cross-source candidates", async 
   await app.waitFor("id:import-summary");
   expect(app.texts().some((text) => text.includes("共 2 行：可导入 2"))).toBe(true);
   expect(app.texts().some((text) => text.includes("ALIPAY"))).toBe(true);
-  await app.press("id:import-commit");
+  await confirmImport(app);
   await app.waitFor("id:import-report");
   expect(app.texts()).toContain("2");
 
@@ -1699,10 +1708,158 @@ test("imports Alipay and WeChat bills and flags cross-source candidates", async 
   await app.waitFor("id:import-summary");
   expect(app.texts().some((text) => text.includes("WECHAT"))).toBe(true);
   expect(app.texts().some((text) => text.includes("候选重复 1"))).toBe(true);
-  await app.press("id:import-commit");
+  await confirmImport(app);
   await app.waitFor("id:import-report");
   await app.waitFor("id:import-report-candidates");
   expect(app.texts()).toContain("1");
+});
+
+/** A zip with its files stored as they are, as a workbook is built. */
+function storedZip(files: [string, Uint8Array][]): Uint8Array {
+  const crcOf = (data: Uint8Array) => {
+    let crc = ~0;
+    for (const byte of data) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    return ~crc >>> 0;
+  };
+  const record = (signature: number, fields: [number, 2 | 4][]) => {
+    const bytes = new Uint8Array(4 + fields.reduce((sum, [, size]) => sum + size, 0));
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, signature, true);
+    let at = 4;
+    for (const [value, size] of fields) {
+      if (size === 2) view.setUint16(at, value, true);
+      else view.setUint32(at, value, true);
+      at += size;
+    }
+    return bytes;
+  };
+  const parts: Uint8Array[] = [];
+  const directory: Uint8Array[] = [];
+  const sizeOf = (list: Uint8Array[]) => list.reduce((sum, part) => sum + part.length, 0);
+  for (const [name, data] of files) {
+    const label = new TextEncoder().encode(name);
+    const common: [number, 2 | 4][] = [[20, 2], [0, 2], [0, 2], [0, 2], [33, 2], [crcOf(data), 4], [data.length, 4], [data.length, 4], [label.length, 2], [0, 2]];
+    directory.push(record(0x02014b50, [[20, 2], ...common, [0, 2], [0, 2], [0, 2], [0, 4], [sizeOf(parts), 4]]), label);
+    parts.push(record(0x04034b50, common), label, data);
+  }
+  const at = sizeOf(parts);
+  const end = record(0x06054b50, [[0, 2], [0, 2], [files.length, 2], [files.length, 2], [sizeOf(directory), 4], [at, 4], [0, 2]]);
+  const all = [...parts, ...directory, end];
+  const out = new Uint8Array(sizeOf(all));
+  let offset = 0;
+  for (const part of all) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/** A workbook of one sheet, with `picture` embedded as Qianji does. */
+function workbook(rows: string[][], picture: Uint8Array): Uint8Array {
+  const xml = (text: string) => new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>${text}`);
+  const sheet = rows
+    .map((row, index) => `<row r="${index + 1}">${row.map((cell, column) => `<c r="${String.fromCharCode(65 + column)}${index + 1}" t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`)
+    .join("");
+  const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const packages = "http://schemas.openxmlformats.org/package/2006";
+  return storedZip([
+    ["[Content_Types].xml", xml(`<Types xmlns="${packages}/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>`)],
+    ["_rels/.rels", xml(`<Relationships xmlns="${packages}/relationships"><Relationship Id="r1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`)],
+    ["xl/workbook.xml", xml(`<workbook xmlns="${main}" xmlns:r="${rel}"><sheets><sheet name="Sheet1" sheetId="1" r:id="r1"/></sheets></workbook>`)],
+    ["xl/_rels/workbook.xml.rels", xml(`<Relationships xmlns="${packages}/relationships"><Relationship Id="r1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`)],
+    ["xl/media/image1.jpeg", picture],
+    ["xl/worksheets/sheet1.xml", xml(`<worksheet xmlns="${main}"><sheetData>${sheet}</sheetData></worksheet>`)],
+    ["xl/worksheets/_rels/sheet1.xml.rels", xml(`<Relationships xmlns="${packages}/relationships"><Relationship Id="r1" Type="${rel}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`)],
+    ["xl/drawings/drawing1.xml", xml("<drawing/>")],
+  ]);
+}
+
+const QIANJI_WORKBOOK = [
+  ["ID", "时间", "账本", "分类", "二级分类", "类型", "金额", "币种", "账户1", "账户2", "备注"],
+  ["q6", "2026-11-05 09:00:00", "日常账本", "其它", "", "转账", "100", "USD", "Tether", "零钱", "卖币"],
+  ["q5", "2026-11-04 09:00:00", "日常账本", "其它", "", "转账", "800", "CNY", "零钱", "Tether", "买币"],
+  ["q4", "2026-11-03 09:00:00", "日常账本", "三餐", "午餐", "支出", "30", "CNY", "CMB - 普卡(7686)", "", "午饭"],
+  ["q3", "2026-10-02 09:00:00", "日常账本", "三餐", "晚餐", "支出", "40", "CNY", "招商银行 - 普卡（7686）", "", "晚饭"],
+  ["q2", "2026-10-01 09:00:00", "日常账本", "美妆", "", "支出", "12", "CNY", "", "", "没写账户"],
+];
+
+test("asks where a workbook's accounts go and writes only after two confirmations", async () => {
+  const asked: string[] = [];
+  const days = ["2026-10-01", "2026-11-04", "2026-11-05"].map((day) => Date.parse(`${day}T00:00:00Z`) / 1000);
+  const yahoo = (close: number) => (request: StubRequest): StubResponse => {
+    asked.push(request.url);
+    return { body: { chart: { result: [{ meta: { currency: "USD", gmtoffset: 0 }, timestamp: days, indicators: { quote: [{ close: days.map(() => close) }] } }] } } };
+  };
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN",
+    network: {
+      "GET https://query1.finance.yahoo.com/v8/finance/chart/CNYUSD%3DX?range=5y&interval=1d": yahoo(0.125),
+      "GET https://query1.finance.yahoo.com/v8/finance/chart/USDT-USD?range=5y&interval=1d": yahoo(1),
+    },
+  });
+  await app.waitFor("净资产");
+  await app.onPick(() => [{ name: "QianJi.xlsx", type: "application/octet-stream", data: workbook(QIANJI_WORKBOOK, new Uint8Array(3_000_000)) }]);
+  await goSetting(app, "import");
+  await app.press("id:import-pick");
+  await app.waitFor("id:import-summary");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("共 5 行：可导入 5")));
+  expect(asked.length).toBe(2);
+
+  // The renamed card is one account by default; it goes to one the user has.
+  expect(app.texts().some((text) => text.includes("疑似改名"))).toBe(true);
+  await app.press("id:import-account-CMB - 普卡(7686)");
+  await app.press("id:import-account-CMB - 普卡(7686)-existing");
+  await app.press("id:import-account-CMB - 普卡(7686)-existing-acc-cash");
+  await app.press("id:import-account-CMB - 普卡(7686)");
+
+  await app.press("id:import-commit");
+  await app.waitFor("id:import-change-现金");
+  expect(app.texts().some((text) => text.includes("来自：CMB - 普卡(7686)、招商银行 - 普卡（7686）"))).toBe(true);
+  await app.waitFor("id:import-change-加密货币");
+  await app.waitFor("text:有 1 笔没有账户，会记到「无账户」：计入收支，不计入资产。");
+  await app.press("id:import-confirm-accounts");
+  await app.waitFor("id:import-review-total");
+  expect(app.texts()).toContain("共 5 笔，2026-10-01 至 2026-11-05");
+  expect(app.texts()).toContain("三餐 · 午餐");
+  // Leaving the second confirmation writes nothing.
+  await app.press("id:import-review-contents-close");
+  await tab(app, "activity");
+  expect(app.shows("id:activity-scroll >> text:午饭")).toBe(false);
+
+  await goSetting(app, "import");
+  await confirmImport(app);
+  await app.waitFor("id:import-report");
+  expect(app.texts().some((text) => text.includes("成功 5，跳过 0"))).toBe(true);
+  await tab(app, "home");
+  // 30 and 40 from the cash account; the coin was bought and sold alike, and
+  // what had no account is no one's.
+  await app.waitFor("-¥70.00");
+  expect(app.shows("id:home-scroll >> text:无账户")).toBe(false);
+  await tab(app, "activity");
+  await app.waitFor("text:没写账户");
+  expect(app.texts().some((text) => text.includes("无账户"))).toBe(true);
+});
+
+test("records an entry without an account", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await openRecord(app);
+  await app.type("id:record-amount", "25");
+  await app.type("id:record-description", "说不清");
+  await app.press("id:record-account");
+  await app.press("id:record-account-acc-none");
+  await app.press("id:save-record");
+  await app.waitFor("id:record-saved");
+  await closeRecord(app);
+  await tab(app, "home");
+  await app.waitFor("text:本月  支出 ¥25.00  |  收入 ¥0.00");
+  await app.waitFor("text:¥0.00");
+  await tab(app, "activity");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("无账户")));
 });
 
 test("creates recurring plans, reviews due occurrences and never posts twice", async () => {

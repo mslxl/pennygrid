@@ -394,7 +394,7 @@ pub(super) fn set_exclusions(
 }
 
 /// Nothing more is expected for the expense, whatever is still open.
-fn close_reimbursement(book: &LoroMap, transaction_id: &str) -> Result<(), String> {
+pub(super) fn close_reimbursement(book: &LoroMap, transaction_id: &str) -> Result<(), String> {
     set_reimbursable(book, transaction_id, false)?;
     transaction_map(book, transaction_id)?
         .insert("reimbursement_closed", json!(true))

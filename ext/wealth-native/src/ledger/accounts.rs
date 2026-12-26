@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// The account of entries that name none. It takes part in entries like any
+/// other, in every currency, but holds nothing: no list, balance or net worth
+/// shows it.
+pub(super) const ACC_NONE: &str = import::NO_ACCOUNT;
+const ACC_CLEARING: &str = "acc-clearing";
+
+/// The accounts every book has for its own use, by id, name and kind.
+const INTERNAL_ACCOUNTS: &[(&str, &str, &str)] = &[
+    (ACC_CLEARING, "跨账本清算", "clearing"),
+    (ACC_NONE, "无账户", "none"),
+];
+
+pub(super) fn is_internal_account(id: &str) -> bool {
+    INTERNAL_ACCOUNTS.iter().any(|(internal, _, _)| *internal == id)
+}
+
 pub(super) fn valid_account_kind(kind: &str) -> bool {
     matches!(
         kind,
@@ -50,6 +66,9 @@ pub(super) fn account_supports_multi_currency(account: &LoroMap) -> bool {
 }
 
 pub(super) fn check_posting_currency(book: &LoroMap, id: &str, code: &str) -> Result<(), String> {
+    if id == ACC_NONE {
+        return Ok(());
+    }
     let account = account_map(book, id)?;
     let primary = map_string(&account, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into());
     if code == primary || account_supports_multi_currency(&account) {
@@ -101,29 +120,42 @@ pub(super) fn account_map(book: &LoroMap, id: &str) -> Result<LoroMap, String> {
         .ok_or_else(|| format!("no account {id}"))
 }
 
-pub(super) fn insert_clearing_account(accounts: &LoroMap) -> Result<(), String> {
-    let clearing = accounts
-        .ensure_mergeable_map("acc-clearing")
-        .map_err(|error| error.to_string())?;
-    clearing
-        .insert("name", "跨账本清算")
-        .map_err(|error| error.to_string())?;
-    clearing
-        .insert("kind", "clearing")
-        .map_err(|error| error.to_string())?;
-    clearing
-        .insert("primary_currency", BASE_CURRENCY)
-        .map_err(|error| error.to_string())?;
-    clearing
-        .insert("sort_order", json!(9999))
-        .map_err(|error| error.to_string())?;
-    clearing
-        .insert("archived", json!(false))
-        .map_err(|error| error.to_string())?;
-    clearing
-        .insert("hidden", json!(true))
-        .map_err(|error| error.to_string())?;
-    Ok(())
+/// Adds the accounts of `INTERNAL_ACCOUNTS` the book lacks. Whether it did.
+pub(super) fn insert_internal_accounts(accounts: &LoroMap) -> Result<bool, String> {
+    let mut added = false;
+    for (id, name, kind) in INTERNAL_ACCOUNTS {
+        if accounts.get(id).is_some() {
+            continue;
+        }
+        added = true;
+        let account = accounts
+            .ensure_mergeable_map(id)
+            .map_err(|error| error.to_string())?;
+        for (key, value) in [
+            ("name", json!(name)),
+            ("kind", json!(kind)),
+            ("primary_currency", json!(BASE_CURRENCY)),
+            ("sort_order", json!(9999)),
+            ("archived", json!(false)),
+            ("hidden", json!(true)),
+        ] {
+            account.insert(key, value).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(added)
+}
+
+/// What an account holds and how it pays, as `write_account_currencies` takes it.
+pub(super) fn account_currency_settings(account: &LoroMap) -> AccountCurrencySettings {
+    let text = |key: &str| map_string(account, key).unwrap_or_default();
+    AccountCurrencySettings {
+        primary_currency: map_string(account, "primary_currency").unwrap_or_else(|| BASE_CURRENCY.into()),
+        multi_currency: map_bool(account, "multi_currency"),
+        currencies: text("currencies").split(',').filter(|code| !code.is_empty()).map(String::from).collect(),
+        settle_mode: text("settle_mode"),
+        display_currency: text("display_currency"),
+        credit_limit_minor: map_int(account, "credit_limit_minor"),
+    }
 }
 
 /// A lowercase host name such as `bank.example.com`: letters, digits and
@@ -175,7 +207,7 @@ pub(super) struct NewAccount<'a> {
     pub(super) display_crypto: &'a str,
 }
 
-pub(super) fn create_account(book: &LoroMap, command_id: &str, fields: NewAccount) -> Result<(), String> {
+pub(super) fn create_account(book: &LoroMap, id: &str, fields: NewAccount) -> Result<(), String> {
     let NewAccount {
         name,
         kind,
@@ -216,12 +248,11 @@ pub(super) fn create_account(book: &LoroMap, command_id: &str, fields: NewAccoun
     let accounts = book
         .ensure_mergeable_map("accounts")
         .map_err(|error| error.to_string())?;
-    let id = format!("acc-{}", command_id);
-    if accounts.get(&id).is_some() {
+    if accounts.get(id).is_some() {
         return Err("the account already exists".into());
     }
     let account = accounts
-        .ensure_mergeable_map(&id)
+        .ensure_mergeable_map(id)
         .map_err(|error| error.to_string())?;
     account
         .insert("name", name)
@@ -261,7 +292,7 @@ pub(super) fn create_account(book: &LoroMap, command_id: &str, fields: NewAccoun
         .map_err(|error| error.to_string())?;
     let mut settings = currency_settings.cloned().unwrap_or_default();
     settings.primary_currency = currency.to_owned();
-    write_account_currencies(book, &id, &settings)?;
+    write_account_currencies(book, id, &settings)?;
     Ok(())
 }
 
@@ -597,13 +628,7 @@ pub(super) fn read_accounts(
     };
     let mut out: Vec<Account> = accounts
         .iter()
-        .filter(|(_, value)| {
-            value
-                .as_map()
-                .and_then(|map| string_of(Some(map), "kind"))
-                .as_deref()
-                != Some("clearing")
-        })
+        .filter(|(id, _)| !is_internal_account(id))
         .map(|(id, value)| {
             let map = value.as_map();
             let primary =

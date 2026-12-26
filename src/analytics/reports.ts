@@ -10,6 +10,7 @@
 
 import { t } from "nsh/i18n";
 import { inferInstrumentCurrency } from "../accounts/institutions";
+import { accountLabel } from "../accounts/noAccount";
 import { categoryById, categoryLabel, categoryPath, topCategoryId } from "../ui/pickers";
 import type {
   Account,
@@ -536,7 +537,7 @@ export function consumptionBetween(
     monthMap.set(month, (monthMap.get(month) ?? 0) + row.baseMinor);
     const account = accountMap.get(transaction.accountId) ?? {
       id: transaction.accountId,
-      name: transaction.accountName || transaction.accountId,
+      name: accountLabel(transaction.accountId, transaction.accountName) || transaction.accountId,
       minor: 0,
       missingFx: false,
     };
@@ -898,7 +899,7 @@ export function investmentIncomeReport(
     const source = tickers.get(transaction.instrumentId);
     add(maps.sources, source ? transaction.instrumentId : "__none", source ?? t("charts.income.noSource"), converted.minor);
     add(maps.currencies, transaction.currency, transaction.currency, converted.minor);
-    add(maps.accounts, transaction.accountId, transaction.accountName, converted.minor);
+    add(maps.accounts, transaction.accountId, accountLabel(transaction.accountId, transaction.accountName), converted.minor);
     const key = `${month}|${transaction.accountId}`;
     byAccount.set(key, (byAccount.get(key) ?? 0) + converted.minor);
   }

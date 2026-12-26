@@ -14,10 +14,11 @@ import {
   applyPayload,
   cacheQuotes,
   cancelQianjiImport,
-  commitBrokerImport,
-  importMapAccount,
+  commitImport,
+  importSetAccount,
   money,
   previewQianjiImport,
+  reviewImport,
   shown,
   today,
 } from "../data/state";
@@ -121,16 +122,6 @@ export function brokerCsv(header: string[], rows: string[][]): string {
   return `${[header, ...rows].map((row) => row.map(cell).join(",")).join("\n")}\n`;
 }
 
-function toBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return btoa(binary);
-}
-
 // ---------- network ----------
 
 /** A GET that fails with a message for the user. */
@@ -167,14 +158,14 @@ export async function brokerFetch(url: string, headers: Record<string, string>):
 
 /** Imports the activities as one batch: a row that cannot be read stops all
  * of it, so the ledger never holds part of a sync. */
-function importActivities(
+async function importActivities(
   provider: BrokerProvider,
   data: BrokerData,
   bookId: string,
   accountId: string,
-): { summary: string; failed: number; warnings: string[] } {
+): Promise<{ summary: string; failed: number; warnings: string[] }> {
   if (data.csv === "") return { summary: t("broker.status.syncCompleteEmpty"), failed: 0, warnings: [] };
-  let preview = previewQianjiImport(provider.fileName, toBase64(data.csv), "{}", "net", bookId, "");
+  let preview = previewQianjiImport(provider.fileName, new TextEncoder().encode(data.csv), "{}", "net", bookId, "");
   const batchId = preview.batchId;
   let committed = false;
   try {
@@ -188,12 +179,16 @@ function importActivities(
       });
     };
     refuseErrors();
-    for (const item of preview.accounts) preview = importMapAccount(batchId, item.sourceId, accountId);
+    for (const item of preview.accounts) {
+      preview = importSetAccount(batchId, item.sourceId, { mode: "existing", target: accountId });
+    }
     refuseErrors();
 
     const cash = data.cash;
     const balances = cash ? { [`${cash.source}|${cash.currency}`]: cash.amount } : {};
-    const report = commitBrokerImport(batchId, JSON.stringify(balances), today(), "leave");
+    // The user asked for this sync; there is nothing more to confirm.
+    const inputs = [batchId, JSON.stringify(balances), today(), "leave"] as const;
+    const report = await commitImport(...inputs, reviewImport(...inputs).digest);
     committed = true;
     const warnings: string[] = [];
     const failed = report.failedRows;
@@ -451,7 +446,7 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
       const data = await provider.fetch(typed);
       // A network request can outlive the page or a switch to another book.
       if (!enabled() || !active()) return;
-      const imported = importActivities(provider, data, bookId, accountId);
+      const imported = await importActivities(provider, data, bookId, accountId);
       const aligned = syncPositions()
         ? alignPositions(accountId, data.positions)
         : { synced: 0, warnings: comparePositions(provider, accountId, data.positions) };

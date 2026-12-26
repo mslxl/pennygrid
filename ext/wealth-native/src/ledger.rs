@@ -16,7 +16,6 @@ use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use base64::Engine as _;
 use bip39::Mnemonic;
 use loro::{
     CommitOptions, ExportMode, LoroDoc, LoroMap, LoroMapValue, LoroValue, VersionVector,
@@ -46,6 +45,7 @@ mod goals;
 mod health;
 mod holdings;
 mod identity;
+mod import_plan;
 mod imports;
 mod income;
 mod instruments;
@@ -79,6 +79,7 @@ use goals::*;
 use health::*;
 use holdings::*;
 pub(crate) use identity::*;
+use import_plan::*;
 pub(crate) use imports::*;
 use income::*;
 pub(crate) use instruments::*;
@@ -107,7 +108,7 @@ use crate::{
     CreditCardBill, CrossBookOrphan, CryptoFiatRate, Currency, DeleteBookReceipt, Device, Event, FireIncomeStream,
     FireMilestone, FirePlan, FireScenario, FxRate, Goal, HealthIssue, HealthReport, Holding,
     Identity, ImportAccount,
-    ImportAccountOption, ImportBalance, ImportCategory, ImportCategoryOption, ImportIssue,
+    ImportAccountChange, ImportAccountOption, ImportKindCount, ImportProgress, ImportRateNeed, ImportReview, ImportBalance, ImportCategory, ImportCategoryOption, ImportIssue,
     ImportMappingField, ImportPreview, ImportReconcile, ImportReport, ImportRow, ImportSourceBook,
     ImportTemplate, Instrument, LeaveReceipt, LoanPayment, LoanRateRevision, Lot, PairPrice,
     NetWorthAttribution, NetWorthPoint, NetWorthReport, PerformancePoint, PriceHistory, PriceHistoryPoint, Plan, PlanDue,
