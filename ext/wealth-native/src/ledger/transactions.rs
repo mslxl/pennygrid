@@ -157,6 +157,12 @@ pub(super) struct EntryExtras {
     /// An expense to be reimbursed later.
     #[serde(default)]
     pub(super) reimbursable: bool,
+    /// Reports leave the entry out of income and spending.
+    #[serde(default)]
+    pub(super) exclude_from_income_expense: bool,
+    /// Budgets leave the expense out of what was spent.
+    #[serde(default)]
+    pub(super) exclude_from_budget: bool,
     /// Files of any type in the app's data directory (`attachments/…`):
     /// receipts, invoices as PDF or XML…
     #[serde(default)]
@@ -184,6 +190,7 @@ impl EntryExtras {
         if primitive != "expense" && self.reimbursable {
             return Err("only an expense is reimbursable".into());
         }
+        check_exclusions(primitive, self.exclude_from_income_expense, self.exclude_from_budget)?;
         if !matches!(primitive, "expense" | "transfer" | "purchase") && self.discount_minor != 0 {
             return Err("only an expense, a transfer or a purchase has a discount".into());
         }
@@ -248,10 +255,14 @@ impl EntryExtras {
                 .insert("price_currency", self.price_currency.trim())
                 .map_err(|error| error.to_string())?;
         }
-        if self.reimbursable {
-            transaction
-                .insert("reimbursable", json!(true))
-                .map_err(|error| error.to_string())?;
+        for (key, value) in [
+            ("reimbursable", self.reimbursable),
+            ("exclude_from_income_expense", self.exclude_from_income_expense),
+            ("exclude_from_budget", self.exclude_from_budget),
+        ] {
+            if value {
+                transaction.insert(key, json!(true)).map_err(|error| error.to_string())?;
+            }
         }
         if !self.attachments.is_empty() {
             let text = serde_json::to_string(&self.attachments).map_err(|error| error.to_string())?;
@@ -342,6 +353,43 @@ pub(super) fn set_reimbursable(book: &LoroMap, transaction_id: &str, reimbursabl
     transaction
         .insert("reimbursement_closed", json!(false))
         .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn check_exclusions(primitive: &str, from_income_expense: bool, from_budget: bool) -> Result<(), String> {
+    if from_income_expense && !matches!(primitive, "expense" | "income") {
+        return Err("only an expense or income can be left out of income and spending".into());
+    }
+    if from_budget && primitive != "expense" {
+        return Err("only an expense can be left out of budgets".into());
+    }
+    Ok(())
+}
+
+/// Changes whether reports and budgets leave an entry out; `None` keeps it.
+pub(super) fn set_exclusions(
+    book: &LoroMap,
+    transaction_id: &str,
+    from_income_expense: Option<bool>,
+    from_budget: Option<bool>,
+) -> Result<(), String> {
+    let transaction = transaction_map(book, transaction_id)?;
+    check_exclusions(
+        &map_string(&transaction, "primitive").unwrap_or_default(),
+        from_income_expense.unwrap_or(false),
+        from_budget.unwrap_or(false),
+    )?;
+    if !map_string(&transaction, "reversed_by").unwrap_or_default().is_empty() {
+        return Err("a reversed transaction cannot be edited".into());
+    }
+    for (key, value) in [
+        ("exclude_from_income_expense", from_income_expense),
+        ("exclude_from_budget", from_budget),
+    ] {
+        if let Some(value) = value {
+            transaction.insert(key, json!(value)).map_err(|error| error.to_string())?;
+        }
+    }
     Ok(())
 }
 

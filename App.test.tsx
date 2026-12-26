@@ -463,6 +463,50 @@ test("reimburses everything awaited, or an event's expenses, with one total", as
   await app.waitFor("text:待报销 1 笔 · ¥60.00");
 });
 
+test("keeps hand-entered entries out of income and spending, or out of budgets", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await postOpening(app, "1000");
+  await app.waitFor("¥1,000.00");
+  const spend = async (amount: string, name: string, chip?: string) => {
+    await openRecord(app);
+    await app.type("id:record-amount", amount);
+    await app.type("id:record-description", name);
+    if (chip) await app.press(chip);
+    await app.press("id:save-record");
+    await app.waitFor("id:record-saved");
+    await closeRecord(app);
+  };
+  await spend("30", "代付", "id:record-exclude-income-expense");
+  await spend("50", "大件", "id:record-exclude-budget");
+  // The marks do not carry over to the next entry.
+  await spend("100", "午饭");
+
+  await planForm(app, "budget");
+  await app.waitFor("id:budget-save");
+  await app.type("id:budget-name", "本月预算");
+  await app.type("id:budget-amount", "200");
+  await app.press("id:budget-add-target");
+  await app.press("id:budget-save");
+  await app.waitFor("预算已保存");
+  await tab(app, "analytics");
+  await app.waitFor("text:¥150.00");
+  await app.waitFor("id:panel-consumption-budgets");
+  await app.waitFor("text:¥130.00 / ¥200.00");
+
+  // The day's total leaves it out too, until the mark is taken off.
+  await tab(app, "activity");
+  await app.waitFor("text:支 ¥150.00");
+  await app.press("id:activity-scroll >> text:代付");
+  await app.waitFor("id:tx-detail");
+  await app.press("id:tx-exclude-income-expense");
+  await app.press("id:tx-exclude-budget");
+  await closeSheet(app);
+  await app.waitFor("text:支 ¥180.00");
+  await tab(app, "analytics");
+  await app.waitFor("text:¥100.00 / ¥200.00");
+});
+
 test("reverses a mistaken transaction and keeps the original", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");

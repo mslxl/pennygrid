@@ -232,6 +232,8 @@ impl CommandPayload {
             CommandPayload::UpdateTransaction {
                 transaction_id,
                 reimbursable,
+                exclude_from_income_expense,
+                exclude_from_budget,
                 amount_minor,
                 category_id,
                 occurred_on,
@@ -243,13 +245,17 @@ impl CommandPayload {
                 if let Some(reimbursable) = reimbursable {
                     set_reimbursable(book, transaction_id, *reimbursable)?;
                 }
+                let excludes = exclude_from_income_expense.is_some() || exclude_from_budget.is_some();
+                if excludes {
+                    set_exclusions(book, transaction_id, *exclude_from_income_expense, *exclude_from_budget)?;
+                }
                 if amount_minor.is_some()
                     || category_id.is_some()
                     || occurred_on.is_some()
                     || description.is_some()
                     || payee.is_some()
                     || event_id.is_some()
-                    || reimbursable.is_none()
+                    || (reimbursable.is_none() && !excludes)
                 {
                     update_transaction(
                         book,

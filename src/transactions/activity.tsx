@@ -37,6 +37,7 @@ import {
 } from "./reimburse";
 import { eventName, filterTransactions, type TransactionFilter } from "./search";
 import {
+  AppSwitch,
   AttachmentTile,
   CategoryBadge,
   categoryLabel,
@@ -161,7 +162,15 @@ function Row(props: {
   const route = () => {
     // A payee the note already names is not said twice.
     const payee = props.transaction.description.includes(props.transaction.payee) ? "" : props.transaction.payee;
-    return [payee, place(), eventName(props.transaction.eventId)].filter(Boolean).join(" · ");
+    return [
+      payee,
+      place(),
+      eventName(props.transaction.eventId),
+      props.transaction.excludeFromIncomeExpense ? t("record.field.excludeFromIncomeExpense") : "",
+      props.transaction.excludeFromBudget ? t("record.field.excludeFromBudget") : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
   };
   const reimbursed = () => reimbursementState(props.transaction) === "done";
 
@@ -237,7 +246,8 @@ function Row(props: {
 }
 
 /** Rows under one heading per day, with that day's spending and income in the
- * book currency. Spending leaves out what was refunded or reimbursed. */
+ * book currency. Spending leaves out what was refunded or reimbursed, and both
+ * leave out entries kept out of income and spending. */
 export function TransactionDays(props: {
   transactions: Transaction[];
   selecting?: boolean;
@@ -254,6 +264,7 @@ export function TransactionDays(props: {
       }
       last.rows.push(transaction);
       if (transaction.currency !== shown().totals.currency || transaction.reversedBy) continue;
+      if (transaction.excludeFromIncomeExpense) continue;
       if (transaction.primitive === "expense") last.expense += openMinor(transaction);
       if (transaction.primitive === "income") last.income += transaction.amountMinor;
     }
@@ -468,6 +479,11 @@ export function Detail(props: { transaction: Transaction }) {
 
   // The row as it is now: toggles below change it while the detail is open.
   const live = () => shown().transactions.find((item) => item.id === transaction.id) ?? transaction;
+  const exclude = (flag: { exclude_from_income_expense: boolean } | { exclude_from_budget: boolean }) => {
+    if (!applyPayload({ type: "update_transaction", transaction_id: transaction.id, ...flag })) {
+      formError.set(t("activity.error.saveFailed"));
+    }
+  };
   // Only an expense with money still open can be refunded or reimbursed.
   const canRecover = () => canWrite() && canReimburse(transaction);
   return (
@@ -586,6 +602,31 @@ export function Detail(props: { transaction: Transaction }) {
                 {money(openMinor(transaction), transaction.scale, transaction.currency)}
               </Text>
             </View>
+          </Card>
+        </If>
+
+        <If when={editable && canWrite()}>
+          <Card class="gap-3">
+            <View class="flex-row items-center justify-between gap-3">
+              <Text class="flex-1 text-sm text-foreground">{t("record.field.excludeFromIncomeExpense")}</Text>
+              <AppSwitch
+                testID="tx-exclude-income-expense"
+                label={t("record.field.excludeFromIncomeExpense")}
+                checked={live().excludeFromIncomeExpense}
+                onChange={(next) => exclude({ exclude_from_income_expense: next })}
+              />
+            </View>
+            <If when={transaction.primitive === "expense"}>
+              <View class="flex-row items-center justify-between gap-3">
+                <Text class="flex-1 text-sm text-foreground">{t("record.field.excludeFromBudget")}</Text>
+                <AppSwitch
+                  testID="tx-exclude-budget"
+                  label={t("record.field.excludeFromBudget")}
+                  checked={live().excludeFromBudget}
+                  onChange={(next) => exclude({ exclude_from_budget: next })}
+                />
+              </View>
+            </If>
           </Card>
         </If>
 

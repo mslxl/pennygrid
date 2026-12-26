@@ -27,6 +27,7 @@ export const ICONS: Record<string, string> = {
   calendar: "M8 2v4 M16 2v4 M3 10h18 M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
   discount: "M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z M7 7h.5 M9 15l6-6",
   reimburse: "M4 2v20l3-2 3 2 3-2 3 2 3-2 3 2V2l-3 2-3-2-3 2-3-2-3 2Z M9 12l2 2 4-4",
+  exclude: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M5.6 5.6l12.8 12.8",
   note: "M4 6h16 M4 12h16 M4 18h10",
   keyboard: "M2 6a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z M6 9h.5 M10 9h.5 M14 9h.5 M18 9h.5 M6 12.5h.5 M10 12.5h.5 M14 12.5h.5 M18 12.5h.5 M7 16h10",
   home: HOME,

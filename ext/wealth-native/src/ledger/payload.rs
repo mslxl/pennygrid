@@ -264,6 +264,10 @@ pub(super) enum CommandPayload {
         #[serde(default)]
         reimbursable: Option<bool>,
         #[serde(default)]
+        exclude_from_income_expense: Option<bool>,
+        #[serde(default)]
+        exclude_from_budget: Option<bool>,
+        #[serde(default)]
         amount_minor: Option<i64>,
         #[serde(default)]
         category_id: Option<String>,

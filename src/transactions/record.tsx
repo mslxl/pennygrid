@@ -85,6 +85,8 @@ const feeOn = signal(false);
 /** The fee's currency; empty: the amount's. */
 const feeCurrency = signal("");
 const reimbursable = signal(false);
+const excludeFromIncomeExpense = signal(false);
+const excludeFromBudget = signal(false);
 const attachments = signal<Attachment[]>([]);
 /** When it happened, `YYYY-MM-DD HH:MM`. */
 const when = signal(nowMinute());
@@ -124,6 +126,8 @@ function pickKind(next: EntryKind) {
   feeOn.set(false);
   feeCurrency.set("");
   reimbursable.set(false);
+  excludeFromIncomeExpense.set(false);
+  excludeFromBudget.set(false);
   activeField.set("amount");
   saved.set(false);
 }
@@ -725,6 +729,8 @@ export function Record() {
     fee.set("");
     feeOn.set(false);
     reimbursable.set(false);
+    excludeFromIncomeExpense.set(false);
+    excludeFromBudget.set(false);
     attachments.set([]);
     description.set("");
     payee.set("");
@@ -1056,12 +1062,14 @@ export function Record() {
       description: description(),
       payee: payee().trim(),
       event_id: eventId(),
+      exclude_from_income_expense: excludeFromIncomeExpense(),
       ...(foreign() ? { price_minor: price, price_currency: entryCurrency() } : {}),
       ...(isExpense()
         ? {
             discount_minor: discountMinor(),
             discount_currency: discountMinor() > 0 && discountCode() !== settleCurrency() ? discountCode() : "",
             reimbursable: reimbursable(),
+            exclude_from_budget: excludeFromBudget(),
           }
         : {}),
       attachments: attachments(),
@@ -1611,6 +1619,24 @@ export function Record() {
             label={t("record.field.reimbursable")}
             active={reimbursable()}
             onPress={() => reimbursable.set(!reimbursable())}
+          />
+        </If>
+        <If when={!isTransfer() && !isRecovery()}>
+          <DetailChip
+            icon="exclude"
+            testID="record-exclude-income-expense"
+            label={t("record.field.excludeFromIncomeExpense")}
+            active={excludeFromIncomeExpense()}
+            onPress={() => excludeFromIncomeExpense.set(!excludeFromIncomeExpense())}
+          />
+        </If>
+        <If when={isExpense()}>
+          <DetailChip
+            icon="exclude"
+            testID="record-exclude-budget"
+            label={t("record.field.excludeFromBudget")}
+            active={excludeFromBudget()}
+            onPress={() => excludeFromBudget.set(!excludeFromBudget())}
           />
         </If>
         <If when={!isRecovery()}>
