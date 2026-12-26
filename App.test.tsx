@@ -3151,6 +3151,19 @@ test("switches the interface language and remembers the choice", async () => {
   await second.waitFor("text:净资产");
 });
 
+test("words every text in the preferred language when the region's is another", async () => {
+  // Chinese picked for this app in the settings of a system in English.
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "en-US", localeSettings: { languages: ["zh-CN", "en-US"] },
+  });
+  await app.waitFor("text:净资产");
+  await app.openWithUrl(captureUrl({ ...ALIPAY_PAGE, package: "com.example.pay" }));
+  await app.waitFor("id:record-read-warning");
+  expect(app.texts()).toContain("未知来源包名：com.example.pay");
+  // A new book's account is named in it too.
+  expect(app.texts()).toContain("现金");
+});
+
 async function openSecurity(app: AppHandle) {
   await goSetting(app, "security");
 }

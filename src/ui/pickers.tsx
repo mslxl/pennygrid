@@ -1,12 +1,13 @@
 // The pieces entry forms share: category and currency pickers with their
 // badges, the badge of an account's bank or website, and the amount keypad.
 
-import { Canvas, effect, Image, locale, Scroll, Share, signal, Text, windowSize, token, View } from "nsh";
+import { Canvas, effect, Image, Scroll, Share, signal, Text, windowSize, token, View } from "nsh";
 import { dataDir, readDataFile, Storage } from "../data/storage";
 import type { ImageAsset, JSX, ScrollRef } from "nsh";
 import type { CalendarEntry } from "nsh/base";
 import { Calendar, Input, Popover, Switch } from "nsh/base";
 import { t } from "nsh/i18n";
+import { language } from "../i18n";
 import { Wealth } from "wealth-native";
 import type { Account, Attachment, Category } from "wealth-native";
 import { BANKS } from "../accounts/banks";
@@ -481,7 +482,7 @@ const COMMON_KEY = "wealth.currencies.common";
 export const commonCurrencies = signal<string[]>(defaultCommonCurrencies());
 
 function defaultCommonCurrencies(): string[] {
-  return locale().startsWith("zh") ? ["CNY", "USD", "HKD", "JPY", "EUR"] : ["USD", "EUR", "GBP", "JPY", "CNY"];
+  return language() === "zh" ? ["CNY", "USD", "HKD", "JPY", "EUR"] : ["USD", "EUR", "GBP", "JPY", "CNY"];
 }
 
 export async function startCurrencies(): Promise<void> {
