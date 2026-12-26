@@ -925,14 +925,16 @@ export function importSetRow(
   return Wealth.importSetRow(batchId, rowNumber, included);
 }
 
-/** What committing with the same arguments would change. Writes nothing. */
-export function reviewImport(
-  batchId: string,
-  balancesJson: string,
-  cutoffOn: string,
-  differenceMode: string,
-): ImportReview {
-  return Wealth.importReview(batchId, balancesJson, cutoffOn, differenceMode);
+/** The ending balances a source states, as `importCommit` takes them. */
+interface ImportEnds {
+  balancesJson: string;
+  cutoffOn: string;
+}
+const NO_ENDS: ImportEnds = { balancesJson: "{}", cutoffOn: "" };
+
+/** What committing with the same balances would change. Writes nothing. */
+export function reviewImport(batchId: string, ends = NO_ENDS): ImportReview {
+  return Wealth.importReview(batchId, ends.balancesJson, ends.cutoffOn);
 }
 
 /** Commits a preview batch in signed blocks and shows the result. `confirmed`
@@ -940,13 +942,11 @@ export function reviewImport(
  * gets a turn after each block, told how far it is. */
 export async function commitImport(
   batchId: string,
-  balancesJson: string,
-  cutoffOn: string,
-  differenceMode: string,
   confirmed: string,
   onProgress?: (done: number, total: number) => void,
+  ends = NO_ENDS,
 ): Promise<ImportReport> {
-  let progress = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode, confirmed);
+  let progress = Wealth.importCommit(batchId, ends.balancesJson, ends.cutoffOn, confirmed);
   try {
     while (!progress.report) {
       onProgress?.(progress.done, progress.total);

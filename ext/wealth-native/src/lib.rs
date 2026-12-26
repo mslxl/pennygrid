@@ -711,24 +711,22 @@ impl Wealth {
         batch_id: String,
         balances_json: String,
         cutoff_on: String,
-        difference_mode: String,
     ) -> Result<ImportReview, String> {
-        ledger::import_review(&batch_id, &balances_json, &cutoff_on, &difference_mode)
+        ledger::import_review(&batch_id, &balances_json, &cutoff_on)
     }
 
     /// Starts committing the batch; `import_step` writes it block by block.
-    /// `balances_json` maps
-    /// `sourceAccountId|CURRENCY` to the source ending balance as a decimal
-    /// string. `difference_mode` is `suspense`, `opening`, or `leave`.
+    /// `balances_json` maps `sourceAccountId|CURRENCY` to the ending balance the
+    /// source states for `cutoff_on`, as a decimal string: an account new to
+    /// the book opens with what is missing, any other difference is reported.
     /// `confirmed` is the `digest` of the review the user agreed to.
     pub fn import_commit(
         batch_id: String,
         balances_json: String,
         cutoff_on: String,
-        difference_mode: String,
         confirmed: String,
     ) -> Result<ImportProgress, String> {
-        ledger::import_commit(&batch_id, &balances_json, &cutoff_on, &difference_mode, &confirmed)
+        ledger::import_commit(&batch_id, &balances_json, &cutoff_on, &confirmed)
     }
 
     /// Writes the next block of a started import. `report` is set once all are.
@@ -886,9 +884,8 @@ pub struct ImportAccount {
     pub coin: String,
     /// Whether the account it goes to stays out of the total assets.
     pub outside_net_worth: bool,
-    /// Why it goes there by default: `renamed`, `currencies`, `coins`,
-    /// `remembered`, or empty.
-    pub hint: String,
+    /// It goes where an earlier import sent it.
+    pub remembered: bool,
     /// The account its entries post to, merges followed.
     pub account_id: String,
     pub account_name: String,
@@ -1033,29 +1030,6 @@ pub struct ImportCategoryOption {
     pub archived: bool,
 }
 
-/// One account + currency that needs a source ending balance for reconciliation.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ImportBalance {
-    /// Qianji's asset id.
-    pub source_id: String,
-    /// A readable account label.
-    pub account_label: String,
-    /// ISO currency code.
-    pub currency: String,
-    /// Decimal places for amounts in that currency.
-    pub scale: i64,
-    /// Rows in this bucket.
-    pub rows: i64,
-    /// `currency` is a coin's ticker and the balance its quantity.
-    pub coin: bool,
-    /// The account its entries post to; sources sharing one share the bucket.
-    pub account_id: String,
-    /// The target account's balance before import.
-    pub current_minor: i64,
-    /// What the import adds to it.
-    pub flow_minor: i64,
-}
-
 /// One row of the preview.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ImportRow {
@@ -1158,8 +1132,6 @@ pub struct ImportPreview {
     pub available_accounts: Vec<ImportAccountOption>,
     /// Existing categories in the target book.
     pub available_categories: Vec<ImportCategoryOption>,
-    /// Account + currency balances for reconciliation inputs.
-    pub balances: Vec<ImportBalance>,
     /// Rates and prices to look up; until then the book's rates are used.
     pub missing_rates: Vec<ImportRateNeed>,
     /// The requested page of rows.
@@ -1199,7 +1171,7 @@ pub struct ImportReconcile {
     pub opening_minor: i64,
     /// The flow imported by this batch.
     pub imported_flow_minor: i64,
-    /// The source ending balance the user entered, or 0 when none.
+    /// The ending balance the source states, or 0 when none.
     pub source_end_minor: i64,
     /// What still differs after the opening adjustment.
     pub difference_minor: i64,

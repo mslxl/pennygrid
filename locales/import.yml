@@ -29,9 +29,6 @@ import:
       categories:
         en: "Categories"
         zh: "分类"
-      balances:
-        en: "Balances"
-        zh: "余额"
     ready:
       en: "%{count} to import"
       zh: "可导入 %{count} 笔"
@@ -63,16 +60,6 @@ import:
     right:
       en: "In the app"
       zh: "应用内的账户"
-    group:
-      check:
-        en: "Please check · %{count}"
-        zh: "请核对 · %{count}"
-      rest:
-        en: "The others · %{count}"
-        zh: "其他账户 · %{count}"
-    checkHint:
-      en: "The app guessed that some of these belong together. Choose another account where it is wrong."
-      zh: "应用猜测其中一些是同一个账户，猜错了就改选。"
     isNew:
       en: "New"
       zh: "新建"
@@ -107,8 +94,8 @@ import:
       en: "Counts as income and spending, not in your assets"
       zh: "计入收支，不计入资产"
     outsideHint:
-      en: "For a card someone else pays, such as a family card."
-      zh: "适合由别人付款的卡，例如亲属卡。"
+      en: "For an account someone else pays for."
+      zh: "适合由别人付款的账户。"
     currency:
       en: "Currency"
       zh: "币种"
@@ -161,28 +148,6 @@ import:
     newUnder:
       en: "Under %{parent}"
       zh: "放在「%{parent}」下"
-  balances:
-    title:
-      en: "What do these accounts hold now?"
-      zh: "这些账户现在有多少钱？"
-    hint:
-      en: "The file has no opening balances. Type what each account holds today and the start is worked out for you. You can leave any of them empty and set it later."
-      zh: "文件里没有期初余额。填上账户现在的余额，期初会自动补齐；也可以留空，以后再校正。"
-    after:
-      en: "%{amount} by the file alone"
-      zh: "只按流水算是 %{amount}"
-    placeholder:
-      en: "Balance now"
-      zh: "现在余额"
-    quantity:
-      en: "Held now"
-      zh: "现有数量"
-    asOf:
-      en: "Balances as of"
-      zh: "余额截至"
-    difference:
-      en: "If an account you already use does not add up"
-      zh: "已有账户对不上时"
   status:
     ready:
       en: Ready
@@ -219,9 +184,6 @@ import:
     unresolvedRows:
       en: Some rows still have errors; skip or fix them first
       zh: 还有错误行需要跳过或修正
-    badCutoff:
-      en: The reconciliation date must use YYYY-MM-DD
-      zh: 对账日格式应为 YYYY-MM-DD
   targetBook:
     section:
       en: Target book
@@ -440,13 +402,9 @@ import:
     type:
       en: "Type"
       zh: "类型"
-    hint:
-      currencies:
-        en: "Another currency"
-        zh: "不同币种"
-      remembered:
-        en: "As before"
-        zh: "沿用上次"
+    remembered:
+      en: "As before"
+      zh: "沿用上次"
   review:
     title:
       accounts:
@@ -548,16 +506,6 @@ import:
     writing:
       en: "Importing… %{percent}%"
       zh: "正在导入… %{percent}%"
-  reconcile:
-    suspense:
-      en: Suspense adjustment
-      zh: 待解释调整
-    opening:
-      en: Adjust opening
-      zh: 调期初
-    leave:
-      en: Leave unreconciled
-      zh: 保留未对账
   rows:
     title:
       en: "Entries of the file"
@@ -602,18 +550,6 @@ import:
     failed:
       en: Failed
       zh: 失败
-    reconcile:
-      en: Reconciliation
-      zh: 对账
-    reconcileLine:
-      en: "Opening %{opening} · Imported flow %{flow} · Source ending %{sourceEnd}"
-      zh: "期初 %{opening} · 导入流水 %{flow} · 源期末 %{sourceEnd}"
-    matched:
-      en: Reconciled
-      zh: 已对平
-    difference:
-      en: "Difference %{amount}"
-      zh: "差额 %{amount}"
     issues:
       en: Needs attention
       zh: 需要关注

@@ -1,4 +1,4 @@
-// The import window: three steps, then the two confirmations. What rarely
+// The import window: two steps, then the two confirmations. What rarely
 // needs a look, the columns and the single rows, is a page to turn to.
 
 import { Scroll, Text, token, View } from "nsh";
@@ -11,7 +11,6 @@ import { Icon } from "../ui/icons";
 import { OptionPicker } from "../ui/pickers";
 import { AppWindow, Button, Chip, layout, Segmented } from "../ui/ui";
 import { AccountsStep, editedAccount } from "./importAccounts";
-import { BalancesStep } from "./importBalances";
 import { CategoriesStep } from "./importCategories";
 import { INPUT } from "./importParts";
 import { ImportConfirmation } from "./importReview";
@@ -288,7 +287,6 @@ export function ImportFlow() {
             <If when={sidePage() === null}>
               <If when={step() === "accounts"}><AccountsStep /></If>
               <If when={step() === "categories"}><CategoriesStep /></If>
-              <If when={step() === "balances"}><BalancesStep /></If>
             </If>
           </If>
         )}

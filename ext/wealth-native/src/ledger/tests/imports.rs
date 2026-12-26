@@ -50,7 +50,7 @@ fn broker_import_keeps_security_and_crypto_units_and_precise_prices() {
         assert!(row.warning.is_empty(), "{}", row.warning);
     }
     let report =
-        commit_import_to_store(&mut store, &mut batch, "{}", "2026-01-31", "leave").unwrap();
+        commit_import_to_store(&mut store, &mut batch, "{}", "2026-01-31").unwrap();
     assert_eq!(report.imported_rows, 2);
     let snapshot = store.snapshot().unwrap();
     let find = |ticker: &str| {
@@ -84,7 +84,6 @@ fn import_derives_opening_from_the_source_end_and_links_recoveries() {
         &mut batch,
         r#"{"A|CNY":"500"}"#,
         "2026-01-31",
-        "leave",
     )
     .unwrap();
     assert_eq!(report.imported_rows, 3);
@@ -129,7 +128,6 @@ fn a_skipped_row_shows_up_as_a_reconciliation_difference() {
         &mut batch,
         r#"{"A|CNY":"500"}"#,
         "2026-01-31",
-        "leave",
     )
     .unwrap();
     assert_eq!(report.imported_rows, 2);
@@ -155,7 +153,6 @@ k3,2026-01-04 10:00:00,日常账本,,转账,200.00,CNY,现金,支付宝,充值,\
         &mut batch,
         r#"{"现金|CNY":"400"}"#,
         "2026-01-31",
-        "leave",
     )
     .unwrap();
     assert_eq!(report.imported_rows, 3);
@@ -180,7 +177,6 @@ fn committing_the_same_batch_twice_is_idempotent() {
         &mut batch,
         r#"{"A|CNY":"500"}"#,
         "2026-01-31",
-        "leave",
     )
     .unwrap();
     let net_worth = store.snapshot().unwrap().totals.net_worth_minor;
@@ -189,7 +185,6 @@ fn committing_the_same_batch_twice_is_idempotent() {
         &mut batch,
         r#"{"A|CNY":"500"}"#,
         "2026-01-31",
-        "leave",
     )
     .unwrap();
     assert_eq!(first, second);
@@ -258,8 +253,8 @@ fn with_rates(batch: &mut ImportBatchState, rates: &[(&str, &[(&str, f64)])]) {
 }
 
 /// Commits, expecting every row to be written, and returns what the book has.
-fn import_all(store: &mut Store, batch: &mut ImportBatchState, balances: &str) -> (ImportReport, Snapshot) {
-    let report = commit_import_to_store(store, batch, balances, "2026-12-31", "leave").unwrap();
+fn import_all(store: &mut Store, batch: &mut ImportBatchState) -> (ImportReport, Snapshot) {
+    let report = commit_import_to_store(store, batch, "{}", "2026-12-31").unwrap();
     assert_eq!(report.failed_rows, 0, "{:?}", report.issues);
     (report, store.snapshot().unwrap())
 }
@@ -276,6 +271,20 @@ fn named_account<'a>(snapshot: &'a Snapshot, name: &str) -> &'a Account {
     snapshot.accounts.iter().find(|account| account.name == name).unwrap_or_else(|| panic!("no account {name}"))
 }
 
+/// Sends source accounts to the one `owner` goes to.
+fn merge(store: &Store, batch: &mut ImportBatchState, owner: &str, others: &[&str]) {
+    for source in others {
+        choose(store, batch, source, json!({"mode": "merge", "target": owner}));
+    }
+}
+
+/// Keeps source accounts by quantity: an investment account each, for its coin.
+fn keep_coins(store: &Store, batch: &mut ImportBatchState, coins: &[(&str, &str)]) {
+    for (source, coin) in coins {
+        choose(store, batch, source, json!({"kind": "investment", "subtype": "crypto", "coin": coin}));
+    }
+}
+
 fn choose(store: &Store, batch: &mut ImportBatchState, source: &str, target: Value) {
     let book = store.book.get_map(BOOK_ROOT);
     set_import_account(&book, batch, source, &target.to_string()).unwrap();
@@ -290,7 +299,7 @@ fn a_file_from_new_to_old_still_links_refunds_and_reimbursements() {
         "e3,2026-02-01 10:00:00,日常,数码,,报销,80,CNY,现金,,等报销,,,",
         "e2,2026-02-01 09:00:00,日常,三餐,,报销,114,CNY,现金,,垫付聚餐,是,,",
     ]);
-    let (report, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let (report, snapshot) = import_all(&mut store, &mut batch);
     assert_eq!((report.imported_rows, report.pending_rows), (5, 0));
 
     // Money paid for others leaves the account; it is no income.
@@ -312,7 +321,7 @@ fn an_entry_without_an_account_is_kept_out_of_the_accounts_and_the_net_worth() {
         "k2,2026-01-03 10:00:00,日常,收红包,,收入,50,CNY,,,没写账户的收入,,,",
         "k1,2026-01-02 10:00:00,日常,美妆,,支出,12,CNY,,,没写账户的支出,,,",
     ]);
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     assert_eq!(described(&snapshot, "没写账户的支出").account_id, ACC_NONE);
     assert!(snapshot.accounts.iter().all(|account| account.id != ACC_NONE));
     assert_eq!(snapshot.totals.net_worth_minor, 0);
@@ -335,7 +344,7 @@ fn debts_go_to_the_person_even_when_only_one_account_is_named() {
         "d2,2026-03-02 10:00:00,日常,其它,,债务-借出,100,CNY,零钱,小李,借给小李,,,",
         "d1,2026-03-01 10:00:00,日常,其它,,债务-借出,267,CNY,小王,,借给小王,,,",
     ]);
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     let first = described(&snapshot, "借给小王");
     assert_eq!((first.account_id.as_str(), first.to_account_name.as_str()), (ACC_NONE, "小王"));
     let person = named_account(&snapshot, "小李");
@@ -353,7 +362,7 @@ fn subcategories_are_imported_under_their_category() {
         "k1,2026-01-01 10:00:00,日常,零食,,支出,1,CNY,现金,,,,,",
     ]);
     let before = store.snapshot().unwrap().categories.len();
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     let category = |name: &str, parent: &str| {
         snapshot.categories.iter().find(|item| item.name == name && item.parent_id == parent).unwrap()
     };
@@ -368,7 +377,7 @@ fn subcategories_are_imported_under_their_category() {
 }
 
 #[test]
-fn a_renamed_card_is_one_account_and_currencies_share_one() {
+fn accounts_put_together_are_one_and_the_next_import_remembers() {
     let rows = [
         "k6,2026-10-26 10:00:00,日常,其它,,支出,6,CNY,CMB - 普卡(7686),,,,,",
         "k5,2026-09-10 10:00:00,日常,其它,,支出,5,CNY,招商银行 - 普卡（7686）,,,,,",
@@ -379,9 +388,12 @@ fn a_renamed_card_is_one_account_and_currencies_share_one() {
     ];
     let (mut store, mut batch) = export(&rows);
     with_rates(&mut batch, &[("fiat:EUR", &[("2026-07-01", 1.2)]), ("fiat:SGD", &[("2026-07-01", 0.8)])]);
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    merge(&store, &mut batch, "CMB - 普卡(7686)", &["招商银行 - 普卡（7686）", "招商银行 - 普卡"]);
+    choose(&store, &mut batch, "Wise/SGD", json!({"name": "Wise", "kind": "bank", "subtype": "bank"}));
+    merge(&store, &mut batch, "Wise/SGD", &["Wise/EUR"]);
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     let card = named_account(&snapshot, "CMB - 普卡(7686)");
-    assert_eq!((card.kind.as_str(), card.balances[0].amount_minor), ("bank", -1_500));
+    assert_eq!((card.kind.as_str(), card.balances[0].amount_minor), ("cash", -1_500));
     assert!(!card.outside_net_worth);
     let wise = named_account(&snapshot, "Wise");
     assert!(wise.multi_currency);
@@ -394,7 +406,7 @@ fn a_renamed_card_is_one_account_and_currencies_share_one() {
     let next = [&["k7,2026-11-01 10:00:00,日常,其它,,支出,7,CNY,招商银行 - 普卡,,,,,"], &rows[..]].concat();
     let raw = format!("{EXPORT_HEADER}{}\n", next.join("\n"));
     let mut again = broker_batch(raw.as_bytes(), "qianji.csv", "test-export-2");
-    let (report, snapshot) = import_all(&mut store, &mut again, "{}");
+    let (report, snapshot) = import_all(&mut store, &mut again);
     assert_eq!((report.imported_rows, report.duplicate_rows), (1, 6));
     assert_eq!(named_account(&snapshot, "CMB - 普卡(7686)").balances[0].amount_minor, -2_200);
 }
@@ -409,14 +421,14 @@ fn several_accounts_can_go_to_one_existing_account_which_gains_their_currencies(
         choose(&store, &mut batch, source, json!({"mode": "existing", "target": "acc-cash"}));
     }
     let book = store.book.get_map(BOOK_ROOT);
-    let plan = plan_import(&book, &batch, &ImportEnds::default()).unwrap();
+    let plan = plan_import(&book, &batch).unwrap();
     let review = plan.review(&book, String::new());
     assert_eq!(review.accounts.len(), 1);
     assert_eq!((review.accounts[0].create_new, &review.accounts[0].added_currencies), (false, &vec!["USD".to_string()]));
     assert_eq!(review.accounts[0].sources, ["Wise/USD", "旧现金"]);
     // Looking at it changed nothing.
     assert!(!store.snapshot().unwrap().accounts[0].multi_currency);
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     let cash = snapshot.accounts.iter().find(|account| account.id == "acc-cash").unwrap();
     assert_eq!(cash.currencies, ["CNY", "USD"]);
 }
@@ -430,7 +442,8 @@ fn a_foreign_price_is_settled_in_the_cards_currency_and_refunded_alike() {
     ]);
     // Dearer when it came back, but half the price is half of what was paid.
     with_rates(&mut batch, &[("fiat:CNY", &[("2026-06-01", 0.125), ("2026-06-10", 0.1)])]);
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    choose(&store, &mut batch, "微信", json!({"currency": "CNY"}));
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     let paid = described(&snapshot, "订阅");
     assert_eq!((paid.currency.as_str(), paid.amount_minor), ("CNY", 8_000));
     assert_eq!((paid.price_currency.as_str(), paid.price_minor, paid.refunded_minor), ("USD", 1_000, 4_000));
@@ -454,7 +467,10 @@ fn coins_kept_by_value_become_quantities() {
             ("coin:BTC", &[("2026-05-01", 50_000.0), ("2026-05-02", 55_000.0)]),
         ],
     );
-    let (report, snapshot) = import_all(&mut store, &mut batch, "{}");
+    keep_coins(&store, &mut batch, &[("Tether", "USDT"), ("Bitcoin", "BTC")]);
+    choose(&store, &mut batch, "Tether", json!({"name": "加密货币"}));
+    merge(&store, &mut batch, "Tether", &["Bitcoin"]);
+    let (report, snapshot) = import_all(&mut store, &mut batch);
     // The rise in value is the price's, not an income.
     assert_eq!((report.imported_rows, report.skipped_rows), (5, 1));
     let account = named_account(&snapshot, "加密货币");
@@ -476,11 +492,12 @@ fn a_later_file_sells_from_the_account_of_the_first_in_one_block() {
     let (mut store, mut batch) = export(&[buy]);
     let rates: &[(&str, &[(&str, f64)])] = &[("fiat:CNY", &[("2026-05-01", 0.125)]), ("coin:USDT", &[("2026-05-01", 1.0)])];
     with_rates(&mut batch, rates);
-    import_all(&mut store, &mut batch, "{}");
+    keep_coins(&store, &mut batch, &[("Tether", "USDT")]);
+    import_all(&mut store, &mut batch);
     let raw = format!("{EXPORT_HEADER}k2,2026-05-02 11:00:00,日常,其它,,转账,100,USD,Tether,零钱,卖光,,,\n{buy}\n");
     let mut later = broker_batch(raw.as_bytes(), "qianji.csv", "test-later");
     with_rates(&mut later, rates);
-    let (report, snapshot) = import_all(&mut store, &mut later, "{}");
+    let (report, snapshot) = import_all(&mut store, &mut later);
     assert_eq!((report.imported_rows, report.duplicate_rows), (1, 1));
     assert!(report.issues.is_empty(), "{:?}", report.issues);
     assert!(snapshot.holdings.iter().all(|item| item.quantity_scaled == 0));
@@ -488,22 +505,25 @@ fn a_later_file_sells_from_the_account_of_the_first_in_one_block() {
 }
 
 #[test]
-fn coins_sold_but_never_bought_were_held_before_and_end_where_the_user_says() {
+fn coins_sold_but_never_bought_were_held_before() {
     let (mut store, mut batch) = export(&["k1,2026-05-01 11:00:00,日常,其它,,转账,100,USD,Bitcoin,零钱,卖,,,"]);
     with_rates(
         &mut batch,
         &[("fiat:CNY", &[("2026-05-01", 0.125)]), ("coin:BTC", &[("2026-05-01", 50_000.0)])],
     );
-    let (_, snapshot) = import_all(&mut store, &mut batch, r#"{"Bitcoin|BTC":"0.5"}"#);
-    let coin = snapshot.holdings.iter().find(|item| item.ticker == "BTC").unwrap();
-    assert_eq!(coin.quantity_scaled, QUANTITY_SCALE / 2);
+    keep_coins(&store, &mut batch, &[("Bitcoin", "BTC")]);
+    let (_, snapshot) = import_all(&mut store, &mut batch);
+    // The holding starts with what is sold, and nothing is left of it.
+    assert!(snapshot.holdings.iter().all(|item| item.ticker != "BTC" || item.quantity_scaled == 0));
+    assert!(snapshot.transactions.iter().any(|item| item.description == "导入期初 · BTC"));
 }
 
 #[test]
 fn a_missing_price_blocks_the_row_and_is_asked_for() {
-    let (store, batch) = export(&["k1,2026-05-01 11:00:00,日常,其它,,转账,100,USD,Bitcoin,零钱,卖,,,"]);
+    let (store, mut batch) = export(&["k1,2026-05-01 11:00:00,日常,其它,,转账,100,USD,Bitcoin,零钱,卖,,,"]);
+    keep_coins(&store, &mut batch, &[("Bitcoin", "BTC")]);
     let book = store.book.get_map(BOOK_ROOT);
-    let plan = plan_import(&book, &batch, &ImportEnds::default()).unwrap();
+    let plan = plan_import(&book, &batch).unwrap();
     assert_eq!(plan.count("error"), 1);
     assert_eq!(plan.missing_rates.get("coin:BTC").map(String::as_str), Some("2026-05-01"));
 }
@@ -512,7 +532,7 @@ fn a_missing_price_blocks_the_row_and_is_asked_for() {
 fn a_new_account_can_start_outside_the_total_assets() {
     let (mut store, mut batch) = export(&["k1,2026-05-01 11:00:00,日常,三餐,,支出,30,CNY,亲属卡,,午饭,,,"]);
     choose(&store, &mut batch, "亲属卡", json!({"mode": "new", "outside_net_worth": true}));
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     assert_eq!(named_account(&snapshot, "亲属卡").balances[0].amount_minor, -3_000);
     assert_eq!(snapshot.totals.net_worth_minor, 0);
 }
@@ -524,12 +544,29 @@ fn sending_one_source_elsewhere_leaves_the_others_together() {
         "k2,2026-09-10 10:00:00,日常,其它,,支出,5,CNY,招商银行 - 普卡（7686）,,,,,",
         "k1,2026-08-10 10:00:00,日常,其它,,支出,4,CNY,招商银行 - 普卡,,,,,",
     ]);
-    // The newest name is the one the others were merged into.
+    merge(&store, &mut batch, "CMB - 普卡(7686)", &["招商银行 - 普卡（7686）", "招商银行 - 普卡"]);
+    // The one the others were merged into goes elsewhere.
     choose(&store, &mut batch, "CMB - 普卡(7686)", json!({"mode": "new", "name": "工资卡"}));
     choose(&store, &mut batch, "CMB - 普卡(7686)", json!({"mode": "existing", "target": "acc-cash"}));
-    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let (_, snapshot) = import_all(&mut store, &mut batch);
     let cash = snapshot.accounts.iter().find(|account| account.id == "acc-cash").unwrap();
     assert_eq!(cash.balances[0].amount_minor, -600);
     assert_eq!(named_account(&snapshot, "工资卡").balances[0].amount_minor, -900);
     assert_eq!(snapshot.accounts.len(), 2);
+}
+
+#[test]
+fn names_are_not_read_for_what_an_account_is() {
+    let (mut store, mut batch) = export(&[
+        "k5,2026-01-05 10:00:00,日常,其它,,支出,6,CNY,某银行(1234),,,,,",
+        "k4,2026-01-04 10:00:00,日常,其它,,支出,6,CNY,某信用卡(1234),,,,,",
+        "k3,2026-01-03 10:00:00,日常,其它,,支出,5,EUR,某账户/EUR,,,,,",
+        "k2,2026-01-02 10:00:00,日常,其它,,支出,5,USD,某账户/USD,,,,,",
+        "k1,2026-01-01 10:00:00,日常,其它,,支出,4,USD,Bitcoin,,,,,",
+    ]);
+    let (_, snapshot) = import_all(&mut store, &mut batch);
+    for name in ["某银行(1234)", "某信用卡(1234)", "某账户/EUR", "某账户/USD", "Bitcoin"] {
+        assert_eq!(named_account(&snapshot, name).kind, "cash", "{name}");
+    }
+    assert!(snapshot.holdings.is_empty());
 }

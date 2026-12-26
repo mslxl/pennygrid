@@ -108,7 +108,7 @@ use crate::{
     CreditCardBill, CrossBookOrphan, CryptoFiatRate, Currency, DeleteBookReceipt, Device, Event, FireIncomeStream,
     FireMilestone, FirePlan, FireScenario, FxRate, Goal, HealthIssue, HealthReport, Holding,
     Identity, ImportAccount,
-    ImportAccountChange, ImportAccountOption, ImportKindCount, ImportProgress, ImportRateNeed, ImportReview, ImportBalance, ImportCategory, ImportCategoryOption, ImportIssue,
+    ImportAccountChange, ImportAccountOption, ImportKindCount, ImportProgress, ImportRateNeed, ImportReview, ImportCategory, ImportCategoryOption, ImportIssue,
     ImportMappingField, ImportPreview, ImportReconcile, ImportReport, ImportRow, ImportSourceBook,
     ImportTemplate, Instrument, LeaveReceipt, LoanPayment, LoanRateRevision, Lot, PairPrice,
     NetWorthAttribution, NetWorthPoint, NetWorthReport, PerformancePoint, PriceHistory, PriceHistoryPoint, Plan, PlanDue,

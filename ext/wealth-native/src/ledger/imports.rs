@@ -194,7 +194,7 @@ fn build_import_preview(
     offset: i64,
     limit: i64,
 ) -> Result<ImportPreview, String> {
-    let plan = plan_import(book, batch, &ImportEnds::default())?;
+    let plan = plan_import(book, batch)?;
     let source_books: Vec<ImportSourceBook> = batch
         .parsed
         .books
@@ -317,7 +317,6 @@ fn build_import_preview(
         categories: plan.preview_categories(),
         available_accounts,
         available_categories,
-        balances: plan.preview_balances(book),
         missing_rates: plan
             .missing_rates
             .iter()
@@ -874,7 +873,8 @@ fn import_now() -> String {
     format!("{}", nsh_core::time::unix_ms() as i64 / 1000)
 }
 
-fn parse_balance_inputs(raw: &str) -> Result<BTreeMap<String, String>, String> {
+/// The ending balances a source states, by `source|CURRENCY`, on a day.
+fn ending_balances(raw: &str, cutoff_on: &str) -> Result<BTreeMap<String, String>, String> {
     if raw.trim().is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -891,6 +891,9 @@ fn parse_balance_inputs(raw: &str) -> Result<BTreeMap<String, String>, String> {
             _ => return Err(format!("期末余额 {key} 不是数字")),
         };
         out.insert(key, text);
+    }
+    if !out.is_empty() {
+        require_date(cutoff_on)?;
     }
     Ok(out)
 }
@@ -963,7 +966,6 @@ pub(super) struct ImportWriting {
     skipped: i64,
     duplicates: i64,
     cutoff_on: String,
-    difference_mode: String,
     issues: Vec<ImportIssue>,
 }
 
@@ -986,12 +988,11 @@ pub(super) fn commit_import_to_store(
     batch: &mut ImportBatchState,
     balances_json: &str,
     cutoff_on: &str,
-    difference_mode: &str,
 ) -> Result<ImportReport, String> {
     if let Some(report) = &batch.committed {
         return Ok(report.clone());
     }
-    start_writing(store, batch, balances_json, cutoff_on, difference_mode)?;
+    start_writing(store, batch, balances_json, cutoff_on)?;
     loop {
         if let Some(report) = write_block(store, batch)? {
             return Ok(report);
@@ -1005,22 +1006,14 @@ fn start_writing(
     batch: &mut ImportBatchState,
     balances_json: &str,
     cutoff_on: &str,
-    difference_mode: &str,
 ) -> Result<(), String> {
-    if !matches!(difference_mode, "suspense" | "opening" | "leave") {
-        return Err("差异处理方式只能是 suspense、opening 或 leave".into());
-    }
-    require_date(cutoff_on)?;
     let role = store.snapshot()?.acl.role;
     if !matches!(role.as_str(), ROLE_OWNER | ROLE_EDITOR) {
         return Err("当前角色是只读，不能导入共享账本".into());
     }
     let book = store.book.get_map(BOOK_ROOT);
-    let ends = ImportEnds {
-        balances: parse_balance_inputs(balances_json)?,
-        cutoff_on: cutoff_on.to_string(),
-    };
-    let plan = plan_import(&book, batch, &ends)?;
+    let balances = ending_balances(balances_json, cutoff_on)?;
+    let plan = plan_import(&book, batch)?;
 
     // The source flow includes rows the user skipped: that is what makes a
     // skipped row show up as a reconciliation difference instead of being
@@ -1040,7 +1033,7 @@ fn start_writing(
         }
     }
     let known = plan.preview_accounts(&book);
-    for (key, text) in &ends.balances {
+    for (key, text) in &balances {
         let (source_id, currency) = key
             .rsplit_once('|')
             .ok_or_else(|| format!("期末余额键应为 sourceId|CURRENCY：{key}"))?;
@@ -1048,9 +1041,6 @@ fn start_writing(
             .iter()
             .find(|account| account.source_id == source_id)
             .ok_or_else(|| format!("期末余额 {key}：文件中没有这个账户"))?;
-        if account.coin == currency {
-            continue;
-        }
         let amount = import::amount_minor(text, currency_scale_in(&book, currency))
             .map_err(|error| format!("期末余额 {key}：{error}"))?;
         let group = group_for(&mut groups, &book, &account.account_id, currency);
@@ -1072,7 +1062,6 @@ fn start_writing(
         .openings
         .iter()
         .chain(plan.rows.iter().filter(|row| row.included).flat_map(|row| &row.commands))
-        .chain(&plan.closings)
         .cloned()
         .collect();
     let rows = plan
@@ -1100,7 +1089,6 @@ fn start_writing(
         skipped,
         duplicates,
         cutoff_on: cutoff_on.to_string(),
-        difference_mode: difference_mode.to_string(),
         issues: Vec::new(),
     });
     Ok(())
@@ -1154,40 +1142,7 @@ fn write_block(store: &mut Store, batch: &mut ImportBatchState) -> Result<Option
 
 /// Reconciles the accounts and reports what landed.
 fn finish_writing(store: &mut Store, batch: &ImportBatchState, writing: ImportWriting) -> ImportReport {
-    let ImportWriting { commands, groups, rows, skipped, duplicates, cutoff_on, difference_mode, mut issues, .. } = writing;
-    let has_new_rows = !commands.is_empty();
-    let opening_command = |store: &mut Store,
-                           command_id: &str,
-                           account_id: &str,
-                           amount: i64,
-                           currency: &str,
-                           description: &str,
-                           category_id: &str| {
-        run_import_command(
-            store,
-            &batch.batch_id,
-            command_id,
-            &[],
-            &[],
-            &[ImportRowCommand {
-                id: command_id.to_string(),
-                kind: if category_id.is_empty() {
-                    "opening"
-                } else {
-                    "adjustment"
-                }
-                .into(),
-                account_id: account_id.to_string(),
-                category_id: category_id.to_string(),
-                amount_minor: amount,
-                currency: currency.to_string(),
-                occurred_on: cutoff_on.clone(),
-                description: description.to_string(),
-                ..ImportRowCommand::default()
-            }],
-        )
-    };
-
+    let ImportWriting { groups, rows, skipped, duplicates, cutoff_on, mut issues, .. } = writing;
     let mut reconcile = Vec::new();
     for ((account_id, currency), group) in groups {
         if group.source_flow_minor == 0
@@ -1211,15 +1166,17 @@ fn finish_writing(store: &mut Store, batch: &ImportBatchState, writing: ImportWr
                 "导入期初 · {}",
                 group.source_labels.first().cloned().unwrap_or_default()
             );
-            if let Err(error) = opening_command(
-                store,
-                &command_id,
-                &account_id,
-                opening,
-                &currency,
-                &description,
-                "",
-            ) {
+            let command = ImportRowCommand {
+                id: command_id.clone(),
+                kind: "opening".into(),
+                account_id: account_id.clone(),
+                amount_minor: opening,
+                currency: currency.clone(),
+                occurred_on: cutoff_on.clone(),
+                description,
+                ..ImportRowCommand::default()
+            };
+            if let Err(error) = run_import_command(store, &batch.batch_id, &command_id, &[], &[], &[command]) {
                 issues.push(ImportIssue {
                     row_number: 0,
                     level: "error".into(),
@@ -1234,63 +1191,6 @@ fn finish_writing(store: &mut Store, batch: &ImportBatchState, writing: ImportWr
                 source_end - (group.current_minor + opening + group.imported_flow_minor)
             })
             .unwrap_or(0);
-        if difference != 0 && has_new_rows {
-            match difference_mode.as_str() {
-                "suspense" => {
-                    let command_id = format!(
-                        "impdiff-{}",
-                        &import_hash(&[&batch.batch_id, &account_id, &currency, "suspense"])[..20]
-                    );
-                    let description = format!(
-                        "导入对账差异 · {}",
-                        group.source_labels.first().cloned().unwrap_or_default()
-                    );
-                    if let Err(error) = opening_command(
-                        store,
-                        &command_id,
-                        &account_id,
-                        difference,
-                        &currency,
-                        &description,
-                        "cat-suspense",
-                    ) {
-                        issues.push(ImportIssue {
-                            row_number: 0,
-                            level: "error".into(),
-                            message: format!("对账差异写入失败：{error}"),
-                        });
-                    }
-                }
-                "opening" => {
-                    let command_id = format!(
-                        "impdiff-{}",
-                        &import_hash(&[&batch.batch_id, &account_id, &currency, "opening"])[..20]
-                    );
-                    let description = format!(
-                        "导入对账差异 · {}",
-                        group.source_labels.first().cloned().unwrap_or_default()
-                    );
-                    if let Err(error) = opening_command(
-                        store,
-                        &command_id,
-                        &account_id,
-                        difference,
-                        &currency,
-                        &description,
-                        "",
-                    ) {
-                        issues.push(ImportIssue {
-                            row_number: 0,
-                            level: "error".into(),
-                            message: format!("对账差异写入失败：{error}"),
-                        });
-                    } else {
-                        opening += difference;
-                    }
-                }
-                _ => {}
-            }
-        }
         let status = if group.source_end_minor.is_none() {
             "unreconciled"
         } else if difference == 0 {
@@ -1365,32 +1265,18 @@ fn finish_writing(store: &mut Store, batch: &ImportBatchState, writing: ImportWr
 }
 
 /// Everything a commit would write, so a confirmation is only good for it.
-fn plan_digest(plan: &ImportPlan, balances_json: &str, cutoff_on: &str, difference_mode: &str) -> Result<String, String> {
+fn plan_digest(plan: &ImportPlan, balances_json: &str, cutoff_on: &str) -> String {
     let rows: Vec<&ImportRowCommand> = plan.rows.iter().filter(|row| row.included).flat_map(|row| &row.commands).collect();
-    let content = json!([
-        plan.accounts, plan.categories, plan.openings, rows, plan.closings, balances_json, cutoff_on, difference_mode,
-    ]);
-    Ok(import::sha256_hex(&content.to_string()))
+    import::sha256_hex(&json!([plan.accounts, plan.categories, plan.openings, rows, balances_json, cutoff_on]).to_string())
 }
 
-fn review_import(
-    book: &LoroMap,
-    batch: &ImportBatchState,
-    balances_json: &str,
-    cutoff_on: &str,
-    difference_mode: &str,
-) -> Result<ImportReview, String> {
-    require_date(cutoff_on)?;
-    let ends = ImportEnds {
-        balances: parse_balance_inputs(balances_json)?,
-        cutoff_on: cutoff_on.to_string(),
-    };
-    let plan = plan_import(book, batch, &ends)?;
+fn review_import(book: &LoroMap, batch: &ImportBatchState, balances_json: &str, cutoff_on: &str) -> Result<ImportReview, String> {
+    ending_balances(balances_json, cutoff_on)?;
+    let plan = plan_import(book, batch)?;
     if plan.count("error") > 0 {
         return Err("还有不能导入的行，请先处理或跳过".into());
     }
-    let digest = plan_digest(&plan, balances_json, cutoff_on, difference_mode)?;
-    Ok(plan.review(book, digest))
+    Ok(plan.review(book, plan_digest(&plan, balances_json, cutoff_on)))
 }
 
 /// What a commit with these inputs changes, for the user to confirm.
@@ -1398,10 +1284,9 @@ pub(crate) fn import_review(
     batch_id: &str,
     balances_json: &str,
     cutoff_on: &str,
-    difference_mode: &str,
 ) -> Result<ImportReview, String> {
     with_batch(batch_id, |store, batch| {
-        review_import(&store.book.get_map(BOOK_ROOT), batch, balances_json, cutoff_on, difference_mode)
+        review_import(&store.book.get_map(BOOK_ROOT), batch, balances_json, cutoff_on)
     })
 }
 
@@ -1412,16 +1297,15 @@ pub(crate) fn import_commit(
     batch_id: &str,
     balances_json: &str,
     cutoff_on: &str,
-    difference_mode: &str,
     confirmed: &str,
 ) -> Result<ImportProgress, String> {
     with_batch(batch_id, |store, batch| {
         if batch.committed.is_none() && batch.writing.is_none() {
             let book = store.book.get_map(BOOK_ROOT);
-            if review_import(&book, batch, balances_json, cutoff_on, difference_mode)?.digest != confirmed {
+            if review_import(&book, batch, balances_json, cutoff_on)?.digest != confirmed {
                 return Err("要导入的内容已经变化，请重新确认".into());
             }
-            start_writing(store, batch, balances_json, cutoff_on, difference_mode)?;
+            start_writing(store, batch, balances_json, cutoff_on)?;
         }
         Ok(progress_of(batch))
     })
@@ -1572,7 +1456,7 @@ pub(super) fn apply_import_batch(
         if command.name.trim().is_empty() {
             return Err("an imported category needs a name".into());
         }
-        if !matches!(command.kind.as_str(), "expense" | "income" | "adjustment") {
+        if !matches!(command.kind.as_str(), "expense" | "income") {
             return Err(format!("unknown category kind {}", command.kind));
         }
         let category = category_maps
@@ -1662,17 +1546,6 @@ pub(super) fn apply_import_batch(
                 row.amount_minor,
                 &row.currency,
                 &row.occurred_on,
-                &row.description,
-            ),
-            "adjustment" => post_adjustment(
-                book,
-                &row.id,
-                issued_at,
-                &row.account_id,
-                row.amount_minor,
-                &row.currency,
-                &row.occurred_on,
-                &row.category_id,
                 &row.description,
             ),
             "broker_buy" | "broker_sell" => {

@@ -43,7 +43,6 @@ struct SourceUse {
     any: BTreeMap<String, usize>,
     broker: bool,
     repaid: bool,
-    invests: bool,
     debt: String,
 }
 
@@ -69,7 +68,6 @@ fn source_uses<'a>(rows: impl Iterator<Item = &'a ParsedRow>) -> BTreeMap<String
             }
             usage.broker |= row.kind.starts_with("broker_");
             usage.repaid |= target && row.kind == "payment";
-            usage.invests |= target && ["证券", "股票", "基金"].iter().any(|word| row.description.contains(word));
             let person_is_target = matches!(row.source_type.trim(), "7" | "9")
                 || row.source_type.contains("借出")
                 || row.source_type.contains("还款");
@@ -81,96 +79,18 @@ fn source_uses<'a>(rows: impl Iterator<Item = &'a ParsedRow>) -> BTreeMap<String
     uses
 }
 
-/// The coin a source account is named after.
-fn coin_of(name: &str) -> &'static str {
-    match name.trim().to_lowercase().as_str() {
-        "bitcoin" | "btc" | "比特币" => "BTC",
-        "ethereum" | "eth" | "以太坊" => "ETH",
-        "ethereum classic" | "etc" | "以太经典" => "ETC",
-        "tether" | "usdt" | "泰达币" => "USDT",
-        "usd coin" | "usdc" => "USDC",
-        "solana" | "sol" => "SOL",
-        "bnb" | "币安币" => "BNB",
-        "ripple" | "xrp" | "瑞波币" => "XRP",
-        "dogecoin" | "doge" | "狗狗币" => "DOGE",
-        "litecoin" | "ltc" | "莱特币" => "LTC",
-        _ => "",
-    }
-}
-
-/// The likeliest type of a source account, as (kind, type).
-fn account_type_of(name: &str, usage: &SourceUse) -> (&'static str, &'static str) {
-    let name = name.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+/// The type of a source account as (kind, type), by what its rows are. A name
+/// is however its owner likes to write it, so it says nothing here.
+fn account_type_of(usage: &SourceUse) -> (&'static str, &'static str) {
     if usage.broker {
         return ("investment", "investment");
     }
     match usage.debt.as_str() {
-        "lent" => return ("receivable", "receivable"),
-        "borrowed" => return ("payable", "payable"),
-        _ => {}
+        "lent" => ("receivable", "receivable"),
+        "borrowed" => ("payable", "payable"),
+        _ if usage.repaid => ("credit", "credit"),
+        _ => ("cash", "cash"),
     }
-    if usage.repaid || has(&["信用卡", "花呗", "借呗", "白条", "credit card"]) {
-        return match () {
-            _ if has(&["花呗"]) => ("credit", "huabei"),
-            _ if has(&["借呗"]) => ("credit", "jiebei"),
-            _ if has(&["白条"]) => ("credit", "baitiao"),
-            _ => ("credit", "credit"),
-        };
-    }
-    if has(&["零钱通"]) {
-        ("saving", "lingqiantong")
-    } else if has(&["余额宝"]) {
-        ("saving", "yuebao")
-    } else if has(&["荷包"]) {
-        ("saving", "xiaohebao")
-    } else if has(&["支付宝", "alipay"]) {
-        ("wallet", "alipay")
-    } else if has(&["微信", "零钱", "wechat"]) {
-        ("wallet", "wechat")
-    } else if has(&["云闪付"]) {
-        ("wallet", "unionpay")
-    } else if has(&["paypal"]) {
-        ("wallet", "paypal")
-    } else if has(&["校园", "饭卡"]) {
-        ("prepaid", "meal")
-    } else if has(&["公交", "地铁", "交通卡", "智慧通"]) {
-        ("prepaid", "transit")
-    } else if has(&["binance", "okx", "bitget", "加密", "crypto"]) {
-        ("investment", "crypto")
-    } else if usage.invests || has(&["证券", "券商", "schwab", "ibkr"]) {
-        ("investment", "investment")
-    } else if has(&[
-        "银行", "借记", "储蓄卡", "普卡", "cmb", "icbc", "boc", "ccb", "abc -", "cib", "psbc", "wise", "revolut",
-        "ifast", "bank",
-    ]) {
-        ("bank", "bank")
-    } else {
-        ("cash", "cash")
-    }
-}
-
-/// `招商银行 - 普卡（7686）` as its name and the card number's end.
-fn card_name(name: &str) -> (String, String) {
-    let trimmed = name.trim();
-    if let Some(open) = trimmed.rfind(['(', '（']) {
-        let tail: String = trimmed[open..].chars().skip(1).collect();
-        let digits = tail.trim_end_matches([')', '）']);
-        if digits.len() >= 3 && digits.len() < tail.len() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            return (trimmed[..open].trim().to_string(), digits.to_string());
-        }
-    }
-    (trimmed.to_string(), String::new())
-}
-
-/// `Wise/EUR` as its name and currency.
-fn currency_name(name: &str) -> Option<(String, String)> {
-    let (family, code) = name.rsplit_once('/')?;
-    let code = code.trim().to_uppercase();
-    CURRENCY_CATALOG
-        .iter()
-        .any(|(known, _, _)| *known == code)
-        .then(|| (family.trim().to_string(), code))
 }
 
 fn most_used(counts: &BTreeMap<String, usize>, base: &str) -> Option<String> {
@@ -195,13 +115,14 @@ fn remember_sources(account: &LoroMap, sources: &BTreeMap<String, String>) -> Re
     account.insert("import_sources", text).map(|_| ()).map_err(|error| error.to_string())
 }
 
-/// Where each source account goes until the user says otherwise, and why it
-/// shares another's target (`renamed`, `currencies`, `coins`) or `remembered`.
+/// Where each source account goes until the user says otherwise: where it went
+/// in an earlier import, which the second value tells, or a new account of its
+/// own. Only the user knows which of them belong together.
 fn default_targets(
     book: &LoroMap,
     book_id: &str,
     uses: &BTreeMap<String, SourceUse>,
-) -> BTreeMap<String, (AccountTarget, &'static str)> {
+) -> BTreeMap<String, (AccountTarget, bool)> {
     let base = book_base_currency(book);
     let mut remembered: BTreeMap<String, (String, String)> = BTreeMap::new();
     if let Some(accounts) = book.get("accounts").and_then(ValueExt::map) {
@@ -213,118 +134,35 @@ fn default_targets(
             }
         }
     }
-    let mut targets: BTreeMap<String, (AccountTarget, &'static str)> = BTreeMap::new();
-    for (source, usage) in uses {
-        let (kind, subtype) = account_type_of(source, usage);
-        // These wallets are in yuan, whatever was bought with them.
-        let yuan = matches!(
-            subtype,
-            "wechat" | "alipay" | "unionpay" | "lingqiantong" | "yuebao" | "xiaohebao" | "huabei" | "jiebei" | "baitiao"
-        );
-        let named = currency_name(source).map(|(_, code)| code).or_else(|| yuan.then(|| "CNY".to_string()));
-        let mut target = AccountTarget {
-            mode: "new".into(),
-            name: import_label(source),
-            kind: kind.into(),
-            subtype: subtype.into(),
-            currency: named
-                .or_else(|| most_used(&usage.own, &base))
-                .or_else(|| most_used(&usage.any, &base))
-                .unwrap_or_else(|| base.clone()),
-            coin: if usage.broker { "" } else { coin_of(source) }.into(),
-            ..AccountTarget::default()
-        };
-        // Wherever a coin goes, it takes an account that can hold one.
-        if !target.coin.is_empty() {
-            (target.kind, target.subtype) = ("investment".into(), "crypto".into());
-        }
-        let mut hint = "";
-        let imported = import_account_id(book_id, source);
-        if source == NO_ACCOUNT {
-            (target.mode, target.target) = ("existing".into(), ACC_NONE.into());
-        } else if let Some((id, coin)) = remembered.get(source) {
-            (target.mode, target.target, target.coin) = ("existing".into(), id.clone(), coin.clone());
-            hint = "remembered";
-        } else if account_map(book, &imported).is_ok() {
-            (target.mode, target.target) = ("existing".into(), imported);
-            hint = "remembered";
-        }
-        targets.insert(source.clone(), (target, hint));
-    }
-
-    let fresh = |targets: &BTreeMap<String, (AccountTarget, &'static str)>, source: &str| {
-        targets.get(source).is_some_and(|(target, _)| target.mode == "new")
-    };
-    let merge = |targets: &mut BTreeMap<String, (AccountTarget, &'static str)>, group: Vec<String>, owner: &str, hint| {
-        for source in group.iter().filter(|source| *source != owner) {
-            if let Some((target, why)) = targets.get_mut(source) {
-                (target.mode, target.target) = ("merge".into(), owner.to_string());
-                *why = hint;
-            }
-        }
-    };
-    let latest = |group: &[String]| group.iter().max_by_key(|source| &uses[*source].last_on).cloned().unwrap_or_default();
-
-    // Coins trade against each other inside one account.
-    let coins: Vec<String> = targets
-        .iter()
-        .filter(|(_, (target, _))| target.mode == "new" && !target.coin.is_empty())
-        .map(|(source, _)| source.clone())
-        .collect();
-    if let Some(owner) = coins.iter().max_by_key(|source| uses[*source].rows).cloned() {
-        if let Some((target, _)) = targets.get_mut(&owner) {
-            target.name = starter_name(["加密货币", "Crypto"]).into();
-        }
-        merge(&mut targets, coins, &owner, "coins");
-    }
-
-    // The export keeps the name an account had when the entry was made: the
-    // same card number, or the same name without one, is one renamed account.
-    let mut groups: Vec<BTreeSet<String>> = Vec::new();
-    for source in uses.keys().filter(|source| fresh(&targets, source) && targets[*source].0.coin.is_empty()) {
-        let (name, number) = card_name(source);
-        let mut group = BTreeSet::from([source.clone()]);
-        groups.retain(|other| {
-            let same = other.iter().any(|known| {
-                let (known_name, known_number) = card_name(known);
-                (!number.is_empty() && number == known_number)
-                    || (name == known_name && (number.is_empty() || known_number.is_empty()))
-            });
-            if same {
-                group.extend(other.iter().cloned());
-            }
-            !same
-        });
-        groups.push(group);
-    }
-    for group in groups.into_iter().filter(|group| group.len() > 1) {
-        let group: Vec<String> = group.into_iter().collect();
-        let owner = latest(&group);
-        let credit = group.iter().any(|source| targets[source].0.kind == "credit");
-        if let Some((target, _)) = targets.get_mut(&owner).filter(|_| credit) {
-            (target.kind, target.subtype) = ("credit".into(), "credit".into());
-        }
-        merge(&mut targets, group, &owner, "renamed");
-    }
-
-    // One account kept as one source account per currency.
-    let mut families: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for source in uses.keys().filter(|source| fresh(&targets, source)) {
-        if let Some((family, _)) = currency_name(source) {
-            families.entry(family).or_default().push(source.clone());
-        }
-    }
-    for (family, group) in families.into_iter().filter(|(_, group)| group.len() > 1) {
-        let owner = group.iter().max_by_key(|source| uses[*source].rows).cloned().unwrap_or_default();
-        if let Some((target, _)) = targets.get_mut(&owner) {
-            target.name = family;
-            if !supports_multi_currency(&target.kind, &target.subtype) {
-                (target.kind, target.subtype) = ("bank".into(), "bank".into());
-            }
-        }
-        merge(&mut targets, group, &owner, "currencies");
-    }
-    targets
+    uses.iter()
+        .map(|(source, usage)| {
+            let (kind, subtype) = account_type_of(usage);
+            let mut target = AccountTarget {
+                mode: "new".into(),
+                name: import_label(source),
+                kind: kind.into(),
+                subtype: subtype.into(),
+                currency: most_used(&usage.own, &base)
+                    .or_else(|| most_used(&usage.any, &base))
+                    .unwrap_or_else(|| base.clone()),
+                ..AccountTarget::default()
+            };
+            let imported = import_account_id(book_id, source);
+            let earlier = if source == NO_ACCOUNT {
+                (target.mode, target.target) = ("existing".into(), ACC_NONE.into());
+                false
+            } else if let Some((id, coin)) = remembered.get(source) {
+                (target.mode, target.target, target.coin) = ("existing".into(), id.clone(), coin.clone());
+                true
+            } else if account_map(book, &imported).is_ok() {
+                (target.mode, target.target) = ("existing".into(), imported);
+                true
+            } else {
+                false
+            };
+            (source.clone(), (target, earlier))
+        })
+        .collect()
 }
 
 /// The source account whose target `source` shares, itself when none.
@@ -537,27 +375,17 @@ pub(super) struct PlannedRow<'a> {
 
 pub(super) struct ImportPlan<'a> {
     pub(super) targets: AccountTargets,
-    pub(super) hints: BTreeMap<String, &'static str>,
+    remembered: BTreeSet<String>,
     uses: BTreeMap<String, SourceUse>,
     destinations: BTreeMap<String, Destination>,
     /// From the oldest row to the newest: a refund follows its expense.
     pub(super) rows: Vec<PlannedRow<'a>>,
     pub(super) accounts: Vec<ImportAccountCommand>,
     pub(super) categories: Vec<ImportCategoryCommand>,
-    /// Holdings the file sells without having bought, and what makes them end
-    /// where the user says.
+    /// Holdings the file sells without having bought.
     pub(super) openings: Vec<ImportRowCommand>,
-    pub(super) closings: Vec<ImportRowCommand>,
     pub(super) missing_rates: BTreeMap<String, String>,
     preview_categories: Vec<ImportCategory>,
-}
-
-/// What the user typed about how the accounts end.
-#[derive(Debug, Default)]
-pub(super) struct ImportEnds {
-    /// `source|CURRENCY` or `source|TICKER` to the ending balance.
-    pub(super) balances: BTreeMap<String, String>,
-    pub(super) cutoff_on: String,
 }
 
 struct Planner<'a> {
@@ -600,12 +428,15 @@ fn holding_command_id(batch: &ImportBatchState, row: &ParsedRow) -> String {
     format!("imp-{digits:0<14}-{}", tx.trim_start_matches("tx-imp-"))
 }
 
-/// A coin's rising or falling value, which a quantity already follows.
+/// A balance set by hand, which Qianji itself notes as
+/// `平账(old ~ new)`, with currency codes when that changed too: for a
+/// coin that is its rising or falling value, which a quantity already follows.
 fn is_revaluation(row: &ParsedRow) -> bool {
-    row.description.contains("平账")
-        || [&row.category_parent, &row.category_name]
-            .iter()
-            .any(|name| ["股票基金", "加密货币", "投资"].iter().any(|word| name.contains(word)))
+    row.description
+        .strip_prefix("平账(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|range| range.split_once('~'))
+        .is_some_and(|(old, new)| [old, new].iter().all(|value| value.trim().trim_end_matches(|letter: char| letter.is_ascii_uppercase()).parse::<f64>().is_ok()))
 }
 
 impl<'a> Planner<'a> {
@@ -1018,7 +849,7 @@ pub(super) fn account_targets(book: &LoroMap, batch: &ImportBatchState) -> Accou
     chosen_targets(default_targets(book, &batch.target_book_id, &source_uses(source_book_rows(batch))), batch)
 }
 
-fn chosen_targets(defaults: BTreeMap<String, (AccountTarget, &'static str)>, batch: &ImportBatchState) -> AccountTargets {
+fn chosen_targets(defaults: BTreeMap<String, (AccountTarget, bool)>, batch: &ImportBatchState) -> AccountTargets {
     defaults
         .into_iter()
         .map(|(source, (target, _))| {
@@ -1028,14 +859,16 @@ fn chosen_targets(defaults: BTreeMap<String, (AccountTarget, &'static str)>, bat
         .collect()
 }
 
-pub(super) fn plan_import<'a>(book: &'a LoroMap, batch: &'a ImportBatchState, ends: &ImportEnds) -> Result<ImportPlan<'a>, String> {
+pub(super) fn plan_import<'a>(book: &'a LoroMap, batch: &'a ImportBatchState) -> Result<ImportPlan<'a>, String> {
     let rows = in_order(source_book_rows(batch).collect());
     let uses = source_uses(rows.iter().copied());
     let defaults = default_targets(book, &batch.target_book_id, &uses);
-    let hints = defaults
+    let remembered = defaults
         .iter()
-        .filter(|(source, (target, _))| batch.account_targets.get(*source).is_none_or(|chosen| chosen.mode == target.mode && chosen.target == target.target))
-        .map(|(source, (_, hint))| (source.clone(), *hint))
+        .filter(|(source, (target, earlier))| {
+            *earlier && batch.account_targets.get(*source).is_none_or(|chosen| chosen.mode == target.mode && chosen.target == target.target)
+        })
+        .map(|(source, _)| source.clone())
         .collect();
     let targets = chosen_targets(defaults, batch);
     let destinations: BTreeMap<String, Destination> = targets
@@ -1169,20 +1002,19 @@ pub(super) fn plan_import<'a>(book: &'a LoroMap, batch: &'a ImportBatchState, en
     }
 
     let mut plan = ImportPlan {
-        hints,
+        remembered,
         uses,
         accounts: planned_accounts(&planner, &planned),
         categories: Vec::new(),
         preview_categories: Vec::new(),
         openings: Vec::new(),
-        closings: Vec::new(),
         missing_rates: BTreeMap::new(),
         rows: planned,
         targets: planner.targets.clone(),
         destinations: planner.destinations.clone(),
     };
     plan_categories(&planner, &mut plan);
-    plan_holdings(&planner, &mut plan, ends)?;
+    plan_holdings(&planner, &mut plan)?;
     plan.missing_rates = planner.missing.take();
     Ok(plan)
 }
@@ -1263,7 +1095,7 @@ fn plan_categories(planner: &Planner, plan: &mut ImportPlan) {
 
 /// Quantities have to be there before they are sold. What the file sells but
 /// never bought was held before it starts.
-fn plan_holdings(planner: &Planner, plan: &mut ImportPlan, ends: &ImportEnds) -> Result<(), String> {
+fn plan_holdings(planner: &Planner, plan: &mut ImportPlan) -> Result<(), String> {
     struct Position {
         source: String,
         first_on: String,
@@ -1282,46 +1114,23 @@ fn plan_holdings(planner: &Planner, plan: &mut ImportPlan, ends: &ImportEnds) ->
             position.lowest = position.lowest.min(position.held);
         }
     }
-    for ((account_id, ticker), position) in positions {
-        let ending = ends
-            .balances
-            .iter()
-            .filter(|(key, _)| {
-                key.rsplit_once('|').is_some_and(|(source, unit)| {
-                    unit == ticker && planner.destinations.get(source).is_some_and(|item| item.id == account_id)
-                })
-            })
-            .map(|(key, text)| import::amount_minor(text, 8).map_err(|error| format!("期末余额 {key}：{error}")))
-            .sum::<Result<i64, String>>()
-            .map(|total| ends.balances.keys().any(|key| key.ends_with(&format!("|{ticker}"))).then_some(total))?;
-        let opening = (-position.lowest).max(ending.map_or(0, |ending| ending - position.held));
-        let set = |name: &str, day: &str, quantity: i64, description: &str| -> Result<ImportRowCommand, String> {
-            Ok(ImportRowCommand {
-                id: format!("imp-{name}-{}", &import_hash(&[&planner.batch.batch_id, &account_id, &ticker])[..20]),
-                kind: "coin_set".into(),
-                account_id: account_id.clone(),
-                currency: planner.base.clone(),
-                occurred_on: day.into(),
-                description: format!("{description} · {ticker}"),
-                source_key: format!("{name}|{}|{ticker}", position.source),
-                coin: ImportCoinTrade {
-                    ticker: ticker.clone(),
-                    quantity_scaled: quantity,
-                    price_scaled: planner.coin_price(&ticker, day)?,
-                    ..ImportCoinTrade::default()
-                },
-                ..ImportRowCommand::default()
-            })
-        };
-        if opening > 0 {
-            let held = holding_quantity(planner.book, &account_id, &ticker);
-            let command = set("00000000", &position.first_on, held + opening, "导入期初")?;
-            plan.openings.push(command);
-        }
-        if let Some(ending) = ending.filter(|ending| *ending != position.held + opening) {
-            let command = set("99999999", &ends.cutoff_on, ending, "导入对账差异")?;
-            plan.closings.push(command);
-        }
+    for ((account_id, ticker), position) in positions.into_iter().filter(|(_, position)| position.lowest < 0) {
+        plan.openings.push(ImportRowCommand {
+            id: format!("imp-00000000-{}", &import_hash(&[&planner.batch.batch_id, &account_id, &ticker])[..20]),
+            kind: "coin_set".into(),
+            currency: planner.base.clone(),
+            description: format!("导入期初 · {ticker}"),
+            source_key: format!("00000000|{}|{ticker}", position.source),
+            coin: ImportCoinTrade {
+                quantity_scaled: holding_quantity(planner.book, &account_id, &ticker) - position.lowest,
+                price_scaled: planner.coin_price(&ticker, &position.first_on)?,
+                ticker,
+                ..ImportCoinTrade::default()
+            },
+            account_id,
+            occurred_on: position.first_on,
+            ..ImportRowCommand::default()
+        });
     }
     Ok(())
 }
@@ -1392,48 +1201,13 @@ impl ImportPlan<'_> {
                     currency: target.currency.clone(),
                     coin: target.coin.clone(),
                     outside_net_worth: destination.outside_net_worth,
-                    hint: self.hints.get(source).copied().unwrap_or_default().into(),
+                    remembered: self.remembered.contains(source),
                     account_id: destination.id.clone(),
                     account_name: destination.name.clone(),
                     create_new: !destination.exists,
                     current_minor: account_bucket_balances(book, &destination.id).get(&target.currency).copied().unwrap_or(0),
                     scale: currency_scale_in(book, &target.currency),
                 }
-            })
-            .collect()
-    }
-
-    /// The buckets a source account's rows move, for the ending balances.
-    pub(super) fn preview_balances(&self, book: &LoroMap) -> Vec<ImportBalance> {
-        let mut buckets: BTreeMap<(String, String), (i64, bool, String, i64)> = BTreeMap::new();
-        for (included, flow) in self.rows.iter().flat_map(|row| row.flows.iter().map(|flow| (row.included, flow))) {
-            if flow.account_id == ACC_NONE {
-                continue;
-            }
-            let bucket = buckets
-                .entry((flow.source.clone(), flow.unit.clone()))
-                .or_insert((0, flow.coin, flow.account_id.clone(), 0));
-            bucket.0 += 1;
-            bucket.3 += if included { flow.amount } else { 0 };
-        }
-        // The money a coin was spent through starts and ends at nothing.
-        buckets.retain(|(source, _), (_, coin, _, _)| *coin || self.targets[source].coin.is_empty());
-        buckets
-            .into_iter()
-            .map(|((source_id, unit), (rows, coin, account_id, flow_minor))| ImportBalance {
-                account_label: import_label(&source_id),
-                source_id,
-                scale: if coin { 8 } else { currency_scale_in(book, &unit) },
-                rows,
-                coin,
-                current_minor: if coin {
-                    holding_quantity(book, &account_id, &unit)
-                } else {
-                    account_bucket_balances(book, &account_id).get(&unit).copied().unwrap_or(0)
-                },
-                account_id,
-                flow_minor,
-                currency: unit,
             })
             .collect()
     }

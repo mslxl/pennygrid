@@ -25,8 +25,6 @@ import {
   reviewImport,
   type ImportAccountTarget,
   shown,
-  today,
-  validDate,
 } from "../data/state";
 import { categoryLabel } from "../ui/pickers";
 import { MAX_IMPORT_BYTES, readImportFile } from "./importFile";
@@ -40,15 +38,13 @@ export const fileName = signal("");
 let picked: Uint8Array | null = null;
 export const review = signal<ImportReview | null>(null);
 export const reviewStep = signal<ReviewStep | null>(null);
-/** What the review was made with; the commit takes the same. */
-let reviewed: readonly [string, string, string, string] | null = null;
 /** Percent written of a confirmed import. */
 export const progress = signal<number | null>(null);
 export const ratesBusy = signal(false);
 /** The rates and prices already asked for, found or not. */
 const triedRates = new Set<string>();
 /** The steps of the import window, and the pages one can turn to from any. */
-export const STEPS = ["accounts", "categories", "balances"] as const;
+export const STEPS = ["accounts", "categories"] as const;
 export type Step = (typeof STEPS)[number];
 export const step = signal<Step>("accounts");
 export const sidePage = signal<"rows" | "columns" | null>(null);
@@ -68,9 +64,6 @@ const sourceBookId = signal("");
 export const message = signal<string | null>(null);
 export const busy = signal(false);
 const rowOffset = signal(0);
-export const cutoffOn = signal(today());
-export const differenceMode = signal("suspense");
-export const balances = signal<Record<string, string>>({});
 const PAGE = 50;
 
 function cleanError(reason: unknown): string {
@@ -163,8 +156,7 @@ export async function pickFile() {
     preview.set(null);
     message.set(null);
     rowOffset.set(0);
-    balances.set({});
-      await loadPreview(picked, file.name);
+    await loadPreview(picked, file.name);
     if (preview()) openFlow();
   } catch (reason) {
     downloadError(reason);
@@ -348,20 +340,6 @@ export function chooseSourceBook(bookId: string) {
   }
 }
 
-export function balanceKey(sourceId: string, currency: string): string {
-  return `${sourceId}|${currency}`;
-}
-
-export function setBalance(key: string, value: string) {
-  const next = { ...balances() };
-  if (value.trim() === "") {
-    delete next[key];
-  } else {
-    next[key] = value;
-  }
-  balances.set(next);
-}
-
 /** Lists the rows of one status, from the first page. */
 export function showRows(status: string) {
   rowStatus.set(status);
@@ -381,17 +359,8 @@ export function startReview() {
     message.set(t("import.error.unresolvedRows"));
     return;
   }
-  if (!validDate(cutoffOn())) {
-    message.set(t("import.error.badCutoff"));
-    return;
-  }
-  const input: Record<string, string> = {};
-  for (const [key, value] of Object.entries(balances())) {
-    if (value.trim() !== "") input[key] = value.trim();
-  }
   try {
-    reviewed = [current.batchId, JSON.stringify(input), cutoffOn(), differenceMode()];
-    review.set(reviewImport(...reviewed));
+    review.set(reviewImport(current.batchId));
     message.set(null);
     reviewStep.set("accounts");
   } catch (reason) {
@@ -401,11 +370,11 @@ export function startReview() {
 
 /** Both confirmations are given. */
 export async function commit() {
-  const confirmed = review();
-  if (!confirmed || !reviewed) return;
+  const [current, confirmed] = [preview(), review()];
+  if (!current || !confirmed) return;
   busy.set(true);
   try {
-    report.set(await commitImport(...reviewed, confirmed.digest, (done, total) => progress.set(Math.floor((done / Math.max(1, total)) * 100))));
+    report.set(await commitImport(current.batchId, confirmed.digest, (done, total) => progress.set(Math.floor((done / Math.max(1, total)) * 100))));
     preview.set(null);
     message.set(null);
     flowOpen.set(false);
@@ -435,7 +404,6 @@ export function reset() {
   review.set(null);
   mappingJson.set("{}");
   amountMode.set("net");
-  balances.set({});
   message.set(null);
   rowOffset.set(0);
 }

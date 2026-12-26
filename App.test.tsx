@@ -165,15 +165,9 @@ async function pickImport(app: AppHandle) {
   await app.waitFor("id:import-summary");
 }
 
-/** Says what an account of the import holds now, on the window's last step. */
-async function importBalance(app: AppHandle, bucket: string, amount: string) {
-  await app.press("id:import-step-balances");
-  await app.type(`id:import-balance-${bucket}`, amount);
-}
-
 /** Goes through to the end of the import and gives both confirmations. */
 async function confirmImport(app: AppHandle) {
-  await app.press("id:import-step-balances");
+  await app.press("id:import-step-categories");
   await app.press("id:import-commit");
   await app.waitFor("id:import-confirm-accounts");
   await app.press("id:import-confirm-accounts");
@@ -1319,7 +1313,7 @@ const QIANJI_MINI = JSON.stringify([
   },
 ]);
 
-test("imports a Qianji export with preview, reconciliation and idempotency", async () => {
+test("imports a Qianji export with preview and idempotency", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await app.onPick(() => [
@@ -1341,16 +1335,11 @@ test("imports a Qianji export with preview, reconciliation and idempotency", asy
   await app.press("id:import-source-b1");
   await app.waitFor("id:import-summary");
 
-  // The entered source ending balance back-derives the opening balance, so the
-  // imported flow reconciles exactly.
-  await importBalance(app, "a1-CNY", "1000");
   await confirmImport(app);
   expect(app.texts()).toContain("已导入 3 笔");
-  expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
-  // Net worth lands on the source ending balance.
   await tab(app, "home");
-  await app.waitFor("¥1,000.00");
+  await app.waitFor("¥420.00");
 
   // Re-importing the same file finds every row already imported.
   await goSetting(app, "import");
@@ -1384,22 +1373,20 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   expect(app.texts().some((text) => text.includes("可导入 3 笔"))).toBe(true);
   expect(app.texts().some((text) => text.includes("可导入 3 笔"))).toBe(true);
 
-  await importBalance(app, "券商账户-CNY", "200000");
   await confirmImport(app);
   expect(app.texts()).toContain("已导入 3 笔");
-  expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   await tab(app, "home");
-  await app.waitFor("≈ ¥368,000.00");
+  await app.waitFor("≈ ¥50,247.92");
   await openInvestment(app, "券商账户");
-  await app.waitFor("¥200,000.00");
+  await app.waitFor("-¥117,752.08");
   await app.press("id:position-600519");
   await app.waitFor("¥1,680.5208");
   await app.waitFor("¥168,052.08");
 
   // The analytics subpages derive the same investment value and net worth.
   // The imported trade has no price, so the holding is flagged rather than
-  // valued at cost; the investment cash is still the reconciled 200,000.
+  // valued at cost; the investment cash is still there.
   await tab(app, "analytics");
   await app.press("id:seg-investment");
   await app.waitFor("id:panel-investment-overview");
@@ -1412,7 +1399,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   await app.waitFor("id:panel-investment-holdings");
   await app.waitFor("id:panel-investment-exposure");
   await app.waitFor("id:analytics-exposure-missing-prices");
-  await app.waitFor("text:¥200,000.00");
+  await app.waitFor("text:-¥117,752.08");
 
   await app.press("id:seg-networth");
   await app.waitFor("id:panel-networth-trend");
@@ -1423,7 +1410,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   await app.waitFor("id:analytics-attribution-missing-prices");
   await app.waitFor("id:panel-networth-summary");
   await app.waitFor("id:analytics-networth");
-  await app.waitFor("text:¥200,000.00");
+  await app.waitFor("text:-¥117,752.08");
 
   await goSetting(app, "import");
   await app.press("id:import-again");
@@ -1445,10 +1432,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await goSetting(app, "import");
   await pickImport(app);
   expect(app.texts().some((text) => text.includes("可导入 5 笔"))).toBe(true);
-  // a1 starts at 1000: 100 + 30 + 50 out, 20 refund in, 200 transferred out.
-  await importBalance(app, "a1-CNY", "640");
   await confirmImport(app);
-  expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   await tab(app, "analytics");
   await app.waitFor("id:panel-consumption-summary");
@@ -1494,7 +1478,7 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   await app.waitFor("id:panel-investment-overview");
   await app.press("id:seg-networth");
   await app.waitFor("id:panel-networth-summary");
-  await app.waitFor("text:¥840.00");
+  await app.waitFor("text:-¥160.00");
 
   // A panel removed now stays removed after a relaunch on this device.
   await app.press("id:seg-consumption");
@@ -1647,11 +1631,8 @@ test("imports a Qianji CSV with header mapping and a saved template", async () =
   expect(app.texts().some((text) => text.includes("钱迹 CSV"))).toBe(true);
   await app.press("id:import-side-done");
 
-  // The source ending balance reconciles through the CSV path too.
-  await importBalance(app, "现金-CNY", "1000");
   await confirmImport(app);
   expect(app.texts()).toContain("已导入 3 笔");
-  expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   // A second CSV export sees the saved template.
   await app.press("id:import-again");
@@ -1822,10 +1803,12 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   await app.press("id:import-pick");
   await app.waitFor("id:import-summary");
   await app.waitUntil(() => app.texts().some((text) => text.includes("可导入 5 笔")));
-  expect(asked.length).toBe(2);
 
-  // The renamed card is one account by default; it goes to one the user has.
-  await app.waitFor("text:新建 · 银行卡 · 2 个账户对应到这里");
+  // Each is an account of its own until the user puts two together.
+  expect(app.texts().some((text) => text.includes("个账户对应到这里"))).toBe(false);
+  await app.press("id:import-target-of-招商银行 - 普卡（7686）");
+  await app.press("id:import-pick-CMB - 普卡(7686)");
+  await app.waitFor("text:新建 · 现金 · 2 个账户对应到这里");
   // One row changes only itself: the other name goes on as the new account.
   await app.press("id:import-target-of-CMB - 普卡(7686)");
   await app.press("id:import-pick-acc-cash");
@@ -1839,12 +1822,17 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   await app.press("id:import-edit-Tether");
   await app.clear("id:import-account-name");
   await app.type("id:import-account-name", "币安");
+  // Kept by quantity once it is an account that can hold a coin.
+  await app.press("id:import-account-type");
+  await app.press("id:import-type-crypto");
+  await app.press("id:import-coin-Tether");
+  await app.press("id:import-coin-Tether-USDT");
+  await app.waitUntil(() => asked.length === 2);
   await app.press("id:import-side-done");
   // Its subcategories go under their category, a new one here.
   await app.press("id:import-next-step");
   await app.press("id:import-category-row-三餐/午餐");
   expect(app.texts()).toContain("放在「三餐」下");
-  await app.press("id:import-next-step");
 
   await app.press("id:import-commit");
   await app.waitFor("id:import-change-现金");

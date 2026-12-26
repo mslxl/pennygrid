@@ -187,8 +187,8 @@ async function importActivities(
     const cash = data.cash;
     const balances = cash ? { [`${cash.source}|${cash.currency}`]: cash.amount } : {};
     // The user asked for this sync; there is nothing more to confirm.
-    const inputs = [batchId, JSON.stringify(balances), today(), "leave"] as const;
-    const report = await commitImport(...inputs, reviewImport(...inputs).digest);
+    const ends = { balancesJson: JSON.stringify(balances), cutoffOn: today() };
+    const report = await commitImport(batchId, reviewImport(batchId, ends).digest, undefined, ends);
     committed = true;
     const warnings: string[] = [];
     const failed = report.failedRows;

@@ -20,7 +20,7 @@ import { chooseSourceBook, joinNames, openedAccount, preview, setAccount } from 
 const COINS = ["USDT", "BTC", "ETH", "USDC", "SOL", "BNB", "XRP", "DOGE", "LTC", "ETC"];
 
 /** An account after the import, and the source accounts that make it up. */
-export interface Destination {
+interface Destination {
   id: string;
   /** The one the others follow. */
   owner: ImportAccount;
@@ -28,7 +28,7 @@ export interface Destination {
   rows: number;
 }
 
-export function destinationsOf(current: ImportPreview): Destination[] {
+function destinationsOf(current: ImportPreview): Destination[] {
   const byId = new Map<string, ImportAccount[]>();
   for (const account of current.accounts) byId.set(account.accountId, [...(byId.get(account.accountId) ?? []), account]);
   return [...byId]
@@ -67,30 +67,12 @@ const originOf = (item: Destination) => {
  * amounts are kept in it. */
 const canEdit = (item: Destination) => item.id !== NO_ACCOUNT && (item.owner.createNew || lookOf(item.owner).kind === "investment");
 
-interface Section {
-  id: "check" | "rest";
-  sources: string[];
-}
-
-/** The rows keep the order they came in: one that moved away while its target
- * is being changed would be lost. Those sent to one account stand together,
- * the ones the app put together by itself first. */
-let order: { of: string; sections: Section[] } = { of: "", sections: [] };
-function sections(): Section[] {
-  const current = preview();
-  if (!current) return [];
-  const of = `${current.batchId}|${current.sourceBookId}`;
-  if (order.of !== of) {
-    const guessed = (item: Destination) => item.sources.some((source) => (source.hint && source.hint !== "remembered") || source.coin);
-    const rows = (items: Destination[]) =>
-      items.flatMap((item) => [...item.sources].sort((left, right) => right.rows - left.rows).map((source) => source.sourceId));
-    const named = all().filter((item) => item.id !== NO_ACCOUNT);
-    const check: Section = { id: "check", sources: rows(named.filter(guessed)) };
-    const rest: Section = { id: "rest", sources: rows([...named.filter((item) => !guessed(item)), ...all().filter((item) => item.id === NO_ACCOUNT)]) };
-    order = { of, sections: [check, rest].filter((section) => section.sources.length > 0) };
-  }
-  return order.sections;
-}
+/** The file's accounts, the busiest first and what names none last. Where they
+ * go does not move them: a row that left while being changed would be lost. */
+const sources = computed(() => {
+  const last = (source: ImportAccount) => Number(source.sourceId === NO_ACCOUNT);
+  return [...(preview()?.accounts ?? [])].sort((left, right) => last(left) - last(right) || right.rows - left.rows);
+});
 
 /** The app's account a source account goes to, and the list to pick another
  * from: the user's, the new ones of this import, or one more. */
@@ -216,9 +198,6 @@ function TargetPicker(props: { source: ImportAccount }) {
   );
 }
 
-/** Reasons for a target worth a word; the others show in the target itself. */
-const HINTS = ["currencies", "remembered"];
-
 /** One line of the mapping: the file's account, an arrow, the app's. */
 function MappingRow(props: { source: ImportAccount }) {
   const source = () => props.source;
@@ -226,7 +205,7 @@ function MappingRow(props: { source: ImportAccount }) {
   const target = () => destinationOf(source());
   const detail = () =>
     // An account of the file is in one currency; that is told, not chosen.
-    [source().currency, t("import.review.entries", { count: source().rows }), period(source()), HINTS.includes(source().hint) ? t(`import.account.hint.${source().hint}`) : ""]
+    [source().currency, t("import.review.entries", { count: source().rows }), period(source()), source().remembered ? t("import.account.remembered") : ""]
       .filter(Boolean)
       .join(" · ");
   const editable = () => target() !== undefined && canEdit(target()!);
@@ -397,7 +376,6 @@ function Editor(props: { item: Destination }) {
 export const editedAccount = () => all().find((item) => item.owner.sourceId === openedAccount() && canEdit(item));
 
 function Mapping() {
-  const sourceOf = (id: string) => preview()?.accounts.find((account) => account.sourceId === id);
   return (
     <Scroll testID="import-list" class="flex-1" keyboardShouldPersistTaps="handled">
       <View class="gap-6 p-5">
@@ -420,29 +398,19 @@ function Mapping() {
           </View>
         </If>
         <Text class="text-sm text-muted-foreground">{t("import.accounts.intro")}</Text>
-        <Each of={sections()} key={(section) => section.id}>
-          {(section) => (
-            <View>
-              <Text class="text-sm font-semibold text-foreground">{t(`import.accounts.group.${section().id}`, { count: section().sources.length })}</Text>
-              <If when={section().id === "check"}>
-                <Text class="pt-0.5 text-xs text-muted-foreground">{t("import.accounts.checkHint")}</Text>
-              </If>
-              <If when={layout() !== "compact"}>
-                {/* Laid out as a row is, so each title stands over its column. */}
-                <View class="flex-row items-center gap-4 border-b border-border pb-2 pt-3">
-                  <View class="min-w-0 flex-1 flex-row"><Text class="text-xs text-muted-foreground">{t("import.accounts.left")}</Text></View>
-                  <View class="min-w-0 flex-1 flex-row items-center gap-3">
-                    <Text class="text-base text-muted-foreground">→</Text>
-                    <Text class="text-xs text-muted-foreground">{t("import.accounts.right")}</Text>
-                  </View>
-                </View>
-              </If>
-              <Each of={section().sources.filter((id) => sourceOf(id) !== undefined)} key={(id) => id}>
-                {(id) => <MappingRow source={sourceOf(id()) as ImportAccount} />}
-              </Each>
+        <View>
+          <If when={layout() !== "compact"}>
+            {/* Laid out as a row is, so each title stands over its column. */}
+            <View class="flex-row items-center gap-4 border-b border-border pb-2">
+              <View class="min-w-0 flex-1 flex-row"><Text class="text-xs text-muted-foreground">{t("import.accounts.left")}</Text></View>
+              <View class="min-w-0 flex-1 flex-row items-center gap-3">
+                <Text class="text-base text-muted-foreground">→</Text>
+                <Text class="text-xs text-muted-foreground">{t("import.accounts.right")}</Text>
+              </View>
             </View>
-          )}
-        </Each>
+          </If>
+          <Each of={sources()} key={(source) => source.sourceId}>{(source) => <MappingRow source={source()} />}</Each>
+        </View>
       </View>
     </Scroll>
   );
