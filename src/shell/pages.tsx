@@ -24,6 +24,7 @@ import {
   period as analyticsPeriod,
   reportOpen,
 } from "../analytics/analytics";
+import { consumptionReport } from "../analytics/reports";
 import { CreditCardCard } from "../accounts/creditCard";
 import { AccountForm, accountFormBack, accountFormCanBack, accountFormTitle } from "../accounts/forms";
 import { InvestmentCard, type InvestmentSection } from "../accounts/investment";
@@ -61,13 +62,11 @@ import { BalanceEditor } from "../accounts/balanceEdit";
 
 
 const fmt = (minor: number) => money(minor, shown().totals.scale, shown().totals.currency);
-const thisMonth = () => today().slice(0, 7);
 
-function monthTotals() {
-  const tx = shown().transactions.filter((item) => item.occurredOn.startsWith(thisMonth()));
-  const sum = (kind: string) =>
-    tx.filter((item) => item.primitive === kind).reduce((total, item) => total + item.amountMinor, 0);
-  return { expense: sum("expense"), income: sum("income") };
+/** This month's spending and income, as the analytics count them. */
+function monthLine(): string {
+  const report = consumptionReport(shown(), "this-month", today());
+  return t("pages.home.month", { expense: fmt(report.expenseMinor), income: fmt(report.incomeMinor) });
 }
 
 /** Where a page asks the shell to go (tab + optional settings row). */
@@ -346,7 +345,7 @@ export function HomePage(props: { navigate: Navigate }) {
             <Hero
               label={t("pages.netWorth")}
               value={fmt(shown().totals.netWorthMinor)}
-              sub={t("pages.home.month", { expense: fmt(monthTotals().expense), income: fmt(monthTotals().income) })}
+              sub={monthLine()}
             />
             <StatusHints />
           </View>

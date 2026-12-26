@@ -496,6 +496,8 @@ test("keeps hand-entered entries out of income and spending, or out of budgets",
   await app.waitFor("text:¥150.00");
   await app.waitFor("id:panel-consumption-budgets");
   await app.waitFor("text:¥130.00 / ¥200.00");
+  await tab(app, "home");
+  await app.waitFor("text:本月  支出 ¥150.00  |  收入 ¥0.00");
 
   // The day's total leaves it out too, until the mark is taken off.
   await tab(app, "activity");
@@ -536,6 +538,7 @@ test("reverses a mistaken transaction and keeps the original", async () => {
 
   await tab(app, "home");
   await app.waitFor("¥1,000.00");
+  await app.waitFor("text:本月  支出 ¥0.00  |  收入 ¥0.00");
   await tab(app, "analytics");
   await app.waitFor("id:seg-consumption");
   expect(app.shows("id:analytics-category-cat-transport")).toBe(false);
@@ -581,6 +584,7 @@ test("holds multiple currencies, converts at the rate and books FX loss", async 
 
   await tab(app, "home");
   await app.waitFor("¥1,042.00");
+  await app.waitFor("text:本月  支出 ¥28.00  |  收入 ¥0.00");
   await tab(app, "analytics");
   await app.waitFor("id:analytics-category-cat-food");
   expect(app.texts()).toContain("¥28.00");
