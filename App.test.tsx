@@ -472,7 +472,10 @@ test("keeps hand-entered entries out of income and spending, or out of budgets",
     await openRecord(app);
     await app.type("id:record-amount", amount);
     await app.type("id:record-description", name);
-    if (chip) await app.press(chip);
+    if (chip) {
+      await app.press("id:record-exclude");
+      await app.press(chip);
+    }
     await app.press("id:save-record");
     await app.waitFor("id:record-saved");
     await closeRecord(app);
@@ -2131,6 +2134,7 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   await app.waitFor("待确认记录（1）");
   await app.press("id:capture-record-0");
   await app.waitFor("id:save-record");
+  await app.press("id:record-exclude");
   await app.press("id:record-exclude-income-expense");
   await app.press("id:record-exclude-budget");
   await app.press("id:save-record");

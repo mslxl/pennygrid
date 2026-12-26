@@ -106,6 +106,12 @@ record:
     reimbursable:
       en: "To reimburse"
       zh: "待报销"
+    exclude:
+      en: "Leave out"
+      zh: "不计入"
+    excludeFromBoth:
+      en: "Not in totals or budgets"
+      zh: "不计收支和预算"
     excludeFromIncomeExpense:
       en: "Not in income/spending"
       zh: "不计收支"

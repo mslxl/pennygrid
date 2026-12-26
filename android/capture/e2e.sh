@@ -149,6 +149,7 @@ tap_id tab-more
 tap_id tab-settings
 tap_id setting-capture
 tap_id capture-record-0
+tap_id record-exclude
 tap_id record-exclude-income-expense
 tap_id record-exclude-budget
 tap_id keypad-done
