@@ -190,6 +190,7 @@ pub(super) fn existing_amount_index(book: &LoroMap) -> BTreeSet<(String, i64)> {
 fn build_import_preview(
     book: &LoroMap,
     batch: &ImportBatchState,
+    status: &str,
     offset: i64,
     limit: i64,
 ) -> Result<ImportPreview, String> {
@@ -218,6 +219,9 @@ fn build_import_preview(
                     (!map_bool(&account, "archived")).then(|| ImportAccountOption {
                         name: map_string(&account, "name").unwrap_or_default(),
                         kind: map_string(&account, "kind").unwrap_or_default(),
+                        subtype: map_string(&account, "subtype").unwrap_or_default(),
+                        institution: map_string(&account, "institution").unwrap_or_default(),
+                        website: map_string(&account, "website").unwrap_or_default(),
                         currency: map_string(&account, "primary_currency").unwrap_or_default(),
                         id,
                     })
@@ -225,27 +229,33 @@ fn build_import_preview(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let available_categories = book
+    let mut available_categories: Vec<(i64, ImportCategoryOption)> = book
         .get("categories")
         .and_then(ValueExt::map)
         .map(|categories| {
             categories
                 .keys()
                 .filter_map(|key| {
-                    let key = key.to_string();
-                    let category = categories.get(&key).and_then(ValueExt::map)?;
-                    Some(ImportCategoryOption {
-                        id: key,
+                    let id = key.to_string();
+                    let category = categories.get(&id).and_then(ValueExt::map)?;
+                    let option = ImportCategoryOption {
+                        id,
                         name: map_string(&category, "name").unwrap_or_default(),
                         kind: map_string(&category, "kind").unwrap_or_default(),
-                    })
+                        parent_id: map_string(&category, "parent_id").unwrap_or_default(),
+                        archived: map_bool(&category, "archived"),
+                    };
+                    Some((map_int(&category, "sort_order"), option))
                 })
-                .collect::<Vec<_>>()
+                .collect()
         })
         .unwrap_or_default();
+    available_categories.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.name.cmp(&right.1.name)));
+    let available_categories = available_categories.into_iter().map(|(_, option)| option).collect();
     let offset = offset.max(0);
     let limit = limit.clamp(1, 500);
-    let rows = plan.preview_rows(offset as usize, limit as usize);
+    let rows = plan.preview_rows(status, offset as usize, limit as usize);
+    let listed = if status.is_empty() { plan.rows.len() as i64 } else { plan.count(status) };
     let total = plan.rows.len() as i64;
     let next = offset + rows.len() as i64;
     let (warnings, duplicates, skipped, errors) =
@@ -282,7 +292,9 @@ fn build_import_preview(
                 .get(*field)
                 .cloned()
                 .unwrap_or_default(),
-            required: matches!(*field, "date" | "type" | "amount" | "account"),
+            // Bills of a known service name their columns themselves.
+            required: matches!(batch.parsed.format.as_str(), "csv" | "xlsx")
+                && matches!(*field, "date" | "type" | "amount" | "account"),
         })
         .collect();
     Ok(ImportPreview {
@@ -314,7 +326,7 @@ fn build_import_preview(
         rows,
         row_offset: offset,
         row_limit: limit,
-        next_offset: if next < total { next } else { -1 },
+        next_offset: if next < listed { next } else { -1 },
         can_commit: ready > 0 && errors == 0,
         message,
         format: batch.parsed.format.clone(),
@@ -335,6 +347,7 @@ fn book_name_of(book: &LoroMap) -> String {
 fn preview_for_batch(
     store: &mut Ledger,
     batch_id: &str,
+    status: &str,
     offset: i64,
     limit: i64,
 ) -> Result<ImportPreview, String> {
@@ -347,7 +360,7 @@ fn preview_for_batch(
     let target = batch.target_book_id.clone();
     store.with_book(&target, |store| {
         let book = store.book.get_map(BOOK_ROOT);
-        build_import_preview(&book, batch, offset, limit)
+        build_import_preview(&book, batch, status, offset, limit)
     })
 }
 
@@ -459,7 +472,7 @@ pub(super) fn begin_import(
     };
     let preview = store.with_book(&batch.target_book_id, |store| {
         let book = store.book.get_map(BOOK_ROOT);
-        build_import_preview(&book, &batch, 0, 100)
+        build_import_preview(&book, &batch, "", 0, 100)
     })?;
     import_batches()
         .lock()
@@ -600,7 +613,7 @@ pub(crate) fn import_apply_template(
         batch.amount_mode = template.amount_mode;
         reparse_batch(&mut store, batch)?;
     }
-    preview_for_batch(&mut store, batch_id, 0, 100)
+    preview_for_batch(&mut store, batch_id, "", 0, 100)
 }
 
 pub(crate) fn import_set_mapping(
@@ -626,7 +639,7 @@ pub(crate) fn import_set_mapping(
         batch.mapping_json = serde_json::to_string(&mapping).unwrap_or_else(|_| "{}".into());
         reparse_batch(&mut store, batch)?;
     }
-    preview_for_batch(&mut store, batch_id, 0, 100)
+    preview_for_batch(&mut store, batch_id, "", 0, 100)
 }
 
 pub(crate) fn import_set_amount_mode(
@@ -649,7 +662,7 @@ pub(crate) fn import_set_amount_mode(
         .to_string();
         reparse_batch(&mut store, batch)?;
     }
-    preview_for_batch(&mut store, batch_id, 0, 100)
+    preview_for_batch(&mut store, batch_id, "", 0, 100)
 }
 
 /// Re-reads the batch's original bytes after a mapping or amount-mode change.
@@ -682,11 +695,12 @@ fn reparse_batch(store: &mut Ledger, batch: &mut ImportBatchState) -> Result<(),
 
 pub(crate) fn import_rows(
     batch_id: &str,
+    status: &str,
     offset: i64,
     limit: i64,
 ) -> Result<ImportPreview, String> {
     let mut store = store();
-    preview_for_batch(&mut store, batch_id, offset, limit)
+    preview_for_batch(&mut store, batch_id, status, offset, limit)
 }
 
 pub(crate) fn import_select_book(
@@ -713,7 +727,7 @@ fn change_batch(
         }
         let book = store.book.get_map(BOOK_ROOT);
         change(&book, batch)?;
-        build_import_preview(&book, batch, 0, 100)
+        build_import_preview(&book, batch, "", 0, 100)
     })
 }
 

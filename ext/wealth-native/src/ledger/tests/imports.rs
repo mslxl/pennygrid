@@ -382,6 +382,7 @@ fn a_renamed_card_is_one_account_and_currencies_share_one() {
     let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
     let card = named_account(&snapshot, "CMB - 普卡(7686)");
     assert_eq!((card.kind.as_str(), card.balances[0].amount_minor), ("bank", -1_500));
+    assert!(!card.outside_net_worth);
     let wise = named_account(&snapshot, "Wise");
     assert!(wise.multi_currency);
     let balance = |code: &str| wise.balances.iter().find(|item| item.currency == code).unwrap().amount_minor;
@@ -505,4 +506,13 @@ fn a_missing_price_blocks_the_row_and_is_asked_for() {
     let plan = plan_import(&book, &batch, &ImportEnds::default()).unwrap();
     assert_eq!(plan.count("error"), 1);
     assert_eq!(plan.missing_rates.get("coin:BTC").map(String::as_str), Some("2026-05-01"));
+}
+
+#[test]
+fn a_new_account_can_start_outside_the_total_assets() {
+    let (mut store, mut batch) = export(&["k1,2026-05-01 11:00:00,日常,三餐,,支出,30,CNY,亲属卡,,午饭,,,"]);
+    choose(&store, &mut batch, "亲属卡", json!({"mode": "new", "outside_net_worth": true}));
+    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    assert_eq!(named_account(&snapshot, "亲属卡").balances[0].amount_minor, -3_000);
+    assert_eq!(snapshot.totals.net_worth_minor, 0);
 }

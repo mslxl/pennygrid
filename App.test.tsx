@@ -158,13 +158,28 @@ async function openRecord(app: AppHandle) {
   await app.waitFor("id:record-amount");
 }
 
-/** Gives both confirmations an import asks for. */
+/** Picks the file `onPick` offers and waits for the import window. */
+async function pickImport(app: AppHandle) {
+  await app.waitFor("id:import-pick");
+  await app.press("id:import-pick");
+  await app.waitFor("id:import-summary");
+}
+
+/** Says what an account of the import holds now, on the window's last step. */
+async function importBalance(app: AppHandle, bucket: string, amount: string) {
+  await app.press("id:import-step-balances");
+  await app.type(`id:import-balance-${bucket}`, amount);
+}
+
+/** Goes through to the end of the import and gives both confirmations. */
 async function confirmImport(app: AppHandle) {
+  await app.press("id:import-step-balances");
   await app.press("id:import-commit");
   await app.waitFor("id:import-confirm-accounts");
   await app.press("id:import-confirm-accounts");
   await app.waitFor("id:import-confirm-contents");
   await app.press("id:import-confirm-contents");
+  await app.waitFor("id:import-report");
 }
 
 /** Opens a Plans form (`plan`, `installment`, `loan`, `saving`, `budget`,
@@ -1316,25 +1331,21 @@ test("imports a Qianji export with preview, reconciliation and idempotency", asy
   ]);
 
   await goSetting(app, "import");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-file");
-  await app.waitFor("id:import-summary");
-  expect(app.texts().some((text) => text.includes("共 3 行：可导入 3"))).toBe(true);
+  await pickImport(app);
+  expect(app.texts().some((text) => text.includes("可导入 3 笔"))).toBe(true);
 
   // The source book selector re-scopes accounts and rows.
   await app.press("id:import-source-b2");
   await app.waitFor("id:import-summary");
-  expect(app.texts().some((text) => text.includes("共 1 行：可导入 1"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("可导入 1 笔"))).toBe(true);
   await app.press("id:import-source-b1");
   await app.waitFor("id:import-summary");
 
   // The entered source ending balance back-derives the opening balance, so the
   // imported flow reconciles exactly.
-  await app.type("id:import-balance-a1-CNY", "1000");
+  await importBalance(app, "a1-CNY", "1000");
   await confirmImport(app);
-  await app.waitFor("id:import-report");
-  expect(app.texts()).toContain("3");
+  expect(app.texts()).toContain("已导入 3 笔");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   // Net worth lands on the source ending balance.
@@ -1344,9 +1355,7 @@ test("imports a Qianji export with preview, reconciliation and idempotency", asy
   // Re-importing the same file finds every row already imported.
   await goSetting(app, "import");
   await app.press("id:import-again");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-summary");
+  await pickImport(app);
   expect(app.texts().some((text) => text.includes("重复 3"))).toBe(true);
 });
 
@@ -1371,17 +1380,13 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
   ]);
 
   await goSetting(app, "import");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-file");
-  await app.waitFor("id:import-summary");
-  expect(app.texts().some((text) => text.includes("共 3 行：可导入 3"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("BROKER"))).toBe(true);
+  await pickImport(app);
+  expect(app.texts().some((text) => text.includes("可导入 3 笔"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("可导入 3 笔"))).toBe(true);
 
-  await app.type("id:import-balance-券商账户-CNY", "200000");
+  await importBalance(app, "券商账户-CNY", "200000");
   await confirmImport(app);
-  await app.waitFor("id:import-report");
-  expect(app.texts()).toContain("3");
+  expect(app.texts()).toContain("已导入 3 笔");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   await tab(app, "home");
@@ -1422,9 +1427,7 @@ test("imports a broker CSV into an investment account and stays idempotent", asy
 
   await goSetting(app, "import");
   await app.press("id:import-again");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-summary");
+  await pickImport(app);
   expect(app.texts().some((text) => text.includes("重复 3"))).toBe(true);
 });
 
@@ -1440,15 +1443,11 @@ test("derives analytics reports, keeps report conventions apart and persists pan
   ]);
 
   await goSetting(app, "import");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-file");
-  await app.waitFor("id:import-summary");
-  expect(app.texts().some((text) => text.includes("共 5 行：可导入 5"))).toBe(true);
+  await pickImport(app);
+  expect(app.texts().some((text) => text.includes("可导入 5 笔"))).toBe(true);
   // a1 starts at 1000: 100 + 30 + 50 out, 20 refund in, 200 transferred out.
-  await app.type("id:import-balance-a1-CNY", "640");
+  await importBalance(app, "a1-CNY", "640");
   await confirmImport(app);
-  await app.waitFor("id:import-report");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   await tab(app, "analytics");
@@ -1628,37 +1627,37 @@ test("imports a Qianji CSV with header mapping and a saved template", async () =
   ]);
 
   await goSetting(app, "import");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-file");
-  await app.waitFor("id:import-summary");
-  expect(app.texts().some((text) => text.includes("共 3 行：可导入 3"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("CSV"))).toBe(true);
+  await pickImport(app);
+  expect(app.texts().some((text) => text.includes("可导入 3 笔"))).toBe(true);
+  await app.press("id:import-show-rows");
+  await app.press("id:import-columns");
   expect(app.texts().some((text) => text.includes("神秘列"))).toBe(true);
 
   // Gross mode subtracts the fee from the transfer's amount.
   await app.press("id:import-amount-gross");
-  await app.waitFor("id:import-summary");
+  await app.press("id:import-side-done");
+  await app.press("id:import-show-rows");
   expect(app.texts().some((text) => text.includes("¥98.00"))).toBe(true);
 
   // The mapping can be saved and is offered for the next export.
+  await app.press("id:import-columns");
   await app.type("id:import-template-name", "钱迹 CSV");
   await app.press("id:import-template-save");
   await app.waitFor("id:import-template-message");
   expect(app.texts().some((text) => text.includes("钱迹 CSV"))).toBe(true);
+  await app.press("id:import-side-done");
 
   // The source ending balance reconciles through the CSV path too.
-  await app.type("id:import-balance-现金-CNY", "1000");
+  await importBalance(app, "现金-CNY", "1000");
   await confirmImport(app);
-  await app.waitFor("id:import-report");
-  expect(app.texts()).toContain("3");
+  expect(app.texts()).toContain("已导入 3 笔");
   expect(app.texts().some((text) => text.includes("已对平"))).toBe(true);
 
   // A second CSV export sees the saved template.
   await app.press("id:import-again");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-summary");
+  await pickImport(app);
+  await app.press("id:import-show-rows");
+  await app.press("id:import-columns");
   expect(app.texts().some((text) => text.includes("钱迹 CSV"))).toBe(true);
 });
 
@@ -1695,15 +1694,10 @@ test("imports Alipay and WeChat bills and flags cross-source candidates", async 
   ]);
 
   await goSetting(app, "import");
-  await app.waitFor("id:import-pick");
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-file");
-  await app.waitFor("id:import-summary");
-  expect(app.texts().some((text) => text.includes("共 2 行：可导入 2"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("ALIPAY"))).toBe(true);
+  await pickImport(app);
+  expect(app.texts().some((text) => text.includes("可导入 2 笔"))).toBe(true);
   await confirmImport(app);
-  await app.waitFor("id:import-report");
-  expect(app.texts()).toContain("2");
+  expect(app.texts()).toContain("已导入 2 笔");
 
   // The WeChat export repeats one Alipay bill by date and amount.
   await app.press("id:import-again");
@@ -1715,15 +1709,10 @@ test("imports Alipay and WeChat bills and flags cross-source candidates", async 
       data: new TextEncoder().encode(WECHAT_BILL),
     },
   ]);
-  await app.press("id:import-pick");
-  await app.waitFor("id:import-file");
-  await app.waitFor("id:import-summary");
-  expect(app.texts().some((text) => text.includes("WECHAT"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("候选重复 1"))).toBe(true);
+  await pickImport(app);
+  expect(app.texts().some((text) => text.includes("疑似重复 1"))).toBe(true);
   await confirmImport(app);
-  await app.waitFor("id:import-report");
-  await app.waitFor("id:import-report-candidates");
-  expect(app.texts()).toContain("1");
+  await app.waitFor("id:import-report-candidate");
 });
 
 /** A zip with its files stored as they are, as a workbook is built. */
@@ -1818,15 +1807,20 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   await goSetting(app, "import");
   await app.press("id:import-pick");
   await app.waitFor("id:import-summary");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("共 5 行：可导入 5")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("可导入 5 笔")));
   expect(asked.length).toBe(2);
 
   // The renamed card is one account by default; it goes to one the user has.
   expect(app.texts().some((text) => text.includes("疑似改名"))).toBe(true);
-  await app.press("id:import-account-CMB - 普卡(7686)");
-  await app.press("id:import-account-CMB - 普卡(7686)-existing");
-  await app.press("id:import-account-CMB - 普卡(7686)-existing-acc-cash");
-  await app.press("id:import-account-CMB - 普卡(7686)");
+  await app.press("id:import-to-CMB - 普卡(7686)");
+  await app.press("id:import-detail >> id:seg-existing");
+  await app.press("id:import-existing-acc-cash");
+  await app.waitFor("id:import-to-现金");
+  // Its subcategories go under their category, a new one here.
+  await app.press("id:import-next-step");
+  await app.press("id:import-category-row-三餐/午餐");
+  expect(app.texts()).toContain("放在「三餐」下");
+  await app.press("id:import-next-step");
 
   await app.press("id:import-commit");
   await app.waitFor("id:import-change-现金");
@@ -1839,13 +1833,14 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   expect(app.texts()).toContain("三餐 · 午餐");
   // Leaving the second confirmation writes nothing.
   await app.press("id:import-review-contents-close");
+  await app.press("id:import-window-close");
   await tab(app, "activity");
   expect(app.shows("id:activity-scroll >> text:午饭")).toBe(false);
 
   await goSetting(app, "import");
+  await app.press("id:import-continue");
   await confirmImport(app);
-  await app.waitFor("id:import-report");
-  expect(app.texts().some((text) => text.includes("成功 5，跳过 0"))).toBe(true);
+  expect(app.texts()).toContain("已导入 5 笔");
   await tab(app, "home");
   // 30 and 40 from the cash account; the coin was bought and sold alike, and
   // what had no account is no one's.

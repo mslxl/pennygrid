@@ -873,9 +873,9 @@ export function importSetAmountMode(batchId: string, amountMode: string): Import
   return Wealth.importSetAmountMode(batchId, amountMode);
 }
 
-/** Reads another page of a remembered import batch. */
-export function importRows(batchId: string, offset: number, limit: number): ImportPreview {
-  return Wealth.importRows(batchId, offset, limit);
+/** Reads a page of a batch's rows: those of one status, or all when empty. */
+export function importRows(batchId: string, status: string, offset: number, limit: number): ImportPreview {
+  return Wealth.importRows(batchId, status, offset, limit);
 }
 
 /** Switches the source Qianji book inside one export. */
@@ -893,6 +893,8 @@ export interface ImportAccountTarget {
   subtype?: string;
   currency?: string;
   coin?: string;
+  /** The new account stays out of the total assets. */
+  outside_net_worth?: boolean;
 }
 
 /** Decides where a source account's entries go. */

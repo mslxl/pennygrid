@@ -320,6 +320,14 @@ pub(super) fn create_account_group(book: &LoroMap, command_id: &str, name: &str)
     Ok(())
 }
 
+/// Whether assets, liabilities and net worth leave the account out.
+pub(super) fn set_outside_net_worth(book: &LoroMap, account_id: &str, outside: bool) -> Result<(), String> {
+    account_map(book, account_id)?
+        .insert("outside_net_worth", json!(outside))
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 pub(super) fn update_account(
     book: &LoroMap,
     account_id: &str,

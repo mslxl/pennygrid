@@ -15,6 +15,8 @@ pub(super) struct ImportAccountCommand {
     /// The source accounts it takes, each with the coin it keeps (or empty).
     #[serde(default)]
     pub(super) sources: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(super) outside_net_worth: bool,
 }
 
 /// One category an import needs before its rows can post.

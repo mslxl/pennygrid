@@ -7,30 +7,45 @@ import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import type { ImportAccountChange, ImportCategory, ImportReview } from "wealth-native";
 import { typeName } from "../accounts/accountTypes";
-import { categoryLabel } from "../ui/pickers";
+import { shown } from "../data/state";
+import { AccountBadge, categoryLabel } from "../ui/pickers";
 import { AppWindow, Button, Card, SectionLabel } from "../ui/ui";
 
 export type ReviewStep = "accounts" | "contents";
 
+/** What a confirmation counts first; the rest follows. */
+const KINDS = ["expense", "income", "to_reimburse", "reimbursement", "refund", "transfer", "repayment", "debt", "trade"];
+
 function AccountChange(props: { account: ImportAccountChange }) {
-  const holds = () => [props.account.currency, ...props.account.currencies, ...props.account.coins].join(" · ");
+  const existing = () => shown().accounts.find((item) => item.id === props.account.id);
+  const holds = () => [...new Set([props.account.currency, ...props.account.currencies, ...props.account.coins])].join(" · ");
+  const detail = () =>
+    [
+      props.account.createNew ? typeName(props.account.subtype) : "",
+      holds(),
+      props.account.outsideNetWorth ? t("pages.accounts.outside") : "",
+    ].filter(Boolean).join(" · ");
+  // An account of the same name says nothing new about where it comes from.
+  const origin = () =>
+    props.account.sources.length > 1 || props.account.sources[0] !== props.account.name
+      ? t("import.review.from", { names: props.account.sources.join(t("import.mapping.listSeparator")) })
+      : "";
   return (
-    <View testID={`import-change-${props.account.name}`} class="gap-0.5 border-b border-border py-2 last:border-b-0">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">{props.account.name}</Text>
-        <Text class="text-xs text-muted-foreground">{t("import.review.entries", { count: props.account.rows })}</Text>
+    <View testID={`import-change-${props.account.name}`} class="flex-row items-center gap-3 border-b border-border py-2.5 last:border-b-0">
+      <AccountBadge account={existing() ?? { kind: props.account.kind, subtype: props.account.subtype, institution: "", website: "" }} />
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-sm font-medium text-foreground">{props.account.name}</Text>
+        <Text class="text-xs text-muted-foreground">{detail()}</Text>
+        <If when={origin() !== ""}>
+          <Text class="text-xs text-foreground">{origin()}</Text>
+        </If>
+        <If when={props.account.addedCurrencies.length > 0}>
+          <Text class="text-xs text-down">
+            {t("import.review.addsCurrencies", { codes: props.account.addedCurrencies.join(t("import.mapping.listSeparator")) })}
+          </Text>
+        </If>
       </View>
-      <Text class="text-xs text-muted-foreground">
-        {props.account.createNew ? `${typeName(props.account.subtype)} · ${holds()}` : holds()}
-      </Text>
-      <Text class="text-xs text-muted-foreground">
-        {t("import.review.from", { names: props.account.sources.join(t("import.mapping.listSeparator")) })}
-      </Text>
-      <If when={props.account.addedCurrencies.length > 0}>
-        <Text class="text-xs text-down">
-          {t("import.review.addsCurrencies", { codes: props.account.addedCurrencies.join(t("import.mapping.listSeparator")) })}
-        </Text>
-      </If>
+      <Text class="text-xs text-muted-foreground">{t("import.review.entries", { count: props.account.rows })}</Text>
     </View>
   );
 }
@@ -87,7 +102,7 @@ function Contents(props: { review: ImportReview }) {
         <Text testID="import-review-total" class="text-base font-semibold text-foreground">
           {t("import.review.total", { count: props.review.rows, from: props.review.firstOn, to: props.review.lastOn })}
         </Text>
-        <Each of={props.review.kinds} key={(item) => item.kind}>
+        <Each of={[...props.review.kinds].sort((left, right) => KINDS.indexOf(left.kind) - KINDS.indexOf(right.kind))} key={(item) => item.kind}>
           {(item) => (
             <View class="flex-row justify-between gap-2 py-0.5">
               <Text class="text-sm text-foreground">{t(`import.review.kind.${item().kind}`)}</Text>
@@ -95,7 +110,11 @@ function Contents(props: { review: ImportReview }) {
             </View>
           )}
         </Each>
-        <Each of={notes()} key={(note) => note}>{(note) => <Text class="text-xs text-muted-foreground">{note()}</Text>}</Each>
+        <If when={notes().length > 0}>
+          <View class="gap-1 border-t border-border pt-3">
+            <Each of={notes()} key={(note) => note}>{(note) => <Text class="text-xs text-muted-foreground">{note()}</Text>}</Each>
+          </View>
+        </If>
       </Card>
       <Each of={[{ id: "new", rows: created() }, { id: "matched", rows: matched() }].filter((group) => group.rows.length > 0)} key={(group) => group.id}>
         {(group) => (
@@ -134,9 +153,9 @@ export function ImportConfirmation(props: {
         <View class="gap-4 p-5">
           <Text class="text-sm text-muted-foreground">{t(`import.review.hint.${step}`)}</Text>
           {body()}
-          <View class="flex-row flex-wrap justify-end gap-2">{actions()}</View>
         </View>
       )}
+      footer={() => <View class="flex-row flex-wrap justify-end gap-2 px-5 py-3">{actions()}</View>}
     />
   );
   return (

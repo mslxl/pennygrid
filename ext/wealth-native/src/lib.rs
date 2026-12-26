@@ -652,9 +652,10 @@ impl Wealth {
         ledger::import_set_amount_mode(&batch_id, &amount_mode)
     }
 
-    /// Reads one page of the remembered batch's preview.
-    pub fn import_rows(batch_id: String, offset: i64, limit: i64) -> Result<ImportPreview, String> {
-        ledger::import_rows(&batch_id, offset, limit)
+    /// Reads one page of the remembered batch's rows, those of one `status`
+    /// or all when it is empty.
+    pub fn import_rows(batch_id: String, status: String, offset: i64, limit: i64) -> Result<ImportPreview, String> {
+        ledger::import_rows(&batch_id, &status, offset, limit)
     }
 
     /// Selects a source book when the export contains several.
@@ -667,7 +668,8 @@ impl Wealth {
 
     /// Decides where a source account goes. `target_json` has any of `mode`
     /// (`new`, `existing`, `merge`), `target` (an account id, or the source
-    /// account to merge into), `name`, `kind`, `subtype`, `currency` and `coin`.
+    /// account to merge into), `name`, `kind`, `subtype`, `currency`, `coin`
+    /// and `outside_net_worth`.
     pub fn import_set_account(
         batch_id: String,
         source_id: String,
@@ -882,6 +884,8 @@ pub struct ImportAccount {
     pub currency: String,
     /// The coin whose value it keeps, or empty.
     pub coin: String,
+    /// Whether the account it goes to stays out of the total assets.
+    pub outside_net_worth: bool,
     /// Why it goes there by default: `renamed`, `currencies`, `coins`,
     /// `remembered`, or empty.
     pub hint: String,
@@ -911,6 +915,8 @@ pub struct ImportCategory {
     pub included_rows: i64,
     /// Whether anything goes to it or to a subcategory of it.
     pub used: bool,
+    /// The category it goes to, there already or not; its color follows this.
+    pub target_id: String,
     /// The target category id, or empty when a new category will be created.
     pub mapped_category_id: String,
     /// The target category's name.
@@ -950,6 +956,8 @@ pub struct ImportAccountChange {
     pub coins: Vec<String>,
     /// Entries that post to it.
     pub rows: i64,
+    /// Whether it stays out of the total assets.
+    pub outside_net_worth: bool,
 }
 
 /// How many entries are imported as one kind.
@@ -1003,6 +1011,10 @@ pub struct ImportAccountOption {
     pub name: String,
     /// `cash`, `bank`, `credit`, `investment`, ...
     pub kind: String,
+    /// Its type, bank and website, for its icon.
+    pub subtype: String,
+    pub institution: String,
+    pub website: String,
     /// Primary currency.
     pub currency: String,
 }
@@ -1016,6 +1028,9 @@ pub struct ImportCategoryOption {
     pub name: String,
     /// `expense`, `income`, or `adjustment`.
     pub kind: String,
+    /// The category above it, or empty.
+    pub parent_id: String,
+    pub archived: bool,
 }
 
 /// One account + currency that needs a source ending balance for reconciliation.
@@ -1033,8 +1048,12 @@ pub struct ImportBalance {
     pub rows: i64,
     /// `currency` is a coin's ticker and the balance its quantity.
     pub coin: bool,
+    /// The account its entries post to; sources sharing one share the bucket.
+    pub account_id: String,
     /// The target account's balance before import.
     pub current_minor: i64,
+    /// What the import adds to it.
+    pub flow_minor: i64,
 }
 
 /// One row of the preview.

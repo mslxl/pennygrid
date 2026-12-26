@@ -479,6 +479,10 @@ export function AppWindow(props: {
   onBack?: () => void;
   header?: () => JSX.Element;
   content: () => JSX.Element;
+  /** Under the content, in sight whatever is scrolled. */
+  footer?: () => JSX.Element;
+  /** The content fills the window and scrolls by itself. */
+  panes?: boolean;
 }) {
   const compact = () => layout() === "compact";
   // The title bar carries `testID`: the sheet and the dialog do not.
@@ -522,9 +526,19 @@ export function AppWindow(props: {
       >
         {titleBar()}
         {props.header?.()}
-        <Scroll class={props.fill ? "flex-1" : ""} style={props.fill ? undefined : { flexGrow: 0, flexShrink: 1 }}>
-          <View style={{ paddingBottom: safeArea().bottom }}>{props.content()}</View>
-        </Scroll>
+        <If
+          when={props.panes}
+          else={
+            <Scroll class={props.fill ? "flex-1" : ""} style={props.fill ? undefined : { flexGrow: 0, flexShrink: 1 }}>
+              <View style={{ paddingBottom: props.footer ? 0 : safeArea().bottom }}>{props.content()}</View>
+            </Scroll>
+          }
+        >
+          <View class="min-h-0 flex-1">{props.content()}</View>
+        </If>
+        <If when={props.footer}>
+          <View class="border-t border-border bg-background" style={{ paddingBottom: safeArea().bottom }}>{props.footer?.()}</View>
+        </If>
       </Sheet>
       <Dialog
         open={props.open && !compact()}
@@ -548,7 +562,12 @@ export function AppWindow(props: {
       >
         {titleBar()}
         {props.header?.()}
-        <Scroll class="flex-1">{props.content()}</Scroll>
+        <If when={props.panes} else={<Scroll class="flex-1">{props.content()}</Scroll>}>
+          <View class="min-h-0 flex-1">{props.content()}</View>
+        </If>
+        <If when={props.footer}>
+          <View class="border-t border-border bg-background">{props.footer?.()}</View>
+        </If>
       </Dialog>
     </>
   );

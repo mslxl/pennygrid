@@ -23,6 +23,8 @@ pub(super) struct AccountTarget {
     /// The coin whose market value the source account keeps, or empty. Its
     /// amounts become quantities at the day's price.
     pub(super) coin: String,
+    /// The new account stays out of the total assets.
+    pub(super) outside_net_worth: bool,
 }
 
 pub(super) type AccountTargets = BTreeMap<String, AccountTarget>;
@@ -346,6 +348,7 @@ struct Destination {
     /// It can keep a balance in more than one currency.
     multi: bool,
     held: BTreeSet<String>,
+    outside_net_worth: bool,
 }
 
 impl Destination {
@@ -372,6 +375,7 @@ fn destination_of(book: &LoroMap, book_id: &str, targets: &AccountTargets, sourc
             multi: account_supports_multi_currency(&account),
             held: settings.currencies.into_iter().chain([settings.primary_currency.clone()]).collect(),
             primary: settings.primary_currency,
+            outside_net_worth: map_bool(&account, "outside_net_worth"),
             id,
         };
     }
@@ -391,6 +395,7 @@ fn destination_of(book: &LoroMap, book_id: &str, targets: &AccountTargets, sourc
         primary: target.currency,
         multi,
         held,
+        outside_net_worth: target.outside_net_worth,
     }
 }
 
@@ -1196,6 +1201,7 @@ fn planned_accounts(planner: &Planner, rows: &[PlannedRow]) -> Vec<ImportAccount
             currency: destination.primary.clone(),
             currencies: Vec::new(),
             sources: BTreeMap::new(),
+            outside_net_worth: destination.outside_net_worth,
         });
         account.sources.insert(flow.source.clone(), planner.target(&flow.source).coin.clone());
         if !flow.coin && flow.unit != account.currency && !account.currencies.contains(&flow.unit) {
@@ -1242,6 +1248,7 @@ fn plan_categories(planner: &Planner, plan: &mut ImportPlan) {
             rows: rows as i64,
             included_rows: included as i64,
             used,
+            target_id: target.id.clone(),
             mapped_category_id: if target.exists { target.id } else { String::new() },
             mapped_category_name: target.name,
             mapped_parent_id: target.parent_id,
@@ -1381,6 +1388,7 @@ impl ImportPlan<'_> {
                     subtype: target.subtype.clone(),
                     currency: target.currency.clone(),
                     coin: target.coin.clone(),
+                    outside_net_worth: destination.outside_net_worth,
                     hint: self.hints.get(source).copied().unwrap_or_default().into(),
                     account_id: destination.id.clone(),
                     account_name: destination.name.clone(),
@@ -1394,18 +1402,22 @@ impl ImportPlan<'_> {
 
     /// The buckets a source account's rows move, for the ending balances.
     pub(super) fn preview_balances(&self, book: &LoroMap) -> Vec<ImportBalance> {
-        let mut buckets: BTreeMap<(String, String), (i64, bool, String)> = BTreeMap::new();
-        for flow in self.rows.iter().flat_map(|row| &row.flows).filter(|flow| flow.account_id != ACC_NONE) {
+        let mut buckets: BTreeMap<(String, String), (i64, bool, String, i64)> = BTreeMap::new();
+        for (included, flow) in self.rows.iter().flat_map(|row| row.flows.iter().map(|flow| (row.included, flow))) {
+            if flow.account_id == ACC_NONE {
+                continue;
+            }
             let bucket = buckets
                 .entry((flow.source.clone(), flow.unit.clone()))
-                .or_insert((0, flow.coin, flow.account_id.clone()));
+                .or_insert((0, flow.coin, flow.account_id.clone(), 0));
             bucket.0 += 1;
+            bucket.3 += if included { flow.amount } else { 0 };
         }
         // The money a coin was spent through starts and ends at nothing.
-        buckets.retain(|(source, _), (_, coin, _)| *coin || self.targets[source].coin.is_empty());
+        buckets.retain(|(source, _), (_, coin, _, _)| *coin || self.targets[source].coin.is_empty());
         buckets
             .into_iter()
-            .map(|((source_id, unit), (rows, coin, account_id))| ImportBalance {
+            .map(|((source_id, unit), (rows, coin, account_id, flow_minor))| ImportBalance {
                 account_label: import_label(&source_id),
                 source_id,
                 scale: if coin { 8 } else { currency_scale_in(book, &unit) },
@@ -1416,6 +1428,8 @@ impl ImportPlan<'_> {
                 } else {
                     account_bucket_balances(book, &account_id).get(&unit).copied().unwrap_or(0)
                 },
+                account_id,
+                flow_minor,
                 currency: unit,
             })
             .collect()
@@ -1425,9 +1439,9 @@ impl ImportPlan<'_> {
         self.preview_categories.clone()
     }
 
-    /// One page of rows, in the file's order.
-    pub(super) fn preview_rows(&self, offset: usize, limit: usize) -> Vec<ImportRow> {
-        let mut rows: Vec<&PlannedRow> = self.rows.iter().collect();
+    /// One page of rows, in the file's order: those of a status, or all.
+    pub(super) fn preview_rows(&self, status: &str, offset: usize, limit: usize) -> Vec<ImportRow> {
+        let mut rows: Vec<&PlannedRow> = self.rows.iter().filter(|row| status.is_empty() || row.status == status).collect();
         rows.sort_by_key(|item| item.row.row_number);
         rows.into_iter()
             .skip(offset)
@@ -1489,6 +1503,7 @@ impl ImportPlan<'_> {
                     sources: account.sources.keys().map(|source| import_label(source)).collect(),
                     coins: account.sources.values().filter(|coin| !coin.is_empty()).cloned().collect::<BTreeSet<_>>().into_iter().collect(),
                     rows,
+                    outside_net_worth: account.outside_net_worth,
                 }
             })
             .collect();
@@ -1540,7 +1555,10 @@ pub(super) fn apply_import_account(book: &LoroMap, command: &ImportAccountComman
                 tax_treatment: if command.subtype == "retirement" { "taxable" } else { "" },
                 display_crypto: "",
             },
-        )?,
+        )
+        .and_then(|()| {
+            if command.outside_net_worth { set_outside_net_worth(book, &command.id, true) } else { Ok(()) }
+        })?,
         Ok(account) => {
             let mut settings = account_currency_settings(&account);
             let lacks = |code: &&String| **code != settings.primary_currency && !settings.currencies.contains(code);

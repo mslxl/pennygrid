@@ -1,6 +1,158 @@
 _version: 2
 
 import:
+  intro:
+    title:
+      en: "Bring in your past entries"
+      zh: "导入以前的账单"
+    detail:
+      en: "From Qianji (Excel, CSV or JSON), Alipay, WeChat or a broker's statement. You check where every account goes first; nothing is written until you confirm."
+      zh: "支持钱迹（Excel、CSV、JSON）、支付宝、微信和券商账单。先核对每个账户导入到哪里，经你确认后才会写入。"
+  pending:
+    detail:
+      en: "%{count} entries ready. Nothing has been written yet."
+      zh: "有 %{count} 笔可以导入，目前还没有写入。"
+    continue:
+      en: "Continue"
+      zh: "继续导入"
+    discard:
+      en: "Discard"
+      zh: "放弃"
+  flow:
+    title:
+      en: "Import entries"
+      zh: "导入账单"
+    step:
+      accounts:
+        en: "Accounts"
+        zh: "账户"
+      categories:
+        en: "Categories"
+        zh: "分类"
+      balances:
+        en: "Balances"
+        zh: "余额"
+    ready:
+      en: "%{count} to import"
+      zh: "可导入 %{count} 笔"
+    skipped:
+      en: "%{count} skipped"
+      zh: "跳过 %{count}"
+    duplicates:
+      en: "%{count} imported before"
+      zh: "重复 %{count}"
+    candidates:
+      en: "%{count} may be repeats"
+      zh: "疑似重复 %{count}"
+    errors:
+      en: "%{count} need fixing"
+      zh: "%{count} 行有问题，需要处理"
+    next:
+      en: "Next"
+      zh: "下一步"
+    done:
+      en: "Done"
+      zh: "完成"
+  accounts:
+    group:
+      check:
+        en: "Please check · %{count}"
+        zh: "请核对 · %{count}"
+      new:
+        en: "New accounts · %{count}"
+        zh: "新建账户 · %{count}"
+      existing:
+        en: "Your accounts · %{count}"
+        zh: "导入到已有账户 · %{count}"
+      none:
+        en: "Without an account"
+        zh: "没有账户"
+    checkHint:
+      en: "Put together from several accounts of the file. Split them if that is wrong."
+      zh: "由文件里的几个账户自动合成，不对就拆开。"
+    noneDetail:
+      en: "Counts as income and spending, not in your assets"
+      zh: "计入收支，不计入资产"
+    noneHint:
+      en: "These entries count as income and spending, but belong to no account and never show in your assets."
+      zh: "这些流水计入收支，但不属于任何账户，也不会出现在资产里。"
+    total:
+      en: "%{count} entries go into it"
+      zh: "共导入 %{count} 笔"
+    outsideHint:
+      en: "For a card someone else pays, such as a family card."
+      zh: "适合由别人付款的卡，例如亲属卡。"
+    pickExisting:
+      en: "Import into"
+      zh: "导入到"
+    sources:
+      en: "In the file"
+      zh: "文件里的账户"
+    split:
+      en: "Split off"
+      zh: "拆出"
+    add:
+      en: "+ Add another account of the file"
+      zh: "+ 并入其他账户"
+    coinUnit:
+      en: "%{coin}, by quantity"
+      zh: "%{coin} 数量"
+    coinHint:
+      en: "The file keeps these by their value in money. They become quantities at the price of the day; entries that only follow the price are left out."
+      zh: "文件里记的是市值，会按当天价格换算成持有数量；只反映涨跌的流水不会导入。"
+  categories:
+    title:
+      en: "Categories of the file"
+      zh: "文件里的分类"
+    hint:
+      en: "On the right is where each one goes."
+      zh: "右侧是导入后的去向。"
+    expense:
+      en: "Expenses %{count}"
+      zh: "支出 %{count}"
+    income:
+      en: "Income %{count}"
+      zh: "收入 %{count}"
+    isNew:
+      en: "New"
+      zh: "新建"
+    same:
+      en: "Same name"
+      zh: "已有同名"
+    total:
+      en: "%{count} entries"
+      zh: "共 %{count} 笔"
+    goesTo:
+      en: "Goes to"
+      zh: "导入到"
+    new:
+      en: "New category “%{name}”"
+      zh: "新建分类「%{name}」"
+    newUnder:
+      en: "Under %{parent}"
+      zh: "放在「%{parent}」下"
+  balances:
+    title:
+      en: "What do these accounts hold now?"
+      zh: "这些账户现在有多少钱？"
+    hint:
+      en: "The file has no opening balances. Type what each account holds today and the start is worked out for you. You can leave any of them empty and set it later."
+      zh: "文件里没有期初余额。填上账户现在的余额，期初会自动补齐；也可以留空，以后再校正。"
+    after:
+      en: "%{amount} by the file alone"
+      zh: "只按流水算是 %{amount}"
+    placeholder:
+      en: "Balance now"
+      zh: "现在余额"
+    quantity:
+      en: "Held now"
+      zh: "现有数量"
+    asOf:
+      en: "Balances as of"
+      zh: "余额截至"
+    difference:
+      en: "If an account you already use does not add up"
+      zh: "已有账户对不上时"
   status:
     ready:
       en: Ready
@@ -48,12 +200,6 @@ import:
       en: "%{name} (current)"
       zh: "%{name}（当前）"
   preview:
-    title:
-      en: Preview
-      zh: 预览
-    formatWithColumns:
-      en: "%{format} · %{count} columns"
-      zh: "%{format} · %{count} 列"
     commit:
       en: "Review and import"
       zh: "核对并导入"
@@ -65,12 +211,18 @@ import:
       en: "%{name} (%{count})"
       zh: "%{name}（%{count}）"
   mapping:
+    hint:
+      en: "The columns were recognized from their names. Change one only if it was read wrong."
+      zh: "已按列名自动识别，识别错了再改。"
+    amount:
+      en: "What the amount means"
+      zh: "金额的含义"
+    choose:
+      en: "Choose a column"
+      zh: "请选择"
     section:
       en: Column mapping
       zh: 列映射
-    columns:
-      en: "%{count} columns"
-      zh: "%{count} 列"
     amountNet:
       en: Amounts are net
       zh: 金额是净额
@@ -89,9 +241,6 @@ import:
     templates:
       en: Saved templates
       zh: 已保存的模板
-    templateChip:
-      en: "%{name} (%{format})"
-      zh: "%{name}（%{format}）"
     templateName:
       en: Template name
       zh: 模板名称
@@ -255,74 +404,31 @@ import:
       en: "Try again"
       zh: "重试"
   account:
-    section:
-      en: "Where accounts go"
-      zh: "账户对应关系"
-    intro:
-      en: "Check where each account of the file goes. Tap one to change it: a new account, one you have, or together with another. Nothing is written until you confirm twice."
-      zh: "核对文件里的每个账户导入到哪里，点开可以修改：新建、导入已有账户，或与另一个账户合并。经你两次确认后才会写入。"
-    line:
-      en: "%{count} entries · %{from} – %{to} · %{currency}"
-      zh: "%{count} 笔 · %{from} 至 %{to} · %{currency}"
-    willCreate:
-      en: "New: %{name}"
-      zh: "新建：%{name}"
     createNew:
       en: "New account"
       zh: "新建账户"
     existing:
       en: "Existing account"
       zh: "已有账户"
-    merge:
-      en: "Together with"
-      zh: "合并到"
     name:
       en: "Name"
       zh: "名称"
     type:
       en: "Type"
       zh: "类型"
-    currency:
-      en: "Currency in the file"
-      zh: "文件中的账户币种"
-    coin:
-      en: "Holds a coin"
-      zh: "记的是哪种币"
-    noCoin:
-      en: "No, money"
-      zh: "不是加密货币"
-    coinHint:
-      en: "The file keeps this account's value in money. Amounts are turned into %{coin} at the price of the day, and entries that only follow the price are left out."
-      zh: "文件里记的是这个账户的市值。金额会按当天价格换算成 %{coin} 的数量，只反映涨跌的流水不会导入。"
     hint:
       renamed:
-        en: "Looks renamed, merged"
-        zh: "疑似改名，已合并"
+        en: "Looks renamed"
+        zh: "疑似改名"
       currencies:
-        en: "Same account in another currency"
-        zh: "同一账户的不同币种"
+        en: "Another currency"
+        zh: "不同币种"
       coins:
-        en: "Kept by quantity in one account"
-        zh: "按数量记到同一账户"
+        en: "Kept by quantity"
+        zh: "按数量记"
       remembered:
-        en: "As imported before"
-        zh: "沿用上次的选择"
-  category:
-    section:
-      en: "Where categories go"
-      zh: "分类对应关系"
-    expenseLine:
-      en: "Expense · %{count} entries"
-      zh: "支出 · %{count} 笔"
-    incomeLine:
-      en: "Income · %{count} entries"
-      zh: "收入 · %{count} 笔"
-    createNew:
-      en: "New category"
-      zh: "新建分类"
-    existing:
-      en: "Existing category"
-      zh: "已有分类"
+        en: "As before"
+        zh: "沿用上次"
   review:
     title:
       accounts:
@@ -425,24 +531,6 @@ import:
       en: "Importing… %{percent}%"
       zh: "正在导入… %{percent}%"
   reconcile:
-    section:
-      en: Ending reconciliation
-      zh: 期末对账
-    current:
-      en: "Current %{amount}"
-      zh: "当前 %{amount}"
-    placeholder:
-      en: Source ending balance
-      zh: 源期末余额
-    quantity:
-      en: "Quantity held"
-      zh: "期末持有数量"
-    cutoff:
-      en: Reconciliation date
-      zh: 对账日
-    differenceMode:
-      en: Difference handling
-      zh: 差异处理
     suspense:
       en: Suspense adjustment
       zh: 待解释调整
@@ -453,18 +541,24 @@ import:
       en: Leave unreconciled
       zh: 保留未对账
   rows:
-    section:
-      en: "Rows %{start}–%{end}"
-      zh: "逐行预览 %{start}–%{end}"
+    title:
+      en: "Entries of the file"
+      zh: "流水明细"
+    all:
+      en: "All"
+      zh: "全部"
+    columnsHint:
+      en: "Do entries read wrong? Check which column is which."
+      zh: "内容读错了？可以检查列的对应关系。"
+    candidates:
+      en: "%{count} look like entries you already have (same day and amount). They are not merged; skip them if they are."
+      zh: "%{count} 笔与已有流水的日期和金额相同，可能重复。不会自动合并，确认重复可以跳过。"
     previous:
       en: Previous
       zh: 上一页
     next:
       en: Next
       zh: 下一页
-    uncategorized:
-      en: Uncategorized
-      zh: 无分类
     skip:
       en: Skip
       zh: 跳过
@@ -472,12 +566,9 @@ import:
       en: Restore
       zh: 恢复
   report:
-    title:
-      en: Import report
-      zh: 导入报告
-    imported:
-      en: Imported
-      zh: 成功
+    done:
+      en: "%{count} entries imported"
+      zh: "已导入 %{count} 笔"
     skipped:
       en: Skipped
       zh: 跳过
@@ -502,9 +593,6 @@ import:
     matched:
       en: Reconciled
       zh: 已对平
-    unreconciled:
-      en: No source ending balance provided; not reconciled
-      zh: 未提供源期末余额，未对账
     difference:
       en: "Difference %{amount}"
       zh: "差额 %{amount}"
