@@ -668,6 +668,18 @@ test("groups, hides, values and archives a manually valued account", async () =>
   expect(app.texts()).toContain("已隐藏");
   expect(app.texts()).toContain("¥500,000.00");
 
+  // Left out of the total assets, it is still listed with its value.
+  await openAccount(app, "自住房", "settings");
+  await app.waitFor("id:account-outside");
+  await app.press("id:account-outside");
+  await app.press("id:account-back");
+  await app.waitFor("id:hint-outside");
+  await app.waitFor("text:不计入总资产");
+  expect(app.texts()).toContain("¥500,000.00");
+  await tab(app, "home");
+  await app.waitFor("text:¥0.00");
+  expect(app.texts().indexOf("¥0.00")).toBe(app.texts().indexOf("净资产") + 1);
+
   // Archiving is refused while the value is non-zero, then works at zero.
   await openAccount(app, "自住房", "settings");
   await app.waitFor("id:account-detail");

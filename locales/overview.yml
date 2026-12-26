@@ -714,6 +714,12 @@ overview:
     danger:
       en: "Hard to undo"
       zh: "敏感操作"
+    outside:
+      en: "Not in total assets"
+      zh: "不计入总资产"
+    outsideDetail:
+      en: "Its balance and holdings stay out of assets, liabilities and net worth. Its income and spending still count."
+      zh: "余额和持仓不计入资产、负债和净资产；收入和支出照常统计。"
     hideDetail:
       en: "It leaves the home screen and the lists; its value still counts in net worth."
       zh: "从首页和列表中隐藏，金额仍计入净资产。"

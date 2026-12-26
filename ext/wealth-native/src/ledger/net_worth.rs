@@ -2,6 +2,7 @@
 
 use super::*;
 
+#[derive(Clone)]
 pub(super) struct NetWorthPosting {
     pub(super) day: String,
     pub(super) tx_id: String,
@@ -299,8 +300,13 @@ pub(super) fn net_worth_report_on(
     let accounts = read_accounts(book, currencies, &account_balances(book));
     let investment_accounts: BTreeSet<String> = accounts
         .iter()
-        .filter(|account| account.kind == "investment")
+        .filter(|account| account.kind == "investment" && !account.outside_net_worth)
         .map(|account| account.id.clone())
+        .collect();
+    let outside: BTreeSet<&str> = accounts
+        .iter()
+        .filter(|account| account.outside_net_worth)
+        .map(|account| account.id.as_str())
         .collect();
     let price_histories = read_price_histories(book, quotes);
     let instruments = read_instruments(book, currencies, &price_histories);
@@ -309,8 +315,29 @@ pub(super) fn net_worth_report_on(
         .map(|instrument| (instrument.id.clone(), instrument.multiplier))
         .collect();
     let fx_histories = read_fx_histories(book);
-    let postings = net_worth_postings(book);
-    let security = security_events(book);
+    let all_postings = net_worth_postings(book);
+    let all_security = security_events(book);
+    // Money that goes to or comes from an account left out enters or leaves
+    // the net worth, as an opening balance does.
+    let crossing_out: BTreeSet<&str> = all_postings
+        .iter()
+        .filter(|posting| outside.contains(posting.account_id.as_str()))
+        .map(|posting| posting.tx_id.as_str())
+        .collect();
+    let postings: Vec<NetWorthPosting> = all_postings
+        .iter()
+        .filter(|posting| !outside.contains(posting.account_id.as_str()))
+        .cloned()
+        .map(|mut posting| {
+            posting.external |= crossing_out.contains(posting.tx_id.as_str());
+            posting
+        })
+        .collect();
+    let security: Vec<SecurityEvent> = all_security
+        .iter()
+        .filter(|event| !outside.contains(event.account_id.as_str()))
+        .cloned()
+        .collect();
 
     let earliest = postings
         .iter()
@@ -457,14 +484,14 @@ pub(super) fn net_worth_report_on(
         net_flow += converted(&posting.day, &posting.currency, posting.amount_minor);
     }
     let inside = |id: &str| investment_accounts.contains(id);
-    let crossing = portfolio_flows(&postings, &security, &inside);
+    let crossing = portfolio_flows(&all_postings, &all_security, &inside);
     for (day, currency, amount) in &crossing.cash {
         investment_net_flow += converted(day, currency, *amount);
     }
     // Holdings only move between investment accounts, so any that came without
     // cash are new to the book as well.
     for (day, currency, amount) in
-        in_kind_values(&crossing.in_kind, &security, &inside, &instruments, &price_histories)
+        in_kind_values(&crossing.in_kind, &all_security, &inside, &instruments, &price_histories)
     {
         let amount = converted(&day, &currency, amount);
         net_flow += amount;
@@ -591,7 +618,8 @@ pub(super) fn totals_of(
     let mut liabilities = 0i64;
     let mut missing_fx = false;
     let mut missing_prices = false;
-    for account in accounts {
+    let outside = |id: &str| accounts.iter().any(|account| account.outside_net_worth && account.id == id);
+    for account in accounts.iter().filter(|account| !account.outside_net_worth) {
         // A currency held at zero needs no rate.
         for balance in account.balances.iter().filter(|balance| balance.amount_minor != 0) {
             let Some(value) = convert_to_base(
@@ -610,7 +638,7 @@ pub(super) fn totals_of(
             }
         }
     }
-    for holding in holdings {
+    for holding in holdings.iter().filter(|holding| !outside(&holding.account_id)) {
         // A trade-priced holding counts at that price but still lacks a
         // market price.
         missing_prices |= holding.price_source == "trade";

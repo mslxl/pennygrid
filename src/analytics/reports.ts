@@ -791,12 +791,12 @@ export function assetMix(snapshot: Snapshot): MixSlice[] {
     snapshot.accounts.filter((account) => account.kind === "investment").map((account) => account.id),
   );
   for (const value of accountValues(snapshot)) {
-    add(value.account.kind, value.minor);
+    if (!value.account.outsideNetWorth) add(value.account.kind, value.minor);
   }
   for (const holding of snapshot.holdings) {
     if (holding.missingPrice || holding.missingFx) continue;
     const account = snapshot.accounts.find((item) => item.id === holding.accountId);
-    if (!account || !investmentAccounts.has(account.id)) continue;
+    if (!account || account.outsideNetWorth || !investmentAccounts.has(account.id)) continue;
     add(account.kind, holding.marketValueBaseMinor);
   }
   return [...slices.values()]

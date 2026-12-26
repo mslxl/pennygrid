@@ -406,6 +406,8 @@ pub(super) enum CommandPayload {
         #[serde(default)]
         hidden: Option<bool>,
         #[serde(default)]
+        outside_net_worth: Option<bool>,
+        #[serde(default)]
         archived: Option<bool>,
         #[serde(default)]
         tax_treatment: Option<String>,

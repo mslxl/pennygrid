@@ -351,6 +351,7 @@ impl CommandPayload {
                 account_id,
                 group_id,
                 hidden,
+                outside_net_worth,
                 archived,
                 tax_treatment,
                 display_crypto,
@@ -364,6 +365,11 @@ impl CommandPayload {
                     )?;
                 }
                 update_account(book, account_id, group_id.as_deref(), *hidden, *archived)?;
+                if let Some(outside) = outside_net_worth {
+                    account
+                        .insert("outside_net_worth", json!(outside))
+                        .map_err(|error| error.to_string())?;
+                }
                 if let Some(treatment) = tax_treatment {
                     account
                         .insert("tax_treatment", treatment.as_str())

@@ -1895,9 +1895,10 @@ function AccountBalancesPanel() {
                 </Text>
               </View>
               <Text class="text-xs text-muted-foreground">
-                {t(accountLineKey(value().account.archived, value().missingFx), {
-                  kind: kindLabel(value().account.kind),
-                })}
+                {[
+                  t(accountLineKey(value().account.archived, value().missingFx), { kind: kindLabel(value().account.kind) }),
+                  value().account.outsideNetWorth ? t("pages.accounts.outside") : "",
+                ].filter(Boolean).join(" · ")}
               </Text>
             </View>
           )}

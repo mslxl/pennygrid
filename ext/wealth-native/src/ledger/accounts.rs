@@ -688,6 +688,7 @@ pub(super) fn read_accounts(
                 website: string_of(map, "website").unwrap_or_default(),
                 archived: bool_of(map, "archived"),
                 hidden: bool_of(map, "hidden"),
+                outside_net_worth: bool_of(map, "outside_net_worth"),
                 statement_day: int_of(map, "statement_day"),
                 due_day: int_of(map, "due_day"),
                 grace_days: int_of(map, "grace_days"),

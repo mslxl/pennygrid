@@ -35,6 +35,7 @@ export function noAccount(): Account {
     website: "",
     archived: false,
     hidden: true,
+    outsideNetWorth: true,
     statementDay: 0,
     dueDay: 0,
     graceDays: 0,

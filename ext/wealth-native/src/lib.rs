@@ -2762,6 +2762,8 @@ pub struct Account {
     pub archived: bool,
     /// Whether the account is hidden from the home summary.
     pub hidden: bool,
+    /// Whether assets, liabilities and net worth leave the account out.
+    pub outside_net_worth: bool,
     /// A credit card's statement day (1-31), or 0 when not configured.
     pub statement_day: i64,
     /// A credit card's due day (1-31), or 0 when not configured.

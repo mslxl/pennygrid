@@ -15,6 +15,7 @@ import {
   validDate,
 } from "../data/state";
 import { Icon } from "../ui/icons";
+import { AppSwitch } from "../ui/pickers";
 import { AppWindow, Button, Card, ConfirmDialog } from "../ui/ui";
 
 const VALUED_KINDS = ["property", "vehicle", "collectible"];
@@ -34,7 +35,7 @@ export function AccountSettings(props: { account: Account }) {
   const primaryBalance = () =>
     account().balances.find((balance) => balance.currency === account().primaryCurrency);
 
-  const updateAccount = (body: { group_id?: string; hidden?: boolean; archived?: boolean }) => {
+  const updateAccount = (body: { group_id?: string; outside_net_worth?: boolean }) => {
     const ok = apply(
       JSON.stringify({
         command_id: nextCommandId(),
@@ -125,6 +126,18 @@ export function AccountSettings(props: { account: Account }) {
               {shown().groups.find((group) => group.id === account().groupId)?.name ?? t("overview.accountDetail.noGroup")}
             </Text>
             <Icon size="sm" name="forward" color={token("muted-foreground")} />
+          </View>
+          <View class="flex-row items-center gap-3 border-t border-border px-5 py-4">
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Text class="text-sm font-medium text-foreground">{t("overview.accountDetail.outside")}</Text>
+              <Text class="text-xs text-muted-foreground">{t("overview.accountDetail.outsideDetail")}</Text>
+            </View>
+            <AppSwitch
+              testID="account-outside"
+              label={t("overview.accountDetail.outside")}
+              checked={account().outsideNetWorth}
+              onChange={(next) => updateAccount({ outside_net_worth: next })}
+            />
           </View>
         {/* Inside the card, so its closed placeholder takes no gap in the page. */}
         <AppWindow
