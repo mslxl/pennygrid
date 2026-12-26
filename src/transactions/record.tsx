@@ -98,6 +98,10 @@ const eventsOpen = signal(false);
 const formError = signal<string | null>(null);
 const saved = signal(false);
 const closeAfterSave = signal(false);
+/** What to check in a form filled in from a read page. */
+const prefillWarnings = signal<string[]>([]);
+/** Told once the read page the form was filled in from is recorded. */
+let onRecorded: (() => void) | null = null;
 
 /** Which amount the keypad types into; null: none (the keypad is hidden). */
 const activeField = signal<AmountKey | null>("amount");
@@ -132,10 +136,47 @@ function pickKind(next: EntryKind) {
   saved.set(false);
 }
 
+/** Empties what belongs to one entry; its account, category and day stay. */
+function clearEntry() {
+  amount.set("");
+  toAmount.set("");
+  transferRateInput.set("");
+  investUnitPrice.set("");
+  investCostBasis.set("");
+  discount.set("");
+  discountOn.set(false);
+  discountCurrency.set("");
+  paid.set("");
+  paidRate.set("");
+  fee.set("");
+  feeOn.set(false);
+  reimbursable.set(false);
+  excludeFromIncomeExpense.set(false);
+  excludeFromBudget.set(false);
+  attachments.set([]);
+  description.set("");
+  payee.set("");
+  eventId.set("");
+  eventsOpen.set(false);
+  recoversId.set("");
+  formError.set(null);
+}
+
+/** Drops what a read page filled in, so the next entry is not taken for it. */
+function leaveReadPage() {
+  if (!onRecorded) return;
+  onRecorded = null;
+  prefillWarnings.set([]);
+  clearEntry();
+  currency.set("");
+  when.set(nowMinute());
+}
+
 /** Starts a refund of one expense: the account, currency and the amount still
  * open come from the expense. Only an expense's detail calls this, so a
  * refund is always linked to what it recovers. */
 export function startRefund(expense: Transaction): void {
+  leaveReadPage();
   pickKind("refund");
   recoversId.set(expense.id);
   accountId.set(expense.accountId);
@@ -160,7 +201,19 @@ export function prefillRecord(patch: {
   amount?: string;
   description?: string;
   closeAfterSave?: boolean;
+  /** A read page: the whole form is its, until it is recorded or replaced. */
+  readPage?: {
+    currency: string;
+    categoryId: string;
+    /** `YYYY-MM-DD`. */
+    day: string;
+    payee: string;
+    warnings: string[];
+    onRecorded: () => void;
+  };
 }): void {
+  leaveReadPage();
+  if (patch.readPage) clearEntry();
   if (patch.kind) pickKind(patch.kind);
   if (patch.accountId) accountId.set(patch.accountId);
   if (patch.toAccountId) toAccountId.set(patch.toAccountId);
@@ -168,6 +221,14 @@ export function prefillRecord(patch: {
   if (patch.toInstrumentId !== undefined) toInstrumentId.set(patch.toInstrumentId);
   if (patch.amount !== undefined) amount.set(patch.amount);
   if (patch.description !== undefined) description.set(patch.description);
+  if (patch.readPage) {
+    currency.set(patch.readPage.currency);
+    categoryId.set(patch.readPage.categoryId);
+    when.set(patch.readPage.day);
+    payee.set(patch.readPage.payee);
+    prefillWarnings.set(patch.readPage.warnings);
+    onRecorded = patch.readPage.onRecorded;
+  }
   closeAfterSave.set(patch.closeAfterSave === true);
   formError.set(null);
   saved.set(false);
@@ -716,32 +777,14 @@ export function Record() {
 
   const finish = () => {
     const returnToParent = closeAfterSave();
-    amount.set("");
-    toAmount.set("");
-    transferRateInput.set("");
-    investUnitPrice.set("");
-    investCostBasis.set("");
-    discount.set("");
-    discountOn.set(false);
-    discountCurrency.set("");
-    paid.set("");
-    paidRate.set("");
-    fee.set("");
-    feeOn.set(false);
-    reimbursable.set(false);
-    excludeFromIncomeExpense.set(false);
-    excludeFromBudget.set(false);
-    attachments.set([]);
-    description.set("");
-    payee.set("");
-    eventId.set("");
-    eventsOpen.set(false);
-    recoversId.set("");
-    formError.set(null);
+    const recorded = onRecorded;
+    clearEntry();
+    leaveReadPage();
     saved.set(!returnToParent);
     closeAfterSave.set(false);
     if (returnToParent) recordOpen.set(false);
     activeField.set("amount");
+    recorded?.();
   };
 
   const send = (payload: object) =>
@@ -1723,6 +1766,9 @@ export function Record() {
 
   const status = () => (
     <View class="gap-1">
+      <Each of={prefillWarnings()} key={(line) => line}>
+        {(line) => <Text testID="record-read-warning" class="text-xs text-muted-foreground">{line()}</Text>}
+      </Each>
       <If when={formError() !== null}>
         <Text class="text-xs text-down">{formError() ?? ""}</Text>
       </If>

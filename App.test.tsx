@@ -2111,18 +2111,36 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   expect(app.texts()).toContain("好味道餐厅");
   expect(app.texts()).toContain("¥12.34");
 
-  // Reading a page must not write it: the ledger still has only the opening.
+  // The record form opens filled in. Reading a page must not write it: closed
+  // without saving, the ledger still has only the opening.
+  await app.waitFor("id:save-record");
+  expect(app.value("id:record-amount")).toBe("12.34");
+  expect(app.value("id:record-payee")).toBe("好味道餐厅");
+  await closeRecord(app);
   await tab(app, "activity");
   expect(app.texts().join("\n")).not.toContain("好味道餐厅");
   expect(app.texts().join("\n")).toContain("期初余额");
 
+  // An entry typed by hand meanwhile is not taken for the page.
+  await openRecord(app);
+  expect(app.value("id:record-amount")).toBe("");
+  expect(app.value("id:record-payee")).toBe("");
+  await closeRecord(app);
+
   await goSetting(app, "capture");
-  await app.press("id:capture-confirm-0");
+  await app.waitFor("待确认记录（1）");
+  await app.press("id:capture-record-0");
+  await app.waitFor("id:save-record");
+  await app.press("id:record-exclude-income-expense");
+  await app.press("id:record-exclude-budget");
+  await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
   await app.waitFor("待确认记录（0）");
+  expect(app.shows("id:save-record")).toBe(false);
 
   await tab(app, "activity");
   await app.waitFor("好味道餐厅");
+  expect(app.texts().some((text) => text.includes("不计收支 · 不计预算"))).toBe(true);
   await tab(app, "home");
   await app.waitFor("¥987.66");
 });
@@ -2158,7 +2176,8 @@ test("applies an iOS App Intent cloud answer only to the OCR screenshot", async 
   expect(app.texts()).toContain("好味道餐厅");
   expect(app.texts().join("\n")).toContain("云端兜底结果");
 
-  await app.press("id:capture-confirm-0");
+  await app.waitFor("id:save-record");
+  await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
   await tab(app, "activity");
   await app.waitFor("好味道餐厅");
@@ -2166,14 +2185,17 @@ test("applies an iOS App Intent cloud answer only to the OCR screenshot", async 
 
 test("repeats of one captured page are ignored after confirmation", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
+  // A link that starts the app comes before the ledger is open.
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
+  await app.waitFor("id:save-record");
+  expect(app.value("id:record-amount")).toBe("12.34");
   await app.waitFor("待确认记录（1）");
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitUntil(() => app.texts().some((text) => text.includes("已在待确认列表中")));
   expect(app.texts()).toContain("待确认记录（1）");
 
-  await app.press("id:capture-confirm-0");
+  await app.waitFor("id:save-record");
+  await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitUntil(() => app.texts().some((text) => text.includes("已经确认过")));
@@ -2194,6 +2216,7 @@ test("cloud fallback is off by default and only handles a low-confidence page", 
     }),
   );
   await app.waitFor("待确认记录（1）");
+  await closeRecord(app);
   expect(app.texts()).toContain("云端兜底：关闭");
   expect(app.texts()).not.toContain("复制云端识别请求");
 
@@ -2222,7 +2245,8 @@ test("cloud fallback is off by default and only handles a low-confidence page", 
   expect(app.texts()).toContain("云端兜底");
 
   // A cloud result is still only a candidate: it writes after confirmation.
-  await app.press("id:capture-confirm-0");
+  await app.waitFor("id:save-record");
+  await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
   await tab(app, "activity");
   await app.waitFor("便利店消费");

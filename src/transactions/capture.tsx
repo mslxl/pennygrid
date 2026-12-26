@@ -1,6 +1,7 @@
 // Automatic capture: an Android accessibility helper reads a payment page and
 // sends a text snapshot here. Local deterministic rules turn it into a pending
-// record; nothing enters the ledger until the user confirms. Unknown or
+// record and open the record form filled in with it; nothing enters the ledger
+// until the user saves that form. Unknown or
 // low-confidence pages may use the user's own cloud helper, never automatically
 // and never instead of a page the local rules already recognized.
 
@@ -12,19 +13,10 @@ import { secureGet, secureSet } from "../settings/security";
 import process from "process";
 import type { CaptureParse } from "wealth-native";
 import { Wealth } from "wealth-native";
-import {
-  apply,
-  canWrite,
-  decimalText,
-  money,
-  nextCommandId,
-  parseMinor,
-  shown,
-  today,
-  validDate,
-} from "../data/state";
+import { decimalText, money, shown, today } from "../data/state";
+import { recordOpen } from "../shell/links";
 import { Button, Card, Chip, SectionLabel } from "../ui/ui";
-import { CategoryPicker } from "../ui/pickers";
+import { prefillRecord } from "./record";
 
 const PENDING_KEY = "wealth.capture.pending";
 const HANDLED_KEY = "wealth.capture.handled";
@@ -32,15 +24,6 @@ const CLOUD_KEY = "wealth.capture.cloud";
 const CONSENT_KEY = "wealth.capture.consent";
 const MAX_PENDING = 50;
 const HANDLED_TTL = 24 * 60 * 60 * 1000;
-
-type Draft = {
-  kind: "expense" | "income";
-  accountId: string;
-  categoryId: string;
-  amount: string;
-  date: string;
-  description: string;
-};
 
 type PendingCapture = {
   id: string;
@@ -59,11 +42,13 @@ export const captureNotice = signal<string | null>(null);
 export const cloudFallback = signal(false);
 export const captureConsent = signal(false);
 
-const drafts = signal<Record<string, Draft>>({});
+/** The pending capture to open in the record form once the ledger shows. */
+const toRecord = signal<string | null>(null);
 const cloudInputs = signal<Record<string, string>>({});
 
 let loadPromise: Promise<void> | null = null;
-let inboxStarted = false;let handled: Handled[] = [];
+let inboxStarted = false;
+let handled: Handled[] = [];
 
 function cleanError(reason: unknown): string {
   return errorText(reason);
@@ -96,45 +81,30 @@ function categoryFor(kind: string, hint: string): string {
   );
 }
 
-function draftFor(item: PendingCapture): Draft {
-  const candidate = item.parse.candidate;
-  const kind = candidate?.kind === "income" ? "income" : "expense";
-  if (!candidate) {
-    return {
-      kind,
-      accountId: accountFor(shown().baseCurrency),
-      categoryId: categoryFor(kind, ""),
-      amount: "",
-      date: today(),
-      description:
-        item.parse.sourceName === ""
-          ? t("capture.draft.screenPayment")
-          : t("capture.draft.screenSource", { source: lt(item.parse.sourceName) }),
-    };
-  }
-  const scale = scaleFor(candidate.currency);
-  return {
+/** Opens the record form with the capture that waits for it, if any. The app
+ * calls this once the ledger is open and unlocked: a link can come before. */
+export function openWaitingCapture(): void {
+  const item = pendingCaptures().find((candidate) => candidate.id === toRecord());
+  toRecord.set(null);
+  const candidate = item?.parse.candidate;
+  if (!item || !candidate) return;
+  const kind = candidate.kind === "income" ? "income" : "expense";
+  prefillRecord({
     kind,
     accountId: accountFor(candidate.currency),
-    categoryId: categoryFor(kind, candidate.categoryHint),
-    amount: decimalText(candidate.amountMinor, scale),
-    date: candidate.occurredOn === "" ? today() : candidate.occurredOn,
+    amount: decimalText(candidate.amountMinor, scaleFor(candidate.currency)),
     description: candidate.description,
-  };
-}
-
-function rememberDrafts(list: PendingCapture[]) {
-  const next: Record<string, Draft> = { ...drafts() };
-  for (const item of list) {
-    if (next[item.id]) continue;
-    try {
-      next[item.id] = draftFor(item);
-    } catch {
-      // The ledger is still opening; the card computes its draft on first
-      // render instead.
-    }
-  }
-  drafts.set(next);
+    closeAfterSave: true,
+    readPage: {
+      currency: candidate.currency,
+      categoryId: categoryFor(kind, candidate.categoryHint),
+      day: candidate.occurredOn || today(),
+      payee: candidate.merchant.trim(),
+      warnings: item.parse.warnings.map(lt),
+      onRecorded: () => void settleCapture(item.id, t("capture.notice.confirmed")),
+    },
+  });
+  recordOpen.set(true);
 }
 
 function aliveHandled(list: Handled[]): Handled[] {
@@ -163,7 +133,6 @@ async function loadCaptureState() {
       const list = JSON.parse(raw) as PendingCapture[];
       const valid = list.filter((item) => item && item.snapshot && item.parse && item.id);
       pendingCaptures.set(valid);
-      rememberDrafts(valid);
     }
   } catch (reason) {
     captureNotice.set(t("capture.notice.loadFailed", { error: cleanError(reason) }));
@@ -189,15 +158,17 @@ async function saveHandled(next: Handled[]) {
   }
 }
 
-async function ingestParsed(snapshot: string, parse: CaptureParse): Promise<boolean> {
+/** Queues a parsed page. Returns the pending capture it is, new or already
+ * there, or null when it was recorded or ignored before. */
+async function ingestParsed(snapshot: string, parse: CaptureParse): Promise<string | null> {
   if (handled.some((item) => item.id === parse.fingerprint)) {
     captureNotice.set(t("capture.notice.alreadyConfirmed"));
-    return false;
+    return null;
   }
   const list = pendingCaptures();
   if (list.some((item) => item.id === parse.fingerprint)) {
     captureNotice.set(t("capture.notice.alreadyPending"));
-    return false;
+    return parse.fingerprint;
   }
   const item: PendingCapture = {
     id: parse.fingerprint,
@@ -208,25 +179,13 @@ async function ingestParsed(snapshot: string, parse: CaptureParse): Promise<bool
   };
   const next = [item, ...list].slice(0, MAX_PENDING);
   pendingCaptures.set(next);
-  rememberDrafts(next);
   await savePending(next);
   captureNotice.set(
     parse.candidate
       ? t("capture.notice.addedCandidate", { source: lt(parse.sourceName) || parse.sourcePackage })
       : t("capture.notice.addedUnrecognized"),
   );
-  return true;
-}
-
-/** Adds one snapshot to the local queue. It never writes the ledger. */
-export async function ingestCapture(snapshot: string): Promise<boolean> {
-  await ensureCaptureLoaded();
-  try {
-    return await ingestParsed(snapshot, Wealth.captureParse(snapshot));
-  } catch (reason) {
-    captureNotice.set(t("capture.notice.parseFailed", { error: cleanError(reason) }));
-    return false;
-  }
+  return item.id;
 }
 
 function decodePayload(value: string): string {
@@ -276,121 +235,43 @@ export async function handleCaptureLink(url: string, reveal: () => void): Promis
   } catch {
     // A plain snapshot is not wrapped; the existing path handles it.
   }
-  if (wrapper === null) {
-    await ingestCapture(body);
-    reveal();
-    return true;
-  }
   if (
-    wrapper.snapshot === null ||
-    typeof wrapper.snapshot !== "object" ||
-    Array.isArray(wrapper.snapshot)
+    wrapper !== null &&
+    (wrapper.snapshot === null || typeof wrapper.snapshot !== "object" || Array.isArray(wrapper.snapshot))
   ) {
     captureNotice.set(t("capture.notice.linkNoSnapshot"));
     return true;
   }
 
-  const snapshot = JSON.stringify(wrapper.snapshot);
+  const snapshot = wrapper === null ? body : JSON.stringify(wrapper.snapshot);
+  let id: string | null = null;
   await ensureCaptureLoaded();
   try {
     let parse = Wealth.captureParse(snapshot);
-    if (parse.needsCloud && wrapper.cloud !== undefined && wrapper.cloud !== null) {
+    if (parse.needsCloud && wrapper !== null && wrapper.cloud !== undefined && wrapper.cloud !== null) {
       try {
         parse = Wealth.captureApplyCloud(snapshot, JSON.stringify(wrapper.cloud));
       } catch (reason) {
         captureNotice.set(t("capture.notice.byokRejected", { error: cleanError(reason) }));
       }
     }
-    await ingestParsed(snapshot, parse);
+    id = await ingestParsed(snapshot, parse);
   } catch (reason) {
     captureNotice.set(t("capture.notice.parseFailed", { error: cleanError(reason) }));
   }
+  // The queue shows behind the form, for when it is closed without saving.
   reveal();
+  toRecord.set(id);
   return true;
 }
 
-function updateDraft(id: string, patch: Partial<Draft>) {
-  const current = drafts()[id];
-  if (!current) return;
-  drafts.set({ ...drafts(), [id]: { ...current, ...patch } });
-}
-
-function pickDraftKind(id: string, kind: "expense" | "income") {
-  updateDraft(id, { kind, categoryId: categoryFor(kind, "") });
-}
-
-async function confirmCapture(item: PendingCapture) {
-  const draft = drafts()[item.id] ?? draftFor(item);
-  if (!canWrite()) {
-    captureNotice.set(t("capture.notice.readonly"));
-    return;
-  }
-  const account = shown().accounts.find(
-    (candidate) => candidate.id === draft.accountId && !candidate.archived,
-  );
-  if (!account) {
-    captureNotice.set(t("capture.notice.selectAccount"));
-    return;
-  }
-  const category = shown().categories.find(
-    (candidate) => candidate.id === draft.categoryId && candidate.kind === draft.kind,
-  );
-  if (!category) {
-    captureNotice.set(t("capture.notice.selectCategory"));
-    return;
-  }
-  const currency = item.parse.candidate?.currency || account.primaryCurrency || shown().baseCurrency;
-  const scale = scaleFor(currency);
-  const minor = parseMinor(draft.amount, scale);
-  if (minor === null || minor <= 0) {
-    captureNotice.set(t("capture.notice.badAmount"));
-    return;
-  }
-  if (!validDate(draft.date)) {
-    captureNotice.set(t("capture.notice.badDate"));
-    return;
-  }
-  const ok = apply(
-    JSON.stringify({
-      command_id: nextCommandId(),
-      book_id: shown().bookId,
-      device_id: shown().deviceId,
-      acl_rev: shown().acl.rev,
-      issued_at: new Date().toISOString(),
-      payload: {
-        type: draft.kind === "expense" ? "post_expense" : "post_income",
-        account_id: account.id,
-        category_id: category.id,
-        amount_minor: minor,
-        currency,
-        occurred_on: draft.date,
-        description: draft.description.trim(),
-        payee: item.parse.candidate?.merchant.trim() ?? "",
-      },
-    }),
-  );
-  if (!ok) {
-    captureNotice.set(t("capture.notice.confirmFailed"));
-    return;
-  }
-  const next = pendingCaptures().filter((candidate) => candidate.id !== item.id);
+/** Takes a capture off the queue; the same page is not added again. */
+async function settleCapture(id: string, notice: string) {
+  const next = pendingCaptures().filter((candidate) => candidate.id !== id);
   pendingCaptures.set(next);
+  captureNotice.set(notice);
   await savePending(next);
-  await saveHandled([...handled, { id: item.id, at: Date.now() }]);
-  captureNotice.set(
-    t("capture.notice.confirmed", {
-      amount: money(minor, scale, currency),
-      description: draft.description.trim(),
-    }),
-  );
-}
-
-async function ignoreCapture(item: PendingCapture) {
-  const next = pendingCaptures().filter((candidate) => candidate.id !== item.id);
-  pendingCaptures.set(next);
-  await savePending(next);
-  await saveHandled([...handled, { id: item.id, at: Date.now() }]);
-  captureNotice.set(t("capture.notice.ignored"));
+  await saveHandled([...handled, { id, at: Date.now() }]);
 }
 
 async function copyCloudRequest(item: PendingCapture) {
@@ -416,10 +297,10 @@ async function applyCloudResult(item: PendingCapture) {
       candidate.id === item.id ? updated : candidate,
     );
     pendingCaptures.set(next);
-    drafts.set({ ...drafts(), [item.id]: draftFor(updated) });
     cloudInputs.set({ ...cloudInputs(), [item.id]: "" });
     await savePending(next);
     captureNotice.set(t("capture.notice.cloudApplied"));
+    toRecord.set(item.id);
   } catch (reason) {
     captureNotice.set(t("capture.notice.cloudInvalid", { error: cleanError(reason) }));
   }
@@ -558,10 +439,7 @@ function CloudFallbackCard(props: { item: () => PendingCapture }) {
 }
 
 function CaptureCard(props: { item: () => PendingCapture; index: number }) {
-  const draft = () => drafts()[props.item().id] ?? draftFor(props.item());
   const candidate = () => props.item().parse.candidate;
-  const accounts = () => shown().accounts.filter((account) => !account.archived);
-  const categories = () => shown().categories.filter((category) => category.kind === draft().kind);
   const currency = () => candidate()?.currency || shown().baseCurrency;
 
   return (
@@ -581,105 +459,11 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
           </View>
         }
       >
-        <View class="gap-2">
-          <View class="flex-row flex-wrap items-baseline gap-2">
-            <Text testID={`capture-amount-${props.index}`} class="text-xl font-semibold text-foreground">
-              {money(
-                candidate()?.amountMinor ?? 0,
-                scaleFor(currency()),
-                currency(),
-              )}
-            </Text>
-            <Text class="text-sm text-foreground">{candidate()?.merchant ?? ""}</Text>
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">
-              {t("capture.card.direction")}
-            </Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Chip
-                label={t("capture.card.expense")}
-                selected={draft().kind === "expense"}
-                testID={`capture-kind-expense-${props.index}`}
-                onPress={() => pickDraftKind(props.item().id, "expense")}
-              />
-              <Chip
-                label={t("capture.card.income")}
-                selected={draft().kind === "income"}
-                testID={`capture-kind-income-${props.index}`}
-                onPress={() => pickDraftKind(props.item().id, "income")}
-              />
-            </View>
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">
-              {t("capture.card.account")}
-            </Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Each of={accounts()} key={(account) => account.id}>
-                {(account) => (
-                  <Chip
-                    label={account().name}
-                    selected={draft().accountId === account().id}
-                    testID={`capture-account-${props.index}-${account().id}`}
-                    onPress={() => updateDraft(props.item().id, { accountId: account().id })}
-                  />
-                )}
-              </Each>
-            </View>
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">
-              {t("capture.card.category")}
-            </Text>
-            <CategoryPicker
-              testID={`capture-category-${props.index}`}
-              categories={categories()}
-              selected={draft().categoryId}
-              onPick={(id) => updateDraft(props.item().id, { categoryId: id })}
-            />
-          </View>
-
-          <View class="flex-col gap-3 sm:flex-row">
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">
-                {t("capture.card.amount", { currency: currency() })}
-              </Text>
-              <Input
-                testID={`capture-field-amount-${props.index}`}
-                value={draft().amount}
-                keyboardType="decimal-pad"
-                onChange={(event) => updateDraft(props.item().id, { amount: event.value })}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-              />
-            </View>
-            <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">
-                {t("capture.card.date")}
-              </Text>
-              <Input
-                testID={`capture-field-date-${props.index}`}
-                value={draft().date}
-                onChange={(event) => updateDraft(props.item().id, { date: event.value })}
-                class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-              />
-            </View>
-          </View>
-
-          <View class="gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">
-              {t("capture.card.description")}
-            </Text>
-            <Input
-              testID={`capture-field-description-${props.index}`}
-              value={draft().description}
-              onChange={(event) => updateDraft(props.item().id, { description: event.value })}
-              class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-base text-foreground"
-            />
-          </View>
+        <View class="flex-row flex-wrap items-baseline gap-2">
+          <Text testID={`capture-amount-${props.index}`} class="text-xl font-semibold text-foreground">
+            {money(candidate()?.amountMinor ?? 0, scaleFor(currency()), currency())}
+          </Text>
+          <Text class="text-sm text-foreground">{candidate()?.merchant ?? ""}</Text>
         </View>
       </If>
 
@@ -691,16 +475,16 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
       <View class="flex-row flex-wrap gap-2">
         <If when={candidate() !== null}>
           <Button
-            label={t("capture.card.confirm")}
-            testID={`capture-confirm-${props.index}`}
-            onPress={() => void confirmCapture(props.item())}
+            label={t("capture.card.record")}
+            testID={`capture-record-${props.index}`}
+            onPress={() => toRecord.set(props.item().id)}
           />
         </If>
         <Button
           label={t("capture.card.ignore")}
           variant="ghost"
           testID={`capture-ignore-${props.index}`}
-          onPress={() => void ignoreCapture(props.item())}
+          onPress={() => void settleCapture(props.item().id, t("capture.notice.ignored"))}
         />
       </View>
     </Card>
@@ -708,8 +492,8 @@ function CaptureCard(props: { item: () => PendingCapture; index: number }) {
 }
 
 /**
- * The pending-capture inbox, shown on the import screen. It never posts a
- * command by itself: the only write paths are the per-record confirm buttons.
+ * The pending-capture inbox, on its own settings page. It never writes: each
+ * capture is recorded by saving the record form it opens.
  */
 export function CaptureInbox() {
   if (!inboxStarted) {

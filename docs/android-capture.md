@@ -1,7 +1,7 @@
 # Android Accessibility Capture Auto-Recording
 
 An Android entry channel built on "accessibility capture + local deterministic rules + user confirmation". It is not silent, fully automatic:
-pages only become pending-confirmation records, and are written to the book only after the user taps "Confirm record" in Pennygrid.
+a page opens Pennygrid's record form filled in, and is written to the book only when the user saves that form. Closed without saving, it waits as a pending-confirmation record.
 
 ## Composition
 
@@ -9,7 +9,7 @@ pages only become pending-confirmation records, and are written to the book only
 | --- | --- | --- |
 | Accessibility service | `android/capture/` (built into `android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Pennygrid via a `pennygrid://` link targeting this app's own package name |
 | Local rules | `ext/wealth-native/src/capture.rs` | Deterministically parses page text into amount, currency, merchant, date, category hint, and confidence |
-| Pending-confirmation inbox | `src/transactions/capture.tsx`, mounted on the "Import" page | Shows candidate records with editable fields and confirm/ignore; stored in local `Storage`, never in Loro |
+| Pending-confirmation inbox | `src/transactions/capture.tsx`, under Settings → Automatic capture | Lists candidate records, each opening the record form or ignored; stored in local `Storage`, never in Loro |
 | Cloud fallback | The same inbox | Off by default; generates requests only for unknown/low-confidence pages, which the user copies to an AI and pastes the JSON back from; no automatic network access |
 
 ## Data flow
@@ -20,7 +20,7 @@ Payment app success page
   → explicit VIEW intent: pennygrid://capture?payload=<base64url(JSON)> (text only, never written to disk)
   → UrlScheme.on("open") → Wealth.captureParse (Rust deterministic rules)
   → Storage pending-confirmation queue (on device)
-  → user confirmation → signed post_expense / post_income commands → Loro book
+  → record form filled in (`src/transactions/record.tsx`) → user saves → signed post_expense / post_income commands → Loro book
 ```
 
 The service uses `setPackage("com.mslxl.pennygrid")` to send the link only to itself, so other apps that
@@ -50,7 +50,7 @@ is treated as a local unknown source, and the rules do not borrow the identity o
 - Amount: `¥` / `￥` / `CNY` / `RMB` / `HK$` / `$` or the `元` suffix; integer minor units, floating point
   forbidden; discount lines (`-2.00元`) are not treated as the amount actually paid.
 - Merchant: labels such as `收款方`, `商户全称`, `付款给`, `收款人`; leave blank if absent, never guess.
-- Date: the first 10 characters of the snapshot time; when missing, the confirmation form defaults to today and shows a hint.
+- Date: the first 10 characters of the snapshot time; when missing, the record form defaults to today and shows a hint.
 - Category hints: food & dining/transport/shopping/utilities/entertainment/healthcare/education/housing/communications keywords.
 - Fingerprint: order number preferred, otherwise FNV-1a of `package name + amount + merchant + date + minute`; repeated reads of the same page are
   kept as a single entry, and after confirmation the same fingerprint is not added again within 24 hours.

@@ -31,6 +31,7 @@ import {
   startSecurity,
 } from "./src/settings/security";
 import { clearBrokerSessions } from "./src/brokers/brokerSync";
+import { openWaitingCapture } from "./src/transactions/capture";
 import { LockScreen } from "./src/settings/security-view";
 import { startAppearance } from "./src/ui/appearance";
 import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/shell/onboarding";
@@ -108,6 +109,10 @@ function App() {
     void loadAnalyticsLayout();
     void loadWidgetConfigs();
     startReminders(routeTarget);
+  });
+  // A read page opens the record form as soon as there is a ledger to fill it from.
+  effect(() => {
+    if (portfolio() && !loading() && !locked() && onboardingDone() !== null && !showOnboarding()) openWaitingCapture();
   });
   // One snapshot and one reminder pass per ledger change; both read the
   // already-loaded snapshot, never the Loro document directly.

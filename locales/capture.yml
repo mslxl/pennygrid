@@ -1,13 +1,6 @@
 _version: 2
 
 capture:
-  draft:
-    screenPayment:
-      en: "Screen-reading payment"
-      zh: "读屏支付"
-    screenSource:
-      en: "%{source} screen reading"
-      zh: "%{source}读屏"
   notice:
     loadFailed:
       en: "Couldn't load pending captures: %{error}"
@@ -45,27 +38,9 @@ capture:
     byokRejected:
       en: "The BYOK result wasn't used: %{error}"
       zh: "BYOK 结果未采用：%{error}"
-    readonly:
-      en: "You're currently read-only and can't write to the ledger"
-      zh: "当前角色是只读，不能写入账本"
-    selectAccount:
-      en: "Choose an account to record against"
-      zh: "先选择要记账的账户"
-    selectCategory:
-      en: "Choose a category that matches the income or expense direction"
-      zh: "请选择与收支方向一致的分类"
-    badAmount:
-      en: "Invalid amount format; use at most two decimal places"
-      zh: "金额格式不正确，最多两位小数"
-    badDate:
-      en: "The date format should be 2026-12-07"
-      zh: "日期格式应为 2026-12-07"
-    confirmFailed:
-      en: "Confirmation failed. Check the account, category and amount"
-      zh: "确认失败，请检查账户、分类与金额"
     confirmed:
-      en: "Confirmed and written to the ledger: %{amount} %{description}"
-      zh: "已确认并写入账本：%{amount} %{description}"
+      en: "Confirmed and written to the ledger"
+      zh: "已确认并写入账本"
     ignored:
       en: "Ignored this pending record; nothing was written to the ledger"
       zh: "已忽略这条待确认记录，没有写入账本"
@@ -141,33 +116,9 @@ capture:
     noCandidateDetail:
       en: "No amount was recognized. Handle it with the cloud fallback below, or complete it manually with \"Record\"; this page is never written automatically."
       zh: "没有识别到金额。可以在下面的云端兜底里处理，或用「记一笔」手动补全；本页不会自动写入。"
-    direction:
-      en: "Direction"
-      zh: "方向"
-    expense:
-      en: "Expense"
-      zh: "支出"
-    income:
-      en: "Income"
-      zh: "收入"
-    account:
-      en: "Account"
-      zh: "账户"
-    category:
-      en: "Category"
-      zh: "分类"
-    amount:
-      en: "Amount (%{currency})"
-      zh: "金额（%{currency}）"
-    date:
-      en: "Date"
-      zh: "日期"
-    description:
-      en: "Note"
-      zh: "备注"
-    confirm:
-      en: "Confirm record"
-      zh: "确认记账"
+    record:
+      en: "Review and record"
+      zh: "核对并记账"
     ignore:
       en: "Ignore"
       zh: "忽略"
@@ -185,8 +136,8 @@ capture:
       en: "Cloud fallback: off"
       zh: "云端兜底：关闭"
     summary:
-      en: "Android screen reading or iOS screenshots send only text here. Deterministic local rules or the AI you configure produce candidate records, and nothing is written to the ledger until you tap \"Confirm record\". No confirmation, no write."
-      zh: "Android 读屏或 iOS 截图只把文字送到这里；本地确定性规则或你配置的 AI 生成候选记录，只有你点「确认记账」才会写入账本。不确认就不写。"
+      en: "Android screen reading or iOS screenshots send only text here. Deterministic local rules or the AI you configure fill in the record form, and nothing is written to the ledger until you save it. Pages you close without saving wait here."
+      zh: "Android 读屏或 iOS 截图只把文字送到这里；本地确定性规则或你配置的 AI 识别后会打开预填好的「记一笔」，只有你保存才会写入账本。没保存的留在这里。"
     androidHint:
       en: "The screen-reading helper reads only the success-page text of the payment apps listed below: Alipay, WeChat, UnionPay QuickPass and nine banks. It doesn't take screenshots, tap, type, read password fields, or send pages over the network. You can turn it off at any time in system settings."
       zh: "读屏助手只读取下面列出的支付应用成功页面文字：支付宝、微信、云闪付与九家银行。它不截图、不点击、不输入、不读取密码框，也不会把页面发送到网络。你可以在系统设置中随时关闭它。"

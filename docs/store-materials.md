@@ -109,7 +109,7 @@ amounts; use demo ledger data.
   enables it. The service declares `android:isAccessibilityTool="false"`, reads only the
   success-page text of allowlisted payment apps, and does not click, input, take screenshots, or
   connect to the network; pages only generate pending-confirmation records, which are posted only
-  after the user taps "Confirm record". Review path: Import → Accessibility capture →
+  after the user saves the filled-in record form. Review path: Import → Accessibility capture →
   Enable system accessibility service → Open the test page. The in-repo
   `com.mslxl.pennygrid.capturetest` is only an automated test fixture and is not distributed with
   the release build.

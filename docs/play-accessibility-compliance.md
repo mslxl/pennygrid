@@ -23,7 +23,7 @@ intrusive. The accessibility API is the only way to let users verify a payment w
 ## What It Does Not Do
 
 - **Does not automatically record.** The page only becomes a pending-confirmation record. A book entry is generated
-  only after the user taps "Confirm Record" in this app; if the user does not confirm, ignores it, or
+  only after the user saves the filled-in record form in this app; if the user does not confirm, ignores it, or
   exits, nothing is written.
 - **Does not perform actions.** The service does not tap, type, scroll, or go back, nor does it trigger payments or
   transfers.

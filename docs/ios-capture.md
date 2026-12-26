@@ -2,8 +2,8 @@
 
 The iOS channel for "screenshot → on-device Vision OCR → the user's own AI parsing → post after
 confirmation." Both the screenshot and OCR happen on the device; only the OCR text is sent to the
-endpoint the user configured. Parse results only enter pending-confirmation records, and they are
-written to the book only when the user taps "Confirm posting".
+endpoint the user configured. A parse result opens the record form filled in, and is written to the
+book only when the user saves that form; until then it waits as a pending-confirmation record.
 
 ## Composition
 
@@ -11,7 +11,7 @@ written to the book only when the user taps "Confirm posting".
 | --- | --- | --- |
 | App Intents extension | `ios/capture-extension/` | `拾格截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `pennygrid://` link; `拾格配置 AI` stores the endpoint/model/Key in the Keychain |
 | OCR, Keychain, and cloud calls | `CaptureCore.swift` | Runs in the same process as the extension: screenshot bytes never leave the device, and cloud requests are sent on the app's behalf by the App Intent |
-| Pending-confirmation inbox | `src/transactions/capture.tsx`, mounted on the Importpage | Decodes `{kind, snapshot, cloud}` and enqueues after passing the Rust gate; confirm/ignore both happen on the device |
+| Pending-confirmation inbox | `src/transactions/capture.tsx`, under Settings → Automatic capture | Decodes `{kind, snapshot, cloud}`, enqueues after passing the Rust gate and opens the record form; saving and ignoring both happen on the device |
 | Deterministic rules and cloud gate | `ext/wealth-native/src/capture.rs` | `ios.shortcut` is fixed to `iOS 截图` / `ios.ocr`, always requires BYOK, and local confidence is pushed down |
 | Packaging | `ios.extensions` in `nsh.json` | Places the prebuilt `.appex` into `PlugIns/`; the simulator uses an ad-hoc signature |
 
@@ -27,7 +27,7 @@ Shortcuts "Take Screenshot" / Control Center / Siri
   → UrlScheme.on("open") → receiveLink
   → Wealth.captureParse (Rust) → if needed Wealth.captureApplyCloud (revalidated in Rust)
   → Storage pending-confirmation queue (on device)
-  → user confirms → signed post_expense / post_income → Loro book
+  → record form filled in → user saves → signed post_expense / post_income → Loro book
 ```
 
 The link contains only the OCR text and (optionally) the JSON returned by the AI — no image. `cloud`
@@ -44,7 +44,7 @@ fallback, apply only to the `ios.ocr` pending-confirmation record, and have thei
 2. Create a new shortcut: **Take Screenshot** → **拾格截图记账**, passing the screenshot from
    the previous step to the "Screenshot" parameter.
 3. You can add this shortcut to Control Center (Settings → Control Center → Shortcuts), or run it from
-   Shortcuts, Siri, or the share sheet; after it runs, Pennygrid opens the pending-confirmation record on the Importpage.
+   Shortcuts, Siri, or the share sheet; after it runs, Pennygrid opens the record form filled in from the screenshot.
 
 When AI is not configured, the extension makes no network requests, and the screenshot still becomes a
 local candidate; in the inbox the user can use "Copy Cloud Recognition Request" to hand the same OCR text to their own AI manually and paste the JSON back.
@@ -58,7 +58,7 @@ local candidate; in the inbox the user can use "Copy Cloud Recognition Request" 
 - A failed cloud call (timeout, HTTP error, model returning non-JSON) does not block the screenshot from being enqueued; the
   extension drops `cloud` and continues to open the link.
 - The queue is deduplicated by fingerprint; within 24 hours after confirmation, the same page is not added again.
-- The confirm button is the only write path; ignoring only removes the queue item. Writes use the same signed command as manual posting.
+- Saving the record form is the only write path; ignoring only removes the queue item. It is the form of manual posting, so every option there applies.
 
 ## Privacy boundary
 
@@ -118,6 +118,6 @@ The extension has no Xcode project; `build.sh` compiles directly with `swiftc` a
 - The entry point is App Intents/Shortcuts (which can be placed in Control Center, Siri, and the share sheet); there is no separate
   Share Extension. When sharing a screenshot, you can go through the shortcut's "Take Screenshot" step.
 - Vision is sensitive to screenshot quality and page layout; if no text is recognized, the extension errors out directly and does not create an empty record.
-- BYOK results are candidates, not automatic postings; fields returned by the model are still checked and edited by the user in the inbox.
+- BYOK results are candidates, not automatic postings; fields returned by the model are still checked and edited by the user in the record form.
 - Users may enter an `http` endpoint (for LAN models), but remote services should use `https`; request content contains only
   OCR text, not images or book data.
