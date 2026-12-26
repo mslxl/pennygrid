@@ -216,6 +216,9 @@ function TargetPicker(props: { source: ImportAccount }) {
   );
 }
 
+/** Reasons for a target worth a word; the others show in the target itself. */
+const HINTS = ["currencies", "remembered"];
+
 /** One line of the mapping: the file's account, an arrow, the app's. */
 function MappingRow(props: { source: ImportAccount }) {
   const source = () => props.source;
@@ -223,7 +226,7 @@ function MappingRow(props: { source: ImportAccount }) {
   const target = () => destinationOf(source());
   const detail = () =>
     // An account of the file is in one currency; that is told, not chosen.
-    [source().currency, t("import.review.entries", { count: source().rows }), period(source()), source().hint && source().hint !== "coins" ? t(`import.account.hint.${source().hint}`) : ""]
+    [source().currency, t("import.review.entries", { count: source().rows }), period(source()), HINTS.includes(source().hint) ? t(`import.account.hint.${source().hint}`) : ""]
       .filter(Boolean)
       .join(" · ");
   const editable = () => target() !== undefined && canEdit(target()!);

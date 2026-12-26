@@ -441,9 +441,6 @@ import:
       en: "Type"
       zh: "类型"
     hint:
-      renamed:
-        en: "Looks renamed"
-        zh: "疑似改名"
       currencies:
         en: "Another currency"
         zh: "不同币种"

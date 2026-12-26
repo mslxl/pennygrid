@@ -1811,7 +1811,7 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   expect(asked.length).toBe(2);
 
   // The renamed card is one account by default; it goes to one the user has.
-  expect(app.texts().some((text) => text.includes("疑似改名"))).toBe(true);
+  await app.waitFor("text:新建 · 银行卡 · 2 个账户对应到这里");
   // One row changes only itself: the other name goes on as the new account.
   await app.press("id:import-target-of-CMB - 普卡(7686)");
   await app.press("id:import-pick-acc-cash");
