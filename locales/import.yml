@@ -101,14 +101,32 @@ import:
       en: "Edit %{name}"
       zh: "编辑%{name}"
     editTitle:
-      en: "New account"
-      zh: "编辑新账户"
+      en: "Edit account"
+      zh: "编辑账户"
     noneDetail:
       en: "Counts as income and spending, not in your assets"
       zh: "计入收支，不计入资产"
     outsideHint:
       en: "For a card someone else pays, such as a family card."
       zh: "适合由别人付款的卡，例如亲属卡。"
+    currency:
+      en: "Currency"
+      zh: "币种"
+    multiCurrency:
+      en: "Several: %{codes}"
+      zh: "多币种：%{codes}"
+    keptAs:
+      en: "Kept as"
+      zh: "记账方式"
+    asMoney:
+      en: "Amount in %{code}"
+      zh: "%{code} 金额"
+    asCoin:
+      en: "%{coin} by quantity"
+      zh: "按 %{coin} 数量记"
+    coinHint:
+      en: "The file keeps coins by their value. As a quantity, amounts are converted at the price of the day, and entries that only follow the price are left out."
+      zh: "钱迹记的是市值。按数量记时，金额会按当天价格换算，只反映涨跌的流水不会导入。"
     coinUnit:
       en: "%{coin}, by quantity"
       zh: "%{coin} 数量"
@@ -429,9 +447,6 @@ import:
       currencies:
         en: "Another currency"
         zh: "不同币种"
-      coins:
-        en: "Kept by quantity"
-        zh: "按数量记"
       remembered:
         en: "As before"
         zh: "沿用上次"
