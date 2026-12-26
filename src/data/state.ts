@@ -1072,22 +1072,29 @@ async function saveNow() {
   }
 }
 
+/** The currencies the app offers, each with its symbol and decimal places. */
+export const CURRENCIES = Wealth.currencyCatalog();
+
+/** A currency's symbol: the book's, else the app's list's, so one the book
+ * does not have yet reads the same. Empty for a code neither knows. */
+export function currencySymbol(code: string): string {
+  const known = shown().currencies.find((item) => item.code === code) ?? CURRENCIES.find((item) => item.code === code);
+  return known?.symbol ?? "";
+}
+
+/** An amount in the app's language, with the currency's own symbol: the
+ * system's short one is "$" for US, Singapore and Hong Kong dollars alike. */
+export function currencyText(amount: number, currency: string, options: Intl.NumberFormatOptions): string {
+  const text = new Intl.NumberFormat(locale(), { style: "currency", currency, currencyDisplay: "code", ...options }).format(amount);
+  const symbol = currencySymbol(currency) || currency;
+  // The code is set off by a space; a symbol stands at the number.
+  return /^\p{L}+$/u.test(symbol) ? text.replace(currency, () => symbol) : text.replace(new RegExp(`${currency}\\s?`), () => symbol);
+}
+
 /** Formats integer minor units as a currency string. */
 export function money(minor: number, scale: number, currency: string): string {
   if (amountsMasked()) return "••••";
-  const amount = minor / 10 ** scale;
-  const text = new Intl.NumberFormat(locale(), {
-    style: "currency",
-    currency,
-    currencyDisplay: "narrowSymbol",
-    minimumFractionDigits: scale,
-    maximumFractionDigits: scale,
-  }).format(amount);
-  // The narrow "$" of HKD, SGD, AUD... reads as US dollars next to them:
-  // those take the book's symbol (HK$, S$).
-  if (currency === "USD" || !text.includes("$")) return text;
-  const symbol = shown().currencies.find((item) => item.code === currency)?.symbol ?? "";
-  return symbol.includes("$") && symbol !== "$" ? text.replace("$", symbol) : text;
+  return currencyText(minor / 10 ** scale, currency, { minimumFractionDigits: scale, maximumFractionDigits: scale });
 }
 
 /** Formats integer minor units with an explicit sign. */

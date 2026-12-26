@@ -1661,6 +1661,20 @@ test("imports a Qianji CSV with header mapping and a saved template", async () =
   expect(app.texts().some((text) => text.includes("钱迹 CSV"))).toBe(true);
 });
 
+test("shows each currency's own symbol before the book has the currency", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  const rows = ["SGD", "HKD", "TWD", "BRL", "USD", "EUR"].map((code, index) => `s${index},2026-01-02 10:00:00,日常账本,餐饮,支出,12.50,${code},账户${index},`);
+  const data = new TextEncoder().encode(`ID,时间,账本名称,分类,类型,金额,币种,账户1,备注\n${rows.join("\n")}\n`);
+  await app.onPick(() => [{ name: "currencies.csv", type: "text/csv", data }]);
+  await goSetting(app, "import");
+  await pickImport(app);
+  await app.press("id:import-show-rows");
+  for (const amount of ["S$12.50", "HK$12.50", "NT$12.50", "R$12.50", "$12.50", "€12.50"]) {
+    expect(app.texts()).toContain(amount);
+  }
+});
+
 // Alipay and WeChat bills carry a prose preamble before the CSV header. The
 // second import overlaps the first by date and amount, which must show up as a
 // candidate, not a silent merge.
