@@ -782,16 +782,18 @@ pub(super) fn set_import_account(
             return Err("加密货币要导入投资账户".into());
         }
     }
-    // The accounts that shared this one's target cannot follow it back here.
-    if target.mode == "merge" {
-        let followed = targets.get(&target.target).is_some_and(|other| other.mode == "merge");
-        if followed {
-            return Err("这个账户已合并到别的账户，请直接选那个账户".into());
-        }
-        for (other, mut item) in targets {
-            if item.mode == "merge" && item.target == source_id {
-                item.target = target.target.clone();
-                batch.account_targets.insert(other, item);
+    if target.mode == "merge" && targets.get(&target.target).is_some_and(|other| other.mode == "merge") {
+        return Err("这个账户已合并到别的账户，请直接选那个账户".into());
+    }
+    // Only this source account goes elsewhere: the new account it leaves
+    // stays as it is for the others, carried on by the first of them.
+    if current.mode == "new" && target.mode != "new" {
+        let mut others = targets.iter().filter(|(_, item)| item.mode == "merge" && item.target == source_id);
+        if let Some((heir, own)) = others.next() {
+            let account = AccountTarget { currency: own.currency.clone(), coin: own.coin.clone(), ..current.clone() };
+            batch.account_targets.insert(heir.clone(), account);
+            for (other, item) in others {
+                batch.account_targets.insert(other.clone(), AccountTarget { target: heir.clone(), ..item.clone() });
             }
         }
     }

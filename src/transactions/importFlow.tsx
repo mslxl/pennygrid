@@ -10,7 +10,7 @@ import { lt } from "../i18n/runtime";
 import { Icon } from "../ui/icons";
 import { OptionPicker } from "../ui/pickers";
 import { AppWindow, Button, Chip, layout, Segmented } from "../ui/ui";
-import { AccountsStep } from "./importAccounts";
+import { AccountsStep, editedAccount } from "./importAccounts";
 import { BalancesStep } from "./importBalances";
 import { CategoriesStep } from "./importCategories";
 import { INPUT } from "./importParts";
@@ -21,8 +21,9 @@ import {
   startReview, statusColor, statusLabel, step, STEPS, templateMessage, templateName, templates, toggleRow, type Step,
 } from "./importState";
 
+/** Something is open in the place of the step's list. */
 const detailOpen = () =>
-  layout() === "compact" && ((step() === "accounts" && openedAccount() !== "") || (step() === "categories" && openedCategory() !== ""));
+  (step() === "accounts" && editedAccount() !== undefined) || (step() === "categories" && layout() === "compact" && openedCategory() !== "");
 
 function closeDetail() {
   openedAccount.set("");
@@ -253,7 +254,8 @@ function Footer() {
 export function ImportFlow() {
   const open = () => flowOpen() && preview() !== null;
   const title = () =>
-    sidePage() === "rows" ? t("import.rows.title") : sidePage() === "columns" ? t("import.mapping.section") : t("import.flow.title");
+    sidePage() === "rows" ? t("import.rows.title") : sidePage() === "columns" ? t("import.mapping.section")
+    : step() === "accounts" && editedAccount() ? t("import.accounts.editTitle") : t("import.flow.title");
   return (
     <>
       <AppWindow

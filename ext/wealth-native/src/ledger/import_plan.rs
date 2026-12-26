@@ -234,6 +234,10 @@ fn default_targets(
             coin: if usage.broker { "" } else { coin_of(source) }.into(),
             ..AccountTarget::default()
         };
+        // Wherever a coin goes, it takes an account that can hold one.
+        if !target.coin.is_empty() {
+            (target.kind, target.subtype) = ("investment".into(), "crypto".into());
+        }
         let mut hint = "";
         let imported = import_account_id(book_id, source);
         if source == NO_ACCOUNT {
@@ -270,7 +274,6 @@ fn default_targets(
     if let Some(owner) = coins.iter().max_by_key(|source| uses[*source].rows).cloned() {
         if let Some((target, _)) = targets.get_mut(&owner) {
             target.name = starter_name(["加密货币", "Crypto"]).into();
-            (target.kind, target.subtype) = ("investment".into(), "crypto".into());
         }
         merge(&mut targets, coins, &owner, "coins");
     }

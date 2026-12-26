@@ -54,52 +54,64 @@ import:
       en: "Done"
       zh: "完成"
   accounts:
+    intro:
+      en: "Choose which account of the app each account of the file goes to. Several can go to the same one."
+      zh: "为文件里的每个账户选择对应的应用内账户。多个账户可以对应到同一个。"
+    left:
+      en: "In the file"
+      zh: "导入文件中的账户"
+    right:
+      en: "In the app"
+      zh: "应用内的账户"
     group:
       check:
         en: "Please check · %{count}"
         zh: "请核对 · %{count}"
-      new:
-        en: "New accounts · %{count}"
-        zh: "新建账户 · %{count}"
-      existing:
-        en: "Your accounts · %{count}"
-        zh: "导入到已有账户 · %{count}"
-      none:
-        en: "Without an account"
-        zh: "没有账户"
+      rest:
+        en: "The others · %{count}"
+        zh: "其他账户 · %{count}"
     checkHint:
-      en: "Put together from several accounts of the file. Split them if that is wrong."
-      zh: "由文件里的几个账户自动合成，不对就拆开。"
+      en: "The app guessed that some of these belong together. Choose another account where it is wrong."
+      zh: "应用猜测其中一些是同一个账户，猜错了就改选。"
+    isNew:
+      en: "New"
+      zh: "新建"
+    isExisting:
+      en: "Your account"
+      zh: "已有账户"
+    shared:
+      en: "%{count} go here"
+      zh: "%{count} 个账户对应到这里"
+    pickFor:
+      en: "Account for %{name}"
+      zh: "%{name} 对应的应用内账户"
+    search:
+      en: "Search accounts"
+      zh: "搜索账户"
+    yours:
+      en: "Your accounts"
+      zh: "已有账户"
+    newOnes:
+      en: "New with this import"
+      zh: "这次新建的账户"
+    createOwn:
+      en: "New account"
+      zh: "新建一个账户"
+    edit:
+      en: "Edit %{name}"
+      zh: "编辑%{name}"
+    editTitle:
+      en: "New account"
+      zh: "编辑新账户"
     noneDetail:
       en: "Counts as income and spending, not in your assets"
       zh: "计入收支，不计入资产"
-    noneHint:
-      en: "These entries count as income and spending, but belong to no account and never show in your assets."
-      zh: "这些流水计入收支，但不属于任何账户，也不会出现在资产里。"
-    total:
-      en: "%{count} entries go into it"
-      zh: "共导入 %{count} 笔"
     outsideHint:
       en: "For a card someone else pays, such as a family card."
       zh: "适合由别人付款的卡，例如亲属卡。"
-    pickExisting:
-      en: "Import into"
-      zh: "导入到"
-    sources:
-      en: "In the file"
-      zh: "文件里的账户"
-    split:
-      en: "Split off"
-      zh: "拆出"
-    add:
-      en: "+ Add another account of the file"
-      zh: "+ 并入其他账户"
     coinUnit:
       en: "%{coin}, by quantity"
       zh: "%{coin} 数量"
-    coinHint:
-      en: "The file keeps these by their value in money. They become quantities at the price of the day; entries that only follow the price are left out."
-      zh: "文件里记的是市值，会按当天价格换算成持有数量；只反映涨跌的流水不会导入。"
   categories:
     title:
       en: "Categories of the file"
@@ -404,12 +416,6 @@ import:
       en: "Try again"
       zh: "重试"
   account:
-    createNew:
-      en: "New account"
-      zh: "新建账户"
-    existing:
-      en: "Existing account"
-      zh: "已有账户"
     name:
       en: "Name"
       zh: "名称"

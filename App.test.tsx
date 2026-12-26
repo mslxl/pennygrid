@@ -1812,10 +1812,20 @@ test("asks where a workbook's accounts go and writes only after two confirmation
 
   // The renamed card is one account by default; it goes to one the user has.
   expect(app.texts().some((text) => text.includes("疑似改名"))).toBe(true);
-  await app.press("id:import-to-CMB - 普卡(7686)");
-  await app.press("id:import-detail >> id:seg-existing");
-  await app.press("id:import-existing-acc-cash");
-  await app.waitFor("id:import-to-现金");
+  // One row changes only itself: the other name goes on as the new account.
+  await app.press("id:import-target-of-CMB - 普卡(7686)");
+  await app.press("id:import-pick-acc-cash");
+  expect(app.texts()).toContain("招商银行 - 普卡（7686）");
+  // Sent to the same account, the two are one.
+  await app.press("id:import-target-of-招商银行 - 普卡（7686）");
+  await app.type("id:import-target-search", "现");
+  await app.press("id:import-pick-acc-cash");
+  await app.waitFor("text:已有账户 · 2 个账户对应到这里");
+  // A new account is named and typed on its own page.
+  await app.press("id:import-edit-Tether");
+  await app.clear("id:import-account-name");
+  await app.type("id:import-account-name", "币安");
+  await app.press("id:import-side-done");
   // Its subcategories go under their category, a new one here.
   await app.press("id:import-next-step");
   await app.press("id:import-category-row-三餐/午餐");
@@ -1825,7 +1835,7 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   await app.press("id:import-commit");
   await app.waitFor("id:import-change-现金");
   expect(app.texts().some((text) => text.includes("来自：CMB - 普卡(7686)、招商银行 - 普卡（7686）"))).toBe(true);
-  await app.waitFor("id:import-change-加密货币");
+  await app.waitFor("id:import-change-币安");
   await app.waitFor("text:有 1 笔没有账户，会记到「无账户」：计入收支，不计入资产。");
   await app.press("id:import-confirm-accounts");
   await app.waitFor("id:import-review-total");

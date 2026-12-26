@@ -516,3 +516,20 @@ fn a_new_account_can_start_outside_the_total_assets() {
     assert_eq!(named_account(&snapshot, "亲属卡").balances[0].amount_minor, -3_000);
     assert_eq!(snapshot.totals.net_worth_minor, 0);
 }
+
+#[test]
+fn sending_one_source_elsewhere_leaves_the_others_together() {
+    let (mut store, mut batch) = export(&[
+        "k3,2026-10-26 10:00:00,日常,其它,,支出,6,CNY,CMB - 普卡(7686),,,,,",
+        "k2,2026-09-10 10:00:00,日常,其它,,支出,5,CNY,招商银行 - 普卡（7686）,,,,,",
+        "k1,2026-08-10 10:00:00,日常,其它,,支出,4,CNY,招商银行 - 普卡,,,,,",
+    ]);
+    // The newest name is the one the others were merged into.
+    choose(&store, &mut batch, "CMB - 普卡(7686)", json!({"mode": "new", "name": "工资卡"}));
+    choose(&store, &mut batch, "CMB - 普卡(7686)", json!({"mode": "existing", "target": "acc-cash"}));
+    let (_, snapshot) = import_all(&mut store, &mut batch, "{}");
+    let cash = snapshot.accounts.iter().find(|account| account.id == "acc-cash").unwrap();
+    assert_eq!(cash.balances[0].amount_minor, -600);
+    assert_eq!(named_account(&snapshot, "工资卡").balances[0].amount_minor, -900);
+    assert_eq!(snapshot.accounts.len(), 2);
+}
