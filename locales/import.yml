@@ -141,6 +141,9 @@ import:
       remark:
         en: Note
         zh: 备注
+      payee:
+        en: Payee
+        zh: 商户
       fee:
         en: Fee
         zh: 手续费
