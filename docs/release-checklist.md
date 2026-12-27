@@ -82,7 +82,7 @@ semantics, and differences with real samples, see [v1-migration-drill.md](v1-mig
 | M9 Advanced investment | cost basis switching, stock split, short selling, options, bonds, TWR tests |
 | M10 Analytics and reports | spending/investment/net worth report golden, methodology warnings, dashboard persistence, annual report and five share templates |
 | M11 Goals, FIRE, Risk Lab | goal progress, FIRE projection, reproducible Monte Carlo, Risk Lab benchmark |
-| M12 External capture channels | Android accessibility capture confirmation, iOS OCR/BYOK, Alpaca read-only sync and error handling |
+| M12 External capture channels | Android accessibility capture confirmation, iOS screenshots, the user's own AI, Alpaca read-only sync and error handling |
 | M13 Widgets, notifications, and shortcuts | 10 widget snapshots, amount masking, do-not-disturb reminders, deep links |
 | M14 Secure recovery and data lifecycle | PIN/biometrics, encrypted `.wealth` round trip, four-level deletion, Owner transfer |
 | M15 Hardening and v1 | data health, search filters, bulk operations, performance gate, four-platform packaging, and the full regression in this section |
@@ -93,7 +93,7 @@ The Android APK's actually declared permissions (`apkanalyzer manifest permissio
 
 | Permission | Purpose | Notes |
 | --- | --- | --- |
-| `INTERNET` | Device sync, optional relay, broker read-only sync, BYOK | No background upload |
+| `INTERNET` | Device sync, optional relay, broker read-only sync, the user's own AI | No background upload |
 | `ACCESS_NETWORK_STATE` | Determine whether the network is available | Does not read network content |
 | `POST_NOTIFICATIONS` | Budget/statement/plan reminders | Requested only when the user enables reminders |
 
@@ -102,8 +102,8 @@ The Android APK's actually declared permissions (`apkanalyzer manifest permissio
   [play-accessibility-compliance.md](play-accessibility-compliance.md).
 - The iOS `Info.plist` declares `NSLocalNetworkUsageDescription` (LAN device pairing) and does not declare
   camera, photo library, microphone, location, contacts, or other purposes, because the app does not access
-  these resources; network domains are limited to `paper-api.alpaca.markets` and `api.alpaca.markets`
-  (`nsh.json`), and all other requests are made to BYOK addresses configured by the user.
+  these resources; broker, price and rate domains are listed in `nsh.json`. It also allows `POST` to any
+  host, because the user enters the address of their own AI; only `captureAi.ts` uses that.
 - Notifications, clipboard, file picker, sharing, and notification permissions are used only when the user
   triggers the corresponding feature.
 - Privacy policy text: [privacy-policy.md](privacy-policy.md). Store copy and data safety

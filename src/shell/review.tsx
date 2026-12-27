@@ -8,7 +8,8 @@ import { Wealth } from "wealth-native";
 import { pendingRequests } from "../agent/requests";
 import { AgentQueue, approveAll, readyRequests, RecentRequests } from "../agent/review";
 import { amountsMasked } from "../settings/security";
-import { captureNotice, CaptureQueue, pendingCaptures } from "../transactions/capture";
+import { captureNotice, CaptureQueue, pendingCaptures, pickScreenshots } from "../transactions/capture";
+import { aiSees } from "../transactions/captureAi";
 import { Quiet } from "../ui/reviewRow";
 import { Action, pad } from "../ui/ui";
 import { openSetting } from "./links";
@@ -27,6 +28,9 @@ export function ReviewPage() {
             testID="review-settings"
             onPress={() => openSetting(Wealth.agentSupported() ? "agent" : "capture")}
           />
+          <If when={aiSees()}>
+            <Action icon="capture" label={t("capture.ai.pick")} testID="capture-pick" onPress={() => void pickScreenshots()} />
+          </If>
           <If when={readyRequests().length > 1 && !amountsMasked()}>
             <Action
               primary

@@ -47,6 +47,7 @@ intrusive. The accessibility API is the only way to let users verify a payment w
 Payment app success page text
   → pennygrid://capture intent explicitly targeting this app (text only; no disk writes, no screenshots/accounts/passwords)
   → deterministic rules in this app (offline, no model calls)
+  → only if the user set up their own AI: page text the rules could not read → the user's endpoint
   → on-device pending-confirmation queue (nsh Storage)
   → user confirmation → local book (Loro, optional user-owned sync)
 ```
@@ -55,14 +56,15 @@ The pending-confirmation queue is stored on-device and protected by the app sand
 removed from the queue after confirmation or dismissal; the same page is not added again within 24 hours. If the
 user leaves them unprocessed for a long time, the queue retains at most 50 entries and older records are discarded.
 
-## Cloud Fallback
+## The User's Own AI
 
-Disabled by default. Only after the user actively enables it will unknown-source or low-confidence pages generate a
-request **for copying only**; the user hands the request to the AI service of their choice and pastes the returned
-JSON back into the app. The app does not initiate network requests automatically, nor does it upload page text to
-the developer's servers. The request content is fully displayed before copying, and the user can cancel. Pages
-already recognized locally are not allowed to use cloud results; cloud results are capped below 80 in confidence
-and still require user confirmation.
+Disabled by default. The switch in Settings → Automatic capture says, before it is turned on, that pages the
+local rules cannot read are sent automatically and that their text goes to the address the user enters. Only
+after the user turned it on and entered an endpoint and model does the app send the text of unknown-source or
+low-confidence pages to that endpoint, chosen and operated by the user or their provider. Nothing goes to the
+developer's servers. The accessibility service itself still does not access the network and takes no
+screenshots. Pages already recognized locally are never sent; AI results are capped below 80 in confidence and
+still require user confirmation. Pages that waited from before are sent only when the user asks for it.
 
 ## User Control
 
@@ -78,8 +80,7 @@ and still require user confirmation.
   → the activity entry appears after confirmation.
 - Accessibility service declaration: purpose, monitored package names, `isAccessibilityTool=false`, and a statement
   that no actions are performed.
-- Privacy policy: explains local processing of accessibility-capture data, the manual copy process of the cloud
-  fallback, and the retention period.
+- Privacy policy: explains local processing of accessibility-capture data, what is sent to the user's own AI, and the retention period.
 - Test package note: `com.mslxl.pennygrid.capturetest` is a test page bundled with the app, installed only in emulator
   test scripts, not distributed with the official package, and not part of any real payment app.
 
@@ -87,5 +88,6 @@ and still require user confirmation.
 
 - Expanding the allowlist, reading new event types, or adding automatic actions or automatic network access will
   change the conclusions of this statement.
-- If the cloud fallback is changed to automatic requests in the future, the "User Data" and "Deceptive Behavior"
-  policies must be re-evaluated, and the privacy policy and this document must be updated.
+- The user's own AI changed from a copied request to automatic requests: before the next submission, re-evaluate the "User Data"
+  policy (prominent disclosure and consent) and the data safety form against the text above.
+- Sending anything other than the page text, or sending it before the user turned the AI on, needs another review.

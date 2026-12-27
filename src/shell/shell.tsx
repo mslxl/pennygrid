@@ -22,6 +22,7 @@ import { BookCryptoRates } from "../investments/positions";
 import { BackupCard } from "../settings/backup";
 import { ExportCard } from "../settings/export";
 import { captureNotice, CaptureSettings, pendingCaptures } from "../transactions/capture";
+import { aiSees } from "../transactions/captureAi";
 import { HealthCard } from "../settings/health";
 import { AppearancePicker, GlassLayer, glassOn } from "../ui/appearance";
 import { Icon } from "../ui/icons";
@@ -300,9 +301,10 @@ function floating(): Record<string, unknown> {
 
 export function Shell() {
   // Only for those something can wait for: who let agents in, or did, and who
-  // captures payments. It stays while it is open and the last one is settled.
+  // captures payments or picks screenshots of them there. It stays while it is
+  // open and the last one is settled.
   const reviewShown = () =>
-    agentSettings().enabled || agentRequests().length > 0 || pendingCaptures().length > 0 || tab() === "review";
+    agentSettings().enabled || aiSees() || agentRequests().length > 0 || pendingCaptures().length > 0 || tab() === "review";
   const reviewItems = () =>
     reviewShown() ? [{ id: "review", icon: "inbox", label: "app.nav.review" }] : [];
   const waitingOn = (id: string) => (id === "review" ? waitingCount() : 0);

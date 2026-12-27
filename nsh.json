@@ -52,6 +52,11 @@
           "methods": ["GET"],
           "schemes": ["https"],
           "paths": ["/favicon.ico"]
+        },
+        {
+          "host": "*",
+          "methods": ["POST"],
+          "schemes": ["https", "http"]
         }
       ]
     },
@@ -93,7 +98,10 @@
     "extensions": [
       {
         "path": "ios/capture-extension/build/iphoneos/CaptureIntents.appex",
-        "simulatorPath": "ios/capture-extension/build/iphonesimulator/CaptureIntents.appex"
+        "simulatorPath": "ios/capture-extension/build/iphonesimulator/CaptureIntents.appex",
+        "entitlements": {
+          "com.apple.security.application-groups": ["group.com.mslxl.pennygrid"]
+        }
       },
       {
         "path": "apple/widgets/build/iphoneos/WealthWidgets.appex",

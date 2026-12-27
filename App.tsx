@@ -32,7 +32,7 @@ import {
 } from "./src/settings/security";
 import { startAgent } from "./src/agent/server";
 import { clearBrokerSessions } from "./src/brokers/brokerSync";
-import { ensureCaptureLoaded, openWaitingCapture } from "./src/transactions/capture";
+import { openWaitingCapture, startCapture } from "./src/transactions/capture";
 import { LockScreen } from "./src/settings/security-view";
 import { startAppearance } from "./src/ui/appearance";
 import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/shell/onboarding";
@@ -120,7 +120,7 @@ function App() {
   effect(() => {
     if (portfolio() && !loading() && !locked() && openError() === null && onboardingDone() !== null && !showOnboarding()) {
       void startAgent();
-      void ensureCaptureLoaded();
+      void startCapture();
     }
   });
   // One snapshot and one reminder pass per ledger change; both read the

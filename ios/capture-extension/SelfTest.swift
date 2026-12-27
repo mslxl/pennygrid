@@ -23,30 +23,16 @@ struct SelfTest {
             exit(1)
         }
 
-        let cloud: [String: Any] = [
-            "kind": "expense",
-            "amount": "12.34",
-            "currency": "CNY",
-            "merchant": "好味道餐厅",
-            "occurred_on": "2026-12-13",
-            "category": "餐饮",
-            "description": "好味道餐厅",
-            "confidence": 90,
-        ]
-        let url = try CaptureLink.make(
-            texts: texts,
-            capturedAt: "2026-12-13T12:34:56+08:00",
-            cloud: cloud
-        )
-        let parsed = try BYOKCloud.jsonObject(in: """
-        ```json
-        {"kind":"expense","amount":"12.34","description":"好味道餐厅"}
-        ```
-        """)
-        guard parsed["amount"] as? String == "12.34" else {
-            FileHandle.standardError.write(Data("cloud JSON extraction failed\n".utf8))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let name = try SharedPictures.leave(png, in: folder)
+        guard try Data(contentsOf: folder.appendingPathComponent(name)) == png,
+              try CaptureLink.make(picture: name, capturedAt: "2026-12-13T12:34:56+08:00").absoluteString
+                .hasPrefix("pennygrid://capture?image=\(name)&at=") else {
+            FileHandle.standardError.write(Data("leaving a picture failed\n".utf8))
             exit(1)
         }
+        let url = try CaptureLink.make(texts: texts, capturedAt: "2026-12-13T12:34:56+08:00")
         print(url.absoluteString)
         for line in texts {
             FileHandle.standardError.write(Data("OCR: \(line)\n".utf8))

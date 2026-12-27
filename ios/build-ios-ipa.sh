@@ -18,7 +18,7 @@ trap 'rm -rf "$entitlements"' EXIT
 plutil -extract ios.entitlements xml1 -o "$entitlements/groups.plist" nsh.json
 app="$root/.nsh/out/ios-device/Pennygrid.app"
 codesign --force --sign - --entitlements "$entitlements/groups.plist" "$app/PlugIns/WealthWidgets.appex"
-codesign --force --sign - "$app/PlugIns/CaptureIntents.appex"
+codesign --force --sign - --entitlements "$entitlements/groups.plist" "$app/PlugIns/CaptureIntents.appex"
 codesign --force --sign - --entitlements "$entitlements/groups.plist" "$app"
 
 cd "$root/.nsh/out/ios-device"

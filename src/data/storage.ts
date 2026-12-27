@@ -185,7 +185,7 @@ export async function removeDataFile(path: string): Promise<void> {
 export const dataReady: Promise<void> = dataDir && !devDataDir && devProfileFresh ? emptyDataDir() : Promise.resolve();
 
 async function emptyDataDir(): Promise<void> {
-  for (const folder of ["ledger", "attachments", "backups"]) {
+  for (const folder of ["ledger", "attachments", "backups", "captures"]) {
     for (const file of await listDataFiles(folder)) await removeDataFile(`${folder}/${file}`);
   }
 }

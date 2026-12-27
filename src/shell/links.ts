@@ -80,7 +80,7 @@ export function routeUrl(url: string): void {
   const segment = parsed.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
 
   if (host === "capture") {
-    void handleCaptureLink(url, openReview);
+    handleCaptureLink(url, openReview);
     return;
   }
   if (host === "screenshot") {

@@ -123,9 +123,8 @@ nsh 0.7.2 only **concatenates** the AAR manifest into the APK and does not perfo
 
 `ios/capture-extension` is an App Intents extension:
 
-- `CaptureScreenshotIntent`: on-device Vision OCR + optional BYOK, opens `pennygrid://capture`.
+- `CaptureScreenshotIntent`: on-device Vision OCR, or the picture itself when the user's AI sees, opens `pennygrid://capture`.
 - `AddRecordIntent` / `OpenCaptureIntent` / `SearchRecordsIntent`: open `pennygrid://add`, `pennygrid://screenshot`, `pennygrid://search`.
-- `ConfigureBYOKIntent`: stores the endpoint/model/Key in the extension's Keychain.
 - `WealthShortcuts` registers Siri/Spotlight/Shortcuts phrases for the three entry points; on iOS 18 a "Shortcuts" control can be added to Control Center to run them.
 
 There is no iOS Share Extension or Control Center control of our own yet.
