@@ -99,9 +99,9 @@ import:
     currency:
       en: "Currency"
       zh: "币种"
-    multiCurrency:
-      en: "Several: %{codes}"
-      zh: "多币种：%{codes}"
+    currencyHint:
+      en: "The file does not say which currency an account is in, so it is worked out from the entries. Change it if it is wrong."
+      zh: "文件没有写明账户的币种，这里按流水推断，不对请改。"
     keptAs:
       en: "Kept as"
       zh: "记账方式"

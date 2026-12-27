@@ -6,7 +6,8 @@ import { cleanup, computed, Scroll, signal, Text, token, View } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { ImportAccount, ImportPreview } from "wealth-native";
-import { typeName } from "../accounts/accountTypes";
+import { canHoldCurrencies, typeName } from "../accounts/accountTypes";
+import { institutionSupportsMultiCurrency } from "../accounts/institutions";
 import { accountLabel, NO_ACCOUNT } from "../accounts/noAccount";
 import { AccountTypeGrid } from "../accounts/typeGrid";
 import { glassOn, GlassLayer } from "../ui/appearance";
@@ -63,9 +64,16 @@ const originOf = (item: Destination) => {
   return names.length > 1 || names[0] !== nameOf(item) ? joinNames(names) : "";
 };
 
-/** A new account has settings; one that holds investments, how the file's
- * amounts are kept in it. */
-const canEdit = (item: Destination) => item.id !== NO_ACCOUNT && (item.owner.createNew || lookOf(item.owner).kind === "investment");
+/** Whether it can keep each source account's money in its own currency. */
+function holdsSeveral(item: Destination): boolean {
+  const { kind, subtype, institution } = lookOf(item.owner);
+  return canHoldCurrencies(kind, subtype) && (kind !== "investment" || institutionSupportsMultiCurrency(institution));
+}
+
+/** A new account has settings; one of the book, only how the file's amounts
+ * are kept in it. */
+const canEdit = (item: Destination) =>
+  item.id !== NO_ACCOUNT && (item.owner.createNew || lookOf(item.owner).kind === "investment" || holdsSeveral(item));
 
 /** The file's accounts, the busiest first and what names none last. Where they
  * go does not move them: a row that left while being changed would be lost. */
@@ -204,8 +212,7 @@ function MappingRow(props: { source: ImportAccount }) {
   const compact = () => layout() === "compact";
   const target = () => destinationOf(source());
   const detail = () =>
-    // An account of the file is in one currency; that is told, not chosen.
-    [source().currency, t("import.review.entries", { count: source().rows }), period(source()), source().remembered ? t("import.account.remembered") : ""]
+    [t("import.review.entries", { count: source().rows }), period(source()), source().remembered ? t("import.account.remembered") : ""]
       .filter(Boolean)
       .join(" · ");
   const editable = () => target() !== undefined && canEdit(target()!);
@@ -243,26 +250,55 @@ function MappingRow(props: { source: ImportAccount }) {
   );
 }
 
-/** The currency of a new account. Source accounts in several make it a
- * multi-currency one, so then there is none to choose. */
-function CurrencyField(props: { item: Destination }) {
-  const money = () => props.item.sources.filter((source) => !source.coin);
-  const codes = () => [...new Set(money().map((source) => source.currency))];
+function CurrencyRow(props: { testID: string; label: string; value: string; onPick: (code: string) => void }) {
   return (
-    <If when={money().length > 0}>
-      <View class="flex-row items-center gap-3">
-        <Text class="min-w-0 flex-1 text-sm text-foreground">{t("import.accounts.currency")}</Text>
-        <If when={codes().length === 1} else={<Text class="text-sm text-muted-foreground">{t("import.accounts.multiCurrency", { codes: codes().join(" · ") })}</Text>}>
-          <OptionPicker
-            testID="import-account-currency"
-            label={`${codes()[0]} · ${currencyName(codes()[0])}`}
-            value={codes()[0]}
-            options={allCurrencyCodes().map((code) => ({ id: code, label: `${code} · ${currencyName(code)}` }))}
-            onPick={(currency) => {
-              for (const source of money()) setAccount(source.sourceId, { currency });
-            }}
-          />
+    <View class="flex-row items-center gap-3 py-1">
+      <Text class="min-w-0 flex-1 text-sm text-foreground">{props.label}</Text>
+      <OptionPicker
+        testID={props.testID}
+        label={`${props.value} · ${currencyName(props.value)}`}
+        value={props.value}
+        options={allCurrencyCodes().map((code) => ({ id: code, label: `${code} · ${currencyName(code)}` }))}
+        onPick={props.onPick}
+      />
+    </View>
+  );
+}
+
+/** The currency each source account is in, told from its entries as the file
+ * does not say. An account that keeps only one has one for all of them. */
+function CurrencyFields(props: { item: Destination }) {
+  const money = () => props.item.sources.filter((source) => !source.coin);
+  const each = () => holdsSeveral(props.item) && (props.item.sources.length > 1 || !props.item.owner.createNew);
+  return (
+    <If when={money().length > 0 && (props.item.owner.createNew || holdsSeveral(props.item))}>
+      <View class="gap-1">
+        <If
+          when={each()}
+          else={
+            <CurrencyRow
+              testID="import-account-currency"
+              label={t("import.accounts.currency")}
+              value={props.item.owner.currency}
+              onPick={(currency) => {
+                for (const source of props.item.sources) setAccount(source.sourceId, { currency });
+              }}
+            />
+          }
+        >
+          <Text class="text-xs font-medium text-muted-foreground">{t("import.accounts.currency")}</Text>
+          <Each of={money()} key={(source) => source.sourceId}>
+            {(source) => (
+              <CurrencyRow
+                testID={`import-currency-${source().sourceId}`}
+                label={accountLabel(source().sourceId, source().label)}
+                value={source().currency}
+                onPick={(currency) => setAccount(source().sourceId, { currency })}
+              />
+            )}
+          </Each>
         </If>
+        <Text class="text-xs text-muted-foreground">{t("import.accounts.currencyHint")}</Text>
       </View>
     </If>
   );
@@ -352,7 +388,6 @@ function Editor(props: { item: Destination }) {
             />
           </If>
         </View>
-        <CurrencyField item={props.item} />
         <View class="flex-row items-center gap-3">
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="text-sm text-foreground">{t("pages.accounts.outside")}</Text>
@@ -366,6 +401,7 @@ function Editor(props: { item: Destination }) {
           />
         </View>
         </If>
+        <CurrencyFields item={props.item} />
         <If when={lookOf(owner()).kind === "investment"}><CoinFields item={props.item} /></If>
       </View>
     </Scroll>

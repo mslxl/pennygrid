@@ -1818,6 +1818,15 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   await app.type("id:import-target-search", "现");
   await app.press("id:import-pick-acc-cash");
   await app.waitFor("text:已有账户 · 2 个账户对应到这里");
+  // Put together, each can still be corrected on its own.
+  await app.press("id:import-edit-CMB - 普卡(7686)");
+  await app.press("id:import-currency-CMB - 普卡(7686)");
+  await app.press("id:import-currency-CMB - 普卡(7686)-USD");
+  await app.waitFor("text:USD · 美元");
+  expect(app.texts()).toContain("CNY · 人民币");
+  await app.press("id:import-currency-CMB - 普卡(7686)");
+  await app.press("id:import-currency-CMB - 普卡(7686)-CNY");
+  await app.press("id:import-side-done");
   // A new account is named and typed on its own page.
   await app.press("id:import-edit-Tether");
   await app.clear("id:import-account-name");
