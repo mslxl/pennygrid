@@ -9,8 +9,8 @@ a page opens Pennygrid's record form filled in, and is written to the book only 
 | --- | --- | --- |
 | Accessibility service | `android/capture/` (built into `android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Pennygrid via a `pennygrid://` link targeting this app's own package name |
 | Local rules | `ext/wealth-native/src/capture.rs` | Deterministically parses page text into amount, currency, merchant, date, category hint, and confidence |
-| Pending-confirmation inbox | `src/transactions/capture.tsx`, under Settings → Automatic capture | Lists candidate records, each opening the record form or ignored; stored in local `Storage`, never in Loro |
-| Cloud fallback | The same inbox | Off by default; generates requests only for unknown/low-confidence pages, which the user copies to an AI and pastes the JSON back from; no automatic network access |
+| Pending records | `src/transactions/capture.tsx`, on the Review page | Lists candidate records, each opening the record form or ignored; stored in local `Storage`, never in Loro |
+| The user's own AI | `src/transactions/captureAi.ts`; set up under Settings → Automatic capture | Off by default; once on, the app sends the text of unknown/low-confidence pages to the endpoint the user entered (see [ios-capture.md](ios-capture.md#the-request)) |
 
 ## Data flow
 
@@ -55,8 +55,8 @@ is treated as a local unknown source, and the rules do not borrow the identity o
 - Fingerprint: order number preferred, otherwise FNV-1a of `package name + amount + merchant + date + minute`; repeated reads of the same page are
   kept as a single entry, and after confirmation the same fingerprint is not added again within 24 hours.
 
-When local confidence is below 80, there is no amount, or the source package name is unknown, the record is marked `needs_cloud`. Cloud results may only be used for
-these pages, and their confidence is capped below 80; invoking the cloud for a page already recognized locally is rejected by Rust.
+When local confidence is below 80, there is no amount, or the source package name is unknown, the record is marked `needs_cloud`. AI results may only be used for
+these pages, and their confidence is capped below 80; asking the AI about a page already recognized locally is rejected by Rust.
 
 ## Privacy boundaries
 
@@ -64,8 +64,9 @@ these pages, and their confidence is capped below 80; invoking the cloud for a p
 - The service does not access the network or write files; snapshots are delivered only through an explicit intent targeting this app's own package name.
 - Only success pages of whitelisted apps are read; unknown apps are not read at all, avoiding treating chat/bank lists as payment pages.
 - The pending-confirmation queue lives in `Storage` (on device) and does not enter the shared book; entries are removed from the queue after being ignored or confirmed.
-- Cloud fallback is off by default and must be enabled by the user, with requests copied manually; a request contains only the current page text and leaves
-  the device only after being explicitly shown.
+- The user's own AI is off by default. Once the user turns it on and enters an endpoint, the app (not the service) sends it the
+  text of pages the local rules could not read. "Send screenshots as images" does not change this: the service has no picture to
+  send. It only adds picking screenshots on the Review page.
 
 ## Build
 
@@ -80,10 +81,10 @@ and `android.libraries` in `nsh.json` merges it into the APK. Sources and resour
 
 ## Verification
 
-- Rust: `cargo test capture:: --lib` (5 cases, covering the Alipay template, unknown source, refund,
-  cloud gate, and invalid input).
+- Rust: `cargo test capture:: --lib` (covering the Alipay template, unknown source, refund,
+  AI gate, and invalid input).
 - Headless end-to-end: `nsh test --filter "read payment"`, `--filter "repeats"`,
-  `--filter "cloud fallback"`. Covers "not written before confirmation, written after confirmation, no duplication on repeats, cloud off by default".
+  `--filter "own AI"`. Covers "not written before confirmation, written after confirmation, no duplication on repeats, nothing sent without an AI set up".
 - Android device/emulator: `task test-android-capture` (or
   `bash android/capture/e2e.sh`). The script reinstalls Pennygrid (clearing app data on the
   emulator), builds and installs a **test page belonging to this app itself** (package name
@@ -97,7 +98,7 @@ and `android.libraries` in `nsh.json` merges it into the APK. Sources and resour
 - On Android, `schemes` generates this app's own VIEW/BROWSABLE filter (confirmed in the
   nsh 0.7.2 packaging output). Links are received both on cold start and while running; the service points the intent only at this app's own package name and
   does not hand it to the system chooser. Overlong pages are truncated at 64 KiB, keeping only the amount and merchant lines at the top of the page.
-- Templates depend on payment app page structure; after a redesign the rules lower their confidence and fall back to cloud/manual handling, rather than silently recording wrong data.
+- Templates depend on payment app page structure; after a redesign the rules lower their confidence and fall back to the AI or manual handling, rather than silently recording wrong data.
 - On Android 13+, the accessibility toggle for sideloaded apps is subject to "Restricted settings" and requires the user to allow it manually in system settings;
   OEM background keep-alive has no standard app API, so the service may be reclaimed by the system; it resumes reading only after being re-enabled.
 - Only success pages are covered; in-progress, failed, and refund pages do not automatically generate book records.

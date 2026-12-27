@@ -1,88 +1,24 @@
 import Foundation
 import ImageIO
-import Security
+import UniformTypeIdentifiers
 import Vision
-
-/// One BYOK endpoint the user configured from a Shortcut. The key lives in the
-/// Keychain; only the endpoint and model are ordinary strings.
-struct BYOKConfig: Codable, Sendable {
-    let endpoint: String
-    let model: String
-    let apiKey: String
-}
 
 enum CaptureFailure: LocalizedError {
     case noImage
     case noText
-    case badEndpoint
-    case badResponse(String)
-    case badAnswer(String)
+    case linkFailed
 
     var errorDescription: String? {
         switch self {
         case .noImage: return String(localized: "error.noImage")
         case .noText: return String(localized: "error.noText")
-        case .badEndpoint: return String(localized: "error.badEndpoint")
-        case .badResponse(let detail): return String(format: String(localized: "error.badResponse"), detail)
-        case .badAnswer(let detail): return String(format: String(localized: "error.badAnswer"), detail)
+        case .linkFailed: return String(localized: "error.linkFailed")
         }
-    }
-}
-
-enum BYOKKeychain {
-    private static let service = "com.mslxl.pennygrid.ios.byok"
-    private static let account = "config"
-
-    static func load() -> BYOKConfig? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(BYOKConfig.self, from: data)
-    }
-
-    static func save(_ config: BYOKConfig) throws {
-        let data = try JSONEncoder().encode(config)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        let attributes: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            var insert = query
-            insert.merge(attributes) { _, new in new }
-            let added = SecItemAdd(insert as CFDictionary, nil)
-            guard added == errSecSuccess else {
-                throw CaptureFailure.badResponse(String(format: String(localized: "error.keychainWrite"), added))
-            }
-        } else if status != errSecSuccess {
-            throw CaptureFailure.badResponse(String(format: String(localized: "error.keychainUpdate"), status))
-        }
-    }
-
-    static func clear() {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
     }
 }
 
 enum ScreenshotOCR {
-    /// Vision runs entirely on this device: the screenshot is never uploaded.
+    /// Vision runs entirely on this device.
     static func recognize(_ data: Data) throws -> [String] {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
@@ -105,97 +41,56 @@ enum ScreenshotOCR {
     }
 }
 
-enum BYOKCloud {
-    static let systemPrompt = """
-    你只负责把一张支付截图的 OCR 文本整理成一条待确认记录。只返回符合 schema 的 JSON，\
-    不要补充页面里没有的信息；不确定的字段留空，不要猜金额。
-    """
+/// Screenshots for an AI that sees them. The app says in the folder the two
+/// share whether it wants pictures, and the extension leaves them there: a link
+/// is too short for one. ext/wealth-native/src/app_group.rs is the other side.
+enum SharedPictures {
+    private static let readable = [UTType.png, .jpeg, .gif, .webP].map(\.identifier)
 
-    /// Calls the user's own OpenAI-compatible endpoint. The extension performs
-    /// the request so the app itself never needs the key.
-    static func parse(texts: [String], capturedAt: String, config: BYOKConfig) async throws -> [String: Any] {
-        guard let url = URL(string: config.endpoint), let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http" else {
-            throw CaptureFailure.badEndpoint
-        }
-        let payload: [String: Any] = [
-            "source_package": "ios.shortcut",
-            "source_name": "iOS 截图",
-            "captured_at": capturedAt,
-            "texts": texts,
-            "schema": [
-                "kind": "expense 或 income",
-                "amount": "正数金额，最多两位小数，例如 12.34",
-                "currency": "三位币种，默认 CNY",
-                "merchant": "商户或收款方，无法确定时为空字符串",
-                "occurred_on": "YYYY-MM-DD，无法确定时为空字符串",
-                "category": "中文分类提示，无法确定时为空字符串",
-                "description": "一句话说明",
-                "confidence": "0 到 100 的整数",
-            ] as [String: Any],
-        ]
-        let payloadData = try JSONSerialization.data(withJSONObject: payload)
-        let payloadText = String(data: payloadData, encoding: .utf8) ?? "{}"
-        let body: [String: Any] = [
-            "model": config.model,
-            "temperature": 0,
-            "messages": [
-                ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": payloadText],
-            ],
-        ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 30
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw CaptureFailure.badResponse("HTTP \(http.statusCode)")
-        }
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = root["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw CaptureFailure.badAnswer(String(localized: "error.missingContent"))
-        }
-        return try jsonObject(in: content)
+    /// The folder for pictures, or nil when the text is to be read here.
+    static var folder: URL? {
+        guard let group = AppGroup.folder,
+              FileManager.default.fileExists(atPath: group.appendingPathComponent("capture-pictures").path)
+        else { return nil }
+        return group.appendingPathComponent("captures", isDirectory: true)
     }
 
-    /// Models often wrap JSON in a code fence or a sentence; take the outermost
-    /// object and validate the fields the ledger gate will read.
-    static func jsonObject(in content: String) throws -> [String: Any] {
-        guard let start = content.firstIndex(of: "{"),
-              let end = content.lastIndex(of: "}"), start < end else {
-            throw CaptureFailure.badAnswer(String(localized: "error.noJsonObject"))
+    /// Leaves the screenshot in `folder` and returns the name the app takes it by.
+    static func leave(_ data: Data, in folder: URL) throws -> String {
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        // The app takes a picture as it opens; one from before was never asked for.
+        for old in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            let written = try? old.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let written, written < Date(timeIntervalSinceNow: -86_400) { try? files.removeItem(at: old) }
         }
-        let slice = String(content[start...end])
-        guard let data = slice.data(using: .utf8),
-              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw CaptureFailure.badAnswer(String(localized: "error.jsonUnreadable"))
+        let name = UUID().uuidString
+        try converted(data).write(to: folder.appendingPathComponent(name), options: .atomic)
+        return name
+    }
+
+    /// The bytes as they are when AI services read their format, else as PNG.
+    static func converted(_ data: Data) throws -> Data {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source) as String? else {
+            throw CaptureFailure.noImage
         }
-        let kind = object["kind"] as? String ?? ""
-        guard kind == "expense" || kind == "income" else {
-            throw CaptureFailure.badAnswer(String(localized: "error.badKind"))
+        if readable.contains(type) { return data }
+        let output = NSMutableData()
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let target = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else {
+            throw CaptureFailure.noImage
         }
-        let amount = object["amount"]
-        guard amount is String || amount is NSNumber else {
-            throw CaptureFailure.badAnswer(String(localized: "error.missingAmount"))
-        }
-        let description = object["description"] as? String ?? ""
-        guard !description.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw CaptureFailure.badAnswer(String(localized: "error.missingDescription"))
-        }
-        return object
+        CGImageDestinationAddImage(target, image, nil)
+        guard CGImageDestinationFinalize(target) else { throw CaptureFailure.noImage }
+        return output as Data
     }
 }
 
 enum CaptureLink {
     /// The same pennygrid:// link the Android helper uses. base64url keeps the URL
     /// safe for OpenURLIntent and the app's URL handler.
-    static func make(texts: [String], capturedAt: String, cloud: [String: Any]?) throws -> URL {
+    static func make(texts: [String], capturedAt: String) throws -> URL {
         let snapshot: [String: Any] = [
             "package": "ios.shortcut",
             "activity": "",
@@ -203,18 +98,27 @@ enum CaptureLink {
             "captured_at": capturedAt,
             "texts": texts,
         ]
-        var root: [String: Any] = ["kind": "ios.ocr", "snapshot": snapshot]
-        if let cloud {
-            root["cloud"] = cloud
-        }
-        let data = try JSONSerialization.data(withJSONObject: root)
+        let data = try JSONSerialization.data(withJSONObject: snapshot)
         let encoded = data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-        guard let url = URL(string: "pennygrid://capture?payload=\(encoded)") else {
-            throw CaptureFailure.badAnswer(String(localized: "error.linkFailed"))
-        }
+        return try url([URLQueryItem(name: "payload", value: encoded)])
+    }
+
+    /// Names a picture left in `SharedPictures`.
+    static func make(picture: String, capturedAt: String) throws -> URL {
+        try url([URLQueryItem(name: "image", value: picture), URLQueryItem(name: "at", value: capturedAt)])
+    }
+
+    private static func url(_ items: [URLQueryItem]) throws -> URL {
+        var link = URLComponents()
+        link.scheme = "pennygrid"
+        link.host = "capture"
+        link.queryItems = items
+        // A `+`, as in a time zone, reads as a space in a query.
+        link.percentEncodedQuery = link.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = link.url else { throw CaptureFailure.linkFailed }
         return url
     }
 }

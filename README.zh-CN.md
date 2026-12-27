@@ -76,6 +76,7 @@
 - 导入支付宝和微信账单、券商 CSV，以及其他记账软件的 JSON、CSV、XLSX，支持预览、账户映射和查重。
 - 只读同步 Alpaca 和盈透证券（IBKR）账户。
 - 通过 Android 无障碍服务或 iOS 截图识别抓取付款信息，经你确认后才会入账。
+- 让 Claude Code、Codex 等 Agent 通过 MCP 查账、记账，脚本可用 JSON API，仅限本机访问。默认经你审核后才会入账，见 [Agent 与本机 API](docs/agent-api.md)（英文）。
 - 桌面小组件、提醒和 `pennygrid://` 链接。
 
 ### 隐私与共享

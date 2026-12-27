@@ -5,7 +5,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")" && pwd)"
-sources=("$root/CaptureCore.swift" "$root/CaptureIntents.swift")
+group="$root/../../apple/widgets/AppGroup.swift"
+sources=("$group" "$root/CaptureCore.swift" "$root/CaptureIntents.swift")
 
 if ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
   echo "no iOS simulator SDK; run with DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >&2
@@ -35,9 +36,9 @@ build() {
     swiftc -O \
       -module-name CaptureIntents \
       -target "$target" -sdk "$sdk" \
-      "$work/CaptureCore.o" "$work/CaptureIntents.o" \
+      "$work/AppGroup.o" "$work/CaptureCore.o" "$work/CaptureIntents.o" \
       -framework AppIntents -framework ExtensionFoundation \
-      -framework Vision -framework Security -framework UniformTypeIdentifiers \
+      -framework Vision -framework ImageIO -framework UniformTypeIdentifiers \
       -o "$bundle/CaptureIntents"
   )
   cp "$root/Info.plist" "$bundle/Info.plist"
@@ -51,6 +52,7 @@ build() {
 
   printf '%s\n' "${sources[@]}" > "$work/sources.txt"
   printf '%s\n' \
+    "$work/AppGroup.swiftconstvalues" \
     "$work/CaptureCore.swiftconstvalues" \
     "$work/CaptureIntents.swiftconstvalues" > "$work/const-values.txt"
   "$toolchain/usr/bin/appintentsmetadataprocessor" \
@@ -82,8 +84,8 @@ mkdir -p "$root/build"
 swiftc -parse-as-library -O \
   -module-name CaptureSelfTest \
   -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-  -framework AppKit -framework Vision -framework Security -framework ImageIO \
-  "$root/CaptureCore.swift" "$root/SelfTest.swift" \
+  -framework AppKit -framework Vision -framework ImageIO -framework UniformTypeIdentifiers \
+  "$group" "$root/CaptureCore.swift" "$root/SelfTest.swift" \
   -o "$root/build/capture-selftest"
 
 echo "built $root/build/iphonesimulator/CaptureIntents.appex"

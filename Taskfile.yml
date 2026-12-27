@@ -131,10 +131,11 @@ tasks:
       - DEVELOPER_DIR="$(xcode-select -p)" bash apple/widgets/build.sh ios
 
   build-ios-intents:
-    desc: Build the App Intents extension (Vision OCR + BYOK) merged into the iOS app
+    desc: Build the App Intents extension (screenshot capture) merged into the iOS app
     sources:
       - ios/capture-extension/*.*
       - ios/capture-extension/*.lproj/*
+      - apple/widgets/AppGroup.swift
     generates:
       - ios/capture-extension/build/iphonesimulator/CaptureIntents.appex/CaptureIntents
     cmds:

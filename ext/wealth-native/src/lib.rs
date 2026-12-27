@@ -5,9 +5,13 @@
 //! Book write through one signed-command entry point. The Profile holds the
 //! local account-free identity and its P-256 device keys.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod agent;
+mod app_group;
 mod capture;
 mod crypto;
 mod dev;
+mod device_key;
 #[cfg(not(target_arch = "wasm32"))]
 mod discovery;
 mod files;
@@ -26,6 +30,25 @@ pub mod relay_server;
 mod risk;
 mod security;
 mod widget;
+/// A browser tab cannot listen for other programs.
+#[cfg(target_arch = "wasm32")]
+mod agent {
+    use crate::{AgentCall, AgentServer};
+
+    pub(crate) fn start(_: u16, _: &str, _: &str, _: String) -> Result<AgentServer, String> {
+        Err("网页版不能提供本机 API；请使用桌面端".into())
+    }
+
+    pub(crate) fn stop() {}
+
+    pub(crate) async fn next(_server: i64) -> Option<AgentCall> {
+        None
+    }
+
+    pub(crate) fn answer(_server: i64, _call: i64, _status: i64, _body: String) -> bool {
+        false
+    }
+}
 #[cfg(target_arch = "wasm32")]
 mod relay {
     use crate::{RelayStatus, Snapshot};
@@ -341,22 +364,37 @@ impl Wealth {
         security::open_bytes(&key, &sealed)
     }
 
+    /// Whether the system keeps a key for this app (Keychain, Keystore).
+    pub fn has_device_key() -> bool {
+        device_key::AVAILABLE
+    }
+
+    /// Seals a key to another service under the system's key (`d1` envelope).
+    pub async fn device_seal(plaintext: String) -> Result<String, String> {
+        device_key::seal(plaintext).await
+    }
+
+    /// Opens a `d1` envelope. One from another device fails.
+    pub async fn device_open(sealed: String) -> Result<String, String> {
+        device_key::open(sealed).await
+    }
+
     /// Reads one accessibility snapshot of a payment page and returns a
     /// deterministic candidate record. It never writes the Book: the app keeps
     /// the result as a pending record until the user confirms it. Unknown
-    /// sources are flagged for the optional cloud fallback.
+    /// sources are flagged for the user's own AI.
     pub fn capture_parse(snapshot_json: String) -> Result<CaptureParse, String> {
         capture::parse_json(&snapshot_json)
     }
 
-    /// Builds a request for the user's own cloud helper. It refuses pages the
-    /// local rules already recognized, so the cloud only handles unknown or
-    /// low-confidence pages.
+    /// Builds a request for the user's own AI. It refuses pages the local rules
+    /// already recognized, so the AI only handles unknown or low-confidence
+    /// pages. A picture is added by the caller (`capture_image_url`).
     pub fn capture_cloud_request(snapshot_json: String) -> Result<CaptureCloudRequest, String> {
         capture::cloud_request_json(&snapshot_json)
     }
 
-    /// Turns a cloud helper's JSON answer into a pending candidate. It is only
+    /// Turns the AI's JSON answer into a pending candidate. It is only
     /// accepted for pages the local rules flagged, and it stays low-confidence
     /// so the user reviews it before writing.
     pub fn capture_apply_cloud(
@@ -364,6 +402,29 @@ impl Wealth {
         result_json: String,
     ) -> Result<CaptureParse, String> {
         capture::apply_cloud_json(&snapshot_json, &result_json)
+    }
+
+    /// The name a screenshot is kept under and its snapshot gives as `image`.
+    /// Fails for what is no picture or too large to send.
+    pub fn capture_image_name(bytes: Vec<u8>) -> Result<String, String> {
+        capture::image_name(&bytes)
+    }
+
+    /// A screenshot as the `data:` URL an AI request carries.
+    pub fn capture_image_url(bytes: Vec<u8>) -> Result<String, String> {
+        capture::image_url(&bytes)
+    }
+
+    /// Tells the iOS extension whether the app wants screenshots as pictures;
+    /// otherwise it reads their text itself. Nothing happens elsewhere.
+    pub fn capture_want_pictures(wanted: bool) -> Result<(), String> {
+        app_group::want_pictures(wanted)
+    }
+
+    /// The screenshot the iOS extension left under `name`, `null` when there is
+    /// none. It is gone afterwards.
+    pub fn capture_take_picture(name: String) -> Result<Option<Vec<u8>>, String> {
+        app_group::take_picture(&name)
     }
 
     /// Caches an automatic quote on this install only. It never enters the
@@ -520,6 +581,46 @@ impl Wealth {
     /// Book as ciphertext with its public header.
     pub fn sync_package() -> Result<String, String> {
         ledger::sync_package()
+    }
+
+    /// Whether this device can serve the local API: computers can. A phone
+    /// suspends the app in the background, and a browser cannot listen.
+    pub fn agent_supported() -> bool {
+        cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux"))
+    }
+
+    /// A fresh access token for the local API.
+    pub fn agent_new_token() -> Result<String, String> {
+        Ok(format!("pg_{}", ledger::hex(&crypto::random_bytes::<32>()?)))
+    }
+
+    /// Serves the local API on 127.0.0.1 in place of an earlier one. `port` 0
+    /// takes any free port. `tools_json` holds the MCP tool definitions; calls
+    /// of them come out of `agent_next`.
+    pub fn agent_start(
+        port: i64,
+        token: String,
+        tools_json: String,
+        instructions: String,
+    ) -> Result<AgentServer, String> {
+        let port = u16::try_from(port).map_err(|_| "端口需在 1024 到 65535 之间".to_string())?;
+        agent::start(port, &token, &tools_json, instructions)
+    }
+
+    /// Ends the local API and closes its connections.
+    pub fn agent_stop() {
+        agent::stop();
+    }
+
+    /// Waits for the next call to run; `null` once that server has ended.
+    pub async fn agent_next(server: i64) -> Option<AgentCall> {
+        agent::next(server).await
+    }
+
+    /// Answers a call with an HTTP status and a JSON body. False when the
+    /// client no longer waits for it.
+    pub fn agent_answer(server: i64, call: i64, status: i64, body: String) -> bool {
+        agent::answer(server, call, status, body)
     }
 
     /// Makes this device reachable on the LAN and a one-time invitation for another
@@ -2308,9 +2409,9 @@ pub struct CaptureParse {
     pub candidate: Option<CaptureCandidate>,
     /// Local-rule confidence, from 0 to 99.
     pub confidence: i64,
-    /// Whether the optional cloud fallback may handle this page.
+    /// Whether the user's own AI may read this page.
     pub needs_cloud: bool,
-    /// Why the cloud is needed, empty when it is not.
+    /// Why the AI is needed, empty when it is not.
     pub cloud_reason: String,
     /// A stable key for de-duplicating repeated reads of one page.
     pub fingerprint: String,
@@ -2318,7 +2419,7 @@ pub struct CaptureParse {
     pub source_package: String,
     /// The source app's display name, empty for unknown packages.
     pub source_name: String,
-    /// The local template that matched, or `cloud.fallback`.
+    /// The local template that matched, or `ai.read`.
     pub template: String,
     /// The lines that supported the result, for the confirmation card.
     pub evidence: Vec<String>,
@@ -2326,7 +2427,7 @@ pub struct CaptureParse {
     pub warnings: Vec<String>,
 }
 
-/// A request for the user's own cloud helper, built only for unknown or
+/// A request for the user's own AI, built only for unknown or
 /// low-confidence pages.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct CaptureCloudRequest {
@@ -2664,6 +2765,28 @@ pub struct SyncStatus {
     pub received: i64,
     /// The transport in use, such as `LAN · libp2p`.
     pub transport: String,
+}
+
+/// The running local API.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AgentServer {
+    /// Names this server for `agent_next` and `agent_answer`.
+    pub id: i64,
+    /// The port it listens on.
+    pub port: i64,
+}
+
+/// A tool an agent asks for through the local API.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AgentCall {
+    /// Names the call for `agent_answer`.
+    pub id: i64,
+    /// The tool's name.
+    pub tool: String,
+    /// Its arguments as JSON. They come from outside the app.
+    pub arguments: String,
+    /// What the client calls itself, or empty.
+    pub client: String,
 }
 
 /// Which relay is used. What it is doing is in `SyncStatus`.

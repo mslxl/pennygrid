@@ -43,7 +43,7 @@ holdings, and net worth into a single set of double-entry books.
   permission issues; the activity list supports combined filters, batch edits, and reversals,
   with the original records preserved.
 - **Privacy by default**: No ads and no analytics SDKs; accessibility capture does not click or
-  connect to the network; cloud parsing is off by default and uses the user's own endpoint and
+  connect to the network; AI reading is off by default and uses the user's own endpoint and
   key.
 
 ## Keywords (App Store, ≤100 characters)
@@ -79,7 +79,8 @@ amounts; use demo ledger data.
   - Financial info: book content is stored only on the device; the relay passes on
     encrypted connections it cannot read and stores nothing, so it is filed as "not collected", with the optional relay
     noted in the description.
-- **Not collected**: Location, contacts, SMS, photos/videos (screenshots are OCR'd on-device),
+- **Not collected**: Location, contacts, SMS, photos/videos (screenshots are OCR'd on-device, or sent only to
+  the user's own AI endpoint when they turn that on),
   microphone, health, browsing history, advertising ID.
 - **Security practices**: Book sync content is end-to-end encrypted; the optional
   relay stores nothing; users can export and delete data; the app does not integrate
@@ -114,8 +115,9 @@ amounts; use demo ledger data.
   `com.mslxl.pennygrid.capturetest` is only an automated test fixture and is not distributed with
   the release build.
 - **iOS screenshot record-keeping**: Receives images actively captured by the user via App
-  Intents / Shortcuts, and runs Vision OCR on-device; BYOK cloud parsing is off by default and
-  requires the user to enter their own endpoint and Key.
+  Intents / Shortcuts, and runs Vision OCR on-device; reading by AI is off by default and
+  requires the user to enter their own endpoint. Only with "Send screenshots as images" on does the
+  original image go to that endpoint.
 - **LAN sync (iOS)**: Connects to devices on the same LAN only when the user brings an invitation
   code to another device and taps "Join"; `NSLocalNetworkUsageDescription` explains the
   purpose, and the app does not scan unrelated devices.

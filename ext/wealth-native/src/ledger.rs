@@ -261,6 +261,7 @@ pub(crate) fn reset() {
     *store() = Ledger::new();
     clear_import_batches();
     crate::sync::reset_current();
+    crate::agent::stop();
 }
 
 pub(crate) fn load(saved: &str) -> Result<Snapshot, String> {

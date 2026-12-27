@@ -39,10 +39,10 @@ file on disk or in the book and is released once the batch is committed.
 
 Paper and Live use different domains, so you need to sync again after switching. By
 default the key only stays in the current app session; it is written to the local
-`Storage` (in plaintext) only after you check Remember Key on This Device.
-nsh 0.7.2 has no cross-platform Keychain interface, so do not enable remembering on
-shared devices; the iOS AI BYOK Key uses the Keychain of the App Intents extension
-itself and is unrelated to this.
+`Storage` only after you check Remember Key on This Device, and always sealed (see
+[security-lock-encryption.md](security-lock-encryption.md#keys-to-other-services)).
+Responses are not cached, because the system's HTTP cache would keep the key and the
+account on disk.
 
 ## Activity mapping
 

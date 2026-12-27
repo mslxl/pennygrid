@@ -90,6 +90,9 @@ with a Liquid Glass and a Classic theme, each in light and dark.
 - Sync Alpaca and Interactive Brokers accounts, read-only.
 - Capture payments through Android accessibility or iOS screenshot recognition.
   Nothing is posted until you confirm it.
+- Let agents such as Claude Code and Codex read the book and record entries over
+  MCP, or scripts over a JSON API, on the same computer. What they write waits
+  for your approval by default. See [Agents and the local API](docs/agent-api.md).
 - Home-screen widgets, reminders and `pennygrid://` links.
 
 ### Privacy and sharing

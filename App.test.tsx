@@ -2308,10 +2308,10 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   await app.waitFor("¥1,000.00");
 
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
-  await app.waitFor("待确认记录（1）");
-  expect(app.texts()).toContain("支付宝");
+  await app.waitFor("id:capture-item-0");
+  expect(app.texts().join("\n")).toContain("支出 · 支付宝");
   expect(app.texts()).toContain("好味道餐厅");
-  expect(app.texts()).toContain("¥12.34");
+  expect(app.texts()).toContain("-¥12.34");
 
   // The record form opens filled in. Reading a page must not write it: closed
   // without saving, the ledger still has only the opening.
@@ -2329,8 +2329,8 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   expect(app.value("id:record-payee")).toBe("");
   await closeRecord(app);
 
-  await goSetting(app, "capture");
-  await app.waitFor("待确认记录（1）");
+  await tab(app, "home");
+  await app.press("id:home-review");
   await app.press("id:capture-record-0");
   await app.waitFor("id:save-record");
   await app.press("id:record-exclude");
@@ -2338,7 +2338,7 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   await app.press("id:record-exclude-budget");
   await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
-  await app.waitFor("待确认记录（0）");
+  await app.waitFor("id:review-empty");
   expect(app.shows("id:save-record")).toBe(false);
 
   await tab(app, "activity");
@@ -2348,42 +2348,190 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   await app.waitFor("¥987.66");
 });
 
-test("applies an iOS App Intent cloud answer only to the OCR screenshot", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-  const page = {
-    package: "ios.shortcut",
-    activity: "",
-    title: "",
-    captured_at: "2026-12-13T12:34:56+08:00",
-    texts: ["支付成功", "¥ 12.34", "收款方", "好味道餐厅"],
-  };
-  await app.openWithUrl(
-    captureUrl({
-      kind: "ios.ocr",
-      snapshot: page,
-      cloud: {
-        kind: "expense",
-        amount: "12.34",
-        currency: "CNY",
-        merchant: "好味道餐厅",
-        occurred_on: "2026-12-13",
-        category: "餐饮",
-        description: "好味道餐厅",
-        confidence: 95,
-      },
-    }),
-  );
-  await app.waitFor("待确认记录（1）");
-  expect(app.texts()).toContain("iOS 截图");
-  expect(app.texts()).toContain("好味道餐厅");
-  expect(app.texts().join("\n")).toContain("云端兜底结果");
+const AI_URL = "https://ai.example.com/v1/chat/completions";
+const AI_ANSWER = {
+  kind: "expense",
+  amount: "8.00",
+  currency: "CNY",
+  merchant: "便利店",
+  occurred_on: "2026-12-12",
+  category: "购物",
+  description: "便利店消费",
+  confidence: 70,
+};
+const aiReply = (content: string): StubResponse => ({ body: { choices: [{ message: { content } }] } });
+const UNKNOWN_PAGE = {
+  package: "com.example.pay",
+  activity: "PayActivity",
+  title: "支付成功",
+  captured_at: "2026-12-13T13:00:00+08:00",
+  texts: ["支付成功", "¥ 8.00"],
+};
 
+test("the user's own AI reads the pages the local rules could not", async () => {
+  let answer: StubResponse = { status: 500, body: "overloaded" };
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN",
+    network: { [`POST ${AI_URL}`]: () => answer },
+  });
+  await app.waitFor("净资产");
+  const asked = () => app.requests().filter((request) => request.url === AI_URL);
+
+  // Without an AI nothing leaves the device.
+  await app.openWithUrl(captureUrl(UNKNOWN_PAGE));
+  await app.waitFor("id:capture-item-0");
+  await closeRecord(app);
+  expect(asked().length).toBe(0);
+
+  await app.press("id:capture-ai-setup");
+  await app.press("id:capture-ai-enabled");
+  await app.type("id:capture-ai-endpoint", "ftp://ai.example.com");
+  await app.type("id:capture-ai-model", "my-model");
+  await app.type("id:capture-ai-apiKey", "sk-test");
+  await app.press("id:capture-ai-save");
+  await app.waitFor("id:capture-ai-settings-error");
+  await app.clear("id:capture-ai-endpoint");
+  await app.type("id:capture-ai-endpoint", "https://ai.example.com/v1/");
+  await app.press("id:capture-ai-save");
+  await app.waitFor("id:capture-ai-save", { state: "gone" });
+  // Without the system's key store or local encryption the key is not kept.
+  expect(app.texts().join("\n")).toContain("仅本次会话有效");
+  expect(JSON.stringify(app.storage())).not.toContain("sk-test");
+  // What waited from before is only sent when asked.
+  expect(asked().length).toBe(0);
+
+  // A page the local rules are sure of never goes there.
+  await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitFor("id:save-record");
+  await closeRecord(app);
+  expect(asked().length).toBe(0);
+  await app.press("id:capture-ignore-0");
+
+  await app.press("id:capture-ai-0");
+  await app.waitFor("id:capture-ai-error-0");
+  expect(app.texts().join("\n")).toContain("HTTP 500");
+
+  answer = aiReply(`<think>{maybe}</think>好的：\n\`\`\`json\n${JSON.stringify(AI_ANSWER)}\n\`\`\``);
+  await app.press("id:capture-ai-0");
+  await app.waitFor("id:save-record");
+  expect(app.value("id:record-payee")).toBe("便利店");
+  expect(app.texts().join("\n")).toContain("com.example.pay · AI 识别");
+  const request = asked()[1]!;
+  expect(request.headers.authorization ?? request.headers.Authorization).toBe("Bearer sk-test");
+  const body = JSON.parse(request.body ?? "") as { model: string; messages: { content: string }[] };
+  expect(body.model).toBe("my-model");
+  expect(body.messages[1]!.content).toContain("¥ 8.00");
+
+  // The AI only guesses: it writes after confirmation.
   await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
-  await tab(app, "activity");
-  await app.waitFor("好味道餐厅");
+
+  // The next one is read without asking.
+  await app.openWithUrl(captureUrl({ ...UNKNOWN_PAGE, captured_at: "2026-12-13T14:00:00+08:00" }));
+  await app.waitFor("id:save-record");
+  expect(asked().length).toBe(3);
+});
+
+test("keeps the keys to an AI and a broker sealed by the system, without a PIN", async () => {
+  const dataDir = `/tmp/wealth-device-key-${Date.now()}`;
+  const launch = (storage: Record<string, string>) =>
+    open("./App.tsx", {
+      width: 1280, height: 900, storage, locale: "zh-CN",
+      network: { [`POST ${AI_URL}`]: () => aiReply(JSON.stringify(AI_ANSWER)) },
+      modules: {
+        process: { "default.dataDir": dataDir },
+        "wealth-native": {
+          "Wealth.hasDeviceKey": true,
+          "Wealth.deviceSeal": (text: string) => `d1.${Buffer.from(text).toString("base64")}`,
+          "Wealth.deviceOpen": (sealed: string) => Buffer.from(sealed.slice(3), "base64").toString(),
+        },
+      },
+    });
+  const secrets = (app: AppHandle) =>
+    Object.entries(app.storage()).filter(([key]) => key === "wealth.capture.ai.key" || key.startsWith("wealth.broker.credentials."));
+  try {
+    const app = await launch({ ...ONBOARDED });
+    await app.waitFor("净资产");
+    await setupAlpaca(app);
+    await app.type("id:broker-key-id", "PKTESTKEY");
+    await app.type("id:broker-secret", "saved-secret");
+    await app.press("id:broker-remember");
+    await app.waitUntil(() => secrets(app).length === 1);
+
+    await app.openWithUrl(captureUrl(UNKNOWN_PAGE));
+    await app.waitFor("id:capture-item-0");
+    await closeRecord(app);
+    await app.press("id:capture-ai-setup");
+    await app.press("id:capture-ai-enabled");
+    await app.type("id:capture-ai-endpoint", AI_URL);
+    await app.type("id:capture-ai-model", "my-model");
+    await app.type("id:capture-ai-apiKey", "sk-test");
+    await app.press("id:capture-ai-save");
+    await app.waitFor("id:capture-ai-save", { state: "gone" });
+    expect(app.texts().join("\n")).toContain("加密后只存在本机");
+    expect(secrets(app).length).toBe(2);
+    expect(secrets(app).every(([, value]) => String(value).startsWith("d1."))).toBe(true);
+    for (const plain of ["sk-test", "PKTESTKEY", "saved-secret"]) {
+      expect(JSON.stringify(app.storage())).not.toContain(plain);
+    }
+
+    // Local encryption goes around them and, turned off, leaves them sealed.
+    await openSecurity(app);
+    await app.type("id:security-pin", "246810");
+    await app.press("id:security-enable");
+    await app.waitFor("id:security-lock-state");
+    await app.press("id:security-encrypt-on");
+    await app.waitUntil(() => secrets(app).every(([, value]) => String(value).startsWith("l1.")));
+    await app.waitFor("id:security-encrypt-pin");
+    await app.type("id:security-encrypt-pin", "246810");
+    await app.press("id:security-encrypt-off");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("本地静态加密已关闭")));
+    expect(secrets(app).length).toBe(2);
+    expect(secrets(app).every(([, value]) => String(value).startsWith("d1."))).toBe(true);
+
+    const second = await launch(app.storage());
+    await second.waitFor("id:lock-screen");
+    await second.type("id:unlock-pin", "246810");
+    await second.press("id:unlock-submit");
+    await second.waitFor("净资产");
+    await second.openWithUrl(captureUrl({ ...UNKNOWN_PAGE, captured_at: "2026-12-13T14:00:00+08:00" }));
+    await second.waitFor("id:save-record");
+    const request = second.requests().find((candidate) => candidate.url === AI_URL)!;
+    expect(request.headers.authorization ?? request.headers.Authorization).toBe("Bearer sk-test");
+    await closeRecord(second);
+    await openAccount(second, "美股券商", "settings");
+    await second.waitFor("id:broker-key-id");
+    expect(second.value("id:broker-key-id")).toBe("PKTESTKEY");
+  } finally {
+    for (const name of Wealth.fileList(dataDir, "ledger")) Wealth.fileRemove(dataDir, `ledger/${name}`);
+  }
+});
+
+test("a model that sees gets the screenshot itself, without its text", async () => {
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, locale: "zh-CN",
+    storage: {
+      ...ONBOARDED,
+      "wealth.capture.ai": JSON.stringify({ enabled: true, endpoint: AI_URL, model: "eyes", apiKey: "", image: true }),
+    },
+    network: { [`POST ${AI_URL}`]: () => aiReply(JSON.stringify(AI_ANSWER)) },
+  });
+  await app.waitFor("净资产");
+  await app.waitFor("待审核");
+  await app.press(app.shows("id:tab-review") ? "id:tab-review" : "label:待审核");
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  app.onPick(() => [{ name: "pay.png", type: "image/png", data: png }]);
+  await app.press("id:capture-pick");
+  await app.waitFor("id:save-record");
+  expect(app.value("id:record-amount")).toBe("8.00");
+
+  const request = app.requests().find((candidate) => candidate.url === AI_URL)!;
+  expect(Object.keys(request.headers).map((name) => name.toLowerCase())).not.toContain("authorization");
+  const body = JSON.parse(request.body ?? "") as { messages: { content: { type: string; text?: string; image_url?: { url: string } }[] }[] };
+  const [text, image] = body.messages[1]!.content;
+  expect(text!.text).toContain("schema");
+  expect(text!.text).not.toContain("texts");
+  expect(image!.image_url!.url).toBe(`data:image/png;base64,${Buffer.from(png).toString("base64")}`);
 });
 
 test("repeats of one captured page are ignored after confirmation", async () => {
@@ -2392,67 +2540,17 @@ test("repeats of one captured page are ignored after confirmation", async () => 
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitFor("id:save-record");
   expect(app.value("id:record-amount")).toBe("12.34");
-  await app.waitFor("待确认记录（1）");
+  await app.waitFor("id:capture-item-0");
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已在待确认列表中")));
-  expect(app.texts()).toContain("待确认记录（1）");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已在待审核中")));
+  expect(app.shows("id:capture-item-1")).toBe(false);
 
   await app.waitFor("id:save-record");
   await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitUntil(() => app.texts().some((text) => text.includes("已经确认过")));
-  expect(app.texts()).toContain("待确认记录（0）");
-});
-
-test("cloud fallback is off by default and only handles a low-confidence page", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
-  await app.waitFor("净资产");
-
-  await app.openWithUrl(
-    captureUrl({
-      package: "com.example.pay",
-      activity: "PayActivity",
-      title: "支付成功",
-      captured_at: "2026-12-13T13:00:00+08:00",
-      texts: ["支付成功", "¥ 8.00"],
-    }),
-  );
-  await app.waitFor("待确认记录（1）");
-  await closeRecord(app);
-  expect(app.texts()).toContain("云端兜底：关闭");
-  expect(app.texts()).not.toContain("复制云端识别请求");
-
-  await app.press("id:capture-cloud-toggle");
-  await app.waitFor("云端兜底：开启");
-  await app.press("id:capture-cloud-copy");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("云端识别请求已复制")));
-  expect(app.clipboard()).toContain("com.example.pay");
-
-  await app.type(
-    "id:capture-cloud-result",
-    JSON.stringify({
-      kind: "expense",
-      amount: "8.00",
-      currency: "CNY",
-      merchant: "便利店",
-      occurred_on: "2026-12-12",
-      category: "购物",
-      description: "便利店消费",
-      confidence: 70,
-    }),
-  );
-  await app.press("id:capture-cloud-apply");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已解析云端结果")));
-  expect(app.texts()).toContain("便利店");
-  expect(app.texts()).toContain("云端兜底");
-
-  // A cloud result is still only a candidate: it writes after confirmation.
-  await app.waitFor("id:save-record");
-  await app.press("id:save-record");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
-  await tab(app, "activity");
-  await app.waitFor("便利店消费");
+  expect(app.shows("id:review-empty")).toBe(true);
 });
 
 const ALPACA_BASE = "https://paper-api.alpaca.markets";
@@ -4607,4 +4705,55 @@ test("draws the coin that was asked for, and none rather than another", async ()
   await look("TON", "text:1.60");
   await look("XMR", "text:392.50");
   await look("ARB", "id:quote-empty");
+});
+
+test("keeps what an agent asks to write out of the ledger until the user approves it", async () => {
+  // A call left waiting would keep the app from being quiet, so each run of the
+  // server answers the calls queued before it and ends.
+  const queue: { id: number; tool: string; arguments: string; client: string }[] = [];
+  const answers: { status: number; body: any }[] = [];
+  const ask = (tool: string, args: object) =>
+    queue.push({ id: queue.length + 1, tool, arguments: JSON.stringify(args), client: "claude-code" });
+  const lunch = { type: "expense", amount: "32.50", account_id: "acc-cash", category_id: "cat-food", description: "午饭" };
+  ask("record_transactions", { transactions: [lunch, { ...lunch, amount: "8" }] });
+  ask("list_transactions", {});
+
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, locale: "zh-CN",
+    storage: { ...ONBOARDED, "wealth.agent": JSON.stringify({ enabled: true, port: 47821, token: "pg_test" }) },
+    modules: {
+      "wealth-native": {
+        "Wealth.agentSupported": true,
+        "Wealth.agentStart": { id: 1, port: 47821 },
+        "Wealth.agentStop": null,
+        "Wealth.agentNext": () => queue.shift() ?? null,
+        "Wealth.agentAnswer": (_server: number, _call: number, status: number, body: string) => {
+          answers.push({ status, body: JSON.parse(body) });
+          return true;
+        },
+      },
+    },
+  });
+  await app.waitUntil(() => answers.length === 2);
+  expect(answers[0].status).toBe(202);
+  expect(answers[1].body.total).toBe(0);
+
+  await app.press("id:home-review");
+  await app.press("id:agent-reject-0");
+  await app.press("id:agent-approve-0");
+  await app.waitFor("id:agent-queue", { state: "gone" });
+
+  await app.press("id:review-settings");
+  await app.press("id:agent-review");
+  await app.press("id:confirm-ok");
+  await app.press("id:agent-enabled");
+  ask("list_transactions", {});
+  ask("record_transactions", { transactions: [{ ...lunch, amount: "9" }] });
+  ask("list_transactions", {});
+  await app.press("id:agent-enabled");
+  await app.waitUntil(() => answers.length === 5);
+  expect(answers[2].body.total).toBe(1);
+  expect(answers[2].body.transactions[0].amount).toBe("32.50");
+  expect(answers[3].status).toBe(200);
+  expect(answers[4].body.total).toBe(2);
 });

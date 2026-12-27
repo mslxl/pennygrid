@@ -56,6 +56,13 @@ app:
   more:
     en: More
     zh: 更多
+  review:
+    waiting:
+      en: "To review: %{count}"
+      zh: "%{count} 条待审核"
+    none:
+      en: Nothing to review
+      zh: 没有待审核的内容
   nav:
     home:
       en: Overview
@@ -63,6 +70,9 @@ app:
     activity:
       en: Ledger
       zh: 流水
+    review:
+      en: Review
+      zh: 待审核
     analytics:
       en: Analytics
       zh: 分析
@@ -112,9 +122,12 @@ app:
     cross:
       en: Cross-book transfer
       zh: 跨账本转账
+    agent:
+      en: Agents and API
+      zh: Agent 与 API
     capture:
-      en: Auto-capture inbox
-      zh: 自动记账收件箱
+      en: Automatic capture
+      zh: 自动记账
     import:
       en: Import bills
       zh: 导入账单

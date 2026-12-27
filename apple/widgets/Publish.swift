@@ -23,3 +23,16 @@ public func publishWidgets(_ bytes: UnsafePointer<UInt8>, _ count: Int) -> Bool 
     WidgetCenter.shared.reloadAllTimelines()
     return true
 }
+
+/// Writes the path of the folder the iOS app shares with its extensions into
+/// `buffer` and returns its length: 0 where there is none.
+@_cdecl("wealth_app_group_folder")
+public func appGroupFolder(_ buffer: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Int {
+    #if os(iOS)
+    guard let path = AppGroup.folder?.path, path.utf8.count <= capacity else { return 0 }
+    for (index, byte) in path.utf8.enumerated() { buffer[index] = byte }
+    return path.utf8.count
+    #else
+    return 0
+    #endif
+}

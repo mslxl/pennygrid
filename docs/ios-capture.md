@@ -1,73 +1,85 @@
-# iOS Screenshot OCR and BYOK Bookkeeping
+# iOS Screenshot Capture and the User's Own AI
 
-The iOS channel for "screenshot → on-device Vision OCR → the user's own AI parsing → post after
-confirmation." Both the screenshot and OCR happen on the device; only the OCR text is sent to the
-endpoint the user configured. A parse result opens the record form filled in, and is written to the
-book only when the user saves that form; until then it waits as a pending-confirmation record.
+The iOS channel for "screenshot → the user's own AI → post after confirmation". The screenshot's text is
+read on the device, or, for a model that sees, the screenshot itself is handed to the app. The app sends it
+to the endpoint the user entered in Settings → Automatic capture. A result opens the record form filled in,
+and is written to the book only when the user saves that form; until then it waits on the Review page.
 
 ## Composition
 
 | Part | Location | Purpose |
 | --- | --- | --- |
-| App Intents extension | `ios/capture-extension/` | `拾格截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `pennygrid://` link; `拾格配置 AI` stores the endpoint/model/Key in the Keychain |
-| OCR, Keychain, and cloud calls | `CaptureCore.swift` | Runs in the same process as the extension: screenshot bytes never leave the device, and cloud requests are sent on the app's behalf by the App Intent |
-| Pending-confirmation inbox | `src/transactions/capture.tsx`, under Settings → Automatic capture | Decodes `{kind, snapshot, cloud}`, enqueues after passing the Rust gate and opens the record form; saving and ignoring both happen on the device |
-| Deterministic rules and cloud gate | `ext/wealth-native/src/capture.rs` | `ios.shortcut` is fixed to `iOS 截图` / `ios.ocr`, always requires BYOK, and local confidence is pushed down |
-| Packaging | `ios.extensions` in `nsh.json` | Places the prebuilt `.appex` into `PlugIns/`; the simulator uses an ad-hoc signature |
+| App Intents extension | `ios/capture-extension/` | `拾格截图记账` receives a screenshot, runs Vision OCR or leaves the picture in the App Group, then opens a `pennygrid://` link. It has no network access and no settings of its own |
+| Shared pictures | `SharedPictures` in `CaptureCore.swift`, `ext/wealth-native/src/app_group.rs` | The app creates `capture-pictures` in the App Group while the AI reads pictures; the extension leaves them in `captures/` under a UUID |
+| Endpoint, model, key and requests | `src/transactions/captureAi.ts` | One OpenAI-compatible endpoint for all platforms, off by default |
+| Pending records | `src/transactions/capture.tsx`, on the Review page | Enqueues, asks the AI, opens the record form; saving and ignoring both happen on the device |
+| Deterministic rules and AI gate | `ext/wealth-native/src/capture.rs` | Builds the prompt and schema, checks the answer; `ios.shortcut` always needs the AI, and local confidence is pushed down |
+| Packaging | `ios.extensions` in `nsh.json` | Places the prebuilt `.appex` into `PlugIns/`, with the App Group entitlement |
 
 ## Data flow
 
 ```
 Shortcuts "Take Screenshot" / Control Center / Siri
   → CaptureScreenshotIntent (App Intents extension)
-  → Vision VNRecognizeTextRequest (on device)
-  → optional: BYOKCloud.parse (the extension calls the user's OpenAI-compatible endpoint directly)
-  → OpenURLIntent: pennygrid://capture?payload=<base64url(JSON)>
-       { kind: "ios.ocr", snapshot: { package: "ios.shortcut", texts, ... }, cloud?: {...} }
-  → UrlScheme.on("open") → receiveLink
-  → Wealth.captureParse (Rust) → if needed Wealth.captureApplyCloud (revalidated in Rust)
+  → text:    Vision VNRecognizeTextRequest (on device)
+             → pennygrid://capture?payload=<base64url(snapshot JSON)>
+    picture: App Group captures/<UUID>
+             → pennygrid://capture?image=<UUID>&at=<time>   (the app reads and deletes the file)
+  → waits until the ledger is open and unlocked
+  → Wealth.captureParse (Rust)
+  → AI set up: POST <endpoint>/chat/completions → Wealth.captureApplyCloud (checked in Rust)
   → Storage pending-confirmation queue (on device)
   → record form filled in → user saves → signed post_expense / post_income → Loro book
 ```
 
-The link contains only the OCR text and (optionally) the JSON returned by the AI — no image. `cloud`
-results are never posted directly: they first go through the same Rust validation as the Android cloud
-fallback, apply only to the `ios.ocr` pending-confirmation record, and have their confidence pushed below
-80; cloud results cannot be applied to non-screenshot pages that were recognized locally.
+## Setup
 
-## Shortcut configuration
+1. In Pennygrid, Settings → Automatic capture → **用自己的 AI 识别**: enter the endpoint, the model and, if the
+   service needs one, the key. `https://host/v1` is completed to `/chat/completions`; the page shows the address
+   requests go to.
+2. Turn on **直接发送图片** if the model sees pictures. Without it, screenshots are read by OCR on the device
+   and only their text is sent.
+3. Create a shortcut: **Take Screenshot** → **拾格截图记账**, passing the screenshot to the "Screenshot"
+   parameter. It can be added to Control Center, or run from Shortcuts, Siri or the share sheet.
 
-1. Run **拾格配置 AI** (`ConfigureBYOKIntent`) once in Shortcuts:
-   - Enter the full `/chat/completions` URL for the endpoint, such as a self-hosted gateway or an OpenAI-compatible service;
-   - The model name is saved together with the endpoint;
-   - The Key is stored in the Keychain. Running it again with the Key left empty clears the configuration, after which only local candidates are kept and no network is used.
-2. Create a new shortcut: **Take Screenshot** → **拾格截图记账**, passing the screenshot from
-   the previous step to the "Screenshot" parameter.
-3. You can add this shortcut to Control Center (Settings → Control Center → Shortcuts), or run it from
-   Shortcuts, Siri, or the share sheet; after it runs, Pennygrid opens the record form filled in from the screenshot.
+With pictures on, the Review page also has **识别截图**, which picks up to 10 screenshots on any platform.
 
-When AI is not configured, the extension makes no network requests, and the screenshot still becomes a
-local candidate; in the inbox the user can use "Copy Cloud Recognition Request" to hand the same OCR text to their own AI manually and paste the JSON back.
+## The request
+
+An OpenAI-compatible chat completion with `model` and `messages` only: some models refuse `temperature` or
+`response_format`. The system message asks for one JSON object; the user message carries the time, the
+schema, and the page's text or an `image_url` with the original picture as a `data:` URL (PNG, JPEG, GIF or
+WebP up to 20 MB; the extension converts other formats to PNG). The schema:
+
+`kind` (`expense` / `income`, empty when the page is not one completed payment), `amount`, `currency`,
+`merchant`, `occurred_on`, `category`, `description`, `confidence`.
+
+`<think>` blocks, code fences and sentences around the object are dropped. Rust accepts only `expense` /
+`income`, a positive amount, a valid currency and day, and a non-empty description.
 
 ## Parsing and gates
 
-- The source is fixed to `package = ios.shortcut`, name `iOS 截图`, template `ios.ocr`; screenshot pages are always
-  `needs_cloud`, with local confidence capped at 60.
-- When the extension returns `cloud`, `captureApplyCloud` accepts only `expense`/`income`, a positive amount, and
-  a non-empty description, and maps it to the `cloud.fallback` template; if any field is invalid, the local candidate is kept.
-- A failed cloud call (timeout, HTTP error, model returning non-JSON) does not block the screenshot from being enqueued; the
-  extension drops `cloud` and continues to open the link.
-- The queue is deduplicated by fingerprint; within 24 hours after confirmation, the same page is not added again.
-- Saving the record form is the only write path; ignoring only removes the queue item. It is the form of manual posting, so every option there applies.
+- OCR text comes with `package = ios.shortcut` and always needs the AI, with local confidence capped at 60. Pictures come
+  as `ios.shortcut` or, picked in the app, `app.image`, with a hash of the picture instead of texts.
+- New captures are sent automatically. Those that waited from before the AI was set up are sent only when the
+  user presses **用 AI 识别**.
+- A failed request (timeout after 120 seconds, HTTP error, an answer without usable JSON) shows its reason on the row, with
+  a retry. A local candidate from OCR can still be checked and saved.
+- An AI result is always below confidence 80, and the record form opens for the user to check it.
+- The queue is deduplicated by fingerprint, for a picture its hash; within 24 hours after confirmation the same page is not
+  added again.
 
 ## Privacy boundary
 
-- Screenshot bytes are handed to Vision only within the extension process; they are not uploaded or written to disk, and the link contains no image.
-- The extension sends the OCR text to the user's own configured `endpoint` (`http` is allowed for LAN models; `https` is recommended). It accesses no other network.
-- The BYOK Key is stored in the Keychain: service `com.mslxl.pennygrid.ios.byok`, account `config`,
-  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`; the TSX app never reads the Key.
-- Cloud requests are sent on the app's behalf by the App Intent extension; the app itself needs neither network permission nor the Key.
-- The pending-confirmation queue lives in `Storage` (on device) and does not enter the shared book; before confirmation it does not appear in the activity list.
+- With the AI off, nothing leaves the device.
+- The app sends the page's text, or with pictures on the original screenshot, only to the endpoint the user entered
+  (`http` is allowed for models on the local network; `https` is recommended). No other book data is sent.
+- The endpoint and model live in `Storage` (`wealth.capture.ai`). The key is apart (`wealth.capture.ai.key`) and always
+  sealed; see [security-lock-encryption.md](security-lock-encryption.md#keys-to-other-services).
+- Requests are not cached: the system's HTTP cache would keep the screenshot and the key on disk.
+- A screenshot waits in the app's `captures/` folder, sealed like the ledger with local encryption, until it is read, ignored or
+  the profile is destroyed. In the App Group it lies unsealed until the app opens and takes it.
+- The pending-confirmation queue lives in `Storage` (on device) and does not enter the shared book.
 
 ## Build
 
@@ -87,19 +99,17 @@ The extension has no Xcode project; `build.sh` compiles directly with `swiftc` a
 
 - `const-protocols.json` lists the App Intents protocols; compilation generates
   `<source>.swiftconstvalues` (valid only for the compile task, hence `-c` first and then linking);
-- Metadata is written to `CaptureIntents.appex/Metadata.appintents/`, which is how Shortcuts discovers the two intents;
+- Metadata is written to `CaptureIntents.appex/Metadata.appintents/`, which is how Shortcuts discovers the intents;
 - `nsh` copies the whole `.appex` into `Pennygrid.app/PlugIns/` and performs an ad-hoc signature for the simulator.
 
 ## Verification
 
-- Rust: `cargo test capture::` includes
-  `capture_always_sends_ios_screenshots_through_byok` (source, template, forced BYOK,
-  confidence, and cloud results mapping to `cloud.fallback`).
-- Headless app test: `nsh test`'s
-  `applies an iOS App Intent cloud answer only to the OCR screenshot` covers
-  "the cloud answer applies only to this screenshot" and "nothing is written to the activity list before confirmation"; pending confirmation, confirmation, and deduplication are covered by the same test group.
+- Rust: `cargo test capture` covers the source, template, confidence and AI results, for text and pictures;
+  `cargo test app_group` covers handing over pictures.
+- Headless app test: `nsh test --filter "own AI"` (setup, failure, retry, nothing sent without it) and
+  `--filter "model that sees"` (the picture is sent, no text). The network is a stub.
 - OCR/link harness: `build/capture-selftest` draws a payment page on macOS, runs Vision OCR with the same
-  `CaptureCore.swift`, and prints the `pennygrid://` link; the `ocr <png>` mode is also used to
+  `CaptureCore.swift`, leaves a picture as the extension does, and prints the `pennygrid://` link; the `ocr <png>` mode is also used to
   read simulator screenshots.
 - Simulator end to end: `task test-ios-capture`. The script builds the extension and app, packages the simulator app, installs it on
   a booted iPhone simulator, runs the harness to generate a link, delivers it with `simctl openurl`, then takes a screenshot and uses
@@ -119,6 +129,6 @@ The extension has no Xcode project; `build.sh` compiles directly with `swiftc` a
 - The entry point is App Intents/Shortcuts (which can be placed in Control Center, Siri, and the share sheet); there is no separate
   Share Extension. When sharing a screenshot, you can go through the shortcut's "Take Screenshot" step.
 - Vision is sensitive to screenshot quality and page layout; if no text is recognized, the extension errors out directly and does not create an empty record.
-- BYOK results are candidates, not automatic postings; fields returned by the model are still checked and edited by the user in the record form.
-- Users may enter an `http` endpoint (for LAN models), but remote services should use `https`; request content contains only
-  OCR text, not images or book data.
+- Handing over a picture through the App Group needs the extension signed with the group; without it the extension falls back to OCR.
+- AI results are candidates, not automatic postings; the user still checks and edits them in the record form.
+- iOS allows plain `http` only to local addresses.

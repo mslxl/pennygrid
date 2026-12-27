@@ -14,7 +14,7 @@ live in the same double-entry book; by default it is stored only on the local de
 - **Local-first and sync**: the book is stored in a local Loro document; two devices can connect directly over the local network, or use a
   self-hosted or official relay when they are not on one network. Shared books distinguish Owner / Editor / Viewer.
 - **Complete entry**: manual record, third-party ledger JSON/CSV/XLSX, Alipay/WeChat statements, broker CSV,
-  Android accessibility capture confirmation, iOS screenshot OCR (optional BYOK cloud parsing), Alpaca read-only sync.
+  Android accessibility capture confirmation, iOS screenshot OCR (optional reading by the user's own AI), Alpaca read-only sync.
 - **Plans and investments**: recurring plans, installments, loans, saving plans, budgets, credit-card statements; buys and sells,
   dividends, fees, taxes, cost-basis switching, options/bonds/short selling, performance and benchmarks.
 - **Analytics and decisions**: three editable panel subpages for spending/investment/net worth, an annual report with five sharing
@@ -42,7 +42,7 @@ live in the same double-entry book; by default it is stored only on the local de
   rows, and future plans must be created manually; shared books' members and permissions cannot be restored from a file.
 - **Entry channels**: scraping of domestic bank/broker usernames and passwords is not supported. Android accessibility capture requires the user to manually
   enable the accessibility service; it only handles payment success pages of allowlisted apps and requires confirmation; the iOS screenshot entry point requires
-  configuring a Shortcut first; BYOK cloud parsing is off by default and sends data only to the endpoint the user configures.
+  configuring a Shortcut first; reading by the user's own AI is off by default and sends data only to the endpoint the user configures.
 - **Brokers and market data**: the broker API supports only Alpaca read-only; market data/FX rates come from public or unofficial
   sources and may be delayed, rate-limited, or missing; when missing, reports show a warning rather than guessing prices.
 - **Sync**: devices must be on the same local network or have a working relay configured; background execution on mobile is limited by the OS,

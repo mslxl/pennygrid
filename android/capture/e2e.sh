@@ -5,7 +5,7 @@
 #   3. enables the accessibility service and opens the fixture's success page,
 #   4. asserts the record form opens filled in and, closed without saving,
 #      leaves the ledger unchanged and the page pending,
-#   5. opens the form again from the inbox, keeps the entry out of income and
+#   5. opens the form again from the review page, keeps the entry out of income and
 #      spending and budgets, saves, and asserts the entry is in the ledger.
 #
 # The fixture stands in for Alipay/WeChat; no real payment app or account is
@@ -138,26 +138,23 @@ wait_text "好味道餐厅"
 
 echo "Checking that closing it writes nothing and keeps the page pending…"
 tap_id record-close
-wait_text "待确认记录（1）"
-"$adb" shell input keyevent BACK
+wait_text 'resource-id="capture-record-0"'
 tap_id tab-activity
 wait_text "流水"
 assert_absent "好味道餐厅"
 
 echo "Recording the pending page, out of income and spending and budgets…"
 tap_id tab-more
-tap_id tab-settings
-tap_id setting-capture
+tap_id tab-review
 tap_id capture-record-0
 tap_id record-exclude
 tap_id record-exclude-income-expense
 tap_id record-exclude-budget
 tap_id keypad-done
 wait_text "已确认并写入账本"
-wait_text "待确认记录（0）"
+wait_text "没有待审核的内容"
 
 echo "Checking the entry reached the ledger with its marks…"
-"$adb" shell input keyevent BACK
 tap_id tab-activity
 wait_text "好味道餐厅"
 wait_text "不计收支 · 不计预算"

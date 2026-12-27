@@ -22,6 +22,8 @@ import {
   shown,
   today,
 } from "../data/state";
+import { resetAgent } from "../agent/server";
+import { resetCapture } from "../transactions/capture";
 import { Button, Card } from "../ui/ui";
 
 const passphrase = signal("");
@@ -144,6 +146,8 @@ async function destroyLocalProfile() {
     failure ?? t("backup.profileDestroyed"),
   );
   if (failure === null) {
+    resetAgent();
+    resetCapture();
     destroyWord.set("");
     destroyPin.set("");
     leaveRequest.set("");

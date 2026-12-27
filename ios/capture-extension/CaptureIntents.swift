@@ -7,9 +7,10 @@ import UniformTypeIdentifiers
 @main
 struct WealthCaptureExtension: AppIntentsExtension {}
 
-/// One screenshot in, one pending record out. OCR and the BYOK request run in
-/// this extension; the app only sees a pennygrid:// link, and still asks the user
-/// to confirm before anything enters the ledger.
+/// One screenshot in, one pending record out. This extension reads the text, or
+/// leaves the picture for an AI that sees; it never uses the network. The app
+/// gets a pennygrid:// link, asks the user's AI if there is one, and still has
+/// the user confirm before anything enters the ledger.
 struct CaptureScreenshotIntent: AppIntent {
     static var title: LocalizedStringResource = "intent.capture.title"
     static var description = IntentDescription("intent.capture.description")
@@ -19,23 +20,18 @@ struct CaptureScreenshotIntent: AppIntent {
     var screenshot: IntentFile
 
     func perform() async throws -> some IntentResult & OpensIntent {
-        let texts = try ScreenshotOCR.recognize(screenshot.data)
-        let capturedAt = ISO8601DateFormatter().string(from: Date())
-        var cloud: [String: Any]?
-        if let config = BYOKKeychain.load() {
-            do {
-                cloud = try await BYOKCloud.parse(
-                    texts: texts,
-                    capturedAt: capturedAt,
-                    config: config
-                )
-            } catch {
-                // The screenshot still becomes a pending local candidate; the
-                // user can retry the AI step from the app.
-                cloud = nil
-            }
+        // The app's clock: what it records is a local day.
+        let capturedAt = Date().formatted(
+            Date.ISO8601FormatStyle(timeZone: .current).year().month().day().timeZone(separator: .colon)
+                .time(includingFractionalSeconds: false)
+        )
+        let url: URL
+        if let folder = SharedPictures.folder {
+            let picture = try SharedPictures.leave(screenshot.data, in: folder)
+            url = try CaptureLink.make(picture: picture, capturedAt: capturedAt)
+        } else {
+            url = try CaptureLink.make(texts: ScreenshotOCR.recognize(screenshot.data), capturedAt: capturedAt)
         }
-        let url = try CaptureLink.make(texts: texts, capturedAt: capturedAt, cloud: cloud)
         return .result(opensIntent: OpenURLIntent(url))
     }
 }
@@ -94,44 +90,5 @@ struct WealthShortcuts: AppShortcutsProvider {
             shortTitle: "shortcut.search.title",
             systemImageName: "magnifyingglass"
         )
-    }
-}
-
-/// Stores the user's own endpoint in Keychain. The parse intent only reads it;
-/// the key is never passed into the TSX app.
-struct ConfigureBYOKIntent: AppIntent {
-    static var title: LocalizedStringResource = "intent.byok.title"
-    static var description = IntentDescription("intent.byok.description")
-    static var openAppWhenRun = false
-
-    @Parameter(title: "param.endpoint", description: "param.endpoint.description")
-    var endpoint: String
-
-    @Parameter(title: "param.model")
-    var model: String
-
-    @Parameter(title: "API Key")
-    var apiKey: String
-
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if key.isEmpty {
-            BYOKKeychain.clear()
-            return .result(dialog: "dialog.byok.cleared")
-        }
-        let cleanEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: cleanEndpoint),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http" else {
-            throw CaptureFailure.badEndpoint
-        }
-        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanModel.isEmpty else {
-            throw CaptureFailure.badResponse(String(localized: "error.modelEmpty"))
-        }
-        try BYOKKeychain.save(
-            BYOKConfig(endpoint: cleanEndpoint, model: cleanModel, apiKey: key)
-        )
-        return .result(dialog: IntentDialog(stringLiteral: String(format: String(localized: "dialog.byok.saved"), cleanModel)))
     }
 }

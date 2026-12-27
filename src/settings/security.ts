@@ -35,8 +35,13 @@ interface SecuritySettings {
 export const BROKER_CREDENTIALS = "wealth.broker.credentials";
 const SETTINGS_KEY = "wealth.security.settings";
 const DATA_PREFIX = "wealth.";
+/** The key of the user's own AI (`transactions/captureAi.ts`). */
+export const CAPTURE_AI_KEY = "wealth.capture.ai.key";
 const LOCK_ENVELOPE = "l1.";
+const DEVICE_ENVELOPE = "d1.";
 const LEDGER_FOLDER = "ledger";
+/** Screenshots that wait to be read (`transactions/captureAi.ts`). */
+const PICTURE_FOLDER = "captures";
 const ERASE_AFTER_FAILURES = 10;
 
 function defaults(): SecuritySettings {
@@ -97,6 +102,15 @@ export function failureDelay(attempts: number): number {
 /** A 6-digit PIN, the only shape the native side accepts. */
 export function validPin(pin: string): boolean {
   return /^\d{6}$/.test(pin);
+}
+
+/** The Keychain or Keystore holds a key for the app. Not for headless tests,
+ * which have no data folder and must leave the user's own Keychain alone. */
+const deviceKey = dataDir !== null && Wealth.hasDeviceKey();
+
+/** Whether a Storage key holds a key to another service (`secretSet`). */
+function isSecretKey(key: string): boolean {
+  return key === CAPTURE_AI_KEY || key.startsWith(`${BROKER_CREDENTIALS}.`);
 }
 
 /** Whether a Storage key holds app data (everything `secureGet` covers). */
@@ -357,13 +371,11 @@ export async function disableLocalEncryption(pin: string): Promise<void> {
   if (!dataKey) dataKey = Wealth.securityUnwrapKey(pin, settings.salt, settings.wrappedKey);
   for (const key of await Storage.keys()) {
     if (!isDataKey(key)) continue;
-    if (key.startsWith(`${BROKER_CREDENTIALS}.`)) {
-      await Storage.removeItem(key);
-      continue;
-    }
     const raw = await Storage.getItem(key);
     if (raw === null || !raw.startsWith(LOCK_ENVELOPE)) continue;
-    await Storage.setItem(key, Wealth.securityOpen(dataKey, raw));
+    const value = Wealth.securityOpen(dataKey, raw);
+    if (isSecretKey(key) && !value.startsWith(DEVICE_ENVELOPE)) await Storage.removeItem(key);
+    else await Storage.setItem(key, value);
   }
   // The files are opened first: a stop in between leaves some that read anyway.
   await rewriteLedgerFiles(() => {
@@ -426,7 +438,9 @@ export async function secureGet(key: string): Promise<string | null> {
 /** A Storage write that seals the value when local encryption is on. */
 export async function secureSet(key: string, value: string): Promise<void> {
   if (!settings?.localEncryption) {
-    if (key.startsWith(`${BROKER_CREDENTIALS}.`)) throw new Error(t("broker.remember.requiresEncryption"));
+    if (isSecretKey(key) && !value.startsWith(DEVICE_ENVELOPE)) {
+      throw new Error(t("broker.remember.requiresEncryption"));
+    }
     await Storage.setItem(key, value);
     return;
   }
@@ -434,6 +448,28 @@ export async function secureSet(key: string, value: string): Promise<void> {
   // no key and must fail instead of leaving a readable copy behind.
   if (!dataKey) throw new Error(t("security.error.dataLocked"));
   await Storage.setItem(key, Wealth.securitySeal(dataKey, value));
+}
+
+/** Whether keys to other services can be kept: never as plain text. */
+export const keepsSecrets = () => deviceKey || localEncryption();
+
+/** Keeps a key to another service, sealed by the system's key and, when it is
+ * on, by local encryption. */
+export async function secretSet(key: string, value: string): Promise<void> {
+  await secureSet(key, deviceKey ? await Wealth.deviceSeal(value) : value);
+}
+
+/** What `secretSet` kept. `null` also when it cannot be opened, as after moving
+ * the data to another device: the user enters it again. */
+export async function secretGet(key: string): Promise<string | null> {
+  const value = await secureGet(key);
+  if (value === null || !value.startsWith(DEVICE_ENVELOPE)) return localEncryption() ? value : null;
+  try {
+    return await Wealth.deviceOpen(value);
+  } catch (reason) {
+    console.warn(String(reason));
+    return null;
+  }
 }
 
 // The ledger files' reads and writes run one after another, so rewriting them
@@ -450,38 +486,59 @@ export function listLedgerFiles(): Promise<string[]> {
   return listDataFiles(LEDGER_FOLDER);
 }
 
-/** A ledger file, opened, or `null` when it is gone. */
-export async function readLedgerFile(name: string): Promise<Uint8Array | null> {
-  const raw = await readDataFile(`${LEDGER_FOLDER}/${name}`);
+/** A file that is sealed with local encryption, opened, or `null` when it is gone. */
+async function readSealable(path: string): Promise<Uint8Array | null> {
+  const raw = await readDataFile(path);
   // The file says itself whether it is sealed, whatever the settings say.
   if (raw === null || !Wealth.securityIsSealed(raw)) return raw;
   if (!dataKey) throw new Error(t("security.error.dataLocked"));
   return Wealth.securityOpenBytes(dataKey, raw);
 }
 
-/** Writes a ledger file, sealed when local encryption is on. */
-export async function writeLedgerFile(name: string, bytes: Uint8Array): Promise<void> {
+/** Writes a file, sealed when local encryption is on. */
+async function writeSealable(path: string, bytes: Uint8Array): Promise<void> {
   if (settings?.localEncryption) {
     if (!dataKey) throw new Error(t("security.error.dataLocked"));
     bytes = Wealth.securitySealBytes(dataKey, bytes);
   }
-  await writeDataFile(`${LEDGER_FOLDER}/${name}`, bytes);
+  await writeDataFile(path, bytes);
 }
+
+export const readLedgerFile = (name: string) => readSealable(`${LEDGER_FOLDER}/${name}`);
+export const writeLedgerFile = (name: string, bytes: Uint8Array) => writeSealable(`${LEDGER_FOLDER}/${name}`, bytes);
 
 export function removeLedgerFile(name: string): Promise<void> {
   return removeDataFile(`${LEDGER_FOLDER}/${name}`);
 }
 
+export const listCapturedPictures = () => listDataFiles(PICTURE_FOLDER);
+export const readCapturedPicture = (name: string) => readSealable(`${PICTURE_FOLDER}/${name}`);
+/** In line with the files' rewriting, which would else miss it. */
+export const writeCapturedPicture = (name: string, bytes: Uint8Array) =>
+  withLedgerFiles(() => writeSealable(`${PICTURE_FOLDER}/${name}`, bytes));
+export const removeCapturedPicture = (name: string) =>
+  withLedgerFiles(() => removeDataFile(`${PICTURE_FOLDER}/${name}`));
+
+/** The paths of all files that are sealed with local encryption. */
+async function sealableFiles(): Promise<string[]> {
+  if (dataDir === null) return [];
+  const paths: string[] = [];
+  for (const folder of [LEDGER_FOLDER, PICTURE_FOLDER]) {
+    for (const name of await listDataFiles(folder)) paths.push(`${folder}/${name}`);
+  }
+  return paths;
+}
+
 /** Writes the files again as `localEncryption` asks, after `change` set it. */
 function rewriteLedgerFiles(change: () => void = () => {}): Promise<void> {
   return withLedgerFiles(async () => {
-    const names = dataDir === null ? [] : await listLedgerFiles();
+    const paths = await sealableFiles();
     const before = settings;
     change();
     try {
-      for (const name of names) {
-        const bytes = await readLedgerFile(name);
-        if (bytes) await writeLedgerFile(name, bytes);
+      for (const path of paths) {
+        const bytes = await readSealable(path);
+        if (bytes) await writeSealable(path, bytes);
       }
     } catch (reason) {
       settings = before;
@@ -492,8 +549,7 @@ function rewriteLedgerFiles(change: () => void = () => {}): Promise<void> {
 
 function removeLedgerFiles(): Promise<void> {
   return withLedgerFiles(async () => {
-    if (dataDir === null) return;
-    for (const name of await listLedgerFiles()) await removeLedgerFile(name);
+    for (const path of await sealableFiles()) await removeDataFile(path);
   });
 }
 

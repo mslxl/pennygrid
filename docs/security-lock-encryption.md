@@ -4,7 +4,7 @@ This document describes the 6-digit PIN app lock, the amount mask, and optional 
 
 ## Current State of Biometrics
 
-nsh 0.7.2 has no biometric, Keychain, or Android Keystore interfaces (neither the TS types, the nsh runtime, nor the mobile modules include `LocalAuthentication` / `BiometricPrompt`). Therefore this round uniformly provides a 6-digit PIN across all four platforms; the lock screen explicitly states "biometric interfaces are not yet available in this build." When nsh provides such an interface in the future, it will only be necessary to add one system verification before `unlock`, with the PIN still serving as a fallback and no change to the data format.
+nsh 0.7.2 has no biometric interface (neither the TS types, the nsh runtime, nor the mobile modules include `LocalAuthentication` / `BiometricPrompt`). Therefore this round uniformly provides a 6-digit PIN across all four platforms; the lock screen explicitly states "biometric interfaces are not yet available in this build." When nsh provides such an interface in the future, it will only be necessary to add one system verification before `unlock`, with the PIN still serving as a fallback and no change to the data format.
 
 ## PIN and Keys
 
@@ -12,11 +12,21 @@ nsh 0.7.2 has no biometric, Keychain, or Android Keystore interfaces (neither th
 
 - Argon2 (default parameters) derives a 32-byte KEK from the PIN and a random 16-byte per-device salt.
 - A fixed verification string is wrapped with AES-256-GCM as `p1.<nonce>.<ciphertext>`; the correct PIN can open it. Neither the PIN nor a hash of the PIN is stored here.
-- Each installation generates a random 32-byte local data key (DEK), which is wrapped with the KEK as `k1.<nonce>.<ciphertext>`. Once local encryption is enabled, each file in `ledger/` is stored as `WEALTHS1`, the nonce and the raw ciphertext, and reminders, widgets, capture queue, broker configuration, analytics layout, and Risk Lab cache in `Storage` are all stored as `l1.<nonce>.<ciphertext>` with an AAD of `wealth-local-v1`.
+- Each installation generates a random 32-byte local data key (DEK), which is wrapped with the KEK as `k1.<nonce>.<ciphertext>`. Once local encryption is enabled, each file in `ledger/` and `captures/` is stored as `WEALTHS1`, the nonce and the raw ciphertext, and reminders, widgets, capture queue, AI endpoint, broker configuration, analytics layout, and Risk Lab cache in `Storage` are all stored as `l1.<nonce>.<ciphertext>` with an AAD of `wealth-local-v1`.
 - The PIN is judged through GCM authentication rather than string comparison: a wrong PIN always pays the cost of a full Argon2 derivation and fails on the authentication tag.
 - To change the PIN, the old PIN is verified first, then the same DEK is re-wrapped with the new PIN, without rewriting already-encrypted data.
 
 The settings record itself is plaintext JSON under `wealth.security.settings`: `lockEnabled`, `localEncryption`, salt, verification string, wrapped DEK, auto-lock duration, mask preference, failure count, and `lockedUntil`. It contains no PIN, KEK, or plaintext DEK.
+
+## Keys to Other Services
+
+The key of the user's own AI (`wealth.capture.ai.key`) and remembered broker keys (`wealth.broker.credentials.*`) are never plain text in `Storage`, with or without a PIN. `secretSet` / `secretGet` in `src/settings/security.ts` seal them as `d1.<base64>` with AES-256-GCM (`ext/wealth-native/src/device_key.rs`):
+
+- iOS and macOS: under a random 32-byte key in the Keychain (service `com.mslxl.pennygrid`, account `device-key`; development builds use `device-key-dev`). macOS may ask before a build with another signature reads it.
+- Android: under a key that never leaves the Keystore (`android/capture/src/com/mslxl/pennygrid/DeviceKey.java`).
+- Web, Windows and Linux: no such key. The keys are kept only with local encryption on, and otherwise until the app closes.
+
+Local encryption, when on, wraps the value once more in `l1`; turning it off leaves `d1`, and deletes a key that has none. A value that cannot be opened, for example after moving the data to another device, counts as not entered.
 
 ## Lock Screen and Flow
 
@@ -50,7 +60,7 @@ The local encryption switch does not change book commands, ACLs, epoch keys, or 
 
 ## Limitations
 
-- Biometrics and system Keychain/Keystore are temporarily unavailable due to nsh 0.7.2; the current solution is a PIN fallback, and the lock screen states this truthfully.
+- Biometrics are temporarily unavailable due to nsh 0.7.2, and the Keychain/Keystore only seals keys to other services, not the ledger; the current solution is a PIN fallback, and the lock screen states this truthfully.
 - The amount mask affects only interface text; local storage itself is protected by E2EE (and optional local encryption).
 - After locking, the loaded book object remains in the process (not displayed in the UI); local encryption protects the copy on disk. If stronger isolation is needed, the in-memory document can be cleared on top of this, at the cost of unlock speed.
 - When data erasure occurs, the process is not actively terminated; the lock screen asks for a restart, and during that time the old in-memory snapshot is not written back to the cleared storage.

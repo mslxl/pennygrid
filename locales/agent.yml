@@ -1,0 +1,276 @@
+_version: 2
+
+agent:
+  error:
+    loadSettings:
+      en: "Couldn't read the agent settings: %{error}"
+      zh: "读取 Agent 设置失败：%{error}"
+    saveSettings:
+      en: "Couldn't save the agent settings: %{error}"
+      zh: "保存 Agent 设置失败：%{error}"
+    loadRequests:
+      en: "Couldn't read the agents' requests: %{error}"
+      zh: "读取 Agent 请求失败：%{error}"
+    saveRequests:
+      en: "Couldn't save the agents' requests: %{error}"
+      zh: "保存 Agent 请求失败：%{error}"
+    refused:
+      en: "The ledger refused it"
+      zh: "账本拒绝了这条请求"
+    otherBook:
+      en: "It belongs to the book “%{name}”"
+      zh: "这条请求属于账本「%{name}」"
+    readOnly:
+      en: "You can only view this book"
+      zh: "你只能查看这个账本"
+  copy:
+    en: "Copy"
+    zh: "复制"
+  copied:
+    en: "Copied"
+    zh: "已复制"
+  server:
+    title:
+      en: "Let agents use this book"
+      zh: "允许 Agent 使用账本"
+    detail:
+      en: "Programs on this computer can read and record through MCP or the JSON API while Pennygrid is open. It cannot be reached from other devices."
+      zh: "拾格打开时，本机的程序可通过 MCP 或 JSON API 查账、记账。其他设备无法访问。"
+    running:
+      en: "Running at %{address}"
+      zh: "运行中 · %{address}"
+    stopped:
+      en: "Not running"
+      zh: "未能运行"
+    retry:
+      en: "Try again"
+      zh: "重试"
+    noCalls:
+      en: "No agent has connected since the app opened"
+      zh: "本次打开后还没有 Agent 连接"
+    lastCall:
+      en: "Last used by %{client} at %{time}"
+      zh: "最近调用：%{client}，%{time}"
+  reviewSwitch:
+    title:
+      en: "Review before recording"
+      zh: "入账前由我审核"
+    detail:
+      en: "New entries, changes and reversals wait under Review until you approve them."
+      zh: "Agent 新增、修改或冲正的内容先进入「待审核」，你批准后才入账。"
+    off:
+      en: "Review is off: what agents write goes straight into the ledger."
+      zh: "审核已关闭：Agent 写入的内容会直接入账。"
+  reviewDialog:
+    title:
+      en: "Record without review?"
+      zh: "关闭审核？"
+    message:
+      en: "Agents will be able to add, change and reverse entries without asking you. Requests already waiting still need your approval."
+      zh: "Agent 将可以直接新增、修改和冲正流水，不再询问你。已在等待的请求仍需你批准。"
+    confirm:
+      en: "Turn off review"
+      zh: "关闭审核"
+  renewDialog:
+    title:
+      en: "Replace the access token?"
+      zh: "更换访问令牌？"
+    message:
+      en: "Agents connected with the current token lose access until you give them the new one."
+      zh: "使用当前令牌的 Agent 会立即失去访问权限，需要换上新令牌。"
+    confirm:
+      en: "Replace"
+      zh: "更换"
+  connect:
+    title:
+      en: "Connect an agent"
+      zh: "接入 Agent"
+    way:
+      claude:
+        en: "Claude Code"
+        zh: "Claude Code"
+      codex:
+        en: "Codex"
+        zh: "Codex"
+      json:
+        en: "MCP"
+        zh: "MCP"
+      rest:
+        en: "JSON API"
+        zh: "API"
+    how:
+      claude:
+        en: "Run this in a terminal."
+        zh: "在终端运行这条命令。"
+      codex:
+        en: "Add this to ~/.codex/config.toml."
+        zh: "把这段加到 ~/.codex/config.toml。"
+      json:
+        en: "Add this to the MCP configuration of your client. Names of the fields can differ."
+        zh: "把这段加到客户端的 MCP 配置里，字段名可能因客户端而异。"
+      rest:
+        en: "For scripts and programs without MCP."
+        zh: "供脚本和不支持 MCP 的程序使用。"
+    token:
+      en: "Access token"
+      zh: "访问令牌"
+    showToken:
+      en: "Show"
+      zh: "显示"
+    hideToken:
+      en: "Hide"
+      zh: "隐藏"
+    renew:
+      en: "Replace"
+      zh: "更换"
+    port:
+      en: "Port"
+      zh: "端口"
+    portSave:
+      en: "Use this port"
+      zh: "使用此端口"
+    portInvalid:
+      en: "Enter a port from 1024 to 65535"
+      zh: "请输入 1024 到 65535 之间的端口"
+    privacy:
+      en: "Whoever has the token can read the whole book. What an agent reads may be sent to its model provider."
+      zh: "持有令牌的程序可以读取整个账本。Agent 读到的内容可能会发送给它的模型服务商。"
+  unsupported:
+    title:
+      en: "Available on computers"
+      zh: "在电脑上使用"
+    detail:
+      en: "Open Pennygrid on a Mac, Windows or Linux computer to connect agents. What they record syncs to this device."
+      zh: "在 Mac、Windows 或 Linux 上打开拾格即可接入 Agent，记下的内容会同步到这台设备。"
+  review:
+    approve:
+      en: "Approve"
+      zh: "批准"
+    approveAll:
+      en: "Approve all %{count}"
+      zh: "全部批准（%{count}）"
+    approveAgents:
+      en: "Approve %{count} from agents"
+      zh: "批准 Agent 的 %{count} 条"
+    edit:
+      en: "Edit"
+      zh: "编辑"
+    reject:
+      en: "Reject"
+      zh: "拒绝"
+    reveal:
+      en: "Show amounts"
+      zh: "显示金额"
+    editing:
+      en: "Asked for by %{client}. Saving approves it with your changes."
+      zh: "由 %{client} 提交；保存即按你的修改批准。"
+    inForm:
+      en: "Editing. Save to approve."
+      zh: "编辑中，保存即批准"
+    unknown:
+      en: "Not in the book"
+      zh: "账本中已不存在"
+    gone:
+      en: "The entry is no longer in the book"
+      zh: "原流水已不在账本中"
+    someAgent:
+      en: "An unnamed agent"
+      zh: "未署名的 Agent"
+    reason:
+      en: "“%{reason}”"
+      zh: "「%{reason}」"
+    twin:
+      en: "Possible duplicate: the ledger has “%{title}” with the same day, amount and account."
+      zh: "可能重复：账本里已有同日、同额、同账户的「%{title}」。"
+    notRecorded:
+      en: "Not recorded: %{error}"
+      zh: "未能入账：%{error}"
+    otherBook:
+      en: "This is for the book “%{name}”. Open it to review the details."
+      zh: "这条请求属于账本「%{name}」，打开后可查看详情并审核。"
+    bookGone:
+      en: "The book “%{name}” is no longer on this device."
+      zh: "账本「%{name}」已不在这台设备上。"
+    openBook:
+      en: "Open the book"
+      zh: "打开该账本"
+  action:
+    post_expense:
+      en: "Expense"
+      zh: "支出"
+    post_income:
+      en: "Income"
+      zh: "收入"
+    post_transfer:
+      en: "Transfer"
+      zh: "转账"
+    update_transaction:
+      en: "Change"
+      zh: "修改"
+    reverse_transaction:
+      en: "Reversal"
+      zh: "冲正"
+    create_category:
+      en: "New category"
+      zh: "新建分类"
+  kind:
+    expense:
+      en: "Expense"
+      zh: "支出"
+    income:
+      en: "Income"
+      zh: "收入"
+  fact:
+    category:
+      en: "Category"
+      zh: "分类"
+    date:
+      en: "Date"
+      zh: "日期"
+    payee:
+      en: "Payee"
+      zh: "商户"
+    description:
+      en: "Note"
+      zh: "备注"
+    event:
+      en: "Event"
+      zh: "事件"
+    received:
+      en: "Received"
+      zh: "到账"
+    fee:
+      en: "Fee"
+      zh: "手续费"
+    parent:
+      en: "Under"
+      zh: "上级"
+  status:
+    recorded:
+      en: "Approved"
+      zh: "已批准入账"
+    edited:
+      en: "Approved with changes"
+      zh: "修改后批准"
+    automatic:
+      en: "Recorded without review"
+      zh: "未经审核入账"
+    rejected:
+      en: "Rejected"
+      zh: "已拒绝"
+    failed:
+      en: "Refused by the ledger"
+      zh: "未能入账"
+  recent:
+    title:
+      en: "Recent requests"
+      zh: "最近请求"
+    count:
+      en: "%{count} in total"
+      zh: "共 %{count} 条"
+    all:
+      en: "Show all"
+      zh: "显示全部"
+    less:
+      en: "Show fewer"
+      zh: "收起"

@@ -4,13 +4,13 @@
 // router recognises a fixed set of hosts and ignores everything else.
 
 import { UrlScheme, signal } from "nsh";
-import { handleCaptureLink } from "../transactions/capture";
+import { captureNotice, handleCaptureLink } from "../transactions/capture";
 import { focusPlansItem } from "../plans/focus";
 import { prefillRecord } from "../transactions/record";
 import type { CatalogAsset } from "../investments/assetCatalog";
 import type { ReminderTarget } from "../widgets/reminders";
 
-export type Tab = "home" | "activity" | "analytics" | "plans" | "assets" | "settings";
+export type Tab = "home" | "activity" | "review" | "analytics" | "plans" | "assets" | "settings";
 
 /** Where the app is: the shell, links, widgets and reminders all move these. */
 export const tab = signal<Tab>("home");
@@ -29,8 +29,15 @@ export function openRecord(): void {
 export function openSetting(id: string): void {
   recordOpen.set(false);
   closeOverlays();
+  captureNotice.set(null);
   tab.set("settings");
   settingOpen.set(id);
+}
+
+function openReview(): void {
+  recordOpen.set(false);
+  closeOverlays();
+  tab.set("review");
 }
 
 /** Every holding, the market search, an asset outside the book and one in it:
@@ -73,11 +80,11 @@ export function routeUrl(url: string): void {
   const segment = parsed.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
 
   if (host === "capture") {
-    void handleCaptureLink(url, () => openSetting("capture"));
+    handleCaptureLink(url, openReview);
     return;
   }
   if (host === "screenshot") {
-    openSetting("capture");
+    openReview();
     return;
   }
   if (host === "add") {

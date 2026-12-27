@@ -9,7 +9,7 @@ import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "../i18n/runtime";
 import { addBookCurrency, AppSwitch } from "../ui/pickers";
-import { BROKER_CREDENTIALS, localEncryption, secureGet, secureSet } from "../settings/security";
+import { BROKER_CREDENTIALS, keepsSecrets, secretGet, secretSet, secureGet, secureSet } from "../settings/security";
 import {
   applyPayload,
   cacheQuotes,
@@ -73,7 +73,7 @@ export interface BrokerProvider {
   section: string;
   /** Fields kept with the settings, with their defaults. */
   settings: BrokerFields;
-  /** Fields that are secret: kept only when remembered, under encryption. */
+  /** Fields that are secret: kept only when remembered, sealed. */
   credentials: string[];
   choices?: { field: string; options: { value: string; label: string }[] };
   inputs: { field: string; testID: string; placeholder: () => string; masked?: boolean }[];
@@ -130,9 +130,13 @@ export async function brokerFetch(url: string, headers: Record<string, string>):
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(url, { headers, signal: controller.signal });
+    // Or the system's HTTP cache keeps the keys and the account on disk, unencrypted.
+    response = await fetch(url, { headers, cache: "no-store", signal: controller.signal });
   } catch (reason) {
-    throw new BrokerError(t("broker.error.network", { detail: errorText(reason) }));
+    // The status is saved as it is shown, and IBKR takes its token in the query.
+    const query = new URL(url).search;
+    const detail = query === "" ? errorText(reason) : errorText(reason).replaceAll(query, "");
+    throw new BrokerError(t("broker.error.network", { detail }));
   } finally {
     clearTimeout(timer);
   }
@@ -359,14 +363,14 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
     const [config, savedStatus, credentials] = await Promise.all([
       secureGet(configKey),
       secureGet(statusKey),
-      localEncryption() ? secureGet(credentialsKey) : null,
+      secretGet(credentialsKey),
     ]);
     const saved = parseJson<Record<string, unknown>>(config);
     fields.set({ ...fields(), ...pick(saved, settingNames) });
     enabled.set(saved.enabled === true);
     syncPositions.set(saved.syncPositions !== false);
     const keys = pick(parseJson<Record<string, unknown>>(credentials), provider.credentials);
-    if (Object.keys(keys).length > 0 && localEncryption() && enabled()) {
+    if (Object.keys(keys).length > 0 && enabled()) {
       fields.set({ ...fields(), ...keys });
       remember.set(true);
     }
@@ -377,14 +381,14 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
   let pending = Promise.resolve();
   function persist(): Promise<void> {
     const credentials =
-      enabled() && remember() && localEncryption() ? JSON.stringify(pick(fields(), provider.credentials)) : null;
+      enabled() && remember() && keepsSecrets() ? JSON.stringify(pick(fields(), provider.credentials)) : null;
     const config = JSON.stringify({
       ...pick(fields(), settingNames),
       enabled: enabled(),
       syncPositions: syncPositions(),
     });
     pending = pending.catch(() => undefined).then(async () => {
-      if (credentials && localEncryption()) await secureSet(credentialsKey, credentials);
+      if (credentials && keepsSecrets()) await secretSet(credentialsKey, credentials);
       else await Storage.removeItem(credentialsKey);
       await secureSet(configKey, config);
     });
@@ -540,7 +544,7 @@ export function BrokerSyncCard(props: { provider: BrokerProvider; accountId: str
           />
         </View>
         <If
-          when={localEncryption()}
+          when={keepsSecrets()}
           else={<Text class="text-xs text-muted-foreground">{t("broker.remember.requiresEncryption")}</Text>}
         >
           <Chip
