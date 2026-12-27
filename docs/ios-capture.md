@@ -11,7 +11,7 @@ book only when the user saves that form; until then it waits as a pending-confir
 | --- | --- | --- |
 | App Intents extension | `ios/capture-extension/` | `拾格截图记账` receives screenshots, runs Vision OCR, optionally parses with BYOK, then opens a `pennygrid://` link; `拾格配置 AI` stores the endpoint/model/Key in the Keychain |
 | OCR, Keychain, and cloud calls | `CaptureCore.swift` | Runs in the same process as the extension: screenshot bytes never leave the device, and cloud requests are sent on the app's behalf by the App Intent |
-| Pending-confirmation inbox | `src/transactions/capture.tsx`, under Settings → Automatic capture | Decodes `{kind, snapshot, cloud}`, enqueues after passing the Rust gate and opens the record form; saving and ignoring both happen on the device |
+| Pending records | `src/transactions/capture.tsx`, on the Review page | Decodes `{kind, snapshot, cloud}`, enqueues after passing the Rust gate and opens the record form; saving and ignoring both happen on the device |
 | Deterministic rules and cloud gate | `ext/wealth-native/src/capture.rs` | `ios.shortcut` is fixed to `iOS 截图` / `ios.ocr`, always requires BYOK, and local confidence is pushed down |
 | Packaging | `ios.extensions` in `nsh.json` | Places the prebuilt `.appex` into `PlugIns/`; the simulator uses an ad-hoc signature |
 
@@ -47,7 +47,7 @@ fallback, apply only to the `ios.ocr` pending-confirmation record, and have thei
    Shortcuts, Siri, or the share sheet; after it runs, Pennygrid opens the record form filled in from the screenshot.
 
 When AI is not configured, the extension makes no network requests, and the screenshot still becomes a
-local candidate; in the inbox the user can use "Copy Cloud Recognition Request" to hand the same OCR text to their own AI manually and paste the JSON back.
+local candidate; on the Review page the user can use "Copy Cloud Recognition Request" to hand the same OCR text to their own AI manually and paste the JSON back.
 
 ## Parsing and gates
 

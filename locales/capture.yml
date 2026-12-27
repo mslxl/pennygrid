@@ -15,8 +15,8 @@ capture:
       en: "This payment record was already confirmed and won't be added again"
       zh: "这条支付记录已经确认过，不会重复加入"
     alreadyPending:
-      en: "This payment page is already in the pending list"
-      zh: "这条支付页面已在待确认列表中"
+      en: "This payment page is already waiting under Review"
+      zh: "这条支付页面已在待审核中"
     addedCandidate:
       en: "Added to pending: %{source}"
       zh: "已加入待确认：%{source}"
@@ -65,79 +65,60 @@ capture:
     openSettingsFailed:
       en: "Couldn't open system settings. Open accessibility settings manually: %{error}"
       zh: "无法打开系统设置，请手动打开无障碍设置：%{error}"
-    cloudEnabled:
-      en: "Cloud fallback is on: requests are generated only for unknown or low-confidence pages"
-      zh: "云端兜底已开启：只对未知或低置信页面生成请求"
-    cloudDisabled:
-      en: "Cloud fallback is off"
-      zh: "云端兜底已关闭"
     saveCloudFailed:
       en: "Couldn't save the cloud setting: %{error}"
       zh: "保存云端设置失败：%{error}"
-  source:
-    lowConfidence:
-      en: "Low confidence %{confidence}"
-      zh: "低置信 %{confidence}"
-    localConfidence:
-      en: "Local confidence %{confidence}"
-      zh: "本地置信度 %{confidence}"
-    cloudFallback:
-      en: "Cloud fallback"
-      zh: "云端兜底"
-    noTemplate:
-      en: "No matching template"
-      zh: "未匹配模板"
-    detail:
-      en: "%{template} · %{time}"
-      zh: "%{template} · %{time}"
   cloud:
-    reasonFallback:
-      en: "The local rules aren't confident enough; you can use the cloud fallback."
-      zh: "本地规则置信度不足，可用云端兜底。"
     enable:
       en: "Turn on cloud fallback"
       zh: "开启云端兜底"
     onHint:
       en: "Copy the request and paste it into your own AI tool, then paste the returned JSON back. The request contains only this page's screen-reading text."
       zh: "复制请求，粘贴到你自己的 AI 工具；再把返回的 JSON 粘贴回来。请求只包含这张页面的读屏文本。"
+    offHint:
+      en: "Your own AI tool can read what the local rules couldn't."
+      zh: "没认清的页面可以交给你自己的 AI 工具识别。"
+    paste:
+      en: "Paste the returned JSON"
+      zh: "粘贴返回的 JSON"
     copy:
       en: "Copy cloud recognition request"
       zh: "复制云端识别请求"
     apply:
       en: "Parse cloud result"
       zh: "解析云端结果"
-    disable:
-      en: "Turn off cloud fallback"
-      zh: "关闭云端兜底"
-  card:
-    noCandidateTitle:
-      en: "This page has no record ready to confirm"
-      zh: "这条页面还没有可确认的记录"
-    noCandidateDetail:
-      en: "No amount was recognized. Handle it with the cloud fallback below, or complete it manually with \"Record\"; this page is never written automatically."
-      zh: "没有识别到金额。可以在下面的云端兜底里处理，或用「记一笔」手动补全；本页不会自动写入。"
-    record:
-      en: "Review and record"
-      zh: "核对并记账"
+  item:
+    guessed:
+      en: "Open each to check before recording"
+      zh: "逐条核对后入账"
+    lowConfidence:
+      en: "Low confidence %{confidence}"
+      zh: "低置信 %{confidence}"
+    cloud:
+      en: "Cloud fallback"
+      zh: "云端兜底"
+    noAmount:
+      en: "No amount recognized"
+      zh: "没有识别到金额"
+    check:
+      en: "Check"
+      zh: "核对"
     ignore:
       en: "Ignore"
       zh: "忽略"
-  inbox:
-    title:
-      en: "Automatic capture"
-      zh: "自动记账"
-    pendingCount:
-      en: "Pending records (%{count})"
-      zh: "待确认记录（%{count}）"
-    cloudOn:
-      en: "Cloud fallback: on"
-      zh: "云端兜底：开启"
-    cloudOff:
-      en: "Cloud fallback: off"
-      zh: "云端兜底：关闭"
+    inForm:
+      en: "Checking. Save to record."
+      zh: "核对中，保存即入账"
+  settings:
     summary:
-      en: "Android screen reading or iOS screenshots send only text here. Deterministic local rules or the AI you configure fill in the record form, and nothing is written to the ledger until you save it. Pages you close without saving wait here."
-      zh: "Android 读屏或 iOS 截图只把文字送到这里；本地确定性规则或你配置的 AI 识别后会打开预填好的「记一笔」，只有你保存才会写入账本。没保存的留在这里。"
+      en: "Android screen reading or iOS screenshots send only text here. Local rules or the AI you configure fill in the record form, and nothing enters the ledger until you save it. What you close without saving waits under Review."
+      zh: "Android 读屏或 iOS 截图只把文字送到这里，由本地规则或你配置的 AI 预填「记一笔」，你保存后才入账。没保存的留在「待审核」。"
+    cloudTitle:
+      en: "Cloud fallback"
+      zh: "云端兜底"
+    cloudDetail:
+      en: "For pages the local rules can't read with confidence: copy a request to your own AI tool and paste its answer back. Nothing is sent automatically."
+      zh: "本地规则没把握的页面，可复制请求到你自己的 AI 工具，再粘贴结果。不会自动联网。"
     androidHint:
       en: "The screen-reading helper reads only the success-page text of the payment apps listed below: Alipay, WeChat, UnionPay QuickPass and nine banks. It doesn't take screenshots, tap, type, read password fields, or send pages over the network. You can turn it off at any time in system settings."
       zh: "读屏助手只读取下面列出的支付应用成功页面文字：支付宝、微信、云闪付与九家银行。它不截图、不点击、不输入、不读取密码框，也不会把页面发送到网络。你可以在系统设置中随时关闭它。"
@@ -153,12 +134,3 @@ capture:
     openShortcuts:
       en: "Open Shortcuts"
       zh: "打开快捷指令"
-    loading:
-      en: "Reading this device's pending records…"
-      zh: "正在读取本机的待确认记录…"
-    emptyTitle:
-      en: "No pending records yet."
-      zh: "还没有待确认记录。"
-    emptyDetail:
-      en: "Pages recognized by the Android screen-reading helper or the iOS screenshot shortcut appear here; on other platforms, record manually."
-      zh: "Android 读屏助手或 iOS 截图快捷指令识别到的页面会出现在这里；其他平台可用手动记账。"

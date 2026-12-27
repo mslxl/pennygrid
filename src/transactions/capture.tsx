@@ -5,18 +5,21 @@
 // low-confidence pages may use the user's own cloud helper, never automatically
 // and never instead of a page the local rules already recognized.
 
-import { Clipboard, openUrl, signal, Text, View } from "nsh";
+import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "../i18n/runtime";
-import { secureGet, secureSet } from "../settings/security";
+import { amountsMasked, secureGet, secureSet } from "../settings/security";
 import process from "process";
 import type { CaptureParse } from "wealth-native";
 import { Wealth } from "wealth-native";
 import { decimalText, money, shown, today } from "../data/state";
 import { recordOpen } from "../shell/links";
-import { Button, Card, Chip, SectionLabel } from "../ui/ui";
-import { prefillRecord } from "./record";
+import { IconBadge } from "../ui/icons";
+import { CategoryBadge, categoryById, categoryPath, SwitchRow } from "../ui/pickers";
+import { DetailLines, GroupLine, joined, Quiet, ReviewRow, RowNote } from "../ui/reviewRow";
+import { Action, Button, Card } from "../ui/ui";
+import { prefillRecord, readPageId } from "./record";
 
 const PENDING_KEY = "wealth.capture.pending";
 const HANDLED_KEY = "wealth.capture.handled";
@@ -30,14 +33,12 @@ type PendingCapture = {
   snapshot: string;
   parse: CaptureParse;
   receivedAt: string;
-  cloud: boolean;
 };
 
 type Handled = { id: string; at: number };
 
 /** Pending captures, newest first. They live on this install, not in Loro. */
 export const pendingCaptures = signal<PendingCapture[]>([]);
-export const captureLoaded = signal(false);
 export const captureNotice = signal<string | null>(null);
 export const cloudFallback = signal(false);
 export const captureConsent = signal(false);
@@ -47,7 +48,6 @@ const toRecord = signal<string | null>(null);
 const cloudInputs = signal<Record<string, string>>({});
 
 let loadPromise: Promise<void> | null = null;
-let inboxStarted = false;
 let handled: Handled[] = [];
 
 function cleanError(reason: unknown): string {
@@ -96,6 +96,7 @@ export function openWaitingCapture(): void {
     description: candidate.description,
     closeAfterSave: true,
     readPage: {
+      id: item.id,
       currency: candidate.currency,
       categoryId: categoryFor(kind, candidate.categoryHint),
       day: candidate.occurredOn || today(),
@@ -136,8 +137,6 @@ async function loadCaptureState() {
     }
   } catch (reason) {
     captureNotice.set(t("capture.notice.loadFailed", { error: cleanError(reason) }));
-  } finally {
-    captureLoaded.set(true);
   }
 }
 
@@ -175,7 +174,6 @@ async function ingestParsed(snapshot: string, parse: CaptureParse): Promise<stri
     snapshot,
     parse,
     receivedAt: new Date().toISOString(),
-    cloud: false,
   };
   const next = [item, ...list].slice(0, MAX_PENDING);
   pendingCaptures.set(next);
@@ -211,6 +209,8 @@ export async function handleCaptureLink(url: string, reveal: () => void): Promis
     return false;
   }
   if (parsed.protocol !== "pennygrid:" || parsed.host !== "capture") return false;
+  // The queue shows behind the form, for when it is closed without saving.
+  reveal();
   const payload = parsed.searchParams.get("payload");
   if (!payload) {
     captureNotice.set(t("capture.notice.linkNoPayload"));
@@ -259,8 +259,6 @@ export async function handleCaptureLink(url: string, reveal: () => void): Promis
   } catch (reason) {
     captureNotice.set(t("capture.notice.parseFailed", { error: cleanError(reason) }));
   }
-  // The queue shows behind the form, for when it is closed without saving.
-  reveal();
   toRecord.set(id);
   return true;
 }
@@ -272,6 +270,17 @@ async function settleCapture(id: string, notice: string) {
   captureNotice.set(notice);
   await savePending(next);
   await saveHandled([...handled, { id, at: Date.now() }]);
+}
+
+/** Forgets everything, after the local data was destroyed. */
+export function resetCapture(): void {
+  pendingCaptures.set([]);
+  captureNotice.set(null);
+  cloudFallback.set(false);
+  captureConsent.set(false);
+  toRecord.set(null);
+  cloudInputs.set({});
+  handled = [];
 }
 
 async function copyCloudRequest(item: PendingCapture) {
@@ -292,7 +301,7 @@ async function applyCloudResult(item: PendingCapture) {
   }
   try {
     const parse = Wealth.captureApplyCloud(item.snapshot, text);
-    const updated: PendingCapture = { ...item, parse, cloud: true };
+    const updated: PendingCapture = { ...item, parse };
     const next = pendingCaptures().map((candidate) =>
       candidate.id === item.id ? updated : candidate,
     );
@@ -326,266 +335,166 @@ async function setCloudFallback(on: boolean) {
   cloudFallback.set(on);
   try {
     await secureSet(CLOUD_KEY, on ? "on" : "off");
-    captureNotice.set(
-      on ? t("capture.notice.cloudEnabled") : t("capture.notice.cloudDisabled"),
-    );
   } catch (reason) {
     captureNotice.set(t("capture.notice.saveCloudFailed", { error: cleanError(reason) }));
   }
 }
 
-function SourceLine(props: { item: () => PendingCapture }) {
-  const parse = () => props.item().parse;
+const sourceName = (parse: CaptureParse) => lt(parse.sourceName) || parse.sourcePackage;
+
+function CloudFallback(props: { item: PendingCapture; index: number }) {
   return (
-    <View class="gap-1">
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Text class="text-sm font-medium text-foreground">
-          {lt(parse().sourceName) || parse().sourcePackage}
-        </Text>
-        <Text class="text-xs text-muted-foreground">
-          {parse().needsCloud
-            ? t("capture.source.lowConfidence", { confidence: parse().confidence })
-            : t("capture.source.localConfidence", { confidence: parse().confidence })}
-        </Text>
-        <If when={props.item().cloud}>
-          <Text class="text-xs text-muted-foreground">{t("capture.source.cloudFallback")}</Text>
+    <View class="w-full flex-row flex-wrap items-center gap-2 pl-12">
+      <Action label={t("capture.cloud.copy")} testID={`capture-cloud-copy-${props.index}`} onPress={() => void copyCloudRequest(props.item)} />
+      <Input
+        testID={`capture-cloud-result-${props.index}`}
+        value={cloudInputs()[props.item.id] ?? ""}
+        placeholder={t("capture.cloud.paste")}
+        onChange={(event) => cloudInputs.set({ ...cloudInputs(), [props.item.id]: event.value })}
+        class="min-w-40 flex-1 rounded-(--radius) border border-input bg-background px-3 py-1.5 text-sm text-foreground"
+      />
+      <Action label={t("capture.cloud.apply")} testID={`capture-cloud-apply-${props.index}`} onPress={() => void applyCloudResult(props.item)} />
+    </View>
+  );
+}
+
+function CaptureRow(props: { item: PendingCapture; index: number }) {
+  const parse = () => props.item.parse;
+  const candidate = () => parse().candidate;
+  const income = () => candidate()?.kind === "income";
+  const category = () => categoryFor(income() ? "income" : "expense", candidate()?.categoryHint ?? "");
+  const account = () => shown().accounts.find((item) => item.id === accountFor(candidate()?.currency ?? ""))?.name ?? "";
+  const inForm = () => recordOpen() && readPageId() === props.item.id;
+  const amount = () => {
+    const read = candidate();
+    return read ? `${income() ? "+" : "-"}${money(read.amountMinor, scaleFor(read.currency), read.currency)}` : "";
+  };
+  const ignore = () => (
+    <Quiet
+      label={t("capture.item.ignore")}
+      testID={`capture-ignore-${props.index}`}
+      onPress={() => void settleCapture(props.item.id, t("capture.notice.ignored"))}
+    />
+  );
+  return (
+    <ReviewRow
+      testID={`capture-item-${props.index}`}
+      badge={
+        <If when={candidate()} else={<IconBadge name="capture" color={token("muted-foreground")} />}>
+          <CategoryBadge id={category()} name={categoryById(category())?.name ?? ""} />
         </If>
-      </View>
-      <Text class="text-xs text-muted-foreground">
-        {t("capture.source.detail", {
-          template: lt(parse().template) || t("capture.source.noTemplate"),
-          time: props.item().receivedAt.slice(0, 16).replace("T", " "),
-        })}
-      </Text>
-    </View>
-  );
-}
-
-function Evidence(props: { lines: () => string[]; warning?: boolean }) {
-  return (
-    <View class="gap-0.5">
-      <Each of={props.lines()} key={(line) => line}>
-        {(line) => (
-          <Text
-            classList={{
-              "text-xs text-muted-foreground": !props.warning,
-              "text-xs text-down": props.warning,
-            }}
-          >
-            {lt(line())}
+      }
+      title={candidate()?.merchant || lt(candidate()?.description ?? "") || sourceName(parse())}
+      subtitle={joined([
+        candidate() ? t(income() ? "record.kind.income" : "record.kind.expense") : t("capture.item.noAmount"),
+        candidate() ? sourceName(parse()) : "",
+        parse().template === "cloud.fallback" ? t("capture.item.cloud") : "",
+        candidate() && parse().needsCloud ? t("capture.item.lowConfidence", { confidence: parse().confidence }) : "",
+      ])}
+      details={() => (
+        <DetailLines
+          lines={candidate() ? [joined([categoryPath(category(), ""), account()]), candidate()?.occurredOn || today()] : []}
+        />
+      )}
+      amount={
+        <If when={candidate()} else={ignore()}>
+          <Text testID={`capture-amount-${props.index}`} class="text-sm font-medium" style={{ color: token(income() ? "up" : "down") }}>
+            {amount()}
           </Text>
-        )}
-      </Each>
-    </View>
+        </If>
+      }
+      decisions={
+        <If when={candidate()}>
+          <If
+            when={!inForm()}
+            else={<Text class="min-w-0 shrink text-xs text-muted-foreground">{t("capture.item.inForm")}</Text>}
+          >
+            {ignore()}
+            <Action label={t("capture.item.check")} testID={`capture-record-${props.index}`} onPress={() => toRecord.set(props.item.id)} />
+          </If>
+        </If>
+      }
+    >
+      <Each of={parse().warnings} key={(line) => line}>{(line) => <RowNote alert text={lt(line())} />}</Each>
+      <If when={parse().needsCloud && parse().evidence.length > 0 && !amountsMasked()}>
+        <RowNote text={joined(parse().evidence.map(lt))} />
+      </If>
+      <If when={parse().needsCloud && cloudFallback() && !inForm()}><CloudFallback item={props.item} index={props.index} /></If>
+    </ReviewRow>
   );
 }
 
-function CloudFallbackCard(props: { item: () => PendingCapture }) {
-  const parse = () => props.item().parse;
+/** The read pages that wait, on the review page. They are guesses: each is
+ * recorded by saving the record form it opens. */
+export function CaptureQueue() {
   return (
-    <If when={parse().needsCloud}>
-      <View class="gap-2 rounded-(--radius) border border-dashed border-border bg-muted/30 p-3">
-        <Text class="text-xs text-muted-foreground">
-          {lt(parse().cloudReason) || t("capture.cloud.reasonFallback")}
-        </Text>
-        <If
-          when={cloudFallback()}
-        else={
-          <View class="gap-1">
-            <Button
-              label={t("capture.cloud.enable")}
-              variant="ghost"
-              testID="capture-cloud-enable"
-              onPress={() => void setCloudFallback(true)}
-            />
+    <If when={pendingCaptures().length > 0}>
+      <View testID="capture-queue" class="gap-0.5">
+        <GroupLine left={t("app.settings.capture")} right={t("capture.item.guessed")} />
+        <Each of={pendingCaptures()} key={(item) => item.id}>
+          {(item) => <CaptureRow item={item()} index={pendingCaptures().indexOf(item())} />}
+        </Each>
+        <If when={pendingCaptures().some((item) => item.parse.needsCloud)}>
+          <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 pl-12">
+            <Text class="shrink text-xs text-muted-foreground">
+              {t(cloudFallback() ? "capture.cloud.onHint" : "capture.cloud.offHint")}
+            </Text>
+            <If when={!cloudFallback()}>
+              <View role="button" testID="capture-cloud-enable" onPress={() => void setCloudFallback(true)} class="active:opacity-70">
+                <Text class="text-xs text-primary">{t("capture.cloud.enable")}</Text>
+              </View>
+            </If>
           </View>
-        }
-      >
-        <View class="gap-2">
-          <Text class="text-xs text-muted-foreground">{t("capture.cloud.onHint")}</Text>
-          <Button
-            label={t("capture.cloud.copy")}
-            variant="ghost"
-            testID="capture-cloud-copy"
-            onPress={() => void copyCloudRequest(props.item())}
-          />
-          <Input
-            testID="capture-cloud-result"
-            value={cloudInputs()[props.item().id] ?? ""}
-            placeholder='{"kind":"expense","amount":"12.34",...}'
-            onChange={(event) =>
-              cloudInputs.set({ ...cloudInputs(), [props.item().id]: event.value })
-            }
-            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-          />
-          <View class="flex-row flex-wrap gap-2">
-            <Button
-              label={t("capture.cloud.apply")}
-              testID="capture-cloud-apply"
-              onPress={() => void applyCloudResult(props.item())}
-            />
-            <Button
-              label={t("capture.cloud.disable")}
-              variant="quiet"
-              testID="capture-cloud-disable"
-              onPress={() => void setCloudFallback(false)}
-            />
-          </View>
-        </View>
         </If>
       </View>
     </If>
   );
 }
 
-function CaptureCard(props: { item: () => PendingCapture; index: number }) {
-  const candidate = () => props.item().parse.candidate;
-  const currency = () => candidate()?.currency || shown().baseCurrency;
-
+/** The settings page: how pages get here, and the cloud fallback. */
+export function CaptureSettings() {
   return (
-    <Card testID={`capture-card-${props.index}`} class="gap-3">
-      <SourceLine item={props.item} />
-
-      <If
-        when={candidate() !== null}
-        else={
-          <View class="gap-1">
-            <Text class="text-sm font-medium text-foreground">
-              {t("capture.card.noCandidateTitle")}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("capture.card.noCandidateDetail")}
-            </Text>
-          </View>
-        }
-      >
-        <View class="flex-row flex-wrap items-baseline gap-2">
-          <Text testID={`capture-amount-${props.index}`} class="text-xl font-semibold text-foreground">
-            {money(candidate()?.amountMinor ?? 0, scaleFor(currency()), currency())}
-          </Text>
-          <Text class="text-sm text-foreground">{candidate()?.merchant ?? ""}</Text>
-        </View>
-      </If>
-
-      <Evidence lines={() => props.item().parse.evidence} />
-      <Evidence lines={() => props.item().parse.warnings} warning />
-
-      <CloudFallbackCard item={props.item} />
-
-      <View class="flex-row flex-wrap gap-2">
-        <If when={candidate() !== null}>
-          <Button
-            label={t("capture.card.record")}
-            testID={`capture-record-${props.index}`}
-            onPress={() => toRecord.set(props.item().id)}
-          />
-        </If>
-        <Button
-          label={t("capture.card.ignore")}
-          variant="ghost"
-          testID={`capture-ignore-${props.index}`}
-          onPress={() => void settleCapture(props.item().id, t("capture.notice.ignored"))}
-        />
-      </View>
-    </Card>
-  );
-}
-
-/**
- * The pending-capture inbox, on its own settings page. It never writes: each
- * capture is recorded by saving the record form it opens.
- */
-export function CaptureInbox() {
-  if (!inboxStarted) {
-    inboxStarted = true;
-    void ensureCaptureLoaded();
-  }
-
-  return (
-    <Card testID="capture-inbox" class="gap-3">
-      <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <View class="gap-1">
-          <SectionLabel>{t("capture.inbox.title")}</SectionLabel>
-          <Text class="text-base font-semibold text-foreground">
-            {t("capture.inbox.pendingCount", { count: pendingCaptures().length })}
-          </Text>
-        </View>
-        <Chip
-          label={cloudFallback() ? t("capture.inbox.cloudOn") : t("capture.inbox.cloudOff")}
-          selected={cloudFallback()}
-          testID="capture-cloud-toggle"
-          onPress={() => void setCloudFallback(!cloudFallback())}
-        />
-      </View>
-
-      <Text class="text-sm text-muted-foreground">{t("capture.inbox.summary")}</Text>
-
+    <Card testID="capture-settings" class="gap-3">
+      <Text class="text-sm text-muted-foreground">{t("capture.settings.summary")}</Text>
       <If when={process.platform === "android"}>
-        <View class="gap-2 rounded-(--radius) border border-border bg-muted/30 p-3">
-          <Text class="text-xs text-muted-foreground">{t("capture.inbox.androidHint")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("capture.settings.androidHint")}</Text>
+        <View class="flex-row">
           <If
             when={!captureConsent()}
             else={
               <Button
-                label={t("capture.inbox.openSettings")}
+                label={t("capture.settings.openSettings")}
                 variant="ghost"
                 testID="capture-open-settings"
                 onPress={() => void consentToCapture()}
               />
             }
           >
-            <Button
-              label={t("capture.inbox.consent")}
-              testID="capture-consent"
-              onPress={() => void consentToCapture()}
-            />
+            <Button label={t("capture.settings.consent")} testID="capture-consent" onPress={() => void consentToCapture()} />
           </If>
         </View>
       </If>
-
       <If when={process.platform === "ios"}>
-        <View class="gap-2 rounded-(--radius) border border-border bg-muted/30 p-3">
-          <Text class="text-xs text-muted-foreground">{t("capture.inbox.iosHint")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("capture.settings.iosHint")}</Text>
+        <View class="flex-row">
           <Button
-            label={t("capture.inbox.openShortcuts")}
+            label={t("capture.settings.openShortcuts")}
             variant="ghost"
             testID="capture-open-shortcuts"
             onPress={() => void openUrl("shortcuts://")}
           />
         </View>
       </If>
-
+      <View class="h-px w-full bg-border" />
+      <SwitchRow
+        title={t("capture.settings.cloudTitle")}
+        detail={t("capture.settings.cloudDetail")}
+        checked={cloudFallback()}
+        onChange={(on) => void setCloudFallback(on)}
+        testID="capture-cloud-toggle"
+      />
       <If when={captureNotice() !== null}>
-        <Text testID="capture-notice" class="text-xs text-muted-foreground">
-          {captureNotice() ?? ""}
-        </Text>
-      </If>
-
-      <If
-        when={captureLoaded()}
-        else={
-          <Text class="text-xs text-muted-foreground">{t("capture.inbox.loading")}</Text>
-        }
-      >
-        <If
-          when={pendingCaptures().length > 0}
-          else={
-            <View class="gap-1">
-              <Text testID="capture-empty" class="text-xs text-muted-foreground">
-                {t("capture.inbox.emptyTitle")}
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                {t("capture.inbox.emptyDetail")}
-              </Text>
-            </View>
-          }
-        >
-          <View class="gap-3">
-            <Each of={pendingCaptures()} key={(item) => item.id}>
-              {(item) => <CaptureCard item={item} index={pendingCaptures().indexOf(item())} />}
-            </Each>
-          </View>
-        </If>
+        <Text class="text-xs text-destructive">{captureNotice() ?? ""}</Text>
       </If>
     </Card>
   );

@@ -268,11 +268,12 @@ export function cachePairQuotes(
   }
 }
 
-/** Signs and applies one business payload with the active device. */
-export function applyPayload(payload: object): boolean {
+/** Signs and applies one business payload with the active device. The ledger
+ * takes a `commandId` once. */
+export function applyPayload(payload: object, commandId = nextCommandId()): boolean {
   return apply(
     JSON.stringify({
-      command_id: nextCommandId(),
+      command_id: commandId,
       book_id: shown().bookId,
       device_id: shown().deviceId,
       acl_rev: shown().acl.rev,

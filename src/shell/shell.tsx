@@ -5,6 +5,9 @@ import { DefaultDisplayCurrency } from "../accounts/accountCurrencies";
 import { safeArea, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { AgentPage } from "../agent/agent-view";
+import { agentRequests } from "../agent/requests";
+import { agentSettings } from "../agent/server";
 import { Activity } from "../transactions/activity";
 import { PeriodSettings } from "../analytics/analytics";
 import { CategoryManager, CategoryWindow } from "../transactions/categories";
@@ -18,7 +21,7 @@ import { CommonCurrencyChoices, CurrencyWindow } from "../ui/pickers";
 import { BookCryptoRates } from "../investments/positions";
 import { BackupCard } from "../settings/backup";
 import { ExportCard } from "../settings/export";
-import { CaptureInbox } from "../transactions/capture";
+import { captureNotice, CaptureSettings, pendingCaptures } from "../transactions/capture";
 import { HealthCard } from "../settings/health";
 import { AppearancePicker, GlassLayer, glassOn } from "../ui/appearance";
 import { Icon } from "../ui/icons";
@@ -32,6 +35,7 @@ import { PermissionsCard } from "../sharing/permissions";
 import { RelayCard } from "../sharing/relay";
 import { SyncCard } from "../sharing/sync";
 import { AnalyticsPage, AssetsPage, HomePage, PlansPage } from "./pages";
+import { ReviewPage, waitingCount } from "./review";
 import { keypadShowing, Record } from "../transactions/record";
 import { touch } from "../settings/security";
 import { Card, layout, PushedPage, SheetFrame } from "../ui/ui";
@@ -42,8 +46,14 @@ import { WidgetsCard } from "../widgets/widgets-view";
 
 const moreOpen = signal(false);
 
+interface SettingRow {
+  id: string;
+  icon?: string;
+  label: string;
+  body: () => JSX.Element;
+}
 /** Settings grouped the way users think; each row opens the existing card. */
-const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label: string; body: () => JSX.Element }[] }[] = [
+const SETTING_GROUPS: { title: string; rows: SettingRow[] }[] = [
   {
     title: "app.settings.groupBooks",
     rows: [
@@ -71,7 +81,8 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
   {
     title: "app.settings.groupTools",
     rows: [
-      { id: "capture", icon: "capture", label: "app.settings.capture", body: () => <CaptureInbox /> },
+      { id: "agent", icon: "terminal", label: "app.settings.agent", body: () => <AgentPage /> },
+      { id: "capture", icon: "capture", label: "app.settings.capture", body: () => <CaptureSettings /> },
       { id: "import", icon: "import", label: "app.settings.import", body: () => <Import /> },
     ],
   },
@@ -105,6 +116,17 @@ const SETTING_GROUPS: { title: string; rows: { id: string; icon?: string; label:
   },
 ];
 const ALL_ROWS = SETTING_GROUPS.flatMap((group) => group.rows);
+
+/** How many things wait for the user on a page. */
+function WaitingCount(props: { count: number }) {
+  return (
+    <If when={props.count > 0}>
+      <View testID="nav-waiting" class="min-w-5 items-center rounded-full bg-primary px-1.5 py-0.5">
+        <Text class="text-xs font-semibold text-primary-foreground">{props.count}</Text>
+      </View>
+    </If>
+  );
+}
 
 function SettingBody(props: { id: string }) {
   const row = () => ALL_ROWS.find((item) => item.id === props.id);
@@ -184,7 +206,7 @@ function SettingsSplit() {
                       classList={{ "bg-muted": current() === row().id }}
                     >
                       <Icon name={row().icon ?? "tag"} size="sm" color={current() === row().id ? token("foreground") : undefined} />
-                      <Text class="text-sm text-foreground">{t(row().label)}</Text>
+                      <Text class="flex-1 text-sm text-foreground">{t(row().label)}</Text>
                     </View>
                   )}
                 </Each>
@@ -214,6 +236,8 @@ function SideItem(props: {
   primary?: boolean;
   /** The narrow rail: the icon over a small label, so no name goes missing. */
   stacked?: boolean;
+  /** How many things wait for the user there. */
+  waiting?: number;
   testID?: string;
 }) {
   const fg = () =>
@@ -234,17 +258,20 @@ function SideItem(props: {
     >
       <Icon name={props.icon} color={fg()} />
       <Text
-        class={props.stacked ? "text-center text-xs" : "text-sm"}
+        class={props.stacked ? "text-center text-xs" : "flex-1 text-sm"}
         style={{ color: fg(), fontWeight: props.active || props.primary ? "600" : "500" }}
       >
         {props.label}
       </Text>
+      <View classList={{ "absolute top-1 right-1": props.stacked === true }}>
+        <WaitingCount count={props.waiting ?? 0} />
+      </View>
     </View>
   );
 }
 
 /** A slot of the floating tab bar: icon over its label, the current one on a pill. */
-function TabItem(props: { icon: string; label: string; active: boolean; onPress: () => void; testID: string }) {
+function TabItem(props: { icon: string; label: string; active: boolean; onPress: () => void; testID: string; waiting?: number }) {
   const fg = () => (props.active ? token("primary") : token("muted-foreground"));
   return (
     <View
@@ -257,6 +284,9 @@ function TabItem(props: { icon: string; label: string; active: boolean; onPress:
     >
       <Icon name={props.icon} color={fg()} />
       <Text class="text-xs" style={{ color: fg(), fontWeight: props.active ? "600" : "500" }}>{props.label}</Text>
+      <View class="absolute top-0.5 right-2">
+        <WaitingCount count={props.waiting ?? 0} />
+      </View>
     </View>
   );
 }
@@ -269,21 +299,32 @@ function floating(): Record<string, unknown> {
 }
 
 export function Shell() {
-  const items = [
+  // Only for those something can wait for: who let agents in, or did, and who
+  // captures payments. It stays while it is open and the last one is settled.
+  const reviewShown = () =>
+    agentSettings().enabled || agentRequests().length > 0 || pendingCaptures().length > 0 || tab() === "review";
+  const reviewItems = () =>
+    reviewShown() ? [{ id: "review", icon: "inbox", label: "app.nav.review" }] : [];
+  const waitingOn = (id: string) => (id === "review" ? waitingCount() : 0);
+  const items = () => [
     { id: "home", icon: "home", label: "app.nav.home" },
     { id: "activity", icon: "activity", label: "app.nav.activity" },
+    ...reviewItems(),
     { id: "analytics", icon: "analytics", label: "app.nav.analytics" },
     { id: "plans", icon: "plans", label: "app.nav.plans" },
     { id: "assets", icon: "assets", label: "app.nav.assets" },
   ];
-  // On phones Plans / Assets / Settings sit behind More.
-  const moreItems = [
+  // On phones Review / Plans / Assets / Settings sit behind More.
+  const moreItems = () => [
+    ...reviewItems(),
     { id: "plans", icon: "plans", label: "app.nav.plans" },
     { id: "assets", icon: "assets", label: "app.nav.assets" },
     { id: "settings", icon: "settings", label: "app.nav.settings" },
   ];
   const go = (id: string) => {
     touch();
+    // What it told was read there; one from the start waits to be seen.
+    if (tab() === "review" || tab() === "settings") captureNotice.set(null);
     if (id === "assets" && tab() === "assets") openedAccount.set(null);
     tab.set(id as Tab);
     moreOpen.set(false);
@@ -296,6 +337,7 @@ export function Shell() {
     <View class="flex-1">
       <If when={tab() === "home"}><HomePage navigate={(tab, setting) => { go(tab); if (setting) settingOpen.set(setting); }} /></If>
       <If when={tab() === "activity"}><Activity /></If>
+      <If when={tab() === "review"}><ReviewPage /></If>
       <If when={tab() === "analytics"}><AnalyticsPage /></If>
       <If when={tab() === "plans"}><PlansPage /></If>
       <If when={tab() === "assets"}><AssetsPage /></If>
@@ -334,9 +376,9 @@ export function Shell() {
           <View class="mb-3">
             <SideItem testID="tab-record" primary stacked={rail()} icon="record" label={t("app.nav.record")} active={recordOpen()} onPress={() => recordOpen() ? recordOpen.set(false) : openRecord()} />
           </View>
-          <Each of={items} key={(item) => item.id}>
+          <Each of={items()} key={(item) => item.id}>
             {(item) => (
-              <SideItem testID={`tab-${item().id}`} stacked={rail()} icon={item().icon} label={t(item().label)} active={tab() === item().id} onPress={() => go(item().id)} />
+              <SideItem testID={`tab-${item().id}`} stacked={rail()} icon={item().icon} label={t(item().label)} active={tab() === item().id} waiting={waitingOn(item().id)} onPress={() => go(item().id)} />
             )}
           </Each>
         </View>
@@ -369,8 +411,8 @@ export function Shell() {
         <If when={compact() && moreOpen()}>
           <View class="absolute right-4 w-56 gap-1 rounded-3xl p-2" style={{ ...floating(), bottom: barBottom() + 72 }}>
             <GlassLayer round="rounded-3xl" />
-            <Each of={moreItems} key={(item) => item.id}>
-              {(item) => <SideItem testID={`tab-${item().id}`} icon={item().icon} label={t(item().label)} active={tab() === item().id} onPress={() => go(item().id)} />}
+            <Each of={moreItems()} key={(item) => item.id}>
+              {(item) => <SideItem testID={`tab-${item().id}`} icon={item().icon} label={t(item().label)} active={tab() === item().id} waiting={waitingOn(item().id)} onPress={() => go(item().id)} />}
             </Each>
           </View>
         </If>
@@ -387,7 +429,8 @@ export function Shell() {
             testID="tab-more"
             icon="more"
             label={t("app.nav.more")}
-            active={moreOpen() || (moreItems.some((item) => item.id === tab()) && !recordOpen())}
+            active={moreOpen() || (moreItems().some((item) => item.id === tab()) && !recordOpen())}
+            waiting={waitingCount()}
             onPress={() => moreOpen.set(!moreOpen())}
           />
         </View>

@@ -2298,10 +2298,10 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   await app.waitFor("¥1,000.00");
 
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
-  await app.waitFor("待确认记录（1）");
-  expect(app.texts()).toContain("支付宝");
+  await app.waitFor("id:capture-item-0");
+  expect(app.texts().join("\n")).toContain("支出 · 支付宝");
   expect(app.texts()).toContain("好味道餐厅");
-  expect(app.texts()).toContain("¥12.34");
+  expect(app.texts()).toContain("-¥12.34");
 
   // The record form opens filled in. Reading a page must not write it: closed
   // without saving, the ledger still has only the opening.
@@ -2319,8 +2319,8 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   expect(app.value("id:record-payee")).toBe("");
   await closeRecord(app);
 
-  await goSetting(app, "capture");
-  await app.waitFor("待确认记录（1）");
+  await tab(app, "home");
+  await app.press("id:home-review");
   await app.press("id:capture-record-0");
   await app.waitFor("id:save-record");
   await app.press("id:record-exclude");
@@ -2328,7 +2328,7 @@ test("keeps a read payment page pending until the user confirms it", async () =>
   await app.press("id:record-exclude-budget");
   await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
-  await app.waitFor("待确认记录（0）");
+  await app.waitFor("id:review-empty");
   expect(app.shows("id:save-record")).toBe(false);
 
   await tab(app, "activity");
@@ -2364,8 +2364,8 @@ test("applies an iOS App Intent cloud answer only to the OCR screenshot", async 
       },
     }),
   );
-  await app.waitFor("待确认记录（1）");
-  expect(app.texts()).toContain("iOS 截图");
+  await app.waitFor("id:capture-item-0");
+  expect(app.texts().join("\n")).toContain("iOS 截图 · 云端兜底");
   expect(app.texts()).toContain("好味道餐厅");
   expect(app.texts().join("\n")).toContain("云端兜底结果");
 
@@ -2382,17 +2382,17 @@ test("repeats of one captured page are ignored after confirmation", async () => 
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitFor("id:save-record");
   expect(app.value("id:record-amount")).toBe("12.34");
-  await app.waitFor("待确认记录（1）");
+  await app.waitFor("id:capture-item-0");
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已在待确认列表中")));
-  expect(app.texts()).toContain("待确认记录（1）");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已在待审核中")));
+  expect(app.shows("id:capture-item-1")).toBe(false);
 
   await app.waitFor("id:save-record");
   await app.press("id:save-record");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已确认并写入账本")));
   await app.openWithUrl(captureUrl(ALIPAY_PAGE));
   await app.waitUntil(() => app.texts().some((text) => text.includes("已经确认过")));
-  expect(app.texts()).toContain("待确认记录（0）");
+  expect(app.shows("id:review-empty")).toBe(true);
 });
 
 test("cloud fallback is off by default and only handles a low-confidence page", async () => {
@@ -2408,19 +2408,17 @@ test("cloud fallback is off by default and only handles a low-confidence page", 
       texts: ["支付成功", "¥ 8.00"],
     }),
   );
-  await app.waitFor("待确认记录（1）");
+  await app.waitFor("id:capture-item-0");
   await closeRecord(app);
-  expect(app.texts()).toContain("云端兜底：关闭");
-  expect(app.texts()).not.toContain("复制云端识别请求");
+  expect(app.shows("id:capture-cloud-copy-0")).toBe(false);
 
-  await app.press("id:capture-cloud-toggle");
-  await app.waitFor("云端兜底：开启");
-  await app.press("id:capture-cloud-copy");
+  await app.press("id:capture-cloud-enable");
+  await app.press("id:capture-cloud-copy-0");
   await app.waitUntil(() => app.texts().some((text) => text.includes("云端识别请求已复制")));
   expect(app.clipboard()).toContain("com.example.pay");
 
   await app.type(
-    "id:capture-cloud-result",
+    "id:capture-cloud-result-0",
     JSON.stringify({
       kind: "expense",
       amount: "8.00",
@@ -2432,10 +2430,10 @@ test("cloud fallback is off by default and only handles a low-confidence page", 
       confidence: 70,
     }),
   );
-  await app.press("id:capture-cloud-apply");
+  await app.press("id:capture-cloud-apply-0");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已解析云端结果")));
   expect(app.texts()).toContain("便利店");
-  expect(app.texts()).toContain("云端兜底");
+  expect(app.texts().join("\n")).toContain("com.example.pay · 云端兜底");
 
   // A cloud result is still only a candidate: it writes after confirmation.
   await app.waitFor("id:save-record");
@@ -4597,4 +4595,55 @@ test("draws the coin that was asked for, and none rather than another", async ()
   await look("TON", "text:1.60");
   await look("XMR", "text:392.50");
   await look("ARB", "id:quote-empty");
+});
+
+test("keeps what an agent asks to write out of the ledger until the user approves it", async () => {
+  // A call left waiting would keep the app from being quiet, so each run of the
+  // server answers the calls queued before it and ends.
+  const queue: { id: number; tool: string; arguments: string; client: string }[] = [];
+  const answers: { status: number; body: any }[] = [];
+  const ask = (tool: string, args: object) =>
+    queue.push({ id: queue.length + 1, tool, arguments: JSON.stringify(args), client: "claude-code" });
+  const lunch = { type: "expense", amount: "32.50", account_id: "acc-cash", category_id: "cat-food", description: "午饭" };
+  ask("record_transactions", { transactions: [lunch, { ...lunch, amount: "8" }] });
+  ask("list_transactions", {});
+
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, locale: "zh-CN",
+    storage: { ...ONBOARDED, "wealth.agent": JSON.stringify({ enabled: true, port: 47821, token: "pg_test" }) },
+    modules: {
+      "wealth-native": {
+        "Wealth.agentSupported": true,
+        "Wealth.agentStart": { id: 1, port: 47821 },
+        "Wealth.agentStop": null,
+        "Wealth.agentNext": () => queue.shift() ?? null,
+        "Wealth.agentAnswer": (_server: number, _call: number, status: number, body: string) => {
+          answers.push({ status, body: JSON.parse(body) });
+          return true;
+        },
+      },
+    },
+  });
+  await app.waitUntil(() => answers.length === 2);
+  expect(answers[0].status).toBe(202);
+  expect(answers[1].body.total).toBe(0);
+
+  await app.press("id:home-review");
+  await app.press("id:agent-reject-0");
+  await app.press("id:agent-approve-0");
+  await app.waitFor("id:agent-queue", { state: "gone" });
+
+  await app.press("id:review-settings");
+  await app.press("id:agent-review");
+  await app.press("id:confirm-ok");
+  await app.press("id:agent-enabled");
+  ask("list_transactions", {});
+  ask("record_transactions", { transactions: [{ ...lunch, amount: "9" }] });
+  ask("list_transactions", {});
+  await app.press("id:agent-enabled");
+  await app.waitUntil(() => answers.length === 5);
+  expect(answers[2].body.total).toBe(1);
+  expect(answers[2].body.transactions[0].amount).toBe("32.50");
+  expect(answers[3].status).toBe(200);
+  expect(answers[4].body.total).toBe(2);
 });

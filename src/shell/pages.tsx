@@ -48,6 +48,7 @@ import { message as planMessage } from "../plans/shared";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "../ui/icons";
 import { AccountBadge, CategoryBadge, categoryLabel, CurrencyBadge, currencyName } from "../ui/pickers";
 import { holdingsOpen, marketOpen, openedAccount, recordOpen } from "./links";
+import { waitingCount } from "./review";
 import { prefillRecord } from "../transactions/record";
 import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, today } from "../data/state";
 import { Action, Chip, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "../ui/ui";
@@ -376,6 +377,18 @@ export function HomePage(props: { navigate: Navigate }) {
             <Text class="flex-1 text-sm text-foreground">
               {t("reimburse.pending", { count: awaited().length, amount: openTotal(awaited()) })}
             </Text>
+            <Text class="text-sm text-muted-foreground">›</Text>
+          </View>
+        </If>
+        <If when={waitingCount() > 0}>
+          <View
+            role="button"
+            testID="home-review"
+            onPress={() => props.navigate("review")}
+            class="flex-row items-center gap-3 rounded-(--radius) border border-border bg-card px-4 py-3 active:opacity-70"
+          >
+            <Icon size="sm" name="inbox" color={token("primary")} />
+            <Text class="flex-1 text-sm text-foreground">{t("app.review.waiting", { count: waitingCount() })}</Text>
             <Text class="text-sm text-muted-foreground">›</Text>
           </View>
         </If>

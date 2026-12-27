@@ -30,8 +30,9 @@ import {
   securityReady,
   startSecurity,
 } from "./src/settings/security";
+import { startAgent } from "./src/agent/server";
 import { clearBrokerSessions } from "./src/brokers/brokerSync";
-import { openWaitingCapture } from "./src/transactions/capture";
+import { ensureCaptureLoaded, openWaitingCapture } from "./src/transactions/capture";
 import { LockScreen } from "./src/settings/security-view";
 import { startAppearance } from "./src/ui/appearance";
 import { Onboarding, onboardingDone, showOnboarding, startOnboarding } from "./src/shell/onboarding";
@@ -113,6 +114,14 @@ function App() {
   // A read page opens the record form as soon as there is a ledger to fill it from.
   effect(() => {
     if (portfolio() && !loading() && !locked() && onboardingDone() !== null && !showOnboarding()) openWaitingCapture();
+  });
+  // Agents are answered from the ledger, so their API starts after it, as does
+  // what waits for the user.
+  effect(() => {
+    if (portfolio() && !loading() && !locked() && openError() === null && onboardingDone() !== null && !showOnboarding()) {
+      void startAgent();
+      void ensureCaptureLoaded();
+    }
   });
   // One snapshot and one reminder pass per ledger change; both read the
   // already-loaded snapshot, never the Loro document directly.

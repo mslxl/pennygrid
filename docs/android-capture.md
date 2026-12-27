@@ -9,8 +9,8 @@ a page opens Pennygrid's record form filled in, and is written to the book only 
 | --- | --- | --- |
 | Accessibility service | `android/capture/` (built into `android/capture.aar`) | Reads only the success-page text of whitelisted payment apps, and hands it to Pennygrid via a `pennygrid://` link targeting this app's own package name |
 | Local rules | `ext/wealth-native/src/capture.rs` | Deterministically parses page text into amount, currency, merchant, date, category hint, and confidence |
-| Pending-confirmation inbox | `src/transactions/capture.tsx`, under Settings → Automatic capture | Lists candidate records, each opening the record form or ignored; stored in local `Storage`, never in Loro |
-| Cloud fallback | The same inbox | Off by default; generates requests only for unknown/low-confidence pages, which the user copies to an AI and pastes the JSON back from; no automatic network access |
+| Pending records | `src/transactions/capture.tsx`, on the Review page | Lists candidate records, each opening the record form or ignored; stored in local `Storage`, never in Loro |
+| Cloud fallback | The same rows; its switch is under Settings → Automatic capture | Off by default; generates requests only for unknown/low-confidence pages, which the user copies to an AI and pastes the JSON back from; no automatic network access |
 
 ## Data flow
 

@@ -13,7 +13,7 @@ import { t } from "nsh/i18n";
 import { dataDir, writeDataFile } from "../data/storage";
 import { Wealth, type Account, type Attachment, type Transaction } from "wealth-native";
 import {
-  apply,
+  applyPayload,
   canWrite,
   decimalText,
   error as ledgerError,
@@ -105,6 +105,11 @@ const closeAfterSave = signal(false);
 const prefillWarnings = signal<string[]>([]);
 /** Told once the read page the form was filled in from is recorded. */
 let onRecorded: (() => void) | null = null;
+/** Its id, while the form is filled in from it. */
+export const readPageId = signal<string | null>(null);
+/** The command id the prefilled entry is recorded under, or empty for a new
+ * one: the ledger takes each once, so it cannot be recorded elsewhere too. */
+let prefilledCommandId = "";
 
 /** Which amount the keypad types into; null: none (the keypad is hidden). */
 const activeField = signal<AmountKey | null>("amount");
@@ -171,6 +176,8 @@ function clearEntry() {
 function leaveReadPage() {
   if (!onRecorded) return;
   onRecorded = null;
+  readPageId.set(null);
+  prefilledCommandId = "";
   prefillWarnings.set([]);
   clearEntry();
   currency.set("");
@@ -208,13 +215,20 @@ export function prefillRecord(patch: {
   closeAfterSave?: boolean;
   /** A read page: the whole form is its, until it is recorded or replaced. */
   readPage?: {
+    id: string;
     currency: string;
     categoryId: string;
-    /** `YYYY-MM-DD`. */
+    /** `YYYY-MM-DD`, or with a time `YYYY-MM-DD HH:MM`. */
     day: string;
     payee: string;
     warnings: string[];
     onRecorded: () => void;
+    eventId?: string;
+    commandId?: string;
+    /** A transfer's other side; its amount only when the currency differs. */
+    toCurrency?: string;
+    toAmount?: string;
+    fee?: string;
   };
 }): void {
   leaveReadPage();
@@ -233,6 +247,13 @@ export function prefillRecord(patch: {
     payee.set(patch.readPage.payee);
     prefillWarnings.set(patch.readPage.warnings);
     onRecorded = patch.readPage.onRecorded;
+    readPageId.set(patch.readPage.id);
+    prefilledCommandId = patch.readPage.commandId ?? "";
+    eventId.set(patch.readPage.eventId ?? "");
+    toCurrency.set(patch.readPage.toCurrency ?? "");
+    toAmount.set(patch.readPage.toAmount ?? "");
+    fee.set(patch.readPage.fee ?? "");
+    feeOn.set(fee() !== "");
   }
   closeAfterSave.set(patch.closeAfterSave === true);
   formError.set(null);
@@ -792,17 +813,7 @@ export function Record() {
     recorded?.();
   };
 
-  const send = (payload: object) =>
-    apply(
-      JSON.stringify({
-        command_id: nextCommandId(),
-        book_id: shown().bookId,
-        device_id: shown().deviceId,
-        acl_rev: shown().acl.rev,
-        issued_at: new Date().toISOString(),
-        payload,
-      }),
-    );
+  const send = (payload: object) => applyPayload(payload, prefilledCommandId || nextCommandId());
 
   const save = () => {
     saved.set(false);
@@ -1091,7 +1102,7 @@ export function Record() {
     }
     // A rate typed for want of one stays in the book for the next time.
     if (foreign() && !paid().trim() && rateMissing() && typedRate() !== null) {
-      send({
+      applyPayload({
         type: "set_fx_rate",
         from_currency: entryCurrency(),
         to_currency: settleCurrency(),
