@@ -907,6 +907,12 @@ export function importSetRates(batchId: string, rates: Record<string, [string, n
   return Wealth.importSetRates(batchId, JSON.stringify(rates));
 }
 
+/** Says what accounts hold after the import, in minor units by
+ * `accountId|CURRENCY`, for the next review. */
+export function importSetBalances(batchId: string, balances: Record<string, number>, day: string): void {
+  Wealth.importSetBalances(batchId, JSON.stringify(balances), day);
+}
+
 /** Maps a source category to an existing category, or to a new one when empty. */
 export function importMapCategory(
   batchId: string,

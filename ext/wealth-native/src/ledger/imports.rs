@@ -21,6 +21,10 @@ pub(super) struct ImportBatchState {
     pub(super) row_include: BTreeMap<i64, bool>,
     /// Daily rates and prices for amounts the file only has one side of.
     pub(super) rates: ImportRates,
+    /// What the user says accounts hold after the import, by `balance_key`,
+    /// and the day they do.
+    pub(super) final_balances: BTreeMap<String, i64>,
+    pub(super) final_day: String,
     /// The confirmed import under way.
     pub(super) writing: Option<ImportWriting>,
     pub(super) committed: Option<ImportReport>,
@@ -314,6 +318,7 @@ fn build_import_preview(
         warning_rows: warnings,
         candidate_rows: candidates,
         accounts: plan.preview_accounts(book),
+        balances: plan.balances.clone(),
         categories: plan.preview_categories(),
         available_accounts,
         available_categories,
@@ -466,6 +471,8 @@ pub(super) fn begin_import(
         category_targets: BTreeMap::new(),
         row_include: BTreeMap::new(),
         rates: ImportRates::new(),
+        final_balances: BTreeMap::new(),
+        final_day: String::new(),
         writing: None,
         committed: None,
     };
@@ -812,6 +819,20 @@ pub(crate) fn import_set_rates(batch_id: &str, rates_json: &str) -> Result<Impor
     })
 }
 
+/// Replaces what the user says accounts hold after the import: whole minor
+/// units (a coin's quantity scaled by 1e8) by `accountId|CURRENCY`.
+pub(crate) fn import_set_balances(batch_id: &str, balances_json: &str, day: &str) -> Result<(), String> {
+    let balances: BTreeMap<String, i64> = serde_json::from_str(balances_json).map_err(|error| error.to_string())?;
+    require_date(day)?;
+    with_batch(batch_id, |_, batch| {
+        if batch.writing.is_some() || batch.committed.is_some() {
+            return Err("这个批次已确认导入，不能再修改".into());
+        }
+        (batch.final_balances, batch.final_day) = (balances, day.to_string());
+        Ok(())
+    })
+}
+
 pub(crate) fn import_map_category(
     batch_id: &str,
     parent: &str,
@@ -1062,6 +1083,7 @@ fn start_writing(
         .openings
         .iter()
         .chain(plan.rows.iter().filter(|row| row.included).flat_map(|row| &row.commands))
+        .chain(&plan.closings)
         .cloned()
         .collect();
     let rows = plan
@@ -1267,7 +1289,7 @@ fn finish_writing(store: &mut Store, batch: &ImportBatchState, writing: ImportWr
 /// Everything a commit would write, so a confirmation is only good for it.
 fn plan_digest(plan: &ImportPlan, balances_json: &str, cutoff_on: &str) -> String {
     let rows: Vec<&ImportRowCommand> = plan.rows.iter().filter(|row| row.included).flat_map(|row| &row.commands).collect();
-    import::sha256_hex(&json!([plan.accounts, plan.categories, plan.openings, rows, balances_json, cutoff_on]).to_string())
+    import::sha256_hex(&json!([plan.accounts, plan.categories, plan.openings, rows, plan.closings, balances_json, cutoff_on]).to_string())
 }
 
 fn review_import(book: &LoroMap, batch: &ImportBatchState, balances_json: &str, cutoff_on: &str) -> Result<ImportReview, String> {
@@ -1546,6 +1568,17 @@ pub(super) fn apply_import_batch(
                 row.amount_minor,
                 &row.currency,
                 &row.occurred_on,
+                &row.description,
+            ),
+            "correction" => post_adjustment(
+                book,
+                &row.id,
+                issued_at,
+                &row.account_id,
+                row.amount_minor,
+                &row.currency,
+                &row.occurred_on,
+                "cat-balance-adjust",
                 &row.description,
             ),
             "broker_buy" | "broker_sell" => {

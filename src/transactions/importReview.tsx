@@ -6,10 +6,11 @@ import { Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { t } from "nsh/i18n";
 import type { ImportAccountChange, ImportCategory, ImportReview } from "wealth-native";
-import { typeName } from "../accounts/accountTypes";
+import { DEBT_KINDS, typeName } from "../accounts/accountTypes";
 import { shown } from "../data/state";
 import { AccountBadge, categoryLabel } from "../ui/pickers";
 import { AppWindow, Button, Card, SectionLabel } from "../ui/ui";
+import { balanceText } from "./importBalances";
 
 export type ReviewStep = "accounts" | "contents";
 
@@ -38,6 +39,13 @@ function AccountChange(props: { account: ImportAccountChange }) {
         <Text class="text-xs text-muted-foreground">{detail()}</Text>
         <If when={origin() !== ""}>
           <Text class="text-xs text-foreground">{origin()}</Text>
+        </If>
+        <If when={props.account.balances.length > 0}>
+          <Text class="text-xs text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {t(DEBT_KINDS.includes(props.account.kind) ? "import.review.owedAfter" : "import.review.balanceAfter", {
+              amounts: props.account.balances.map((balance) => balanceText(balance, balance.afterMinor, props.account.kind)).join(t("import.mapping.listSeparator")),
+            })}
+          </Text>
         </If>
         <If when={props.account.addedCurrencies.length > 0}>
           <Text class="text-xs text-down">

@@ -167,7 +167,7 @@ async function pickImport(app: AppHandle) {
 
 /** Goes through to the end of the import and gives both confirmations. */
 async function confirmImport(app: AppHandle) {
-  await app.press("id:import-step-categories");
+  await app.press("id:import-step-balances");
   await app.press("id:import-commit");
   await app.waitFor("id:import-confirm-accounts");
   await app.press("id:import-confirm-accounts");
@@ -1842,11 +1842,22 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   await app.press("id:import-next-step");
   await app.press("id:import-category-row-三餐/午餐");
   expect(app.texts()).toContain("放在「三餐」下");
+  // What an account holds now is up to the user; the rest follow the entries.
+  await app.press("id:import-next-step");
+  expect(app.texts()).toContain("CNY · 按流水算是 -¥70.00");
+  await app.type("id:import-balance-现金-CNY", "九百");
+  await app.press("id:import-commit");
+  await app.waitFor("text:现金 的 CNY 余额格式不对。欠款请填正数。");
+  await app.clear("id:import-balance-现金-CNY");
+  await app.type("id:import-balance-现金-CNY", "930");
+  await app.type("id:import-balance-币安-USDT", "2.5");
 
   await app.press("id:import-commit");
   await app.waitFor("id:import-change-现金");
   expect(app.texts().some((text) => text.includes("来自：CMB - 普卡(7686)、招商银行 - 普卡（7686）"))).toBe(true);
   await app.waitFor("id:import-change-币安");
+  expect(app.texts()).toContain("导入后余额：¥930.00");
+  expect(app.texts()).toContain("导入后余额：2.5 USDT");
   await app.waitFor("text:有 1 笔没有账户，会记到「无账户」：计入收支，不计入资产。");
   await app.press("id:import-confirm-accounts");
   await app.waitFor("id:import-review-total");
@@ -1863,9 +1874,8 @@ test("asks where a workbook's accounts go and writes only after two confirmation
   await confirmImport(app);
   expect(app.texts()).toContain("已导入 5 笔");
   await tab(app, "home");
-  // 30 and 40 from the cash account; the coin was bought and sold alike, and
-  // what had no account is no one's.
-  await app.waitFor("-¥70.00");
+  // The balance typed, whatever was spent; what had no account is no one's.
+  await app.waitFor("¥930.00");
   expect(app.shows("id:home-scroll >> text:无账户")).toBe(false);
   await tab(app, "activity");
   await app.waitFor("text:没写账户");

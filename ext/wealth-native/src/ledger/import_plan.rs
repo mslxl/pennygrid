@@ -385,6 +385,9 @@ pub(super) struct ImportPlan<'a> {
     pub(super) categories: Vec<ImportCategoryCommand>,
     /// Holdings the file sells without having bought.
     pub(super) openings: Vec<ImportRowCommand>,
+    /// What makes the accounts end where the user says; written last.
+    pub(super) closings: Vec<ImportRowCommand>,
+    pub(super) balances: Vec<ImportBalance>,
     pub(super) missing_rates: BTreeMap<String, String>,
     preview_categories: Vec<ImportCategory>,
 }
@@ -1009,12 +1012,15 @@ pub(super) fn plan_import<'a>(book: &'a LoroMap, batch: &'a ImportBatchState) ->
         categories: Vec::new(),
         preview_categories: Vec::new(),
         openings: Vec::new(),
+        closings: Vec::new(),
+        balances: Vec::new(),
         missing_rates: BTreeMap::new(),
         rows: planned,
         targets: planner.targets.clone(),
         destinations: planner.destinations.clone(),
     };
     plan_categories(&planner, &mut plan);
+    plan_balances(&planner, &mut plan);
     plan_holdings(&planner, &mut plan)?;
     plan.missing_rates = planner.missing.take();
     Ok(plan)
@@ -1100,43 +1106,145 @@ fn plan_categories(planner: &Planner, plan: &mut ImportPlan) {
     }
 }
 
+pub(super) fn balance_key(account_id: &str, unit: &str) -> String {
+    format!("{account_id}|{unit}")
+}
+
+/// The day a balance is corrected on: the user's, or the last entry's if that
+/// is later.
+fn closing_day(planner: &Planner, plan: &ImportPlan) -> String {
+    let last = plan.rows.iter().filter(|item| item.included).map(|item| &item.row.occurred_on).max();
+    last.into_iter().chain([&planner.batch.final_day]).max().cloned().unwrap_or_default()
+}
+
+/// What each account holds after the import in every currency, and what is
+/// missing to the balance the user gave: from before the file for a currency
+/// new to the book, else a correction.
+fn plan_balances(planner: &Planner, plan: &mut ImportPlan) {
+    #[derive(Default)]
+    struct Money {
+        flow: i64,
+        first_on: String,
+        listed: bool,
+    }
+    let day = closing_day(planner, plan);
+    for account in &plan.accounts {
+        let before = account_bucket_balances(planner.book, &account.id);
+        let mut buckets: BTreeMap<String, Money> = BTreeMap::new();
+        for item in plan.rows.iter().filter(|item| item.included) {
+            for flow in item.flows.iter().filter(|flow| !flow.coin && flow.account_id == account.id) {
+                let money = buckets.entry(flow.unit.clone()).or_default();
+                money.flow += flow.amount;
+                // The money a coin was spent through starts and ends at nothing.
+                money.listed |= planner.target(&flow.source).coin.is_empty();
+                if money.first_on.is_empty() || item.row.occurred_on < money.first_on {
+                    money.first_on = item.row.occurred_on.clone();
+                }
+            }
+        }
+        if let Some(existing) = planner.destinations.values().find(|item| item.exists && item.id == account.id) {
+            for code in &existing.held {
+                buckets.entry(code.clone()).or_default().listed = true;
+            }
+        }
+        for (unit, money) in buckets.into_iter().filter(|(_, money)| money.listed) {
+            let entries = before.get(&unit).copied().unwrap_or(0) + money.flow;
+            let entered = planner.batch.final_balances.get(&balance_key(&account.id, &unit)).copied();
+            let difference = entered.map_or(0, |entered| entered - entries);
+            if difference != 0 {
+                let opening = !before.contains_key(&unit) && !money.first_on.is_empty();
+                plan.closings.push(ImportRowCommand {
+                    id: format!("imp-99999999-{}", &import_hash(&[&planner.batch.batch_id, &account.id, &unit])[..20]),
+                    kind: if opening { "opening" } else { "correction" }.into(),
+                    account_id: account.id.clone(),
+                    amount_minor: difference,
+                    currency: unit.clone(),
+                    occurred_on: if opening { money.first_on } else { day.clone() },
+                    description: if opening { "期初余额" } else { "余额校正" }.into(),
+                    ..ImportRowCommand::default()
+                });
+            }
+            plan.balances.push(ImportBalance {
+                account_id: account.id.clone(),
+                scale: planner.scale(&unit),
+                currency: unit,
+                coin: false,
+                entries_minor: entries,
+                after_minor: entered.unwrap_or(entries),
+                entered: entered.is_some(),
+            });
+        }
+    }
+}
+
 /// Quantities have to be there before they are sold. What the file sells but
-/// never bought was held before it starts.
+/// never bought was held before it starts, and so is what is missing to the
+/// quantity the user gave.
 fn plan_holdings(planner: &Planner, plan: &mut ImportPlan) -> Result<(), String> {
     struct Position {
         source: String,
         first_on: String,
+        before: i64,
         held: i64,
         lowest: i64,
     }
+    let day = closing_day(planner, plan);
     let mut positions: BTreeMap<(String, String), Position> = BTreeMap::new();
     for item in plan.rows.iter().filter(|item| item.included) {
         for flow in item.flows.iter().filter(|flow| flow.coin) {
             let held = || holding_quantity(planner.book, &flow.account_id, &flow.unit);
             let position = positions.entry((flow.account_id.clone(), flow.unit.clone())).or_insert_with(|| {
                 let held = held();
-                Position { source: flow.source.clone(), first_on: item.row.occurred_on.clone(), held, lowest: held.min(0) }
+                Position { source: flow.source.clone(), first_on: item.row.occurred_on.clone(), before: held, held, lowest: held.min(0) }
             });
             position.held += flow.amount;
             position.lowest = position.lowest.min(position.held);
         }
     }
-    for ((account_id, ticker), position) in positions.into_iter().filter(|(_, position)| position.lowest < 0) {
-        plan.openings.push(ImportRowCommand {
-            id: format!("imp-00000000-{}", &import_hash(&[&planner.batch.batch_id, &account_id, &ticker])[..20]),
-            kind: "coin_set".into(),
-            currency: planner.base.clone(),
-            description: format!("导入期初 · {ticker}"),
-            source_key: format!("00000000|{}|{ticker}", position.source),
-            coin: ImportCoinTrade {
-                quantity_scaled: holding_quantity(planner.book, &account_id, &ticker) - position.lowest,
-                price_scaled: planner.coin_price(&ticker, &position.first_on)?,
-                ticker,
-                ..ImportCoinTrade::default()
-            },
+    for ((account_id, ticker), position) in positions {
+        let mut opening = -position.lowest.min(0);
+        let entries = position.held + opening;
+        let entered = planner.batch.final_balances.get(&balance_key(&account_id, &ticker)).copied();
+        if entered.is_some_and(|entered| entered < 0) {
+            return Err(format!("{ticker} 的数量不能小于零"));
+        }
+        let mut ending = entered.filter(|entered| *entered != entries);
+        if let Some(more) = ending.filter(|ending| position.before == 0 && *ending > entries) {
+            opening += more - entries;
+            ending = None;
+        }
+        let set = |order: &str, on: &str, quantity: i64, description: String| -> Result<ImportRowCommand, String> {
+            Ok(ImportRowCommand {
+                id: format!("imp-{order}-{}", &import_hash(&[&planner.batch.batch_id, &account_id, &ticker])[..20]),
+                kind: "coin_set".into(),
+                account_id: account_id.clone(),
+                currency: planner.base.clone(),
+                occurred_on: on.into(),
+                description,
+                source_key: format!("{order}|{}|{ticker}", position.source),
+                coin: ImportCoinTrade {
+                    quantity_scaled: quantity,
+                    price_scaled: planner.coin_price(&ticker, on)?,
+                    ticker: ticker.clone(),
+                    ..ImportCoinTrade::default()
+                },
+                ..ImportRowCommand::default()
+            })
+        };
+        if opening > 0 {
+            plan.openings.push(set("00000000", &position.first_on, position.before + opening, format!("导入期初 · {ticker}"))?);
+        }
+        if let Some(ending) = ending {
+            plan.closings.push(set("99999999", &day, ending, "余额校正".into())?);
+        }
+        plan.balances.push(ImportBalance {
             account_id,
-            occurred_on: position.first_on,
-            ..ImportRowCommand::default()
+            currency: ticker,
+            scale: 8,
+            coin: true,
+            entries_minor: entries,
+            after_minor: entered.unwrap_or(entries),
+            entered: entered.is_some(),
         });
     }
     Ok(())
@@ -1288,6 +1396,7 @@ impl ImportPlan<'_> {
                     coins: account.sources.values().filter(|coin| !coin.is_empty()).cloned().collect::<BTreeSet<_>>().into_iter().collect(),
                     rows,
                     outside_net_worth: account.outside_net_worth,
+                    balances: self.balances.iter().filter(|item| item.entered && item.account_id == account.id).cloned().collect(),
                 }
             })
             .collect();

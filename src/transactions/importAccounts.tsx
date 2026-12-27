@@ -21,7 +21,7 @@ import { chooseSourceBook, joinNames, openedAccount, preview, setAccount } from 
 const COINS = ["USDT", "BTC", "ETH", "USDC", "SOL", "BNB", "XRP", "DOGE", "LTC", "ETC"];
 
 /** An account after the import, and the source accounts that make it up. */
-interface Destination {
+export interface Destination {
   id: string;
   /** The one the others follow. */
   owner: ImportAccount;
@@ -29,7 +29,7 @@ interface Destination {
   rows: number;
 }
 
-function destinationsOf(current: ImportPreview): Destination[] {
+export function destinationsOf(current: ImportPreview): Destination[] {
   const byId = new Map<string, ImportAccount[]>();
   for (const account of current.accounts) byId.set(account.accountId, [...(byId.get(account.accountId) ?? []), account]);
   return [...byId]
@@ -48,7 +48,7 @@ const period = (source: ImportAccount) =>
   month(source.firstOn) === month(source.lastOn) ? month(source.firstOn) : `${month(source.firstOn)} – ${month(source.lastOn)}`;
 
 /** What an account's badge is drawn from: one of the book keeps its bank's. */
-function lookOf(account: ImportAccount) {
+export function lookOf(account: ImportAccount) {
   if (account.accountId === NO_ACCOUNT) return NO_LOOK;
   const existing = preview()?.availableAccounts.find((option) => option.id === account.accountId);
   return existing ?? { kind: account.kind, subtype: account.subtype, institution: "", website: "" };
@@ -56,7 +56,7 @@ function lookOf(account: ImportAccount) {
 
 const all = computed(() => (preview() ? destinationsOf(preview() as ImportPreview) : []));
 const destinationOf = (source: ImportAccount) => all().find((item) => item.id === source.accountId);
-const nameOf = (item: Destination) => accountLabel(item.id, item.owner.accountName);
+export const nameOf = (item: Destination) => accountLabel(item.id, item.owner.accountName);
 
 /** The names it had in the file, when they tell more than its own. */
 const originOf = (item: Destination) => {

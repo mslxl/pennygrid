@@ -6,7 +6,7 @@
 import { Picker, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { errorText, lt } from "../i18n/runtime";
-import type { ImportCategory, ImportPreview, ImportReport, ImportReview, ImportTemplate } from "wealth-native";
+import type { ImportBalance, ImportCategory, ImportPreview, ImportReport, ImportReview, ImportTemplate } from "wealth-native";
 import {
   canWrite,
   cancelQianjiImport,
@@ -18,14 +18,18 @@ import {
   importSelectBook,
   importSetAccount,
   importSetAmountMode,
+  importSetBalances,
   importSetMapping,
   importSetRow,
   importTemplates,
   previewQianjiImport,
   reviewImport,
   type ImportAccountTarget,
+  parseMinor,
   shown,
+  today,
 } from "../data/state";
+import { DEBT_KINDS } from "../accounts/accountTypes";
 import { categoryLabel } from "../ui/pickers";
 import { MAX_IMPORT_BYTES, readImportFile } from "./importFile";
 import { loadImportRates } from "./importRates";
@@ -44,7 +48,7 @@ export const ratesBusy = signal(false);
 /** The rates and prices already asked for, found or not. */
 const triedRates = new Set<string>();
 /** The steps of the import window, and the pages one can turn to from any. */
-export const STEPS = ["accounts", "categories"] as const;
+export const STEPS = ["accounts", "categories", "balances"] as const;
 export type Step = (typeof STEPS)[number];
 export const step = signal<Step>("accounts");
 export const sidePage = signal<"rows" | "columns" | null>(null);
@@ -52,6 +56,8 @@ export const flowOpen = signal(false);
 /** The source account or category opened to change where it goes. */
 export const openedAccount = signal("");
 export const openedCategory = signal("");
+/** What the user typed as an account's balance, by `balanceKey`. */
+export const balances = signal<Record<string, string>>({});
 /** Rows listed: of one status, or all. */
 export const rowStatus = signal("");
 const mappingJson = signal("{}");
@@ -152,6 +158,7 @@ export async function pickFile() {
     amountMode.set("net");
     sourceBookId.set("");
     templateMessage.set(null);
+    balances.set({});
     report.set(null);
     preview.set(null);
     message.set(null);
@@ -347,6 +354,41 @@ export function showRows(status: string) {
   page(0);
 }
 
+export const balanceKey = (balance: ImportBalance) => `${balance.accountId}|${balance.currency}`;
+
+export function setBalance(key: string, text: string) {
+  balances.set({ ...balances(), [key]: text });
+}
+
+/** The balance typed, signed as the ledger keeps it: a debt is typed as what
+ * is owed and kept below zero. Null when it does not read as one. */
+export function enteredBalance(balance: ImportBalance, kind: string): number | null {
+  const minor = parseMinor(balances()[balanceKey(balance)] ?? "", balance.scale);
+  const debt = DEBT_KINDS.includes(kind);
+  if (minor === null || (minor < 0 && (debt || balance.coin))) return null;
+  return debt && minor !== 0 ? -minor : minor;
+}
+
+/** The balances typed for the accounts as they are now mapped, or null when
+ * one of them is wrong: the message then says which. */
+function finalBalances(current: ImportPreview): Record<string, number> | null {
+  const out: Record<string, number> = {};
+  for (const balance of current.balances) {
+    const key = balanceKey(balance);
+    if (!(balances()[key] ?? "").trim()) continue;
+    const account = current.accounts.find((item) => item.accountId === balance.accountId && item.mode !== "merge");
+    const existing = current.availableAccounts.find((item) => item.id === balance.accountId);
+    const minor = enteredBalance(balance, (existing ?? account)?.kind ?? "");
+    if (minor === null) {
+      step.set("balances");
+      message.set(t("import.error.badBalance", { name: account?.accountName ?? "", code: balance.currency }));
+      return null;
+    }
+    out[key] = minor;
+  }
+  return out;
+}
+
 /** Shows what would be written, for the first of the two confirmations. */
 export function startReview() {
   const current = preview();
@@ -359,7 +401,10 @@ export function startReview() {
     message.set(t("import.error.unresolvedRows"));
     return;
   }
+  const finals = finalBalances(current);
+  if (!finals) return;
   try {
+    importSetBalances(current.batchId, finals, today());
     review.set(reviewImport(current.batchId));
     message.set(null);
     reviewStep.set("accounts");
@@ -402,6 +447,7 @@ export function reset() {
   fileName.set("");
   picked = null;
   review.set(null);
+  balances.set({});
   mappingJson.set("{}");
   amountMode.set("net");
   message.set(null);

@@ -29,6 +29,9 @@ import:
       categories:
         en: "Categories"
         zh: "分类"
+      balances:
+        en: "Balances"
+        zh: "余额"
     ready:
       en: "%{count} to import"
       zh: "可导入 %{count} 笔"
@@ -148,6 +151,19 @@ import:
     newUnder:
       en: "Under %{parent}"
       zh: "放在「%{parent}」下"
+  balances:
+    hint:
+      en: "Type what an account really holds now, and it will hold exactly that after the import. The difference does not count as income or spending. Leave empty what you are not sure of."
+      zh: "填账户现在的实际余额，导入后就是这个数，差额不计入收支。不确定的可以不填。"
+    byEntries:
+      en: "%{amount} by the entries"
+      zh: "按流水算是 %{amount}"
+    owedByEntries:
+      en: "%{amount} owed by the entries"
+      zh: "按流水算欠 %{amount}"
+    optional:
+      en: "Optional"
+      zh: "选填"
   status:
     ready:
       en: Ready
@@ -181,6 +197,9 @@ import:
     readOnly:
       en: Your current role is read-only and cannot import
       zh: 当前角色是只读，不能导入
+    badBalance:
+      en: "The balance of %{name} in %{code} is not a valid amount. What is owed is typed above zero."
+      zh: "%{name} 的 %{code} 余额格式不对。欠款请填正数。"
     unresolvedRows:
       en: Some rows still have errors; skip or fix them first
       zh: 还有错误行需要跳过或修正
@@ -432,6 +451,12 @@ import:
     from:
       en: "From %{names}"
       zh: "来自：%{names}"
+    balanceAfter:
+      en: "Balance after the import: %{amounts}"
+      zh: "导入后余额：%{amounts}"
+    owedAfter:
+      en: "Owed after the import: %{amounts}"
+      zh: "导入后欠款：%{amounts}"
     addsCurrencies:
       en: "Will also hold %{codes}"
       zh: "将增加币种：%{codes}"

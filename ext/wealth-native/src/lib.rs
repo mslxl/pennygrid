@@ -684,6 +684,13 @@ impl Wealth {
         ledger::import_set_rates(&batch_id, &rates_json)
     }
 
+    /// Says what accounts hold after the import on `day`, as whole minor units
+    /// (a coin's quantity scaled by 1e8) by `accountId|CURRENCY`. Replaces
+    /// what was said before; the next review has it.
+    pub fn import_set_balances(batch_id: String, balances_json: String, day: String) -> Result<(), String> {
+        ledger::import_set_balances(&batch_id, &balances_json, &day)
+    }
+
     /// Maps one source category to an existing category, or to a new one when
     /// `target_category_id` is empty. `parent` is empty for a top-level one.
     pub fn import_map_category(
@@ -955,6 +962,24 @@ pub struct ImportAccountChange {
     pub rows: i64,
     /// Whether it stays out of the total assets.
     pub outside_net_worth: bool,
+    /// The balances the user gave it.
+    pub balances: Vec<ImportBalance>,
+}
+
+/// What an account holds in one currency, or of one coin, after the import.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ImportBalance {
+    pub account_id: String,
+    /// ISO currency code, or the coin's ticker.
+    pub currency: String,
+    /// Decimal places; 8 for a coin's quantity.
+    pub scale: i64,
+    pub coin: bool,
+    /// By what is in the book and the file alone.
+    pub entries_minor: i64,
+    /// With what the user said, if `entered`.
+    pub after_minor: i64,
+    pub entered: bool,
 }
 
 /// How many entries are imported as one kind.
@@ -1126,6 +1151,8 @@ pub struct ImportPreview {
     pub warning_rows: i64,
     /// Source accounts and their mappings.
     pub accounts: Vec<ImportAccount>,
+    /// What the accounts it posts to hold afterwards.
+    pub balances: Vec<ImportBalance>,
     /// Source categories and their mappings.
     pub categories: Vec<ImportCategory>,
     /// Existing accounts in the target book.

@@ -14,6 +14,8 @@ fn batch_of(parsed: ParsedFile, file_name: &str, raw: &[u8], batch_id: &str) -> 
         category_targets: BTreeMap::new(),
         row_include: BTreeMap::new(),
         rates: BTreeMap::new(),
+        final_balances: BTreeMap::new(),
+        final_day: String::new(),
         writing: None,
         committed: None,
     }
@@ -609,4 +611,74 @@ fn names_are_not_read_for_what_an_account_is() {
         assert_eq!(named_account(&snapshot, name).kind, "cash", "{name}");
     }
     assert!(snapshot.holdings.is_empty());
+}
+
+fn ends_at(batch: &mut ImportBatchState, day: &str, balances: &[(&str, i64)]) {
+    batch.final_day = day.into();
+    batch.final_balances = balances.iter().map(|(key, minor)| (key.to_string(), *minor)).collect();
+}
+
+fn balance_of(account: &Account, code: &str) -> i64 {
+    account.balances.iter().find(|balance| balance.currency == code).map_or(0, |balance| balance.amount_minor)
+}
+
+#[test]
+fn accounts_end_at_the_balance_given_in_each_currency() {
+    let rows = [
+        "k3,2026-05-03 10:00:00,日常,三餐,,支出,5,EUR,Wise/EUR,,午饭,,,",
+        "k2,2026-05-02 10:00:00,日常,其它,,转账,50,USD,Wise/USD,Wise/EUR,换汇,,,",
+        "k1,2026-05-01 10:00:00,日常,三餐,,支出,30,CNY,零钱,,早饭,,,",
+    ];
+    let (mut store, mut batch) = export(&rows);
+    with_rates(&mut batch, &[("fiat:CNY", &[("2026-05-01", 0.125)]), ("fiat:EUR", &[("2026-05-01", 1.25)])]);
+    choose(&store, &mut batch, "Wise/EUR", json!({"currency": "EUR"}));
+    merge(&store, &mut batch, "Wise/USD", &["Wise/EUR"]);
+    let (wise, cash) = (import_account_id(BOOK_ID, "Wise/USD"), import_account_id(BOOK_ID, "零钱"));
+    ends_at(&mut batch, "2026-06-01", &[(&format!("{wise}|USD"), 1_234), (&format!("{wise}|EUR"), 10_000)]);
+    let book = store.book.get_map(BOOK_ROOT);
+    let plan = plan_import(&book, &batch).unwrap();
+    let of = |account: &str, code: &str| plan.balances.iter().find(|item| item.account_id == account && item.currency == code).unwrap().clone();
+    assert_eq!((of(&wise, "USD").entries_minor, of(&wise, "USD").after_minor), (-5_000, 1_234));
+    assert_eq!((of(&wise, "EUR").entries_minor, of(&wise, "EUR").after_minor), (4_000 - 500, 10_000));
+    assert!(!of(&cash, "CNY").entered);
+    drop(plan);
+
+    let (report, snapshot) = import_all(&mut store, &mut batch);
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    let account = named_account(&snapshot, "Wise/USD");
+    assert_eq!((balance_of(account, "USD"), balance_of(account, "EUR")), (1_234, 10_000));
+    // Left empty: what the entries come to.
+    assert_eq!(balance_of(named_account(&snapshot, "零钱"), "CNY"), -3_000);
+    // It was there before the first entry, and is no income.
+    let openings: Vec<_> = snapshot.transactions.iter().filter(|item| item.description == "期初余额").collect();
+    assert_eq!(openings.len(), 2);
+    assert!(openings.iter().all(|item| item.primitive == "adjustment" && item.occurred_on == "2026-05-02"));
+
+    // An account in use is corrected on the day of the balance.
+    let raw = format!("{EXPORT_HEADER}k4,2026-05-20 10:00:00,日常,三餐,,支出,1,USD,Wise/USD,,零食,,,\n");
+    let mut later = broker_batch(raw.as_bytes(), "qianji.csv", "test-later");
+    ends_at(&mut later, "2026-06-01", &[(&format!("{wise}|USD"), 2_000), (&format!("{wise}|EUR"), 0)]);
+    let (_, snapshot) = import_all(&mut store, &mut later);
+    let account = named_account(&snapshot, "Wise/USD");
+    assert_eq!((balance_of(account, "USD"), balance_of(account, "EUR")), (2_000, 0));
+    let corrections: Vec<_> = snapshot.transactions.iter().filter(|item| item.description == "余额校正").collect();
+    assert_eq!(corrections.len(), 2);
+    assert!(corrections.iter().all(|item| item.occurred_on == "2026-06-01"));
+}
+
+#[test]
+fn coins_end_at_the_quantity_given() {
+    for (given, opened) in [(150, true), (40, false)] {
+        let (mut store, mut batch) = export(&["k1,2026-05-01 11:00:00,日常,其它,,转账,800,CNY,零钱,Tether,买币,,,"]);
+        with_rates(&mut batch, &[("fiat:CNY", &[("2026-05-01", 0.125)]), ("coin:USDT", &[("2026-05-01", 1.0)])]);
+        keep_coins(&store, &mut batch, &[("Tether", "USDT")]);
+        let id = import_account_id(BOOK_ID, "Tether");
+        ends_at(&mut batch, "2026-06-01", &[(&format!("{id}|USDT"), given * QUANTITY_SCALE)]);
+        let (report, snapshot) = import_all(&mut store, &mut batch);
+        assert!(report.issues.is_empty(), "{:?}", report.issues);
+        let held = snapshot.holdings.iter().find(|item| item.ticker == "USDT").unwrap();
+        assert_eq!(held.quantity_scaled, given * QUANTITY_SCALE);
+        assert_eq!(snapshot.transactions.iter().any(|item| item.description == "导入期初 · USDT"), opened);
+        assert!(snapshot.transactions.iter().all(|item| item.primitive != "income" && item.primitive != "expense"));
+    }
 }
