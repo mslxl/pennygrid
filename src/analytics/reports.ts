@@ -10,6 +10,7 @@
 
 import { t } from "nsh/i18n";
 import { inferInstrumentCurrency } from "../accounts/institutions";
+import { accountLabel } from "../accounts/noAccount";
 import { categoryById, categoryLabel, categoryPath, topCategoryId } from "../ui/pickers";
 import type {
   Account,
@@ -536,7 +537,7 @@ export function consumptionBetween(
     monthMap.set(month, (monthMap.get(month) ?? 0) + row.baseMinor);
     const account = accountMap.get(transaction.accountId) ?? {
       id: transaction.accountId,
-      name: transaction.accountName || transaction.accountId,
+      name: accountLabel(transaction.accountId, transaction.accountName) || transaction.accountId,
       minor: 0,
       missingFx: false,
     };
@@ -790,12 +791,12 @@ export function assetMix(snapshot: Snapshot): MixSlice[] {
     snapshot.accounts.filter((account) => account.kind === "investment").map((account) => account.id),
   );
   for (const value of accountValues(snapshot)) {
-    add(value.account.kind, value.minor);
+    if (!value.account.outsideNetWorth) add(value.account.kind, value.minor);
   }
   for (const holding of snapshot.holdings) {
     if (holding.missingPrice || holding.missingFx) continue;
     const account = snapshot.accounts.find((item) => item.id === holding.accountId);
-    if (!account || !investmentAccounts.has(account.id)) continue;
+    if (!account || account.outsideNetWorth || !investmentAccounts.has(account.id)) continue;
     add(account.kind, holding.marketValueBaseMinor);
   }
   return [...slices.values()]
@@ -898,7 +899,7 @@ export function investmentIncomeReport(
     const source = tickers.get(transaction.instrumentId);
     add(maps.sources, source ? transaction.instrumentId : "__none", source ?? t("charts.income.noSource"), converted.minor);
     add(maps.currencies, transaction.currency, transaction.currency, converted.minor);
-    add(maps.accounts, transaction.accountId, transaction.accountName, converted.minor);
+    add(maps.accounts, transaction.accountId, accountLabel(transaction.accountId, transaction.accountName), converted.minor);
     const key = `${month}|${transaction.accountId}`;
     byAccount.set(key, (byAccount.get(key) ?? 0) + converted.minor);
   }

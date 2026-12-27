@@ -4,6 +4,7 @@ use super::*;
 
 /// One security posting, flattened with its transaction's day so cost-basis
 /// replay stays chronological even when two trades share a day.
+#[derive(Clone)]
 pub(super) struct SecurityEvent {
     pub(super) occurred_on: String,
     pub(super) tx_id: String,

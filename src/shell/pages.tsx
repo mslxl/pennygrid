@@ -99,7 +99,7 @@ function accountGroups() {
     .filter((section) => section.accounts.length > 0)
     .map((section) => ({
       ...section,
-      subtotal: section.accounts.reduce((total, account) => total + accountTotal(account, shown().baseCurrency).minor, 0),
+      subtotal: section.accounts.filter((account) => !account.outsideNetWorth).reduce((total, account) => total + accountTotal(account, shown().baseCurrency).minor, 0),
     }));
 }
 
@@ -174,6 +174,9 @@ function AccountList(props: { onOpen: (id: string) => void }) {
                       <View class="flex-row items-center gap-1.5">
                         <If when={account().hidden}>
                           <Text class="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{t("pages.accounts.hidden")}</Text>
+                        </If>
+                        <If when={account().outsideNetWorth}>
+                          <Text class="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{t("pages.accounts.outside")}</Text>
                         </If>
                         <If when={account().archived}>
                           <Text class="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{t("pages.accounts.archived")}</Text>
@@ -260,6 +263,9 @@ function StatusHints() {
       shown().totals.missingFx ? { id: "missing-fx", label: t("pages.home.missingFx") } : null,
       shown().totals.missingPrices ? { id: "missing-prices", label: t("pages.home.missingPrices") } : null,
       shown().accounts.some((account) => account.hidden) ? { id: "hidden", label: t("pages.home.hidden") } : null,
+      shown().accounts.some((account) => account.outsideNetWorth && !account.archived)
+        ? { id: "outside", label: t("pages.home.outside") }
+        : null,
     ].filter((hint) => hint !== null);
   return (
     <If when={hints().length > 0}>

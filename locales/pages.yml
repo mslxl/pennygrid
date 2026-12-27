@@ -20,6 +20,9 @@ pages:
     hidden:
       en: "Hidden"
       zh: "已隐藏"
+    outside:
+      en: "Not in total assets"
+      zh: "不计入总资产"
     title:
       en: "Accounts"
       zh: "账户"
@@ -64,6 +67,9 @@ pages:
     hidden:
       en: "Includes hidden accounts"
       zh: "含隐藏账户"
+    outside:
+      en: "Some accounts left out"
+      zh: "部分账户未计入"
     month:
       en: "This month  out %{expense}  |  in %{income}"
       zh: "本月  支出 %{expense}  |  收入 %{income}"

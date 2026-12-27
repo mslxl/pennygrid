@@ -1,6 +1,9 @@
 _version: 2
 
 accounts:
+  none:
+    en: No account
+    zh: 无账户
   currency:
     en: Currency
     zh: 币种

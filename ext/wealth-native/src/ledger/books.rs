@@ -399,10 +399,8 @@ impl Ledger {
         let target_book = probe.book.get_map(BOOK_ROOT);
         check_posting_currency(&target_book, to_account_id, to_currency)?;
         require_currency(&target_book, to_currency)?;
-        if map_string(&account_map(&target_book, to_account_id)?, "kind").as_deref()
-            == Some("clearing")
-        {
-            return Err("a cross-book transfer cannot target the clearing account".into());
+        if is_internal_account(to_account_id) {
+            return Err("a cross-book transfer needs an account of the other book".into());
         }
 
         let group_id = new_command_id()?;

@@ -5,6 +5,7 @@ import { Clipboard, Share, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { Transaction } from "wealth-native";
 import { instrumentName } from "../analytics/reports";
+import { accountLabel } from "../accounts/noAccount";
 import { dataDir, devDataDir, writeDataFile } from "../data/storage";
 import { decimalText, kindLabel, shown, today } from "../data/state";
 import { errorText } from "../i18n/runtime";
@@ -70,8 +71,8 @@ export function transactionsCsv(transactions: Transaction[]): string {
         words(item.payee),
         words(eventName(item.eventId)),
         words(categoryPath(item.categoryId, item.categoryName)),
-        words(item.accountName),
-        words(item.toAccountName),
+        words(accountLabel(item.accountId, item.accountName)),
+        words(accountLabel(item.toAccountId, item.toAccountName)),
         item.toAccountId ? decimalText(item.toAmountMinor, item.toScale) : "",
         item.toCurrency,
         words(tickers.get(item.instrumentId) ?? ""),

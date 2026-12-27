@@ -8,7 +8,6 @@ import type { CalendarEntry } from "nsh/base";
 import { Calendar, Input, Popover, Switch } from "nsh/base";
 import { t } from "nsh/i18n";
 import { language } from "../i18n";
-import { Wealth } from "wealth-native";
 import type { Account, Attachment, Category } from "wealth-native";
 import { BANKS } from "../accounts/banks";
 import { hasInstitutionIcon, InstitutionIconBadge } from "../accounts/institutionIcons";
@@ -17,7 +16,7 @@ import { syncBookRates } from "../quotes/rates";
 import { accountType } from "../accounts/accountTypes";
 import type { AccountType } from "../accounts/accountTypes";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "./icons";
-import { applyPayload, shown } from "../data/state";
+import { applyPayload, CURRENCIES, currencySymbol, shown } from "../data/state";
 import { glassOn, GlassLayer } from "./appearance";
 import { AppWindow } from "./ui";
 import clothes from "../../assets/categories/cateic_yifu.png";
@@ -427,13 +426,10 @@ const CURRENCY_COLORS: Record<string, string> = {
   GBP: "#0F766E",
 };
 
-/** The symbol a badge shows: the book's, else the app's list's; a symbol
- * longer than two letters (HK$, CHF) gives way to the code's first letter. */
-function currencySymbol(code: string): string {
-  const symbol =
-    shown().currencies.find((item) => item.code === code)?.symbol ??
-    CATALOG.find((item) => item.code === code)?.symbol ??
-    "";
+/** The symbol a badge shows; one longer than two letters (HK$, CHF) gives way
+ * to the code's first letter. */
+function badgeSymbol(code: string): string {
+  const symbol = currencySymbol(code);
   return symbol && symbol !== code && symbol.length <= 2 ? symbol : code.slice(0, 1);
 }
 
@@ -465,14 +461,11 @@ function SymbolBadge(props: { code: string; small: boolean }) {
       style={{ backgroundColor: CURRENCY_COLORS[props.code] ?? hashColor(props.code) }}
     >
       <Text class={small ? "text-xs font-semibold" : "text-sm font-semibold"} style={{ color: "#ffffff" }}>
-        {currencySymbol(props.code)}
+        {badgeSymbol(props.code)}
       </Text>
     </View>
   );
 }
-
-/** The currencies the app offers, each with its symbol and decimal places. */
-const CATALOG = Wealth.currencyCatalog();
 
 const COMMON_KEY = "wealth.currencies.common";
 
@@ -506,8 +499,8 @@ export function toggleCommonCurrency(code: string): void {
 
 /** Every currency there is to pick: the app's list, then any other the book
  * holds (from an import). */
-function allCurrencyCodes(): string[] {
-  const codes = CATALOG.map((item) => item.code);
+export function allCurrencyCodes(): string[] {
+  const codes = CURRENCIES.map((item) => item.code);
   for (const item of shown().currencies) if (!codes.includes(item.code)) codes.push(item.code);
   return codes;
 }
@@ -1475,6 +1468,62 @@ export function Keypad(props: {
 }
 
 // ---------- accounts ----------
+
+/** Picks one of a list, long ones scrolled. It reads `label`, or the picked
+ * option's when `selected` says it is one of these. */
+export function OptionPicker(props: {
+  options: { id: string; label: string }[];
+  value: string;
+  label: string;
+  selected?: boolean;
+  onPick: (id: string) => void;
+  testID: string;
+}) {
+  const open = signal(false);
+  const current = () => (props.selected ? props.options.find((option) => option.id === props.value)?.label : undefined);
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(event) => open.set(event.open)}
+      align="start"
+      offset={4}
+      margin={8}
+      trigger={
+        <View
+          role="button"
+          testID={props.testID}
+          class="max-w-full flex-row items-center gap-1.5 self-start rounded-full border px-3 py-1.5 active:opacity-70"
+          classList={{ "border-primary bg-muted": props.selected === true, "border-input": !props.selected }}
+        >
+          <Text class="min-w-0 truncate text-xs text-foreground">{current() ? `${props.label} · ${current()}` : props.label}</Text>
+          <Text class="text-xs text-muted-foreground">▾</Text>
+        </View>
+      }
+    >
+      <View class="w-64 rounded-(--radius) p-1" classList={{ "border border-border bg-card": !glassOn() }}>
+        <GlassLayer round="rounded-(--radius)" />
+        <Scroll style={{ maxHeight: 320, flexGrow: 0 }}>
+          <Each of={props.options} key={(option) => option.id}>
+            {(option) => (
+              <View
+                role="button"
+                testID={`${props.testID}-${option().id}`}
+                onPress={() => {
+                  open.set(false);
+                  props.onPick(option().id);
+                }}
+                class="flex-row items-center gap-2.5 rounded-(--radius) px-2 py-2 active:opacity-70"
+                classList={{ "bg-muted": props.value === option().id }}
+              >
+                <Text class="min-w-0 flex-1 text-sm text-foreground">{option().label}</Text>
+              </View>
+            )}
+          </Each>
+        </Scroll>
+      </View>
+    </Popover>
+  );
+}
 
 /** The chosen account as a chip; the accounts open beside it. The chip is
  * `testID`, each option `${testID}-${account id}`. */

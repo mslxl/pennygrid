@@ -14,9 +14,15 @@ pub(super) struct ImportBatchState {
     pub(super) target_book_id: String,
     pub(super) source_book_id: String,
     pub(super) parsed: ParsedFile,
-    pub(super) account_targets: BTreeMap<String, String>,
+    /// The source accounts the user decided on; the others follow the defaults.
+    pub(super) account_targets: AccountTargets,
+    /// The user's choice by `category_key`; empty: a new category.
     pub(super) category_targets: BTreeMap<String, String>,
     pub(super) row_include: BTreeMap<i64, bool>,
+    /// Daily rates and prices for amounts the file only has one side of.
+    pub(super) rates: ImportRates,
+    /// The confirmed import under way.
+    pub(super) writing: Option<ImportWriting>,
     pub(super) committed: Option<ImportReport>,
 }
 
@@ -30,24 +36,24 @@ pub(super) fn import_hash(parts: &[&str]) -> String {
     import::sha256_hex(&parts.join("|"))
 }
 
-fn import_tx_id(book_id: &str, source_book: &str, source_key: &str) -> String {
+pub(super) fn import_tx_id(book_id: &str, source_book: &str, source_key: &str) -> String {
     let hash = import_hash(&["qianji-json", book_id, source_book, source_key]);
     format!("tx-imp-{}", &hash[..24])
 }
 
-fn import_account_id(book_id: &str, source_id: &str) -> String {
+pub(super) fn import_account_id(book_id: &str, source_id: &str) -> String {
     let hash = import_hash(&["qianji-account", book_id, source_id]);
     format!("acc-imp-{}", &hash[..20])
 }
 
-fn import_category_id(book_id: &str, kind: &str, name: &str) -> String {
+pub(super) fn import_category_id(book_id: &str, kind: &str, name: &str) -> String {
     let hash = import_hash(&["qianji-category", book_id, kind, name]);
     format!("cat-imp-{}", &hash[..20])
 }
 
-fn import_label(source_id: &str) -> String {
-    if source_id.is_empty() {
-        return "未知账户".into();
+pub(super) fn import_label(source_id: &str) -> String {
+    if source_id == import::NO_ACCOUNT {
+        return "无账户".into();
     }
     // CSV/XLSX exports use account names; JSON uses opaque numeric ids.
     let opaque = source_id.chars().all(|value| value.is_ascii_digit())
@@ -75,50 +81,13 @@ pub(super) fn currency_scale_in(book: &LoroMap, currency: &str) -> i64 {
         .unwrap_or_else(|| catalog_scale(currency))
 }
 
-fn existing_category_id(book: &LoroMap, name: &str, kind: &str) -> Option<String> {
-    let categories = book.get("categories").and_then(ValueExt::map)?;
-    for key in categories.keys() {
-        let key = key.to_string();
-        let Some(category) = categories.get(&key).and_then(ValueExt::map) else {
-            continue;
-        };
-        if map_string(&category, "name").as_deref() == Some(name)
-            && map_string(&category, "kind").as_deref() == Some(kind)
-        {
-            return Some(key);
-        }
-    }
-    None
-}
-
 fn existing_account_name(book: &LoroMap, id: &str) -> Option<String> {
     account_map(book, id)
         .ok()
         .and_then(|account| map_string(&account, "name"))
 }
 
-fn target_account_id(batch: &ImportBatchState, source_id: &str) -> String {
-    batch
-        .account_targets
-        .get(source_id)
-        .filter(|id| !id.is_empty())
-        .cloned()
-        .unwrap_or_else(|| import_account_id(&batch.target_book_id, source_id))
-}
-
-fn target_category_id(book: &LoroMap, batch: &ImportBatchState, kind: &str, name: &str) -> String {
-    if let Some(id) = batch
-        .category_targets
-        .get(&format!("{kind}|{name}"))
-        .filter(|id| !id.is_empty())
-    {
-        return id.clone();
-    }
-    existing_category_id(book, name, kind)
-        .unwrap_or_else(|| import_category_id(&batch.target_book_id, kind, name))
-}
-
-fn source_book_rows<'a>(
+pub(super) fn source_book_rows<'a>(
     batch: &'a ImportBatchState,
 ) -> impl Iterator<Item = &'a import::ParsedRow> {
     batch
@@ -128,52 +97,14 @@ fn source_book_rows<'a>(
         .filter(move |row| row.book_id == batch.source_book_id)
 }
 
-/// The currency most rows use for one source account; preview and commit use
-/// the same rule so a multi-currency broker account does not change shape
-/// between the two.
-fn account_currency(rows: &[import::ParsedRow], source_id: &str) -> Option<String> {
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for row in rows {
-        if row.account_ref == source_id || row.target_ref == source_id {
-            *counts.entry(row.currency.clone()).or_insert(0) += 1;
-        }
-    }
-    counts
-        .into_iter()
-        .max_by_key(|(_, count)| *count)
-        .map(|(currency, _)| currency)
-}
-
-fn inferred_account_kind(rows: &[&import::ParsedRow], source_id: &str) -> String {
-    if rows.iter().any(|row| row.kind.starts_with("broker_")) {
-        return "investment".into();
-    }
-    if rows
-        .iter()
-        .any(|row| row.kind == "payment" && row.target_ref == source_id)
-    {
-        return "credit".into();
-    }
-    if rows.iter().any(|row| {
-        row.kind == "transfer"
-            && row.target_ref == source_id
-            && (row.description.contains("证券")
-                || row.description.contains("股票")
-                || row.description.contains("基金"))
-    }) {
-        return "investment".into();
-    }
-    "cash".into()
-}
-
-fn row_amount_minor(row: &import::ParsedRow, scale: i64) -> Result<i64, String> {
+pub(super) fn row_amount_minor(row: &import::ParsedRow, scale: i64) -> Result<i64, String> {
     if row.amount_text.trim().is_empty() {
         return Err("缺少金额".into());
     }
     import::amount_minor(&row.amount_text, scale)
 }
 
-fn row_fee_minor(row: &import::ParsedRow, scale: i64) -> Result<i64, String> {
+pub(super) fn row_fee_minor(row: &import::ParsedRow, scale: i64) -> Result<i64, String> {
     if row.fee_text.trim().is_empty() {
         return Ok(0);
     }
@@ -190,7 +121,7 @@ fn row_withholding_minor(row: &import::ParsedRow, scale: i64) -> Result<i64, Str
     import::amount_minor(&broker.withholding_text, scale)
 }
 
-fn broker_details(row: &import::ParsedRow, scale: i64) -> Result<ImportBrokerDetails, String> {
+pub(super) fn broker_details(row: &import::ParsedRow, scale: i64) -> Result<ImportBrokerDetails, String> {
     let Some(broker) = &row.broker else {
         return Ok(ImportBrokerDetails::default());
     };
@@ -216,20 +147,9 @@ fn broker_details(row: &import::ParsedRow, scale: i64) -> Result<ImportBrokerDet
     })
 }
 
-fn row_exists(book: &LoroMap, batch: &ImportBatchState, row: &import::ParsedRow) -> bool {
-    let tx_id = import_tx_id(
-        &batch.target_book_id,
-        &batch.source_book_id,
-        &row.source_key,
-    );
-    book.get("transactions")
-        .and_then(ValueExt::map)
-        .is_some_and(|transactions| transactions.get(&tx_id).is_some())
-}
-
 /// Same-day, same-amount transactions already in the book. Used only to flag
 /// candidates when a bill arrives from another source; nothing is merged.
-fn existing_amount_index(book: &LoroMap) -> BTreeSet<(String, i64)> {
+pub(super) fn existing_amount_index(book: &LoroMap) -> BTreeSet<(String, i64)> {
     let mut amounts: BTreeMap<String, i64> = BTreeMap::new();
     if let Some(postings) = book.get("postings").and_then(ValueExt::map) {
         for key in postings.keys() {
@@ -270,10 +190,11 @@ fn existing_amount_index(book: &LoroMap) -> BTreeSet<(String, i64)> {
 fn build_import_preview(
     book: &LoroMap,
     batch: &ImportBatchState,
+    status: &str,
     offset: i64,
     limit: i64,
 ) -> Result<ImportPreview, String> {
-    let source_rows: Vec<&import::ParsedRow> = source_book_rows(batch).collect();
+    let plan = plan_import(book, batch)?;
     let source_books: Vec<ImportSourceBook> = batch
         .parsed
         .books
@@ -285,333 +206,62 @@ fn build_import_preview(
             selected: source.id == batch.source_book_id,
         })
         .collect();
-
-    let mut by_account: BTreeMap<String, Vec<&import::ParsedRow>> = BTreeMap::new();
-    for row in &source_rows {
-        if row.kind != "skip" && !row.account_ref.is_empty() {
-            by_account
-                .entry(row.account_ref.clone())
-                .or_default()
-                .push(row);
-        }
-        if matches!(row.kind.as_str(), "transfer" | "payment") && !row.target_ref.is_empty() {
-            by_account
-                .entry(row.target_ref.clone())
-                .or_default()
-                .push(row);
-        }
-    }
-
-    let mut accounts = Vec::new();
-    let mut balances = Vec::new();
-    for (source_id, rows) in &by_account {
-        let mut currencies: BTreeMap<String, usize> = BTreeMap::new();
-        for row in rows {
-            *currencies.entry(row.currency.clone()).or_insert(0) += 1;
-        }
-        let currency = currencies
-            .iter()
-            .max_by_key(|(_, count)| **count)
-            .map(|(currency, _)| currency.clone())
-            .unwrap_or_else(|| book_base_currency(book));
-        let mapped_id = batch
-            .account_targets
-            .get(source_id)
-            .filter(|id| !id.is_empty())
-            .cloned()
-            .unwrap_or_default();
-        let create_new = mapped_id.is_empty();
-        let effective_id = target_account_id(batch, source_id);
-        let mapped_account_name = if create_new {
-            format!("新建：{}", import_label(source_id))
-        } else {
-            existing_account_name(book, &effective_id)
-                .unwrap_or_else(|| format!("已删除：{effective_id}"))
-        };
-        let scale = currency_scale_in(book, &currency);
-        let current = if create_new {
-            0
-        } else {
-            account_bucket_balances(book, &effective_id)
-                .get(&currency)
-                .copied()
-                .unwrap_or(0)
-        };
-        accounts.push(ImportAccount {
-            source_id: source_id.to_string(),
-            label: import_label(source_id),
-            rows: rows.len() as i64,
-            currency: currency.clone(),
-            kind: inferred_account_kind(rows, source_id),
-            mapped_account_id: mapped_id,
-            mapped_account_name,
-            create_new,
-            current_minor: current,
-            scale,
-        });
-        for (bucket_currency, count) in currencies {
-            let bucket_scale = currency_scale_in(book, &bucket_currency);
-            let bucket_current = if create_new {
-                0
-            } else {
-                account_bucket_balances(book, &effective_id)
-                    .get(&bucket_currency)
-                    .copied()
-                    .unwrap_or(0)
-            };
-            balances.push(ImportBalance {
-                source_id: source_id.to_string(),
-                account_label: import_label(source_id),
-                currency: bucket_currency,
-                scale: bucket_scale,
-                rows: count as i64,
-                current_minor: bucket_current,
-            });
-        }
-    }
-
-    let mut by_category: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for row in &source_rows {
-        if matches!(row.kind.as_str(), "expense" | "income") {
-            let name = if row.category_name.trim().is_empty() {
-                if row.kind == "expense" {
-                    "其他支出"
-                } else {
-                    "其他收入"
-                }
-            } else {
-                row.category_name.as_str()
-            };
-            *by_category
-                .entry((row.kind.clone(), name.to_string()))
-                .or_insert(0) += 1;
-        }
-    }
-    let mut categories = Vec::new();
-    for ((kind, name), rows) in &by_category {
-        let mapped = batch
-            .category_targets
-            .get(&format!("{kind}|{name}"))
-            .filter(|id| !id.is_empty())
-            .cloned()
-            .unwrap_or_default();
-        let create_new = mapped.is_empty() && existing_category_id(book, name, kind).is_none();
-        let effective_id = if mapped.is_empty() {
-            existing_category_id(book, name, kind)
-                .unwrap_or_else(|| import_category_id(&batch.target_book_id, kind, name))
-        } else {
-            mapped.clone()
-        };
-        let mapped_name = category_name(book, &effective_id).unwrap_or_else(|_| name.clone());
-        let mapped_category_id = if create_new {
-            String::new()
-        } else {
-            effective_id
-        };
-        categories.push(ImportCategory {
-            name: name.clone(),
-            kind: kind.clone(),
-            rows: *rows as i64,
-            mapped_category_id,
-            mapped_category_name: if create_new {
-                format!("新建：{name}")
-            } else {
-                mapped_name
-            },
-            create_new,
-        });
-    }
-
     let available_accounts = book
         .get("accounts")
         .and_then(ValueExt::map)
         .map(|accounts| {
             accounts
                 .keys()
-                .filter_map(|key| {
-                    let key = key.to_string();
-                    let account = accounts.get(&key).and_then(ValueExt::map)?;
-                    let kind = map_string(&account, "kind").unwrap_or_default();
-                    if kind == "clearing" {
-                        return None;
-                    }
-                    Some(ImportAccountOption {
-                        id: key,
+                .map(|key| key.to_string())
+                .filter(|id| !is_internal_account(id))
+                .filter_map(|id| {
+                    let account = accounts.get(&id).and_then(ValueExt::map)?;
+                    (!map_bool(&account, "archived")).then(|| ImportAccountOption {
                         name: map_string(&account, "name").unwrap_or_default(),
-                        kind,
+                        kind: map_string(&account, "kind").unwrap_or_default(),
+                        subtype: map_string(&account, "subtype").unwrap_or_default(),
+                        institution: map_string(&account, "institution").unwrap_or_default(),
+                        website: map_string(&account, "website").unwrap_or_default(),
                         currency: map_string(&account, "primary_currency").unwrap_or_default(),
+                        id,
                     })
                 })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let available_categories = book
+    let mut available_categories: Vec<(i64, ImportCategoryOption)> = book
         .get("categories")
         .and_then(ValueExt::map)
         .map(|categories| {
             categories
                 .keys()
                 .filter_map(|key| {
-                    let key = key.to_string();
-                    let category = categories.get(&key).and_then(ValueExt::map)?;
-                    Some(ImportCategoryOption {
-                        id: key,
+                    let id = key.to_string();
+                    let category = categories.get(&id).and_then(ValueExt::map)?;
+                    let option = ImportCategoryOption {
+                        id,
                         name: map_string(&category, "name").unwrap_or_default(),
                         kind: map_string(&category, "kind").unwrap_or_default(),
-                    })
+                        parent_id: map_string(&category, "parent_id").unwrap_or_default(),
+                        archived: map_bool(&category, "archived"),
+                    };
+                    Some((map_int(&category, "sort_order"), option))
                 })
-                .collect::<Vec<_>>()
+                .collect()
         })
         .unwrap_or_default();
-
-    let existing_amounts = if matches!(batch.parsed.format.as_str(), "alipay" | "wechat") {
-        existing_amount_index(book)
-    } else {
-        BTreeSet::new()
-    };
-    let mut candidate_rows = 0i64;
-    let mut counts = (0i64, 0i64, 0i64, 0i64, 0i64);
-    let mut rows = Vec::new();
-    let start = offset.max(0) as usize;
-    let limit = limit.clamp(1, 500) as usize;
-    for (index, row) in source_rows.iter().enumerate() {
-        let scale = currency_scale_in(book, &row.currency);
-        let amount = row_amount_minor(row, scale).unwrap_or(0);
-        let duplicate = row_exists(book, batch, row);
-        let user_skipped = batch.row_include.get(&(row.row_number as i64)).copied() == Some(false);
-        let included = batch
-            .row_include
-            .get(&(row.row_number as i64))
-            .copied()
-            .unwrap_or(true)
-            && !duplicate
-            && row.kind != "skip"
-            && row.error.is_empty();
-        let (status, message, included) = if !row.error.is_empty() {
-            if user_skipped {
-                (
-                    "skipped".to_string(),
-                    format!("已跳过：{}", row.error),
-                    false,
-                )
-            } else {
-                ("error".to_string(), row.error.clone(), false)
-            }
-        } else if row.kind == "skip" {
-            ("skipped".to_string(), row.warning.clone(), false)
-        } else if duplicate {
-            (
-                "duplicate".to_string(),
-                "已导入过：同一源 key 已在目标账本".into(),
-                false,
-            )
-        } else if !included {
-            ("skipped".to_string(), "已取消勾选".into(), false)
-        } else if !row.warning.is_empty() {
-            ("warning".to_string(), row.warning.clone(), true)
-        } else {
-            ("ready".to_string(), String::new(), true)
-        };
-        let candidate = included
-            && matches!(status.as_str(), "ready" | "warning")
-            && existing_amounts.contains(&(row.occurred_on.clone(), amount.abs()));
-        let message = if candidate {
-            candidate_rows += 1;
-            if message.is_empty() {
-                "可能与已有流水重复（同日期同金额），未自动合并".to_string()
-            } else {
-                format!("{message}；可能与已有流水重复（同日期同金额），未自动合并")
-            }
-        } else {
-            message
-        };
-        counts.0 += 1;
-        match status.as_str() {
-            "ready" | "warning" => counts.1 += 1,
-            "duplicate" => counts.2 += 1,
-            "skipped" => counts.3 += 1,
-            "error" => counts.4 += 1,
-            _ => {}
-        }
-        if status == "warning" {
-            // The warning count is carried separately from ready.
-        }
-        if index >= start && rows.len() < limit {
-            let account_label = if matches!(row.kind.as_str(), "transfer" | "payment") {
-                format!(
-                    "{} → {}",
-                    import_label(&row.account_ref),
-                    import_label(&row.target_ref)
-                )
-            } else {
-                import_label(&row.account_ref)
-            };
-            let target_account_name = if matches!(row.kind.as_str(), "transfer" | "payment") {
-                format!(
-                    "{} → {}",
-                    existing_account_name(book, &target_account_id(batch, &row.account_ref))
-                        .unwrap_or_else(|| format!("新建：{}", import_label(&row.account_ref))),
-                    existing_account_name(book, &target_account_id(batch, &row.target_ref))
-                        .unwrap_or_else(|| format!("新建：{}", import_label(&row.target_ref)))
-                )
-            } else {
-                existing_account_name(book, &target_account_id(batch, &row.account_ref))
-                    .unwrap_or_else(|| format!("新建：{}", import_label(&row.account_ref)))
-            };
-            let category_label = if matches!(row.kind.as_str(), "expense" | "income") {
-                let name = if row.category_name.trim().is_empty() {
-                    if row.kind == "expense" {
-                        "其他支出"
-                    } else {
-                        "其他收入"
-                    }
-                } else {
-                    row.category_name.as_str()
-                };
-                category_name(book, &target_category_id(book, batch, &row.kind, name))
-                    .unwrap_or_else(|_| format!("新建：{name}"))
-            } else if matches!(row.kind.as_str(), "refund" | "reimbursement") {
-                if row.original_source_key.is_empty() {
-                    "待解释".into()
-                } else {
-                    "关联原支出".into()
-                }
-            } else {
-                String::new()
-            };
-            rows.push(ImportRow {
-                row_number: row.row_number as i64,
-                occurred_on: row.occurred_on.clone(),
-                source_type: row.source_type.clone(),
-                description: row.description.clone(),
-                amount_minor: amount,
-                currency: row.currency.clone(),
-                scale,
-                account_label,
-                target_account_name,
-                category_label,
-                status,
-                message,
-                included,
-            });
-        }
-    }
-    let total = counts.0;
-    let ready = counts.1;
-    let duplicates = counts.2;
-    let skipped = counts.3;
-    let errors = counts.4;
-    let warnings = source_rows
-        .iter()
-        .filter(|row| !row.warning.is_empty() && row.error.is_empty() && row.kind != "skip")
-        .count() as i64;
-    let next = start + rows.len();
-    let next_offset = if next < source_rows.len() {
-        next as i64
-    } else {
-        -1
-    };
-    let can_commit = ready > 0 && errors == 0;
+    available_categories.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.name.cmp(&right.1.name)));
+    let available_categories = available_categories.into_iter().map(|(_, option)| option).collect();
+    let offset = offset.max(0);
+    let limit = limit.clamp(1, 500);
+    let rows = plan.preview_rows(status, offset as usize, limit as usize);
+    let listed = if status.is_empty() { plan.rows.len() as i64 } else { plan.count(status) };
+    let total = plan.rows.len() as i64;
+    let next = offset + rows.len() as i64;
+    let (warnings, duplicates, skipped, errors) =
+        (plan.count("warning"), plan.count("duplicate"), plan.count("skipped"), plan.count("error"));
+    let ready = plan.count("ready") + warnings;
+    let candidates = plan.rows.iter().filter(|row| row.candidate).count() as i64;
     let mut message =
         format!("共 {total} 行：可导入 {ready}，重复 {duplicates}，跳过 {skipped}，错误 {errors}");
     if !batch.parsed.header_warning.is_empty() {
@@ -623,8 +273,8 @@ fn build_import_preview(
             batch.parsed.unknown_columns.join("、")
         );
     }
-    if candidate_rows > 0 {
-        message = format!("{message}；候选重复 {candidate_rows}，未自动合并");
+    if candidates > 0 {
+        message = format!("{message}；候选重复 {candidates}，未自动合并");
     }
     let columns = if batch.parsed.format == "broker" {
         import::BROKER_COLUMN_FIELDS
@@ -642,7 +292,9 @@ fn build_import_preview(
                 .get(*field)
                 .cloned()
                 .unwrap_or_default(),
-            required: matches!(*field, "date" | "type" | "amount" | "account"),
+            // Bills of a known service name their columns themselves.
+            required: matches!(batch.parsed.format.as_str(), "csv" | "xlsx")
+                && matches!(*field, "date" | "type" | "amount" | "account"),
         })
         .collect();
     Ok(ImportPreview {
@@ -660,17 +312,21 @@ fn build_import_preview(
         skipped_rows: skipped,
         error_rows: errors,
         warning_rows: warnings,
-        candidate_rows,
-        accounts,
-        categories,
+        candidate_rows: candidates,
+        accounts: plan.preview_accounts(book),
+        categories: plan.preview_categories(),
         available_accounts,
         available_categories,
-        balances,
+        missing_rates: plan
+            .missing_rates
+            .iter()
+            .map(|(code, first_on)| ImportRateNeed { code: code.clone(), first_on: first_on.clone() })
+            .collect(),
         rows,
-        row_offset: offset.max(0),
-        row_limit: limit as i64,
-        next_offset,
-        can_commit,
+        row_offset: offset,
+        row_limit: limit,
+        next_offset: if next < listed { next } else { -1 },
+        can_commit: ready > 0 && errors == 0,
         message,
         format: batch.parsed.format.clone(),
         headers: batch.parsed.headers.clone(),
@@ -690,6 +346,7 @@ fn book_name_of(book: &LoroMap) -> String {
 fn preview_for_batch(
     store: &mut Ledger,
     batch_id: &str,
+    status: &str,
     offset: i64,
     limit: i64,
 ) -> Result<ImportPreview, String> {
@@ -702,44 +359,21 @@ fn preview_for_batch(
     let target = batch.target_book_id.clone();
     store.with_book(&target, |store| {
         let book = store.book.get_map(BOOK_ROOT);
-        build_import_preview(&book, batch, offset, limit)
+        build_import_preview(&book, batch, status, offset, limit)
     })
 }
 
+/// Parses a picked file into an in-memory batch. Nothing is written.
 pub(crate) fn import_preview(
     file_name: &str,
-    raw: &str,
-    target_book_id: &str,
-    source_book_id: &str,
-) -> Result<ImportPreview, String> {
-    let mut store = store();
-    begin_import(
-        &mut store,
-        file_name,
-        raw.as_bytes().to_vec(),
-        "{}",
-        "net",
-        target_book_id,
-        source_book_id,
-    )
-}
-
-/// The same preview for a picked file's bytes, so CSV/XLSX and non-UTF-8
-/// files keep their original encoding. `content_base64` is the file itself.
-pub(crate) fn import_preview_bytes(
-    file_name: &str,
-    content_base64: &str,
+    bytes: Vec<u8>,
     mapping_json: &str,
     amount_mode: &str,
     target_book_id: &str,
     source_book_id: &str,
 ) -> Result<ImportPreview, String> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(content_base64.trim())
-        .map_err(|error| format!("文件内容解码失败：{error}"))?;
-    let mut store = store();
     begin_import(
-        &mut store,
+        &mut store(),
         file_name,
         bytes,
         mapping_json,
@@ -831,11 +465,13 @@ pub(super) fn begin_import(
         account_targets: BTreeMap::new(),
         category_targets: BTreeMap::new(),
         row_include: BTreeMap::new(),
+        rates: ImportRates::new(),
+        writing: None,
         committed: None,
     };
     let preview = store.with_book(&batch.target_book_id, |store| {
         let book = store.book.get_map(BOOK_ROOT);
-        build_import_preview(&book, &batch, 0, 100)
+        build_import_preview(&book, &batch, "", 0, 100)
     })?;
     import_batches()
         .lock()
@@ -976,7 +612,7 @@ pub(crate) fn import_apply_template(
         batch.amount_mode = template.amount_mode;
         reparse_batch(&mut store, batch)?;
     }
-    preview_for_batch(&mut store, batch_id, 0, 100)
+    preview_for_batch(&mut store, batch_id, "", 0, 100)
 }
 
 pub(crate) fn import_set_mapping(
@@ -1002,7 +638,7 @@ pub(crate) fn import_set_mapping(
         batch.mapping_json = serde_json::to_string(&mapping).unwrap_or_else(|_| "{}".into());
         reparse_batch(&mut store, batch)?;
     }
-    preview_for_batch(&mut store, batch_id, 0, 100)
+    preview_for_batch(&mut store, batch_id, "", 0, 100)
 }
 
 pub(crate) fn import_set_amount_mode(
@@ -1025,7 +661,7 @@ pub(crate) fn import_set_amount_mode(
         .to_string();
         reparse_batch(&mut store, batch)?;
     }
-    preview_for_batch(&mut store, batch_id, 0, 100)
+    preview_for_batch(&mut store, batch_id, "", 0, 100)
 }
 
 /// Re-reads the batch's original bytes after a mapping or amount-mode change.
@@ -1058,93 +694,143 @@ fn reparse_batch(store: &mut Ledger, batch: &mut ImportBatchState) -> Result<(),
 
 pub(crate) fn import_rows(
     batch_id: &str,
+    status: &str,
     offset: i64,
     limit: i64,
 ) -> Result<ImportPreview, String> {
     let mut store = store();
-    preview_for_batch(&mut store, batch_id, offset, limit)
+    preview_for_batch(&mut store, batch_id, status, offset, limit)
 }
 
 pub(crate) fn import_select_book(
     batch_id: &str,
     source_book_id: &str,
 ) -> Result<ImportPreview, String> {
-    let mut store = store();
-    let mut batches = import_batches()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let batch = batches
-        .get_mut(batch_id)
-        .ok_or("导入批次不存在；请重新选择文件")?;
-    if !batch
-        .parsed
-        .books
-        .iter()
-        .any(|book| book.id == source_book_id)
-    {
-        return Err("这个钱迹账本不在文件中".into());
-    }
-    batch.source_book_id = source_book_id.to_string();
-    let target = batch.target_book_id.clone();
-    store.with_book(&target, |store| {
-        let book = store.book.get_map(BOOK_ROOT);
-        build_import_preview(&book, batch, 0, 100)
+    change_batch(batch_id, |_, batch| {
+        if !batch.parsed.books.iter().any(|book| book.id == source_book_id) {
+            return Err("这个钱迹账本不在文件中".into());
+        }
+        batch.source_book_id = source_book_id.to_string();
+        Ok(())
     })
 }
 
-pub(crate) fn import_map_account(
+/// Changes the batch against its target book and previews it again.
+fn change_batch(
+    batch_id: &str,
+    change: impl FnOnce(&LoroMap, &mut ImportBatchState) -> Result<(), String>,
+) -> Result<ImportPreview, String> {
+    with_batch(batch_id, |store, batch| {
+        if batch.writing.is_some() || batch.committed.is_some() {
+            return Err("这个批次已确认导入，不能再修改".into());
+        }
+        let book = store.book.get_map(BOOK_ROOT);
+        change(&book, batch)?;
+        build_import_preview(&book, batch, "", 0, 100)
+    })
+}
+
+/// Decides where a source account goes. `target_json` has the fields of
+/// `AccountTarget` to change; the others stay.
+pub(crate) fn import_set_account(
     batch_id: &str,
     source_id: &str,
-    target_account_id: &str,
+    target_json: &str,
 ) -> Result<ImportPreview, String> {
-    let mut store = store();
-    let mut batches = import_batches()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let batch = batches
-        .get_mut(batch_id)
-        .ok_or("导入批次不存在；请重新选择文件")?;
-    let target = batch.target_book_id.clone();
-    store.with_book(&target, |store| {
-        let book = store.book.get_map(BOOK_ROOT);
-        if !target_account_id.trim().is_empty() {
-            require_account(&book, target_account_id.trim())?;
+    change_batch(batch_id, |book, batch| set_import_account(book, batch, source_id, target_json))
+}
+
+pub(super) fn set_import_account(
+    book: &LoroMap,
+    batch: &mut ImportBatchState,
+    source_id: &str,
+    target_json: &str,
+) -> Result<(), String> {
+    let targets = account_targets(book, batch);
+    let current = targets.get(source_id).ok_or("文件中没有这个账户")?;
+    let mut fields = serde_json::to_value(current).map_err(|error| error.to_string())?;
+    let changes: serde_json::Map<String, Value> =
+        serde_json::from_str(target_json).map_err(|error| error.to_string())?;
+    if let Some(fields) = fields.as_object_mut() {
+        fields.extend(changes);
+    }
+    let target: AccountTarget = serde_json::from_value(fields).map_err(|error| error.to_string())?;
+    match target.mode.as_str() {
+        "new" => {
+            if target.name.trim().is_empty() {
+                return Err("an account needs a name".into());
+            }
+            if !valid_account_kind(&target.kind) {
+                return Err(format!("unknown account kind {}", target.kind));
+            }
         }
-        batch
-            .account_targets
-            .insert(source_id.to_string(), target_account_id.trim().to_string());
-        build_import_preview(&book, batch, 0, 100)
+        "existing" => require_account(book, &target.target)?,
+        "merge" => {
+            if target.target == source_id || !targets.contains_key(&target.target) {
+                return Err("请选择要合并到的账户".into());
+            }
+        }
+        other => return Err(format!("unknown account target {other}")),
+    }
+    if !target.coin.is_empty() && target.mode != "merge" {
+        let kind = match target.mode.as_str() {
+            "existing" => map_string(&account_map(book, &target.target)?, "kind").unwrap_or_default(),
+            _ => target.kind.clone(),
+        };
+        if kind != "investment" {
+            return Err("加密货币要导入投资账户".into());
+        }
+    }
+    if target.mode == "merge" && targets.get(&target.target).is_some_and(|other| other.mode == "merge") {
+        return Err("这个账户已合并到别的账户，请直接选那个账户".into());
+    }
+    // Only this source account goes elsewhere: the new account it leaves
+    // stays as it is for the others, carried on by the first of them.
+    if current.mode == "new" && target.mode != "new" {
+        let mut others = targets.iter().filter(|(_, item)| item.mode == "merge" && item.target == source_id);
+        if let Some((heir, own)) = others.next() {
+            let account = AccountTarget { currency: own.currency.clone(), coin: own.coin.clone(), ..current.clone() };
+            batch.account_targets.insert(heir.clone(), account);
+            for (other, item) in others {
+                batch.account_targets.insert(other.clone(), AccountTarget { target: heir.clone(), ..item.clone() });
+            }
+        }
+    }
+    batch.account_targets.insert(source_id.to_string(), target);
+    Ok(())
+}
+
+/// Gives the batch daily values in US dollars: `{"fiat:CNY": [["2026-01-02", 0.14], …]}`.
+pub(crate) fn import_set_rates(batch_id: &str, rates_json: &str) -> Result<ImportPreview, String> {
+    let rates: ImportRates = serde_json::from_str(rates_json).map_err(|error| error.to_string())?;
+    change_batch(batch_id, |_, batch| {
+        for (code, mut points) in rates {
+            points.sort_by(|left, right| left.0.cmp(&right.0));
+            batch.rates.insert(code, points);
+        }
+        Ok(())
     })
 }
 
 pub(crate) fn import_map_category(
     batch_id: &str,
-    category_name: &str,
+    parent: &str,
+    name: &str,
     kind: &str,
     target_category_id: &str,
 ) -> Result<ImportPreview, String> {
-    let mut store = store();
-    let mut batches = import_batches()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let batch = batches
-        .get_mut(batch_id)
-        .ok_or("导入批次不存在；请重新选择文件")?;
-    let target = batch.target_book_id.clone();
-    store.with_book(&target, |store| {
-        let book = store.book.get_map(BOOK_ROOT);
-        if !target_category_id.trim().is_empty() {
-            let category = category_map(&book, target_category_id.trim())?;
-            let mapped_kind = map_string(&category, "kind").unwrap_or_default();
+    let target = target_category_id.trim();
+    change_batch(batch_id, |book, batch| {
+        if !target.is_empty() {
+            let mapped_kind = category_kind(book, target)?;
             if mapped_kind != kind {
                 return Err(format!("分类方向是 {mapped_kind}，不是 {kind}"));
             }
         }
-        batch.category_targets.insert(
-            format!("{kind}|{category_name}"),
-            target_category_id.trim().to_string(),
-        );
-        build_import_preview(&book, batch, 0, 100)
+        batch
+            .category_targets
+            .insert(category_key(kind, parent, name), target.to_string());
+        Ok(())
     })
 }
 
@@ -1153,26 +839,12 @@ pub(crate) fn import_set_row(
     row_number: i64,
     included: bool,
 ) -> Result<ImportPreview, String> {
-    let mut store = store();
-    let mut batches = import_batches()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let batch = batches
-        .get_mut(batch_id)
-        .ok_or("导入批次不存在；请重新选择文件")?;
-    if !batch
-        .parsed
-        .rows
-        .iter()
-        .any(|row| row.row_number as i64 == row_number && row.book_id == batch.source_book_id)
-    {
-        return Err("没有这一行".into());
-    }
-    batch.row_include.insert(row_number, included);
-    let target = batch.target_book_id.clone();
-    store.with_book(&target, |store| {
-        let book = store.book.get_map(BOOK_ROOT);
-        build_import_preview(&book, batch, 0, 100)
+    change_batch(batch_id, |_, batch| {
+        if !source_book_rows(batch).any(|row| row.row_number as i64 == row_number) {
+            return Err("没有这一行".into());
+        }
+        batch.row_include.insert(row_number, included);
+        Ok(())
     })
 }
 
@@ -1201,7 +873,8 @@ fn import_now() -> String {
     format!("{}", nsh_core::time::unix_ms() as i64 / 1000)
 }
 
-fn parse_balance_inputs(raw: &str) -> Result<BTreeMap<String, String>, String> {
+/// The ending balances a source states, by `source|CURRENCY`, on a day.
+fn ending_balances(raw: &str, cutoff_on: &str) -> Result<BTreeMap<String, String>, String> {
     if raw.trim().is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -1218,6 +891,9 @@ fn parse_balance_inputs(raw: &str) -> Result<BTreeMap<String, String>, String> {
             _ => return Err(format!("期末余额 {key} 不是数字")),
         };
         out.insert(key, text);
+    }
+    if !out.is_empty() {
+        require_date(cutoff_on)?;
     }
     Ok(out)
 }
@@ -1274,450 +950,199 @@ fn run_import_command(
     store.execute_signed_inner(&signed)
 }
 
+/// How many entries one step writes: short enough to keep the app responsive,
+/// and one signed command.
+const IMPORT_BLOCK: usize = 200;
+
+/// A confirmed import on its way into the book, block by block.
+#[derive(Debug)]
+pub(super) struct ImportWriting {
+    accounts: Vec<ImportAccountCommand>,
+    categories: Vec<ImportCategoryCommand>,
+    commands: Vec<ImportRowCommand>,
+    next: usize,
+    groups: BTreeMap<(String, String), ImportGroup>,
+    rows: Vec<WrittenRow>,
+    skipped: i64,
+    duplicates: i64,
+    cutoff_on: String,
+    issues: Vec<ImportIssue>,
+}
+
+/// What the report needs to know about a row once it is written.
+#[derive(Debug)]
+struct WrittenRow {
+    row_number: i64,
+    tx_id: String,
+    included: bool,
+    candidate: bool,
+    linked: bool,
+    warning: String,
+    error: String,
+}
+
+/// Imports the whole batch at once.
+#[cfg(test)]
 pub(super) fn commit_import_to_store(
     store: &mut Store,
     batch: &mut ImportBatchState,
     balances_json: &str,
     cutoff_on: &str,
-    difference_mode: &str,
 ) -> Result<ImportReport, String> {
     if let Some(report) = &batch.committed {
         return Ok(report.clone());
     }
-    if !matches!(difference_mode, "suspense" | "opening" | "leave") {
-        return Err("差异处理方式只能是 suspense、opening 或 leave".into());
+    start_writing(store, batch, balances_json, cutoff_on)?;
+    loop {
+        if let Some(report) = write_block(store, batch)? {
+            return Ok(report);
+        }
     }
-    require_date(cutoff_on)?;
+}
+
+/// Settles what will be written. Nothing is yet.
+fn start_writing(
+    store: &mut Store,
+    batch: &mut ImportBatchState,
+    balances_json: &str,
+    cutoff_on: &str,
+) -> Result<(), String> {
     let role = store.snapshot()?.acl.role;
     if !matches!(role.as_str(), ROLE_OWNER | ROLE_EDITOR) {
         return Err("当前角色是只读，不能导入共享账本".into());
     }
     let book = store.book.get_map(BOOK_ROOT);
-    let source_end_inputs = parse_balance_inputs(balances_json)?;
-    let mut source_rows: Vec<import::ParsedRow> = source_book_rows(batch).cloned().collect();
-    if batch.parsed.format == "broker" {
-        source_rows.sort_by(|left, right| left.occurred_on.cmp(&right.occurred_on));
-    }
-    let duplicate_before: BTreeMap<i64, bool> = source_rows
-        .iter()
-        .map(|row| (row.row_number as i64, row_exists(&book, batch, row)))
-        .collect();
-    let existing_amounts = if matches!(batch.parsed.format.as_str(), "alipay" | "wechat") {
-        existing_amount_index(&book)
-    } else {
-        BTreeSet::new()
-    };
+    let balances = ending_balances(balances_json, cutoff_on)?;
+    let plan = plan_import(&book, batch)?;
 
+    // The source flow includes rows the user skipped: that is what makes a
+    // skipped row show up as a reconciliation difference instead of being
+    // quietly folded into the opening balance.
     let mut groups: BTreeMap<(String, String), ImportGroup> = BTreeMap::new();
-    let mut accounts_by_id: BTreeMap<String, ImportAccountCommand> = BTreeMap::new();
-    let mut categories_by_id: BTreeMap<String, ImportCategoryCommand> = BTreeMap::new();
-    let mut row_commands = Vec::new();
-
-    for row in &source_rows {
-        if row.kind == "skip" || !row.error.is_empty() {
-            continue;
-        }
-        let scale = currency_scale_in(&book, &row.currency);
-        let amount = match row_amount_minor(row, scale) {
-            Ok(amount) => amount,
-            Err(_) => continue,
-        };
-        let fee = row_fee_minor(row, scale).unwrap_or(0);
-        let withholding = row_withholding_minor(row, scale).unwrap_or(0);
-        let broker = match broker_details(row, scale) {
-            Ok(details) => details,
-            Err(_) => continue,
-        };
-        let account_id = target_account_id(batch, &row.account_ref);
-        let account_currency = if row.kind.starts_with("broker_") {
-            account_currency(&source_rows, &row.account_ref).unwrap_or_else(|| row.currency.clone())
-        } else {
-            row.currency.clone()
-        };
-        if !batch
-            .account_targets
-            .get(&row.account_ref)
-            .is_some_and(|id| !id.is_empty())
-        {
-            accounts_by_id
-                .entry(account_id.clone())
-                .or_insert_with(|| ImportAccountCommand {
-                    id: account_id.clone(),
-                    name: import_label(&row.account_ref),
-                    kind: inferred_account_kind(
-                        &source_rows
-                            .iter()
-                            .filter(|candidate| {
-                                candidate.account_ref == row.account_ref
-                                    || candidate.target_ref == row.account_ref
-                            })
-                            .collect::<Vec<_>>(),
-                        &row.account_ref,
-                    ),
-                    currency: account_currency.clone(),
-                    currencies: Vec::new(),
-                    group_id: String::new(),
-                });
-        }
-
-        // Source flow includes rows the user skipped: that is what makes a
-        // skipped row show up as a reconciliation difference instead of being
-        // quietly folded into the opening balance.
-        let mut add_source_flow = |account: &str, currency: &str, value: i64| {
-            let group = group_for(&mut groups, &book, account, currency);
-            group.source_flow_minor += value;
-            let label = import_label(&row.account_ref);
+    for item in &plan.rows {
+        for flow in item.flows.iter().filter(|flow| !flow.coin && flow.account_id != ACC_NONE) {
+            let group = group_for(&mut groups, &book, &flow.account_id, &flow.unit);
+            group.source_flow_minor += flow.amount;
+            if item.included {
+                group.imported_flow_minor += flow.amount;
+            }
+            let label = import_label(&flow.source);
             if !group.source_labels.contains(&label) {
                 group.source_labels.push(label);
             }
-        };
-        match row.kind.as_str() {
-            "expense" => {
-                add_source_flow(&account_id, &row.currency, -amount);
-                if fee > 0 {
-                    add_source_flow(&account_id, &row.currency, -fee);
-                }
-            }
-            "income" => add_source_flow(&account_id, &row.currency, amount),
-            "refund" | "reimbursement" => add_source_flow(&account_id, &row.currency, amount),
-            "broker_buy" => add_source_flow(&account_id, &row.currency, -(amount + fee)),
-            "broker_sell" => add_source_flow(&account_id, &row.currency, amount - fee),
-            "broker_dividend" | "broker_interest" => {
-                add_source_flow(&account_id, &row.currency, amount - withholding)
-            }
-            "broker_cash_in" => add_source_flow(&account_id, &row.currency, amount),
-            "broker_cash_out" => add_source_flow(&account_id, &row.currency, -amount),
-            "broker_fee" => add_source_flow(&account_id, &row.currency, -amount),
-            "transfer" | "payment" => {
-                add_source_flow(&account_id, &row.currency, -amount);
-                let to_currency = if row.target_ref.is_empty() {
-                    row.currency.as_str()
-                } else {
-                    row.currency.as_str()
-                };
-                let to_amount = amount;
-                let to_account = target_account_id(batch, &row.target_ref);
-                if !batch
-                    .account_targets
-                    .get(&row.target_ref)
-                    .is_some_and(|id| !id.is_empty())
-                {
-                    accounts_by_id.entry(to_account.clone()).or_insert_with(|| {
-                        ImportAccountCommand {
-                            id: to_account.clone(),
-                            name: import_label(&row.target_ref),
-                            kind: inferred_account_kind(
-                                &source_rows
-                                    .iter()
-                                    .filter(|candidate| {
-                                        candidate.account_ref == row.target_ref
-                                            || candidate.target_ref == row.target_ref
-                                    })
-                                    .collect::<Vec<_>>(),
-                                &row.target_ref,
-                            ),
-                            currency: to_currency.to_string(),
-                            currencies: Vec::new(),
-                            group_id: String::new(),
-                        }
-                    });
-                }
-                add_source_flow(&to_account, to_currency, to_amount);
-                if fee > 0 {
-                    add_source_flow(&account_id, &row.currency, -fee);
-                }
-            }
-            _ => {}
-        }
-
-        let included = batch
-            .row_include
-            .get(&(row.row_number as i64))
-            .copied()
-            .unwrap_or(true)
-            && !duplicate_before
-                .get(&(row.row_number as i64))
-                .copied()
-                .unwrap_or(false);
-        if !included {
-            continue;
-        }
-
-        let category_id = if matches!(row.kind.as_str(), "expense" | "income") {
-            let name = if row.category_name.trim().is_empty() {
-                if row.kind == "expense" {
-                    "其他支出"
-                } else {
-                    "其他收入"
-                }
-            } else {
-                row.category_name.as_str()
-            };
-            let category_id = target_category_id(&book, batch, &row.kind, name);
-            if category_map(&book, &category_id).is_err() {
-                categories_by_id
-                    .entry(category_id.clone())
-                    .or_insert_with(|| ImportCategoryCommand {
-                        id: category_id.clone(),
-                        name: name.to_string(),
-                        kind: row.kind.clone(),
-                    });
-            }
-            category_id
-        } else {
-            String::new()
-        };
-        if fee > 0 && !row.kind.starts_with("broker_") {
-            let fee_category = target_category_id(&book, batch, "expense", "手续费");
-            if category_map(&book, &fee_category).is_err() {
-                categories_by_id
-                    .entry(fee_category.clone())
-                    .or_insert_with(|| ImportCategoryCommand {
-                        id: fee_category.clone(),
-                        name: "手续费".into(),
-                        kind: "expense".into(),
-                    });
-            }
-        }
-        let command_id = import_tx_id(
-            &batch.target_book_id,
-            &batch.source_book_id,
-            &row.source_key,
-        );
-        let command_id = command_id.trim_start_matches("tx-").to_string();
-        let expense_id = if row.original_source_key.is_empty() {
-            String::new()
-        } else {
-            let candidate = import_tx_id(
-                &batch.target_book_id,
-                &batch.source_book_id,
-                &row.original_source_key,
-            );
-            let original_in_batch = source_rows.iter().any(|original| {
-                original.source_key == row.original_source_key
-                    && original.kind == "expense"
-                    && original.error.is_empty()
-                    && batch
-                        .row_include
-                        .get(&(original.row_number as i64))
-                        .copied()
-                        .unwrap_or(true)
-                    && !duplicate_before
-                        .get(&(original.row_number as i64))
-                        .copied()
-                        .unwrap_or(false)
-            });
-            if original_in_batch
-                || book
-                    .get("transactions")
-                    .and_then(ValueExt::map)
-                    .is_some_and(|transactions| transactions.get(&candidate).is_some())
-            {
-                candidate
-            } else {
-                String::new()
-            }
-        };
-        row_commands.push(ImportRowCommand {
-            id: command_id.clone(),
-            kind: row.kind.clone(),
-            account_id: account_id.clone(),
-            category_id,
-            to_account_id: if matches!(row.kind.as_str(), "transfer" | "payment") {
-                target_account_id(batch, &row.target_ref)
-            } else {
-                String::new()
-            },
-            amount_minor: amount,
-            currency: row.currency.clone(),
-            to_currency: row.currency.clone(),
-            to_amount_minor: 0,
-            occurred_on: row.occurred_on.clone(),
-            description: row.description.clone(),
-            expense_id,
-            exclude_from_income_expense: row.exclude_income_expense,
-            exclude_from_budget: row.exclude_budget,
-            source_key: row.source_key.clone(),
-            source_row: row.row_number as i64,
-            source_created_by: row.source_created_by.clone(),
-            broker,
-            payee: row.payee.clone(),
-        });
-        if matches!(row.kind.as_str(), "expense" | "income") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor +=
-                if row.kind == "expense" {
-                    -amount
-                } else {
-                    amount
-                };
-        } else if matches!(row.kind.as_str(), "refund" | "reimbursement") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor += amount;
-        } else if matches!(row.kind.as_str(), "transfer" | "payment") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor -= amount;
-            group_for(
-                &mut groups,
-                &book,
-                &target_account_id(batch, &row.target_ref),
-                &row.currency,
-            )
-            .imported_flow_minor += amount;
-        } else if matches!(row.kind.as_str(), "broker_buy") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor -=
-                amount + fee;
-        } else if matches!(row.kind.as_str(), "broker_sell") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor +=
-                amount - fee;
-        } else if matches!(row.kind.as_str(), "broker_dividend" | "broker_interest") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor +=
-                amount - withholding;
-        } else if matches!(row.kind.as_str(), "broker_cash_in") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor += amount;
-        } else if matches!(row.kind.as_str(), "broker_cash_out") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor -= amount;
-        } else if matches!(row.kind.as_str(), "broker_fee") {
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor -= amount;
-        }
-        if fee > 0 && !row.kind.starts_with("broker_") {
-            let fee_category = target_category_id(&book, batch, "expense", "手续费");
-            let fee_command_id = format!("{command_id}-fee");
-            row_commands.push(ImportRowCommand {
-                id: fee_command_id,
-                kind: "expense".into(),
-                account_id: account_id.clone(),
-                category_id: fee_category,
-                to_account_id: String::new(),
-                amount_minor: fee,
-                currency: row.currency.clone(),
-                to_currency: row.currency.clone(),
-                to_amount_minor: 0,
-                occurred_on: row.occurred_on.clone(),
-                description: format!("手续费 · {}", row.description),
-                expense_id: String::new(),
-                exclude_from_income_expense: false,
-                exclude_from_budget: false,
-                source_key: format!("{}-fee", row.source_key),
-                source_row: row.row_number as i64,
-                source_created_by: row.source_created_by.clone(),
-                broker: ImportBrokerDetails::default(),
-                payee: String::new(),
-            });
-            group_for(&mut groups, &book, &account_id, &row.currency).imported_flow_minor -= fee;
         }
     }
-
-    // Resolve the source ending balances after all source accounts are known.
-    for (key, text) in &source_end_inputs {
+    let known = plan.preview_accounts(&book);
+    for (key, text) in &balances {
         let (source_id, currency) = key
-            .split_once('|')
+            .rsplit_once('|')
             .ok_or_else(|| format!("期末余额键应为 sourceId|CURRENCY：{key}"))?;
-        let account_id = target_account_id(batch, source_id);
-        let scale = currency_scale_in(&book, currency);
-        let amount = import::amount_minor(text, scale)
+        let account = known
+            .iter()
+            .find(|account| account.source_id == source_id)
+            .ok_or_else(|| format!("期末余额 {key}：文件中没有这个账户"))?;
+        let amount = import::amount_minor(text, currency_scale_in(&book, currency))
             .map_err(|error| format!("期末余额 {key}：{error}"))?;
-        let group = group_for(&mut groups, &book, &account_id, currency);
-        let previous = group.source_end_minor.unwrap_or(0);
-        group.source_end_minor = Some(previous + amount);
+        let group = group_for(&mut groups, &book, &account.account_id, currency);
+        group.source_end_minor = Some(group.source_end_minor.unwrap_or(0) + amount);
         let label = import_label(source_id);
         if !group.source_labels.contains(&label) {
             group.source_labels.push(label);
         }
     }
-
-    let has_new_rows = !row_commands.is_empty();
-    // Configure each imported account from the whole file before chunking.
-    for (id, code) in groups.keys() {
-        if let Some(account) = accounts_by_id.get_mut(id) {
-            if code != &account.currency {
-                account.currencies.push(code.clone());
-            }
-        }
-    }
-    let accounts: Vec<ImportAccountCommand> = accounts_by_id.into_values().collect();
-    let categories: Vec<ImportCategoryCommand> = categories_by_id.into_values().collect();
-    let mut issues: Vec<ImportIssue> = Vec::new();
-    let mut chunk_errors = 0i64;
-    for (chunk_index, chunk) in row_commands.chunks(500).enumerate() {
-        let command_id = format!(
-            "imp-{}-{}",
-            &import_hash(&[&batch.batch_id, cutoff_on])[..16],
-            chunk_index
-        );
-        if let Err(error) = run_import_command(
-            store,
-            &batch.batch_id,
-            &command_id,
-            &accounts,
-            &categories,
-            chunk,
-        ) {
-            chunk_errors += 1;
-            issues.push(ImportIssue {
-                row_number: chunk.first().map(|row| row.source_row).unwrap_or(0),
-                level: "error".into(),
-                message: format!("分块提交失败，已改为逐行提交：{error}"),
-            });
-            for row in chunk {
-                let row_command_id = format!("{command_id}-{}", row.id);
-                if let Err(error) = run_import_command(
-                    store,
-                    &batch.batch_id,
-                    &row_command_id,
-                    &accounts,
-                    &categories,
-                    std::slice::from_ref(row),
-                ) {
-                    issues.push(ImportIssue {
-                        row_number: row.source_row,
-                        level: "error".into(),
-                        message: format!("这一行导入失败：{error}"),
-                    });
-                }
+    for (id, _) in groups.keys().cloned().collect::<Vec<_>>() {
+        if let Some(account) = plan.accounts.iter().find(|account| account.id == id) {
+            for ((_, _), group) in groups.iter_mut().filter(|((other, _), _)| *other == id) {
+                group.account_name = account.name.clone();
             }
         }
     }
 
-    let opening_command = |store: &mut Store,
-                           command_id: &str,
-                           account_id: &str,
-                           amount: i64,
-                           currency: &str,
-                           description: &str,
-                           category_id: &str| {
-        run_import_command(
-            store,
-            &batch.batch_id,
-            command_id,
-            &[],
-            &[],
-            &[ImportRowCommand {
-                id: command_id.to_string(),
-                kind: if category_id.is_empty() {
-                    "opening"
-                } else {
-                    "adjustment"
-                }
-                .into(),
-                account_id: account_id.to_string(),
-                category_id: category_id.to_string(),
-                to_account_id: String::new(),
-                amount_minor: amount,
-                currency: currency.to_string(),
-                to_currency: String::new(),
-                to_amount_minor: 0,
-                occurred_on: cutoff_on.to_string(),
-                description: description.to_string(),
-                expense_id: String::new(),
-                exclude_from_income_expense: false,
-                exclude_from_budget: false,
-                source_key: String::new(),
-                source_row: 0,
-                source_created_by: String::new(),
-                broker: ImportBrokerDetails::default(),
-                payee: String::new(),
-            }],
-        )
+    let commands = plan
+        .openings
+        .iter()
+        .chain(plan.rows.iter().filter(|row| row.included).flat_map(|row| &row.commands))
+        .cloned()
+        .collect();
+    let rows = plan
+        .rows
+        .iter()
+        .map(|item| WrittenRow {
+            row_number: item.row.row_number as i64,
+            tx_id: item.tx_id.clone(),
+            included: item.included,
+            candidate: item.candidate,
+            linked: item.linked,
+            warning: item.row.warning.clone(),
+            error: if item.status == "error" { item.message.clone() } else { String::new() },
+        })
+        .collect();
+    let (skipped, duplicates) = (plan.count("skipped"), plan.count("duplicate"));
+    let (accounts, categories) = (plan.accounts, plan.categories);
+    batch.writing = Some(ImportWriting {
+        accounts,
+        categories,
+        commands,
+        next: 0,
+        groups,
+        rows,
+        skipped,
+        duplicates,
+        cutoff_on: cutoff_on.to_string(),
+        issues: Vec::new(),
+    });
+    Ok(())
+}
+
+/// Writes the next block; the report once all of them are.
+fn write_block(store: &mut Store, batch: &mut ImportBatchState) -> Result<Option<ImportReport>, String> {
+    let mut writing = batch.writing.take().ok_or("这个批次还没有确认导入")?;
+    if writing.next >= writing.commands.len() {
+        let report = finish_writing(store, batch, writing);
+        batch.committed = Some(report.clone());
+        return Ok(Some(report));
+    }
+    let end = (writing.next + IMPORT_BLOCK).min(writing.commands.len());
+    let block = &writing.commands[writing.next..end];
+    let command_id = format!(
+        "imp-{}-{}",
+        &import_hash(&[&batch.batch_id, &writing.cutoff_on])[..16],
+        writing.next
+    );
+    let mut post = |id: &str, rows: &[ImportRowCommand]| {
+        run_import_command(store, &batch.batch_id, id, &writing.accounts, &writing.categories, rows)
     };
+    let failure = |row: &ImportRowCommand, message: String| ImportIssue {
+        row_number: row.source_row,
+        level: "error".into(),
+        message,
+    };
+    if let Err(error) = post(&command_id, block) {
+        writing.issues.push(failure(&block[0], format!("分块提交失败，已改为逐行提交：{error}")));
+    }
+    // What the block could not write is tried alone, which tells why.
+    let written: BTreeSet<String> = store
+        .book
+        .get_map(BOOK_ROOT)
+        .get("transactions")
+        .and_then(ValueExt::map)
+        .map(|map| block.iter().map(|row| row.id.clone()).filter(|id| map.get(&format!("tx-{id}")).is_some()).collect())
+        .unwrap_or_default();
+    for row in block.iter().filter(|row| !written.contains(&row.id)) {
+        let id = format!("{command_id}-{}", row.id);
+        let alone = run_import_command(store, &batch.batch_id, &id, &writing.accounts, &writing.categories, std::slice::from_ref(row));
+        if let Err(error) = alone {
+            writing.issues.push(failure(row, format!("这一行导入失败：{error}")));
+        }
+    }
+    writing.next = end;
+    batch.writing = Some(writing);
+    Ok(None)
+}
 
+/// Reconciles the accounts and reports what landed.
+fn finish_writing(store: &mut Store, batch: &ImportBatchState, writing: ImportWriting) -> ImportReport {
+    let ImportWriting { groups, rows, skipped, duplicates, cutoff_on, mut issues, .. } = writing;
     let mut reconcile = Vec::new();
     for ((account_id, currency), group) in groups {
         if group.source_flow_minor == 0
@@ -1741,15 +1166,17 @@ pub(super) fn commit_import_to_store(
                 "导入期初 · {}",
                 group.source_labels.first().cloned().unwrap_or_default()
             );
-            if let Err(error) = opening_command(
-                store,
-                &command_id,
-                &account_id,
-                opening,
-                &currency,
-                &description,
-                "",
-            ) {
+            let command = ImportRowCommand {
+                id: command_id.clone(),
+                kind: "opening".into(),
+                account_id: account_id.clone(),
+                amount_minor: opening,
+                currency: currency.clone(),
+                occurred_on: cutoff_on.clone(),
+                description,
+                ..ImportRowCommand::default()
+            };
+            if let Err(error) = run_import_command(store, &batch.batch_id, &command_id, &[], &[], &[command]) {
                 issues.push(ImportIssue {
                     row_number: 0,
                     level: "error".into(),
@@ -1764,63 +1191,6 @@ pub(super) fn commit_import_to_store(
                 source_end - (group.current_minor + opening + group.imported_flow_minor)
             })
             .unwrap_or(0);
-        if difference != 0 && has_new_rows {
-            match difference_mode {
-                "suspense" => {
-                    let command_id = format!(
-                        "impdiff-{}",
-                        &import_hash(&[&batch.batch_id, &account_id, &currency, "suspense"])[..20]
-                    );
-                    let description = format!(
-                        "导入对账差异 · {}",
-                        group.source_labels.first().cloned().unwrap_or_default()
-                    );
-                    if let Err(error) = opening_command(
-                        store,
-                        &command_id,
-                        &account_id,
-                        difference,
-                        &currency,
-                        &description,
-                        "cat-suspense",
-                    ) {
-                        issues.push(ImportIssue {
-                            row_number: 0,
-                            level: "error".into(),
-                            message: format!("对账差异写入失败：{error}"),
-                        });
-                    }
-                }
-                "opening" => {
-                    let command_id = format!(
-                        "impdiff-{}",
-                        &import_hash(&[&batch.batch_id, &account_id, &currency, "opening"])[..20]
-                    );
-                    let description = format!(
-                        "导入对账差异 · {}",
-                        group.source_labels.first().cloned().unwrap_or_default()
-                    );
-                    if let Err(error) = opening_command(
-                        store,
-                        &command_id,
-                        &account_id,
-                        difference,
-                        &currency,
-                        &description,
-                        "",
-                    ) {
-                        issues.push(ImportIssue {
-                            row_number: 0,
-                            level: "error".into(),
-                            message: format!("对账差异写入失败：{error}"),
-                        });
-                    } else {
-                        opening += difference;
-                    }
-                }
-                _ => {}
-            }
-        }
         let status = if group.source_end_minor.is_none() {
             "unreconciled"
         } else if difference == 0 {
@@ -1843,107 +1213,39 @@ pub(super) fn commit_import_to_store(
     // Count what actually landed, row by row, after all chunks.
     let book = store.book.get_map(BOOK_ROOT);
     let transactions = book.get("transactions").and_then(ValueExt::map);
-    let mut imported = 0i64;
-    let mut skipped = 0i64;
-    let mut duplicates = 0i64;
-    let mut failed = 0i64;
-    let mut pending = 0i64;
-    let mut candidates = 0i64;
-    for row in &source_rows {
-        let user_skipped = batch.row_include.get(&(row.row_number as i64)).copied() == Some(false);
-        if !row.error.is_empty() {
-            if user_skipped {
-                skipped += 1;
-            } else {
-                failed += 1;
-                issues.push(ImportIssue {
-                    row_number: row.row_number as i64,
-                    level: "error".into(),
-                    message: row.error.clone(),
-                });
-            }
-            continue;
-        }
-        if row.kind == "skip" {
-            skipped += 1;
-            continue;
-        }
-        if duplicate_before
-            .get(&(row.row_number as i64))
-            .copied()
-            .unwrap_or(false)
-        {
-            duplicates += 1;
-            continue;
-        }
-        let included = batch
-            .row_include
-            .get(&(row.row_number as i64))
-            .copied()
-            .unwrap_or(true);
-        if !included {
-            skipped += 1;
-            continue;
-        }
-        let tx_id = import_tx_id(
-            &batch.target_book_id,
-            &batch.source_book_id,
-            &row.source_key,
-        );
-        let landed = transactions
-            .as_ref()
-            .is_some_and(|map| map.get(&tx_id).is_some());
-        if !landed {
+    let (mut imported, mut failed, mut pending, mut candidates) = (0i64, 0i64, 0i64, 0i64);
+    for item in &rows {
+        let row_number = item.row_number;
+        let issue = |level: &str, message: String| ImportIssue { row_number, level: level.into(), message };
+        if !item.error.is_empty() {
             failed += 1;
-            issues.push(ImportIssue {
-                row_number: row.row_number as i64,
-                level: "error".into(),
-                message: "未能写入目标账本".into(),
-            });
+            issues.push(issue("error", item.error.clone()));
+        }
+        if !item.included {
+            continue;
+        }
+        if !transactions.as_ref().is_some_and(|map| map.get(&item.tx_id).is_some()) {
+            failed += 1;
+            if !issues.iter().any(|known| known.row_number == row_number) {
+                issues.push(issue("error", "未能写入目标账本".into()));
+            }
             continue;
         }
         imported += 1;
-        let scale = currency_scale_in(&book, &row.currency);
-        if existing_amounts.contains(&(
-            row.occurred_on.clone(),
-            row_amount_minor(row, scale).unwrap_or(0).abs(),
-        )) {
-            candidates += 1;
-        }
-        if matches!(row.kind.as_str(), "refund" | "reimbursement") {
-            let linked = !row.original_source_key.is_empty()
-                && transactions.as_ref().is_some_and(|map| {
-                    let original = import_tx_id(
-                        &batch.target_book_id,
-                        &batch.source_book_id,
-                        &row.original_source_key,
-                    );
-                    map.get(&original).is_some()
-                });
-            if !linked {
-                pending += 1;
-                issues.push(ImportIssue {
-                    row_number: row.row_number as i64,
-                    level: "pending".into(),
-                    message: "退款/报销没有关联到原账单，已进入「待解释」调整".into(),
-                });
-                continue;
-            }
-        }
-        if !row.warning.is_empty() {
-            issues.push(ImportIssue {
-                row_number: row.row_number as i64,
-                level: "warning".into(),
-                message: row.warning.clone(),
-            });
+        candidates += i64::from(item.candidate);
+        if !item.linked {
+            pending += 1;
+            issues.push(issue("pending", "退款/报销没有关联到原账单，已进入「待解释」调整".into()));
+        } else if !item.warning.is_empty() {
+            issues.push(issue("warning", item.warning.clone()));
         }
     }
     issues.truncate(200);
-    let total_rows = source_rows.len() as i64;
+    let total_rows = rows.len() as i64;
     let message = format!(
         "导入完成：成功 {imported}，跳过 {skipped}，重复 {duplicates}，候选重复 {candidates}，待解释 {pending}，失败 {failed}"
     );
-    let report = ImportReport {
+    ImportReport {
         batch_id: batch.batch_id.clone(),
         file_name: batch.file_name.clone(),
         book_id: batch.target_book_id.clone(),
@@ -1959,18 +1261,80 @@ pub(super) fn commit_import_to_store(
         issues,
         message,
         finished_at: import_now(),
-    };
-    let _ = chunk_errors;
-    batch.committed = Some(report.clone());
-    Ok(report)
+    }
 }
 
+/// Everything a commit would write, so a confirmation is only good for it.
+fn plan_digest(plan: &ImportPlan, balances_json: &str, cutoff_on: &str) -> String {
+    let rows: Vec<&ImportRowCommand> = plan.rows.iter().filter(|row| row.included).flat_map(|row| &row.commands).collect();
+    import::sha256_hex(&json!([plan.accounts, plan.categories, plan.openings, rows, balances_json, cutoff_on]).to_string())
+}
+
+fn review_import(book: &LoroMap, batch: &ImportBatchState, balances_json: &str, cutoff_on: &str) -> Result<ImportReview, String> {
+    ending_balances(balances_json, cutoff_on)?;
+    let plan = plan_import(book, batch)?;
+    if plan.count("error") > 0 {
+        return Err("还有不能导入的行，请先处理或跳过".into());
+    }
+    Ok(plan.review(book, plan_digest(&plan, balances_json, cutoff_on)))
+}
+
+/// What a commit with these inputs changes, for the user to confirm.
+pub(crate) fn import_review(
+    batch_id: &str,
+    balances_json: &str,
+    cutoff_on: &str,
+) -> Result<ImportReview, String> {
+    with_batch(batch_id, |store, batch| {
+        review_import(&store.book.get_map(BOOK_ROOT), batch, balances_json, cutoff_on)
+    })
+}
+
+/// Starts writing the batch. `confirmed` is the digest of the review the user
+/// agreed to: when anything it depends on changed since, nothing is written.
+/// `import_step` then writes it.
 pub(crate) fn import_commit(
     batch_id: &str,
     balances_json: &str,
     cutoff_on: &str,
-    difference_mode: &str,
-) -> Result<ImportReport, String> {
+    confirmed: &str,
+) -> Result<ImportProgress, String> {
+    with_batch(batch_id, |store, batch| {
+        if batch.committed.is_none() && batch.writing.is_none() {
+            let book = store.book.get_map(BOOK_ROOT);
+            if review_import(&book, batch, balances_json, cutoff_on)?.digest != confirmed {
+                return Err("要导入的内容已经变化，请重新确认".into());
+            }
+            start_writing(store, batch, balances_json, cutoff_on)?;
+        }
+        Ok(progress_of(batch))
+    })
+}
+
+/// Writes the next block of a started import.
+pub(crate) fn import_step(batch_id: &str) -> Result<ImportProgress, String> {
+    with_batch(batch_id, |store, batch| {
+        if batch.committed.is_none() {
+            write_block(store, batch)?;
+        }
+        Ok(progress_of(batch))
+    })
+}
+
+fn progress_of(batch: &ImportBatchState) -> ImportProgress {
+    let total = |writing: &ImportWriting| writing.commands.len() as i64;
+    ImportProgress {
+        done: batch.writing.as_ref().map_or(0, |writing| writing.next as i64),
+        total: batch.writing.as_ref().map_or(0, total),
+        report: batch.committed.clone(),
+    }
+}
+
+/// Runs `act` on a batch with its target book open.
+fn with_batch<T>(
+    batch_id: &str,
+    act: impl FnOnce(&mut Store, &mut ImportBatchState) -> Result<T, String>,
+) -> Result<T, String> {
     let mut store = store();
     let mut batches = import_batches()
         .lock()
@@ -1979,9 +1343,7 @@ pub(crate) fn import_commit(
         .get_mut(batch_id)
         .ok_or("导入批次不存在；请重新选择文件")?;
     let target = batch.target_book_id.clone();
-    store.with_book(&target, |store| {
-        commit_import_to_store(store, batch, balances_json, cutoff_on, difference_mode)
-    })
+    store.with_book(&target, |store| act(store, batch))
 }
 
 pub(super) fn clear_import_batches() {
@@ -2027,7 +1389,8 @@ fn import_security_id(
             {
                 let existing_currency =
                     map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into());
-                if existing_currency != currency {
+                // A coin has no currency of its own.
+                if instrument_type != "crypto" && existing_currency != currency {
                     return Err(format!(
                         "证券 {ticker} 的币种是 {existing_currency}，与流水币种 {currency} 不一致"
                     ));
@@ -2073,60 +1436,14 @@ pub(super) fn apply_import_batch(
         }
     }
     for row in rows {
-        ensure_currency(book, &row.currency)?;
+        for code in [&row.currency, &row.to_currency, &row.price_currency] {
+            if !code.is_empty() {
+                ensure_currency(book, code)?;
+            }
+        }
     }
-    let account_maps = book
-        .ensure_mergeable_map("accounts")
-        .map_err(|error| error.to_string())?;
     for command in accounts {
-        if account_maps.get(&command.id).is_some() {
-            continue;
-        }
-        if command.name.trim().is_empty() {
-            return Err("an imported account needs a name".into());
-        }
-        if !valid_account_kind(&command.kind) {
-            return Err(format!("unknown account kind {}", command.kind));
-        }
-        require_currency(book, &command.currency)?;
-        if !command.group_id.trim().is_empty() {
-            require_group(book, &command.group_id)?;
-        }
-        let account = account_maps
-            .ensure_mergeable_map(&command.id)
-            .map_err(|error| error.to_string())?;
-        account
-            .insert("name", command.name.trim())
-            .map_err(|error| error.to_string())?;
-        account
-            .insert("kind", command.kind.as_str())
-            .map_err(|error| error.to_string())?;
-        account
-            .insert("subtype", command.kind.as_str())
-            .map_err(|error| error.to_string())?;
-        account
-            .insert("primary_currency", command.currency.as_str())
-            .map_err(|error| error.to_string())?;
-        if !command.currencies.is_empty() {
-            write_account_currencies(book, &command.id, &AccountCurrencySettings {
-                multi_currency: true,
-                currencies: command.currencies.clone(),
-                settle_mode: "spend".into(),
-                ..Default::default()
-            })?;
-        }
-        account
-            .insert("group_id", command.group_id.trim())
-            .map_err(|error| error.to_string())?;
-        account
-            .insert("sort_order", json!(0))
-            .map_err(|error| error.to_string())?;
-        account
-            .insert("archived", json!(false))
-            .map_err(|error| error.to_string())?;
-        account
-            .insert("hidden", json!(false))
-            .map_err(|error| error.to_string())?;
+        apply_import_account(book, command)?;
     }
 
     let category_maps = book
@@ -2139,7 +1456,7 @@ pub(super) fn apply_import_batch(
         if command.name.trim().is_empty() {
             return Err("an imported category needs a name".into());
         }
-        if !matches!(command.kind.as_str(), "expense" | "income" | "adjustment") {
+        if !matches!(command.kind.as_str(), "expense" | "income") {
             return Err(format!("unknown category kind {}", command.kind));
         }
         let category = category_maps
@@ -2150,6 +1467,9 @@ pub(super) fn apply_import_batch(
             .map_err(|error| error.to_string())?;
         category
             .insert("kind", command.kind.as_str())
+            .map_err(|error| error.to_string())?;
+        category
+            .insert("parent_id", command.parent_id.as_str())
             .map_err(|error| error.to_string())?;
         category
             .insert("sort_order", json!(0))
@@ -2183,6 +1503,9 @@ pub(super) fn apply_import_batch(
                 &EntryExtras {
                     // A name longer than a payee may be is cut, not refused.
                     payee: row.payee.trim().chars().take(80).collect(),
+                    price_minor: row.price_minor,
+                    price_currency: row.price_currency.clone(),
+                    reimbursable: row.reimbursable,
                     ..EntryExtras::default()
                 },
             ),
@@ -2198,33 +1521,23 @@ pub(super) fn apply_import_batch(
                 (row.to_amount_minor > 0).then_some(row.to_amount_minor),
                 &row.occurred_on,
                 &row.description,
-            ),
-            "refund" => post_recovery(
+            )
+            .and_then(|()| post_transfer_fee(book, &tx_id, &row.account_id, row.fee_minor, &row.currency)),
+            "refund" | "reimbursement" => post_recovery(
                 book,
                 &row.id,
                 issued_at,
-                "refund",
+                &row.kind,
                 &row.account_id,
                 &row.expense_id,
                 row.amount_minor,
                 &row.currency,
-                0,
+                row.covers_minor,
                 &row.occurred_on,
                 &row.description,
-            ),
-            "reimbursement" => post_recovery(
-                book,
-                &row.id,
-                issued_at,
-                "reimbursement",
-                &row.account_id,
-                &row.expense_id,
-                row.amount_minor,
-                &row.currency,
-                0,
-                &row.occurred_on,
-                &row.description,
-            ),
+            )
+            .and_then(|()| if row.closes { close_reimbursement(book, &row.expense_id) } else { Ok(()) }),
+            "coin_buy" | "coin_sell" | "coin_swap" | "coin_move" | "coin_set" => apply_coin_row(book, issued_at, row),
             "opening" => post_opening(
                 book,
                 &row.id,
@@ -2233,17 +1546,6 @@ pub(super) fn apply_import_batch(
                 row.amount_minor,
                 &row.currency,
                 &row.occurred_on,
-                &row.description,
-            ),
-            "adjustment" => post_adjustment(
-                book,
-                &row.id,
-                issued_at,
-                &row.account_id,
-                row.amount_minor,
-                &row.currency,
-                &row.occurred_on,
-                &row.category_id,
                 &row.description,
             ),
             "broker_buy" | "broker_sell" => {
@@ -2327,8 +1629,15 @@ pub(super) fn apply_import_batch(
             ),
             _ => Err(format!("unknown import row kind {}", row.kind)),
         };
-        if result.is_err() {
+        if let Err(error) = result {
+            // One bad row must not stop its block; alone, it says why.
+            if rows.len() == 1 {
+                return Err(error);
+            }
             continue;
+        }
+        if !row.occurred_time.is_empty() {
+            set_occurred_time(book, &tx_id, &row.occurred_time)?;
         }
         if let Some(transaction) = transactions.get(&tx_id).and_then(ValueExt::map) {
             mark_imported(

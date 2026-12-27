@@ -8,11 +8,15 @@ pub(super) struct ImportAccountCommand {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) kind: String,
+    pub(super) subtype: String,
     pub(super) currency: String,
     /// Currencies in the import in addition to the primary currency.
     pub(super) currencies: Vec<String>,
+    /// The source accounts it takes, each with the coin it keeps (or empty).
     #[serde(default)]
-    pub(super) group_id: String,
+    pub(super) sources: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(super) outside_net_worth: bool,
 }
 
 /// One category an import needs before its rows can post.
@@ -21,6 +25,23 @@ pub(super) struct ImportCategoryCommand {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) kind: String,
+    #[serde(default)]
+    pub(super) parent_id: String,
+}
+
+/// The coin side of an import row.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub(super) struct ImportCoinTrade {
+    pub(super) ticker: String,
+    pub(super) quantity_scaled: i64,
+    /// One coin in the book's currency.
+    pub(super) price_scaled: i64,
+    /// What changed hands, in the book's currency.
+    pub(super) value_minor: i64,
+    /// The coin given for it in a swap.
+    pub(super) sold_ticker: String,
+    pub(super) sold_quantity_scaled: i64,
 }
 
 /// Security details carried by a broker import row. The values are already
@@ -46,7 +67,7 @@ pub(super) struct ImportBrokerDetails {
 }
 
 /// One normalized row inside an `import_batch` command.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub(super) struct ImportRowCommand {
     pub(super) id: String,
     pub(super) kind: String,
@@ -81,6 +102,27 @@ pub(super) struct ImportRowCommand {
     pub(super) broker: ImportBrokerDetails,
     #[serde(default)]
     pub(super) payee: String,
+    /// `HH:MM`, or empty.
+    #[serde(default)]
+    pub(super) occurred_time: String,
+    /// The price as the receipt shows it, when it was paid in another currency.
+    #[serde(default)]
+    pub(super) price_minor: i64,
+    #[serde(default)]
+    pub(super) price_currency: String,
+    /// A transfer's fee, paid by the source account on top.
+    #[serde(default)]
+    pub(super) fee_minor: i64,
+    #[serde(default)]
+    pub(super) reimbursable: bool,
+    /// For a reimbursement in another currency: how much of the expense it covers.
+    #[serde(default)]
+    pub(super) covers_minor: i64,
+    /// Nothing more comes back for the expense of this recovery.
+    #[serde(default)]
+    pub(super) closes: bool,
+    #[serde(default)]
+    pub(super) coin: ImportCoinTrade,
 }
 
 #[derive(Debug, Deserialize)]
@@ -365,6 +407,8 @@ pub(super) enum CommandPayload {
         group_id: Option<String>,
         #[serde(default)]
         hidden: Option<bool>,
+        #[serde(default)]
+        outside_net_worth: Option<bool>,
         #[serde(default)]
         archived: Option<bool>,
         #[serde(default)]
@@ -1029,12 +1073,19 @@ impl CommandPayload {
                 // New accounts are created by the import itself. Existing
                 // targets must accept both sides before a chunk is applied.
                 for row in rows {
-                    if account_map(book, &row.account_id).is_ok() {
-                        check(&row.account_id, &row.currency)?;
-                    }
-                    if !row.to_account_id.is_empty() && account_map(book, &row.to_account_id).is_ok() {
-                        let code = row.to_currency.trim();
-                        check(&row.to_account_id, if code.is_empty() { &row.currency } else { code })?;
+                    let incoming = row.to_currency.trim();
+                    let incoming = if incoming.is_empty() { &row.currency } else { incoming };
+                    // Money is on one side of a coin trade only.
+                    let sides: &[(&str, &str)] = match row.kind.as_str() {
+                        "coin_buy" => &[(&row.account_id, &row.currency)],
+                        "coin_sell" => &[(&row.to_account_id, &row.currency)],
+                        "coin_swap" | "coin_move" | "coin_set" => &[],
+                        _ => &[(&row.account_id, &row.currency), (&row.to_account_id, incoming)],
+                    };
+                    for (account, code) in sides {
+                        if account_map(book, account).is_ok() {
+                            check(account, code)?;
+                        }
                     }
                 }
             }

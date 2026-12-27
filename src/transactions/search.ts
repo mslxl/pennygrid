@@ -3,6 +3,7 @@
 
 import type { Transaction } from "wealth-native";
 import { shown } from "../data/state";
+import { accountLabel } from "../accounts/noAccount";
 import { categoryPath } from "../ui/pickers";
 import { awaitsReimbursement } from "./reimburse";
 
@@ -85,8 +86,8 @@ export function matchesFilter(transaction: Transaction, filter: TransactionFilte
     transaction.description,
     transaction.payee,
     eventName(transaction.eventId),
-    transaction.accountName,
-    transaction.toAccountName,
+    accountLabel(transaction.accountId, transaction.accountName),
+    accountLabel(transaction.toAccountId, transaction.toAccountName),
     transaction.categoryName,
     categoryPath(transaction.categoryId),
     transaction.occurredOn,

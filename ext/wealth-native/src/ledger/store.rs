@@ -141,7 +141,7 @@ impl Store {
             .map_err(|error| error.to_string())?;
         cash.insert("hidden", json!(false))
             .map_err(|error| error.to_string())?;
-        insert_clearing_account(&accounts)?;
+        insert_internal_accounts(&accounts)?;
 
         let categories = book
             .ensure_mergeable_map("categories")
@@ -180,19 +180,16 @@ impl Store {
         self.sign_rest()
     }
 
-    /// Adds the internal clearing account a cross-book transfer posts
-    /// against. It never appears in the account list or net worth.
-    fn ensure_clearing_account(&mut self) -> Result<(), String> {
+    /// Adds the internal accounts an older book lacks.
+    fn ensure_internal_accounts(&mut self) -> Result<(), String> {
         let book = self.book.get_map(BOOK_ROOT);
         let accounts = book
             .ensure_mergeable_map("accounts")
             .map_err(|error| error.to_string())?;
-        if accounts.get("acc-clearing").is_some() {
-            return Ok(());
+        commit_message(&self.book, "Add internal accounts");
+        if insert_internal_accounts(&accounts)? {
+            self.book.commit();
         }
-        commit_message(&self.book, "Add clearing account");
-        insert_clearing_account(&accounts)?;
-        self.book.commit();
         Ok(())
     }
 
@@ -340,7 +337,7 @@ impl Store {
         }
         self.prepare_write()?;
         self.ensure_default_categories()?;
-        self.ensure_clearing_account()?;
+        self.ensure_internal_accounts()?;
         self.sign_rest()
     }
 

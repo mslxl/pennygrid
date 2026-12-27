@@ -150,3 +150,41 @@ fn net_worth_report_attributes_fx_on_foreign_cash() {
     assert!(!report.missing_fx);
     assert!(!report.estimated_fx);
 }
+
+#[test]
+fn an_account_outside_the_net_worth_counts_only_as_money_coming_and_going() {
+    let mut store = investment_store();
+    let instrument_id = only_instrument(&store).id;
+    set_price(&mut store, &instrument_id, 10_000, "2026-01-01");
+    let mut post = |id: &str, payload: Value| store.dispatch(&command(id, payload)).unwrap();
+    post("out-opening", json!({
+        "type": "post_opening", "account_id": "acc-cash", "amount_minor": 100_000, "currency": "CNY", "occurred_on": "2026-01-01",
+    }));
+    post("out-transfer", json!({
+        "type": "post_transfer", "from_account_id": "acc-cash", "to_account_id": "acc-cmd-inv-account",
+        "amount_minor": 50_000, "currency": "CNY", "occurred_on": "2026-01-03",
+    }));
+    post("out-buy", trade_payload(&instrument_id, "buy", QUANTITY_SCALE * 4, 10_000, 0, "2026-01-03"));
+    let before = post("out-spend", json!({
+        "type": "post_expense", "account_id": "acc-cmd-inv-account", "category_id": "cat-food", "amount_minor": 1_000,
+        "currency": "CNY", "occurred_on": "2026-01-04",
+    }));
+    assert_eq!(before.totals.net_worth_minor, 99_000);
+
+    let set = |outside: bool| json!({"type": "update_account", "account_id": "acc-cmd-inv-account", "outside_net_worth": outside});
+    let after = post("out-on", set(true));
+    assert_eq!((after.totals.net_worth_minor, after.totals.assets_minor, after.totals.liabilities_minor), (50_000, 50_000, 0));
+    // The account and what was spent from it are as they were.
+    assert_eq!(account_balance(&after, "acc-cmd-inv-account"), account_balance(&before, "acc-cmd-inv-account"));
+    assert_eq!(after.holdings, before.holdings);
+    let food = |snapshot: &Snapshot| snapshot.categories.iter().find(|item| item.id == "cat-food").unwrap().total_minor;
+    assert_eq!(food(&after), 1_000);
+
+    let report = store.net_worth_report("2026-01-02", "2026-01-04").unwrap();
+    assert_eq!(report.points.iter().map(|point| point.net_worth_minor).collect::<Vec<_>>(), [100_000, 50_000, 50_000]);
+    let change = &report.attribution;
+    assert_eq!((change.change_minor, change.net_flow_minor, change.investment_pnl_minor, change.other_minor), (-50_000, -50_000, 0, 0));
+
+    let back = store.dispatch(&command("out-off", set(false))).unwrap();
+    assert_eq!(back.totals.net_worth_minor, 99_000);
+}

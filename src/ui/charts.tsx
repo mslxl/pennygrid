@@ -5,10 +5,9 @@
 import { computed, signal, Text, token, View } from "nsh";
 import { Area, Dot, Line, Pie, Plot, PlotAxis, Rule } from "nsh/base/plot";
 import { t } from "nsh/i18n";
-import { language } from "../i18n";
 import type { AccountPerformance, NetWorthPoint } from "wealth-native";
 import { amountsMasked } from "../settings/security";
-import { money, shown } from "../data/state";
+import { currencyText, money, shown } from "../data/state";
 
 export const SERIES = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"] as const;
 /** The same palette as fill classes, spelled out so the class scanner sees them. */
@@ -22,17 +21,7 @@ export function seriesColor(index: number): string {
 /** Compact amount for axis ticks; exact amounts stay in tooltips. */
 export function compactMoney(minor: number, scale: number, currency: string): string {
   if (amountsMasked()) return "••";
-  try {
-    return new Intl.NumberFormat(language(), {
-      style: "currency",
-      currency,
-      currencyDisplay: "narrowSymbol",
-      notation: "compact",
-      maximumFractionDigits: 1,
-    }).format(minor / 10 ** scale);
-  } catch {
-    return money(minor, scale, currency);
-  }
+  return currencyText(minor / 10 ** scale, currency, { notation: "compact", maximumFractionDigits: 1 });
 }
 
 export function percentText(value: number, digits = 1): string {

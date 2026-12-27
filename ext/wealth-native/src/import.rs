@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+/// The source account of an entry that names none: the book's built-in one.
+pub(crate) const NO_ACCOUNT: &str = "acc-none";
+
 /// One source book found in the file. Qianji's export can contain several.
 #[derive(Debug, Clone)]
 pub(crate) struct ParsedBook {
@@ -29,6 +32,8 @@ pub(crate) struct ParsedRow {
     pub book_name: String,
     pub source_key: String,
     pub occurred_on: String,
+    /// `HH:MM:SS`, or empty when the file only has the day.
+    pub occurred_time: String,
     pub source_type: String,
     pub kind: String,
     pub amount_text: String,
@@ -36,6 +41,8 @@ pub(crate) struct ParsedRow {
     pub account_ref: String,
     pub target_ref: String,
     pub category_name: String,
+    /// The category above it, or empty for a top-level one.
+    pub category_parent: String,
     pub description: String,
     /// Who was paid, or who paid, when the file says.
     pub payee: String,
@@ -43,6 +50,13 @@ pub(crate) struct ParsedRow {
     pub original_source_key: String,
     pub exclude_income_expense: bool,
     pub exclude_budget: bool,
+    /// An expense paid for someone else to pay back.
+    pub reimbursable: bool,
+    /// The source says it was paid back: what is still open is not awaited.
+    pub reimbursed: bool,
+    /// The person's side of a debt: `account_ref` or `target_ref`, by who owes
+    /// (`lent`) or is owed (`borrowed`). Empty: not a debt.
+    pub debt: String,
     pub fee_text: String,
     pub platform: i64,
     pub has_images: bool,
@@ -107,6 +121,7 @@ pub(crate) fn parse_qianji_json(raw: &str, default_currency: &str) -> Result<Par
                 book_name: String::new(),
                 source_key: format!("row-{}", index + 1),
                 occurred_on: String::new(),
+                occurred_time: String::new(),
                 source_type: "未知".into(),
                 kind: "skip".into(),
                 amount_text: String::new(),
@@ -114,12 +129,16 @@ pub(crate) fn parse_qianji_json(raw: &str, default_currency: &str) -> Result<Par
                 account_ref: String::new(),
                 target_ref: String::new(),
                 category_name: String::new(),
+                category_parent: String::new(),
                 description: String::new(),
                 payee: String::new(),
                 source_created_by: String::new(),
                 original_source_key: String::new(),
                 exclude_income_expense: false,
                 exclude_budget: false,
+                reimbursable: false,
+                reimbursed: false,
+                debt: String::new(),
                 fee_text: String::new(),
                 platform: 0,
                 has_images: false,
@@ -144,6 +163,7 @@ pub(crate) fn parse_qianji_json(raw: &str, default_currency: &str) -> Result<Par
         entry.rows += 1;
         rows.push(row);
     }
+    complete_debts(&mut rows);
     Ok(ParsedFile {
         file_hash,
         format: "json".into(),
@@ -166,6 +186,7 @@ fn parse_row(
     let source_type = text(object, "type").unwrap_or_default();
     let date_text = text(object, "date").unwrap_or_default();
     let occurred_on = date_text.get(..10).unwrap_or("").to_string();
+    let occurred_time = clock_of(&date_text);
     let source_key = text(object, "key")
         .filter(|key| !key.is_empty())
         .unwrap_or_else(|| {
@@ -182,11 +203,13 @@ fn parse_row(
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| default_currency.to_string())
         .to_uppercase();
-    let amount_text = text(object, "money").unwrap_or_default();
+    let amount_text = plain_decimal(&text(object, "money").unwrap_or_default());
     let extra = object.get("extra").and_then(Value::as_object);
-    let transfee = extra
-        .and_then(|extra| text(extra, "transfee"))
-        .unwrap_or_default();
+    let transfee = plain_decimal(
+        &extra
+            .and_then(|extra| text(extra, "transfee"))
+            .unwrap_or_default(),
+    );
     let fee_text = match amount_minor(&transfee, 8) {
         Ok(value) if value > 0 => transfee.clone(),
         _ => String::new(),
@@ -212,12 +235,19 @@ fn parse_row(
         .unwrap_or_default();
 
     let (kind, skip_warning) = kind_of(&source_type, &original_source_key);
+    let reimbursable = kind == "expense" && matches!(source_type.trim(), "报销" | "5");
+    let debt = match debt_type(&source_type) {
+        "收款" | "借出" => "lent",
+        "借入" | "还款" => "borrowed",
+        _ => "",
+    };
     let mut row = ParsedRow {
         row_number,
         book_id,
         book_name,
         source_key,
         occurred_on: occurred_on.clone(),
+        occurred_time,
         source_type,
         kind,
         amount_text,
@@ -225,12 +255,19 @@ fn parse_row(
         account_ref: String::new(),
         target_ref: String::new(),
         category_name: text(object, "category").unwrap_or_default(),
+        category_parent: text(object, "parentcategory").unwrap_or_default(),
         description: text(object, "remark").unwrap_or_default(),
         payee: text(object, "payee").unwrap_or_default(),
         source_created_by: text(object, "username").unwrap_or_default(),
         original_source_key,
         exclude_income_expense,
         exclude_budget,
+        reimbursable,
+        reimbursed: matches!(
+            text(object, "hasbx").unwrap_or_default().trim(),
+            "是" | "1" | "true" | "已报销"
+        ),
+        debt: debt.into(),
         fee_text,
         platform,
         has_images,
@@ -257,20 +294,13 @@ fn parse_row(
     } else {
         match row.kind.as_str() {
             "transfer" | "payment" => {
-                row.account_ref = text(object, "from").unwrap_or_default();
-                row.target_ref = text(object, "target").unwrap_or_default();
-                if row.account_ref.is_empty() || row.target_ref.is_empty() {
-                    row.error = "转账/还款缺少转出或转入账户".into();
-                } else if row.account_ref == row.target_ref {
+                row.account_ref = account_or_none(text(object, "from"));
+                row.target_ref = account_or_none(text(object, "target"));
+                if row.account_ref == row.target_ref {
                     row.error = "转账的转出与转入账户相同".into();
                 }
             }
-            _ => {
-                row.account_ref = text(object, "asset").unwrap_or_default();
-                if row.account_ref.is_empty() {
-                    row.error = "缺少账户".into();
-                }
-            }
+            _ => row.account_ref = account_or_none(text(object, "asset")),
         }
         if row.category_name.trim().is_empty() && matches!(row.kind.as_str(), "expense" | "income")
         {
@@ -296,20 +326,64 @@ fn parse_row(
     row
 }
 
+fn account_or_none(name: Option<String>) -> String {
+    name.filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| NO_ACCOUNT.into())
+}
+
+/// The clock part of `YYYY-MM-DD HH:MM:SS`, or empty when it is not one.
+fn clock_of(date_text: &str) -> String {
+    let clock = date_text.get(11..).unwrap_or("").trim();
+    let clock = clock.get(..8).or_else(|| clock.get(..5)).unwrap_or("");
+    let valid = clock.split(':').enumerate().all(|(index, part)| {
+        part.len() == 2 && part.parse::<u32>().is_ok_and(|value| value < if index == 0 { 24 } else { 60 })
+    });
+    if valid && clock.len() >= 5 { clock.into() } else { String::new() }
+}
+
+/// A spreadsheet keeps `1.13` worked out by an app as `1.1299999999999955`.
+/// Digits past the eighth are that noise, never money, and are rounded off.
+pub(crate) fn plain_decimal(value: &str) -> String {
+    let value = value.trim();
+    let noisy = value
+        .split_once('.')
+        .is_some_and(|(_, fraction)| fraction.len() > 8 && fraction.bytes().all(|byte| byte.is_ascii_digit()));
+    match value.parse::<f64>() {
+        Ok(number) if noisy => {
+            let text = format!("{number:.8}");
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        }
+        _ => value.to_string(),
+    }
+}
+
+/// What a debt row says happened, however the export writes it.
+fn debt_type(source_type: &str) -> &'static str {
+    match source_type.trim().replace(['-', '－', ' '], "").as_str() {
+        "4" | "债务收款" | "收款" => "收款",
+        "6" | "债务借入" | "借入" => "借入",
+        "7" | "债务借出" | "借出" => "借出",
+        "9" | "债务还款" => "还款",
+        _ => "",
+    }
+}
+
 fn kind_of(source_type: &str, original_source_key: &str) -> (String, String) {
+    if !debt_type(source_type).is_empty() {
+        return ("transfer".into(), String::new());
+    }
     let kind = match source_type.trim() {
         "支出" | "0" => "expense",
         "收入" | "1" => "income",
         "转账" | "2" => "transfer",
         "还款" | "3" => "payment",
         "退款" | "20" => "refund",
-        "报销" | "5" => "reimbursement",
-        "4" | "债务收款" => "transfer",
-        "6" | "借入" => "transfer",
-        "7" | "借出" => "transfer",
-        "9" | "债务还款" => "transfer",
-        "10" | "债务利息支出" => "expense",
-        "11" | "债务利息收入" => "income",
+        // Money paid for others, to come back; the bill of what came back
+        // links to it.
+        "报销" | "5" if original_source_key.is_empty() => "expense",
+        "报销" | "5" | "报销记录" => "reimbursement",
+        "10" | "债务利息支出" | "债务-利息支出" => "expense",
+        "11" | "债务利息收入" | "债务-利息收入" => "income",
         "21" | "22" | "61" | "62" | "报销包" | "额度报销" | "债务汇总" => {
             return ("skip".into(), "钱迹容器/汇总行不生成事务".into());
         }
@@ -326,12 +400,30 @@ fn kind_of(source_type: &str, original_source_key: &str) -> (String, String) {
             );
         }
     };
-    let warning = if kind == "reimbursement" && original_source_key.is_empty() {
-        "报销行没有关联原账单".to_string()
-    } else {
-        String::new()
+    (kind.into(), String::new())
+}
+
+/// A debt that names one account may name the person or where the money was.
+/// The other debts of the file tell the people.
+fn complete_debts(rows: &mut [ParsedRow]) {
+    let person = |row: &ParsedRow| match debt_type(&row.source_type) {
+        "收款" | "借入" => row.account_ref.clone(),
+        _ => row.target_ref.clone(),
     };
-    (kind.into(), warning)
+    let people: std::collections::BTreeSet<String> = rows
+        .iter()
+        .filter(|row| !row.debt.is_empty() && row.account_ref != NO_ACCOUNT && row.target_ref != NO_ACCOUNT)
+        .map(person)
+        .collect();
+    for row in rows.iter_mut().filter(|row| !row.debt.is_empty()) {
+        if person(row) != NO_ACCOUNT {
+            continue;
+        }
+        let named = if row.account_ref == NO_ACCOUNT { &row.target_ref } else { &row.account_ref };
+        if people.contains(named) {
+            std::mem::swap(&mut row.account_ref, &mut row.target_ref);
+        }
+    }
 }
 
 fn bill_flags(flag: &str) -> (bool, bool) {
@@ -701,7 +793,7 @@ fn table_source(rows: &[Vec<String>]) -> (&'static str, usize) {
 
 fn xlsx_table(bytes: &[u8]) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     use calamine::Reader;
-    let cursor = std::io::Cursor::new(bytes.to_vec());
+    let cursor = std::io::Cursor::new(bytes);
     let mut workbook = calamine::open_workbook_auto_from_rs(cursor)
         .map_err(|error| format!("XLSX 打开失败：{error}"))?;
     let names = workbook.sheet_names().to_vec();
@@ -1365,6 +1457,7 @@ fn parse_broker(
             book_name: account.clone(),
             source_key,
             occurred_on,
+            occurred_time: String::new(),
             source_type: if action_text.trim().is_empty() {
                 "未知".into()
             } else {
@@ -1376,12 +1469,16 @@ fn parse_broker(
             account_ref: account.clone(),
             target_ref: String::new(),
             category_name: String::new(),
+            category_parent: String::new(),
             description,
             payee: String::new(),
             source_created_by: String::new(),
             original_source_key: String::new(),
             exclude_income_expense: false,
             exclude_budget: false,
+            reimbursable: false,
+            reimbursed: false,
+            debt: String::new(),
             fee_text,
             platform: 0,
             has_images: false,
@@ -1576,7 +1673,7 @@ fn parse_table(
         let source_key = get(record, "id");
         let source_type = get(record, "type");
         let date_text = get(record, "date");
-        let amount_text = get(record, "amount");
+        let amount_text = plain_decimal(&get(record, "amount"));
         let images = get(record, "images");
         let remark = get(record, "remark");
 
@@ -1603,11 +1700,10 @@ fn parse_table(
 
         let category = get(record, "category");
         let subcategory = get(record, "subcategory");
-        let category = match (category.is_empty(), subcategory.is_empty()) {
-            (true, true) => String::new(),
-            (true, false) => subcategory,
-            (false, true) => category,
-            (false, false) => format!("{category}/{subcategory}"),
+        let (parent, category) = if subcategory.is_empty() || category.is_empty() {
+            (String::new(), format!("{category}{subcategory}"))
+        } else {
+            (category, subcategory)
         };
         let book_name = get(record, "book");
         let book_id = if book_name.is_empty() {
@@ -1625,6 +1721,8 @@ fn parse_table(
         object.insert("bookid".into(), Value::String(book_id));
         object.insert("bookname".into(), Value::String(book_name));
         object.insert("category".into(), Value::String(category));
+        object.insert("parentcategory".into(), Value::String(parent));
+        object.insert("hasbx".into(), Value::String(get(record, "reimbursed")));
         object.insert("asset".into(), Value::String(account.clone()));
         object.insert("from".into(), Value::String(account));
         object.insert("target".into(), Value::String(get(record, "target")));
@@ -1676,6 +1774,7 @@ fn parse_table(
         entry.rows += 1;
         rows.push(row);
     }
+    complete_debts(&mut rows);
 
     Ok(ParsedFile {
         file_hash,
@@ -1804,6 +1903,15 @@ mod tests {
         assert!(amount_minor("not money", 2).is_err());
     }
 
+
+    #[test]
+    fn spreadsheet_noise_is_rounded_off_but_real_digits_stay() {
+        assert_eq!(plain_decimal("1.1299999999999955"), "1.13");
+        assert_eq!(plain_decimal("4.980000000000018"), "4.98");
+        assert_eq!(plain_decimal("0.00012345"), "0.00012345");
+        assert_eq!(plain_decimal("1.234"), "1.234");
+        assert_eq!(plain_decimal("abc"), "abc");
+    }
 
     #[test]
     fn reads_gb18030_and_reports_unknown_columns() {

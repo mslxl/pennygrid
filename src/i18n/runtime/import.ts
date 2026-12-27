@@ -1,5 +1,17 @@
 // English text for strings produced by wealth-native/src/import.rs.
 export const exact: Record<string, string> = {
+  "无账户": "No account",
+  "转出与转入是同一个账户，不需要转账": "Both sides are the same account; no transfer is needed",
+  "金额必须大于零": "The amount must be greater than zero",
+  "按当天汇率或价格换算": "Converted at the day's rate or price",
+  "文件中没有这个账户": "The file has no such account",
+  "请选择要合并到的账户": "Choose the account to merge into",
+  "加密货币要导入投资账户": "A coin has to go to an investment account",
+  "这个账户已合并到别的账户，请直接选那个账户": "That account is merged into another one; choose that one instead",
+  "还有不能导入的行，请先处理或跳过": "Some rows cannot be imported; fix or skip them first",
+  "这个批次还没有确认导入": "This import has not been confirmed yet",
+  "这个批次已确认导入，不能再修改": "This import is confirmed and can no longer be changed",
+  "要导入的内容已经变化，请重新确认": "What would be imported has changed; please confirm again",
   // The two halves of one warning, for when it is joined to another.
   "历史分期/周期账单已导入": "Historical installment/recurring entries were imported",
   "未来计划未自动创建": "future plans were not created automatically",
@@ -8,9 +20,7 @@ export const exact: Record<string, string> = {
   "这一行不是 JSON 对象": "This row is not a JSON object",
   "未命名钱迹账本": "Unnamed Qianji book",
   "缺少金额": "Missing amount",
-  "转账/还款缺少转出或转入账户": "Transfer/repayment is missing a source or destination account",
   "转账的转出与转入账户相同": "Transfer source and destination accounts are the same",
-  "缺少账户": "Missing account",
   "其他支出": "Other expenses",
   "其他收入": "Other income",
   "源行没有分类，归入其他分类": "Source row has no category; filed under Other",
@@ -37,7 +47,6 @@ export const exact: Record<string, string> = {
   "交易已关闭或失败，未入库": "Transaction was closed or failed and was not recorded",
   "不计收支": "Excluded from income/expense",
   "不计收支且无法判断资金去向，已跳过": "Excluded from income/expense and fund destination is unknown; skipped",
-  "报销行没有关联原账单": "Reimbursement row has no linked original bill",
   "不计预算": "Excluded from budget",
   "不计收支&预算": "Excluded from income/expense & budget",
   "不计收支&不计预算": "Excluded from income/expense & budget",
@@ -205,7 +214,6 @@ export const exact: Record<string, string> = {
   "券商账户": "Brokerage account",
   "成交金额与价格×数量不一致；按价格×数量入账": "Trade amount does not match price × quantity; recording at price × quantity",
   "缺少成交金额": "Missing trade amount",
-  "金额必须大于零": "Amount must be greater than zero",
   "无法识别证券交易市场（MIC）；请补充市场列": "Cannot identify the securities market (MIC); add a market column",
   "交易缺少证券代码": "Trade is missing a security code",
   "券商 CSV 暂不支持导入期权或债券，请手动记录": "Broker CSV import does not support options or bonds yet; record them manually",
@@ -233,6 +241,11 @@ export const exact: Record<string, string> = {
 
 /** [regex source, replacement] pairs for format! strings; $1, $2 match Rust's {}/named captures in order. */
 export const patterns: [string, string][] = [
+  ["^缺少 (.+?) 兑 (.+?) 的汇率$", "No $1 to $2 exchange rate"],
+  ["^缺少 (.+?) 的历史价格$", "No past price of $1"],
+  ["^(.+?) 的涨跌已由数量和价格体现，不作为收支导入$", "Left out: the quantity and price of $1 already show its gain or loss"],
+  ["^(.+?) 与 (.+?) 的兑换要导入到同一个投资账户$", "$1 and $2 are swapped for each other, so both have to go to one investment account"],
+  ["^期末余额 (.+?)：文件中没有这个账户$", "Ending balance $1: the file has no such account"],
   ["^钱迹 JSON 解析失败：(.+)$", "Failed to parse Qianji JSON: $1"],
   ["^日期格式无法识别：(.+)$", "Unrecognized date format: $1"],
   ["^未识别的钱迹类型「(.+?)」，已跳过$", "Unrecognized Qianji type \"$1\"; skipped"],

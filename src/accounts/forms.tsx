@@ -27,7 +27,8 @@ import { accountColor, Icon, IconBadge } from "../ui/icons";
 import { AccountBadge, AccountTypeBadge, addBookCurrency, CurrencyBadge, CurrencyPicker, FaviconBadge, findBank, searchBanks, websiteHost } from "../ui/pickers";
 import { Button, Card, Chip } from "../ui/ui";
 import { accountTotalText, CurrencySetupFields, newSetup, setupOf, setupPayload } from "./accountCurrencies";
-import { ACCOUNT_TYPE_SECTIONS, accountType, canHoldCurrencies, typeName } from "./accountTypes";
+import { accountType, canHoldCurrencies, typeName } from "./accountTypes";
+import { AccountTypeGrid } from "./typeGrid";
 import type { AccountType } from "./accountTypes";
 import type { CurrencySetup } from "./accountCurrencies";
 
@@ -463,36 +464,7 @@ export function AccountForm(props: { onCreated?: () => void } = {}) {
 
       <If when={formStep() === "kind"}>
         <StepPage testID="account-step-kind">
-          {/* One grid, the sections only titled: many types in view at once. */}
-          <View class="-mx-1 gap-3">
-            <Each of={ACCOUNT_TYPE_SECTIONS} key={(section) => section.id}>
-              {(section) => (
-                <View>
-                  <Text class="px-1 pb-0.5 text-xs font-medium text-muted-foreground">{t(`accounts.section.${section().id}`)}</Text>
-                  <View class="flex-row flex-wrap">
-                    <Each of={section().types} key={(item) => item.id}>
-                      {(item) => (
-                        <View
-                          role="button"
-                          testID={`account-kind-${item().id}`}
-                          accessibilityLabel={typeName(item().id)}
-                          onPress={() => pickType(item())}
-                          class="items-center gap-1 rounded-(--radius) px-0.5 py-1.5 active:bg-muted"
-                          // A hair under a fifth: five always fit on a row.
-                          style={{ width: "19.9%" }}
-                        >
-                          <AccountTypeBadge icon={item().icon} />
-                          <Text class="line-clamp-1 text-center text-foreground" style={{ fontSize: 11 }}>
-                            {typeName(item().id)}
-                          </Text>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                </View>
-              )}
-            </Each>
-          </View>
+          <AccountTypeGrid testID="account-kind" onPick={pickType} />
         </StepPage>
       </If>
 

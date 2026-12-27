@@ -20,7 +20,7 @@ impl CommandPayload {
                 display_crypto,
             } => create_account(
                 book,
-                &command.command_id,
+                &format!("acc-{}", command.command_id),
                 NewAccount {
                     name,
                     kind,
@@ -351,6 +351,7 @@ impl CommandPayload {
                 account_id,
                 group_id,
                 hidden,
+                outside_net_worth,
                 archived,
                 tax_treatment,
                 display_crypto,
@@ -364,6 +365,9 @@ impl CommandPayload {
                     )?;
                 }
                 update_account(book, account_id, group_id.as_deref(), *hidden, *archived)?;
+                if let Some(outside) = outside_net_worth {
+                    set_outside_net_worth(book, account_id, *outside)?;
+                }
                 if let Some(treatment) = tax_treatment {
                     account
                         .insert("tax_treatment", treatment.as_str())

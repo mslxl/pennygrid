@@ -30,6 +30,7 @@ import {
   type HealthReport,
   type ImportPreview,
   type ImportReport,
+  type ImportReview,
   type ImportTemplate,
   type InvitePreview,
   type NetWorthReport,
@@ -831,23 +832,16 @@ export function configureRelay(
   }
 }
 
-/** Parses a Qianji JSON export into an in-memory preview batch. */
+/** Parses a picked file into an in-memory preview batch. */
 export function previewQianjiImport(
   fileName: string,
-  contentBase64: string,
+  bytes: Uint8Array,
   mappingJson: string,
   amountMode: string,
   targetBookId: string,
   sourceBookId: string,
 ): ImportPreview {
-  return Wealth.importPreviewBytes(
-    fileName,
-    contentBase64,
-    mappingJson,
-    amountMode,
-    targetBookId,
-    sourceBookId,
-  );
+  return Wealth.importPreview(fileName, bytes, mappingJson, amountMode, targetBookId, sourceBookId);
 }
 
 /** Column mapping templates saved on this device. */
@@ -879,9 +873,9 @@ export function importSetAmountMode(batchId: string, amountMode: string): Import
   return Wealth.importSetAmountMode(batchId, amountMode);
 }
 
-/** Reads another page of a remembered import batch. */
-export function importRows(batchId: string, offset: number, limit: number): ImportPreview {
-  return Wealth.importRows(batchId, offset, limit);
+/** Reads a page of a batch's rows: those of one status, or all when empty. */
+export function importRows(batchId: string, status: string, offset: number, limit: number): ImportPreview {
+  return Wealth.importRows(batchId, status, offset, limit);
 }
 
 /** Switches the source Qianji book inside one export. */
@@ -889,23 +883,37 @@ export function importSelectBook(batchId: string, sourceBookId: string): ImportP
   return Wealth.importSelectBook(batchId, sourceBookId);
 }
 
-/** Maps a source account id to an existing target account, or to new when empty. */
-export function importMapAccount(
-  batchId: string,
-  sourceId: string,
-  targetAccountId: string,
-): ImportPreview {
-  return Wealth.importMapAccount(batchId, sourceId, targetAccountId);
+/** What can be decided about a source account; what is left out stays. */
+export interface ImportAccountTarget {
+  mode?: "new" | "existing" | "merge";
+  /** An account's id, or the source account to merge into. */
+  target?: string;
+  name?: string;
+  kind?: string;
+  subtype?: string;
+  currency?: string;
+  coin?: string;
+  /** The new account stays out of the total assets. */
+  outside_net_worth?: boolean;
 }
 
-/** Maps a source category to an existing target category, or to new when empty. */
+/** Decides where a source account's entries go. */
+export function importSetAccount(batchId: string, sourceId: string, target: ImportAccountTarget): ImportPreview {
+  return Wealth.importSetAccount(batchId, sourceId, JSON.stringify(target));
+}
+
+/** Gives a batch daily values in US dollars, by `fiat:CNY` or `coin:BTC`. */
+export function importSetRates(batchId: string, rates: Record<string, [string, number][]>): ImportPreview {
+  return Wealth.importSetRates(batchId, JSON.stringify(rates));
+}
+
+/** Maps a source category to an existing category, or to a new one when empty. */
 export function importMapCategory(
   batchId: string,
-  categoryName: string,
-  kind: string,
+  category: { parent: string; name: string; kind: string },
   targetCategoryId: string,
 ): ImportPreview {
-  return Wealth.importMapCategory(batchId, categoryName, kind, targetCategoryId);
+  return Wealth.importMapCategory(batchId, category.parent, category.name, category.kind, targetCategoryId);
 }
 
 /** Includes or skips one source row. */
@@ -917,33 +925,41 @@ export function importSetRow(
   return Wealth.importSetRow(batchId, rowNumber, included);
 }
 
-/** Commits a preview batch in signed chunks and shows the result. */
-export function commitQianjiImport(
-  batchId: string,
-  balancesJson: string,
-  cutoffOn: string,
-  differenceMode: string,
-): ImportReport {
-  const report = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode);
-  portfolio.set(Wealth.current());
-  preview.set(null);
-  error.set(null);
-  void save();
-  return report;
+/** The ending balances a source states, as `importCommit` takes them. */
+interface ImportEnds {
+  balancesJson: string;
+  cutoffOn: string;
+}
+const NO_ENDS: ImportEnds = { balancesJson: "{}", cutoffOn: "" };
+
+/** What committing with the same balances would change. Writes nothing. */
+export function reviewImport(batchId: string, ends = NO_ENDS): ImportReview {
+  return Wealth.importReview(batchId, ends.balancesJson, ends.cutoffOn);
 }
 
-/** Commits a provider sync batch without touching the manual import preview. */
-export function commitBrokerImport(
+/** Commits a preview batch in signed blocks and shows the result. `confirmed`
+ * is the digest of the review agreed to; nothing else is ever written. The app
+ * gets a turn after each block, told how far it is. */
+export async function commitImport(
   batchId: string,
-  balancesJson: string,
-  cutoffOn: string,
-  differenceMode: string,
-): ImportReport {
-  const report = Wealth.importCommit(batchId, balancesJson, cutoffOn, differenceMode);
-  portfolio.set(Wealth.current());
-  error.set(null);
-  void save();
-  return report;
+  confirmed: string,
+  onProgress?: (done: number, total: number) => void,
+  ends = NO_ENDS,
+): Promise<ImportReport> {
+  let progress = Wealth.importCommit(batchId, ends.balancesJson, ends.cutoffOn, confirmed);
+  try {
+    while (!progress.report) {
+      onProgress?.(progress.done, progress.total);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      progress = Wealth.importStep(batchId);
+    }
+  } finally {
+    // What is written stays, whatever stopped the rest.
+    portfolio.set(Wealth.current());
+    error.set(null);
+    void save();
+  }
+  return progress.report;
 }
 
 /** Drops an uncommitted import batch. */
@@ -1056,22 +1072,29 @@ async function saveNow() {
   }
 }
 
+/** The currencies the app offers, each with its symbol and decimal places. */
+export const CURRENCIES = Wealth.currencyCatalog();
+
+/** A currency's symbol: the book's, else the app's list's, so one the book
+ * does not have yet reads the same. Empty for a code neither knows. */
+export function currencySymbol(code: string): string {
+  const known = shown().currencies.find((item) => item.code === code) ?? CURRENCIES.find((item) => item.code === code);
+  return known?.symbol ?? "";
+}
+
+/** An amount in the app's language, with the currency's own symbol: the
+ * system's short one is "$" for US, Singapore and Hong Kong dollars alike. */
+export function currencyText(amount: number, currency: string, options: Intl.NumberFormatOptions): string {
+  const text = new Intl.NumberFormat(locale(), { style: "currency", currency, currencyDisplay: "code", ...options }).format(amount);
+  const symbol = currencySymbol(currency) || currency;
+  // The code is set off by a space; a symbol stands at the number.
+  return /^\p{L}+$/u.test(symbol) ? text.replace(currency, () => symbol) : text.replace(new RegExp(`${currency}\\s?`), () => symbol);
+}
+
 /** Formats integer minor units as a currency string. */
 export function money(minor: number, scale: number, currency: string): string {
   if (amountsMasked()) return "••••";
-  const amount = minor / 10 ** scale;
-  const text = new Intl.NumberFormat(locale(), {
-    style: "currency",
-    currency,
-    currencyDisplay: "narrowSymbol",
-    minimumFractionDigits: scale,
-    maximumFractionDigits: scale,
-  }).format(amount);
-  // The narrow "$" of HKD, SGD, AUD... reads as US dollars next to them:
-  // those take the book's symbol (HK$, S$).
-  if (currency === "USD" || !text.includes("$")) return text;
-  const symbol = shown().currencies.find((item) => item.code === currency)?.symbol ?? "";
-  return symbol.includes("$") && symbol !== "$" ? text.replace("$", symbol) : text;
+  return currencyText(minor / 10 ** scale, currency, { minimumFractionDigits: scale, maximumFractionDigits: scale });
 }
 
 /** Formats integer minor units with an explicit sign. */
