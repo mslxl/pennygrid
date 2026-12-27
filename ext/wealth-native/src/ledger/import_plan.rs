@@ -38,8 +38,9 @@ struct SourceUse {
     rows: usize,
     first_on: String,
     last_on: String,
-    /// Rows by currency, those the account pays or is paid by first.
-    own: BTreeMap<String, usize>,
+    /// Rows by currency. What it sends to another account is in its own; an
+    /// expense is in the price's, and what it receives in the sender's.
+    sent: BTreeMap<String, usize>,
     any: BTreeMap<String, usize>,
     broker: bool,
     repaid: bool,
@@ -63,8 +64,8 @@ fn source_uses<'a>(rows: impl Iterator<Item = &'a ParsedRow>) -> BTreeMap<String
                 usage.last_on = row.occurred_on.clone();
             }
             *usage.any.entry(row.currency.clone()).or_default() += 1;
-            if !target {
-                *usage.own.entry(row.currency.clone()).or_default() += 1;
+            if !target && incoming {
+                *usage.sent.entry(row.currency.clone()).or_default() += 1;
             }
             usage.broker |= row.kind.starts_with("broker_");
             usage.repaid |= target && row.kind == "payment";
@@ -142,7 +143,7 @@ fn default_targets(
                 name: import_label(source),
                 kind: kind.into(),
                 subtype: subtype.into(),
-                currency: most_used(&usage.own, &base)
+                currency: most_used(&usage.sent, &base)
                     .or_else(|| most_used(&usage.any, &base))
                     .unwrap_or_else(|| base.clone()),
                 ..AccountTarget::default()
@@ -1038,9 +1039,15 @@ fn planned_accounts(planner: &Planner, rows: &[PlannedRow]) -> Vec<ImportAccount
             sources: BTreeMap::new(),
             outside_net_worth: destination.outside_net_worth,
         });
-        account.sources.insert(flow.source.clone(), planner.target(&flow.source).coin.clone());
         if !flow.coin && flow.unit != account.currency && !account.currencies.contains(&flow.unit) {
             account.currencies.push(flow.unit.clone());
+        }
+    }
+    // Every source sent there is remembered, one whose rows are all left out
+    // too: the next import would take it for an account of its own.
+    for (source, destination) in &planner.destinations {
+        if let Some(account) = accounts.get_mut(&destination.id) {
+            account.sources.insert(source.clone(), planner.target(source).coin.clone());
         }
     }
     accounts.into_values().collect()

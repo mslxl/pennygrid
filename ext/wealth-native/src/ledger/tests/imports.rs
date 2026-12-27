@@ -438,11 +438,10 @@ fn a_foreign_price_is_settled_in_the_cards_currency_and_refunded_alike() {
     let (mut store, mut batch) = export(&[
         "k3,2026-06-10 10:00:00,日常,其它,,退款,5,USD,微信,,退一半,,,k2",
         "k2,2026-06-02 10:00:00,日常,其它,,支出,10,USD,微信,,订阅,,,",
-        "k1,2026-06-01 10:00:00,日常,其它,,支出,1,CNY,微信,,,,,",
+        "k1,2026-06-01 10:00:00,日常,其它,,还款,1,CNY,微信,某白条,,,,",
     ]);
     // Dearer when it came back, but half the price is half of what was paid.
     with_rates(&mut batch, &[("fiat:CNY", &[("2026-06-01", 0.125), ("2026-06-10", 0.1)])]);
-    choose(&store, &mut batch, "微信", json!({"currency": "CNY"}));
     let (_, snapshot) = import_all(&mut store, &mut batch);
     let paid = described(&snapshot, "订阅");
     assert_eq!((paid.currency.as_str(), paid.amount_minor), ("CNY", 8_000));
@@ -505,6 +504,28 @@ fn a_later_file_sells_from_the_account_of_the_first_in_one_block() {
 }
 
 #[test]
+fn a_source_whose_rows_are_all_left_out_is_remembered_with_the_others() {
+    let rows = [
+        "k2,2026-05-02 11:00:00,日常,其它,,支出,1.74,USD,Ethereum,,平账(2.0CNY ~ 0.26USD),,,",
+        "k1,2026-05-01 11:00:00,日常,其它,,转账,800,CNY,零钱,Tether,买币,,,",
+    ];
+    let (mut store, mut batch) = export(&rows);
+    let rates: &[(&str, &[(&str, f64)])] = &[("fiat:CNY", &[("2026-05-01", 0.125)]), ("coin:USDT", &[("2026-05-01", 1.0)])];
+    with_rates(&mut batch, rates);
+    keep_coins(&store, &mut batch, &[("Tether", "USDT"), ("Ethereum", "ETH")]);
+    merge(&store, &mut batch, "Tether", &["Ethereum"]);
+    let (report, _) = import_all(&mut store, &mut batch);
+    assert_eq!((report.imported_rows, report.skipped_rows), (1, 1));
+
+    let raw = format!("{EXPORT_HEADER}{}\n", rows.join("\n"));
+    let mut again = broker_batch(raw.as_bytes(), "qianji.csv", "test-again");
+    with_rates(&mut again, rates);
+    let book = store.book.get_map(BOOK_ROOT);
+    let plan = plan_import(&book, &again).unwrap();
+    assert_eq!((plan.count("ready"), plan.count("skipped"), plan.count("duplicate")), (0, 1, 1));
+}
+
+#[test]
 fn coins_sold_but_never_bought_were_held_before() {
     let (mut store, mut batch) = export(&["k1,2026-05-01 11:00:00,日常,其它,,转账,100,USD,Bitcoin,零钱,卖,,,"]);
     with_rates(
@@ -553,6 +574,25 @@ fn sending_one_source_elsewhere_leaves_the_others_together() {
     assert_eq!(cash.balances[0].amount_minor, -600);
     assert_eq!(named_account(&snapshot, "工资卡").balances[0].amount_minor, -900);
     assert_eq!(snapshot.accounts.len(), 2);
+}
+
+#[test]
+fn an_account_is_in_the_currency_it_sends_not_in_the_one_it_spends() {
+    let (store, batch) = export(&[
+        // Topped up in yuan, spent once in dollars.
+        "k7,2026-01-07 10:00:00,日常,其它,,支出,26.1,USD,甲,,,,,",
+        "k6,2026-01-06 10:00:00,日常,其它,,转账,180,CNY,丁,甲,,,,",
+        // Spends abroad more often than it sends.
+        "k5,2026-01-05 10:00:00,日常,其它,,支出,3,EUR,乙,,,,,",
+        "k4,2026-01-04 10:00:00,日常,其它,,支出,3,EUR,乙,,,,,",
+        "k3,2026-01-03 10:00:00,日常,其它,,转账,32,SGD,乙,丙,,,,",
+        // Only ever received in one, spent in others.
+        "k2,2026-01-02 10:00:00,日常,其它,,转账,31,SGD,乙,丙,,,,",
+        "k1,2026-01-01 10:00:00,日常,其它,,支出,9,USD,丙,,,,,",
+    ]);
+    let targets = account_targets(&store.book.get_map(BOOK_ROOT), &batch);
+    let currency = |name: &str| targets[name].currency.as_str();
+    assert_eq!([currency("甲"), currency("乙"), currency("丙"), currency("丁")], ["CNY", "SGD", "SGD", "CNY"]);
 }
 
 #[test]
