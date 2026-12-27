@@ -1,12 +1,12 @@
 // The retirement plan of a goal: spending, income streams and charts.
 
-import { computed, effect, signal, Text, token, View } from "nsh";
+import { computed, effect, signal, Text, token, View, type Signal } from "nsh";
 import { Input } from "nsh/base";
 import { Area, Bar, Dot, Line, Plot, PlotAxis } from "nsh/base/plot";
 import { t } from "nsh/i18n";
 import type { FireIncomeStream, FirePlan, Goal } from "wealth-native";
 import { apply, canWrite, money, nextCommandId, parseMinor, shown } from "../data/state";
-import { Button, Card, Chip, SectionLabel } from "../ui/ui";
+import { Button, Card, Chip, Columns, SectionLabel } from "../ui/ui";
 import { compactMoney, LegendChip, MarkerRule, tickIndices, TooltipCard } from "../ui/charts";
 import { goalStateLabel, retirementGoals } from "./goals";
 import { parseBps, ratePercent } from "./shared";
@@ -501,110 +501,120 @@ function FirePlanCard(props: { plan: FirePlan }) {
           {goalStateLabel(plan().state)}
         </Text>
       </View>
-      <View class="gap-1">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.fiTarget")}</Text>
-          <Text testID={`fire-fi-${plan().goalId}`} class="text-sm text-foreground">
-            {money(fi(), plan().scale, plan().currency)}
-          </Text>
-        </View>
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">Coast FI</Text>
-          <Text testID={`fire-coast-${plan().goalId}`} class="text-sm text-foreground">
-            {money(coast(), plan().scale, plan().currency)}
-          </Text>
-        </View>
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.retirementPortfolio")}</Text>
-          <Text testID={`fire-portfolio-${plan().goalId}`} class="text-sm text-foreground">
-            {money(portfolio(), plan().scale, plan().currency)}
-          </Text>
-        </View>
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.guaranteedIncome")}</Text>
-          <Text class="text-sm text-foreground">
-            {money(income(), plan().scale, plan().currency)}
-          </Text>
-        </View>
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.coverage")}</Text>
-          <Text testID={`fire-coverage-${plan().goalId}`} class="text-sm text-foreground">
-            {t("plans.fire.coverageValue", {
-              percent: plan().coveragePercent,
-              state: goalStateLabel(plan().state),
-            })}
-          </Text>
-        </View>
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-muted-foreground">{t("plans.fire.label.monthlyGap")}</Text>
-          <Text testID={`fire-gap-${plan().goalId}`} class="text-sm text-foreground">
-            {t("plans.fire.monthlyGapValue", {
-              amount: money(gap(), plan().scale, plan().currency),
-              planned: money(
-                plan().plannedMonthlyMinor,
-                plan().scale,
-                plan().currency,
-              ),
-            })}
-          </Text>
-        </View>
-      </View>
+      <Columns
+        left={
+          <>
+            <View class="gap-1">
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-muted-foreground">{t("plans.fire.label.fiTarget")}</Text>
+                <Text testID={`fire-fi-${plan().goalId}`} class="text-sm text-foreground">
+                  {money(fi(), plan().scale, plan().currency)}
+                </Text>
+              </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-muted-foreground">Coast FI</Text>
+                <Text testID={`fire-coast-${plan().goalId}`} class="text-sm text-foreground">
+                  {money(coast(), plan().scale, plan().currency)}
+                </Text>
+              </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-muted-foreground">{t("plans.fire.label.retirementPortfolio")}</Text>
+                <Text testID={`fire-portfolio-${plan().goalId}`} class="text-sm text-foreground">
+                  {money(portfolio(), plan().scale, plan().currency)}
+                </Text>
+              </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-muted-foreground">{t("plans.fire.label.guaranteedIncome")}</Text>
+                <Text class="text-sm text-foreground">
+                  {money(income(), plan().scale, plan().currency)}
+                </Text>
+              </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-muted-foreground">{t("plans.fire.label.coverage")}</Text>
+                <Text testID={`fire-coverage-${plan().goalId}`} class="text-sm text-foreground">
+                  {t("plans.fire.coverageValue", {
+                    percent: plan().coveragePercent,
+                    state: goalStateLabel(plan().state),
+                  })}
+                </Text>
+              </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-muted-foreground">{t("plans.fire.label.monthlyGap")}</Text>
+                <Text testID={`fire-gap-${plan().goalId}`} class="flex-1 text-right text-sm text-foreground">
+                  {t("plans.fire.monthlyGapValue", {
+                    amount: money(gap(), plan().scale, plan().currency),
+                    planned: money(
+                      plan().plannedMonthlyMinor,
+                      plan().scale,
+                      plan().currency,
+                    ),
+                  })}
+                </Text>
+              </View>
+            </View>
+          </>
+        }
+        right={
+          <>
+            <Text class="text-xs text-muted-foreground">Lean / Standard / Fat</Text>
+            <View class="gap-1">
+              <Each of={plan().scenarios} key={(scenario) => scenario.id}>
+                {(scenario) => (
+                  <View
+                    testID={`fire-scenario-${plan().goalId}-${scenario().id}`}
+                    class="flex-row items-center justify-between gap-2"
+                  >
+                    <Text class="text-xs text-foreground">
+                      {t("plans.fire.scenarioLine", {
+                        name: scenario().name,
+                        amount: money(
+                          fireView() === "nominal"
+                            ? scenario().annualSpendingNominalMinor
+                            : scenario().annualSpendingMinor,
+                          plan().scale,
+                          plan().currency,
+                        ),
+                      })}
+                    </Text>
+                    <Text class="flex-1 text-right text-xs text-muted-foreground">
+                      {`${money(scenarioTarget(scenario()), plan().scale, plan().currency)} · ${scenario().coveragePercent}%`}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+            <Text class="text-xs text-muted-foreground">{t("plans.fire.label.milestones")}</Text>
+            <View class="gap-1">
+              <Each of={plan().milestones} key={(milestone) => milestone.percent}>
+                {(milestone) => (
+                  <View
+                    testID={`fire-milestone-${plan().goalId}-${milestone().percent}`}
+                    class="flex-row items-center justify-between gap-2"
+                  >
+                    <Text class="text-xs text-foreground">
+                      {`${milestone().percent}% · ${money(
+                        milestoneTarget(milestone()),
+                        plan().scale,
+                        plan().currency,
+                      )}`}
+                    </Text>
+                    <Text class="text-xs text-muted-foreground">
+                      {milestone().reached
+                        ? t("plans.fire.milestoneReached", { date: milestone().reachedOn })
+                        : milestone().projectedOn
+                          ? t("plans.fire.milestoneProjected", {
+                              date: milestone().projectedOn,
+                            })
+                          : t("plans.fire.milestoneNotReached")}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </>
+        }
+      />
       <FireCharts plan={plan()} />
-      <Text class="text-xs text-muted-foreground">Lean / Standard / Fat</Text>
-      <View class="gap-1">
-        <Each of={plan().scenarios} key={(scenario) => scenario.id}>
-          {(scenario) => (
-            <View
-              testID={`fire-scenario-${plan().goalId}-${scenario().id}`}
-              class="flex-row items-center justify-between gap-2"
-            >
-              <Text class="text-xs text-foreground">
-                {t("plans.fire.scenarioLine", {
-                  name: scenario().name,
-                  amount: money(
-                    fireView() === "nominal"
-                      ? scenario().annualSpendingNominalMinor
-                      : scenario().annualSpendingMinor,
-                    plan().scale,
-                    plan().currency,
-                  ),
-                })}
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                {`${money(scenarioTarget(scenario()), plan().scale, plan().currency)} · ${scenario().coveragePercent}%`}
-              </Text>
-            </View>
-          )}
-        </Each>
-      </View>
-      <Text class="text-xs text-muted-foreground">{t("plans.fire.label.milestones")}</Text>
-      <View class="gap-1">
-        <Each of={plan().milestones} key={(milestone) => milestone.percent}>
-          {(milestone) => (
-            <View
-              testID={`fire-milestone-${plan().goalId}-${milestone().percent}`}
-              class="flex-row items-center justify-between gap-2"
-            >
-              <Text class="text-xs text-foreground">
-                {`${milestone().percent}% · ${money(
-                  milestoneTarget(milestone()),
-                  plan().scale,
-                  plan().currency,
-                )}`}
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                {milestone().reached
-                  ? t("plans.fire.milestoneReached", { date: milestone().reachedOn })
-                  : milestone().projectedOn
-                    ? t("plans.fire.milestoneProjected", {
-                        date: milestone().projectedOn,
-                      })
-                    : t("plans.fire.milestoneNotReached")}
-              </Text>
-            </View>
-          )}
-        </Each>
-      </View>
       <If when={plan().currentIlliquidMinor > 0}>
         <Text class="text-xs text-muted-foreground">
           {t("plans.fire.illiquid", {
@@ -624,6 +634,28 @@ function FirePlanCard(props: { plan: FirePlan }) {
           })}
         </Text>
       </If>
+    </View>
+  );
+}
+
+/** One assumption, its name kept above what is typed. */
+function FireField(props: {
+  testID: string;
+  label: string;
+  value: Signal<string>;
+  keyboard?: "number-pad" | "decimal-pad";
+}) {
+  return (
+    <View class="min-w-32 flex-1 gap-1">
+      <Text class="text-xs text-muted-foreground">{props.label}</Text>
+      <Input
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        value={props.value()}
+        keyboardType={props.keyboard}
+        onChange={(event) => props.value.set(event.value)}
+        class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
+      />
     </View>
   );
 }
@@ -698,117 +730,26 @@ export function FirePlanSection() {
           <Text class="text-xs text-muted-foreground">
             {t("plans.fire.assumptions", { currency: shown().baseCurrency })}
           </Text>
-          <View class="flex-row flex-wrap gap-2">
-            <Input
-              testID="fire-birth-year"
-              value={fireBirthYear()}
-              placeholder={t("plans.fire.birthYearPlaceholder")}
-              keyboardType="number-pad"
-              onChange={(event) => fireBirthYear.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-retirement-age"
-              value={fireRetirementAge()}
-              placeholder={t("plans.fire.retirementAgePlaceholder")}
-              keyboardType="number-pad"
-              onChange={(event) => fireRetirementAge.set(event.value)}
-              class="w-28 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-end-age"
-              value={fireEndAge()}
-              placeholder={t("plans.fire.endAgePlaceholder")}
-              keyboardType="number-pad"
-              onChange={(event) => fireEndAge.set(event.value)}
-              class="w-28 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
+          <View class="flex-row flex-wrap items-end gap-2">
+            <FireField testID="fire-birth-year" label={t("plans.fire.birthYearLabel")} value={fireBirthYear} keyboard="number-pad" />
+            <FireField testID="fire-retirement-age" label={t("plans.fire.retirementAgeLabel")} value={fireRetirementAge} keyboard="number-pad" />
+            <FireField testID="fire-end-age" label={t("plans.fire.endAgeLabel")} value={fireEndAge} keyboard="number-pad" />
           </View>
-          <View class="flex-row flex-wrap gap-2">
-            <Input
-              testID="fire-spending"
-              value={fireSpending()}
-              placeholder={t("plans.fire.spendingPlaceholder")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireSpending.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-current-spending"
-              value={fireCurrentSpending()}
-              placeholder={t("plans.fire.currentSpendingPlaceholder")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireCurrentSpending.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
+          <View class="flex-row flex-wrap items-end gap-2">
+            <FireField testID="fire-spending" label={t("plans.fire.spendingLabel")} value={fireSpending} keyboard="decimal-pad" />
+            <FireField testID="fire-current-spending" label={t("plans.fire.currentSpendingLabel")} value={fireCurrentSpending} keyboard="decimal-pad" />
           </View>
-          <View class="flex-row flex-wrap gap-2">
-            <Input
-              testID="fire-expected"
-              value={fireExpected()}
-              placeholder={t("plans.placeholder.expectedReturn")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireExpected.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-inflation"
-              value={fireInflation()}
-              placeholder={t("plans.placeholder.inflation")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireInflation.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-volatility"
-              value={fireVolatility()}
-              placeholder={t("plans.fire.volatilityPlaceholder")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireVolatility.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-fee"
-              value={fireFee()}
-              placeholder={t("plans.fire.feePlaceholder")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireFee.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
+          <View class="flex-row flex-wrap items-end gap-2">
+            <FireField testID="fire-expected" label={t("plans.placeholder.expectedReturn")} value={fireExpected} keyboard="decimal-pad" />
+            <FireField testID="fire-inflation" label={t("plans.placeholder.inflation")} value={fireInflation} keyboard="decimal-pad" />
+            <FireField testID="fire-volatility" label={t("plans.fire.volatilityLabel")} value={fireVolatility} keyboard="decimal-pad" />
+            <FireField testID="fire-fee" label={t("plans.fire.feeLabel")} value={fireFee} keyboard="decimal-pad" />
           </View>
-          <View class="flex-row flex-wrap gap-2">
-            <Input
-              testID="fire-tax"
-              value={fireTax()}
-              placeholder={t("plans.fire.taxPlaceholder")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireTax.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-withdrawal"
-              value={fireWithdrawal()}
-              placeholder={t("plans.fire.withdrawalPlaceholder")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireWithdrawal.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-lean"
-              value={fireLean()}
-              placeholder="Lean %"
-              keyboardType="decimal-pad"
-              onChange={(event) => fireLean.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-fat"
-              value={fireFat()}
-              placeholder="Fat %"
-              keyboardType="decimal-pad"
-              onChange={(event) => fireFat.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
+          <View class="flex-row flex-wrap items-end gap-2">
+            <FireField testID="fire-tax" label={t("plans.fire.taxLabel")} value={fireTax} keyboard="decimal-pad" />
+            <FireField testID="fire-withdrawal" label={t("plans.fire.withdrawalLabel")} value={fireWithdrawal} keyboard="decimal-pad" />
+            <FireField testID="fire-lean" label="Lean %" value={fireLean} keyboard="decimal-pad" />
+            <FireField testID="fire-fat" label="Fat %" value={fireFat} keyboard="decimal-pad" />
           </View>
           <Text class="text-xs text-muted-foreground">{t("plans.fire.incomeStreamsLabel")}</Text>
           <View class="flex-row flex-wrap gap-1.5">
@@ -823,42 +764,15 @@ export function FirePlanSection() {
               )}
             </Each>
           </View>
-          <View class="flex-row flex-wrap gap-2">
-            <Input
-              testID="fire-stream-name"
-              value={fireStreamName()}
-              placeholder={t("plans.fire.streamNamePlaceholder")}
-              onChange={(event) => fireStreamName.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-stream-amount"
-              value={fireStreamAmount()}
-              placeholder={t("plans.fire.streamAmountPlaceholder")}
-              keyboardType="decimal-pad"
-              onChange={(event) => fireStreamAmount.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
+          <View class="flex-row flex-wrap items-end gap-2">
+            <FireField testID="fire-stream-name" label={t("plans.fire.streamNameLabel")} value={fireStreamName} />
+            <FireField testID="fire-stream-amount" label={t("plans.fire.streamAmountLabel")} value={fireStreamAmount} keyboard="decimal-pad" />
           </View>
-          <View class="flex-row flex-wrap gap-2">
-            <Input
-              testID="fire-stream-start"
-              value={fireStreamStart()}
-              placeholder={t("plans.fire.streamStartPlaceholder")}
-              keyboardType="number-pad"
-              onChange={(event) => fireStreamStart.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Input
-              testID="fire-stream-end"
-              value={fireStreamEnd()}
-              placeholder={t("plans.fire.streamEndPlaceholder")}
-              keyboardType="number-pad"
-              onChange={(event) => fireStreamEnd.set(event.value)}
-              class="flex-1 rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
+          <View class="flex-row flex-wrap items-end gap-2">
+            <FireField testID="fire-stream-start" label={t("plans.fire.streamStartLabel")} value={fireStreamStart} keyboard="number-pad" />
+            <FireField testID="fire-stream-end" label={t("plans.fire.streamEndLabel")} value={fireStreamEnd} keyboard="number-pad" />
           </View>
-          <View class="flex-row flex-wrap gap-1.5">
+          <View class="flex-row flex-wrap items-center gap-1.5">
             <Chip
               label={t("plans.fire.streamInflation")}
               selected={fireStreamInflation()}

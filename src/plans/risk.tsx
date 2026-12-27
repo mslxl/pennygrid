@@ -8,7 +8,7 @@ import { Wealth } from "wealth-native";
 import type { FirePlan, RiskLabReport } from "wealth-native";
 import { money, shown } from "../data/state";
 import { lt } from "../i18n/runtime";
-import { Button, Card, Chip, SectionLabel } from "../ui/ui";
+import { Button, Card, Chip, Columns, SectionLabel } from "../ui/ui";
 import { compactMoney, LegendChip, MarkerRule, tickIndices, TooltipCard } from "../ui/charts";
 import { firePlanForSelectedGoal } from "./fire";
 import { successTint } from "./goals";
@@ -197,7 +197,7 @@ function RiskStressChart(props: { report: RiskLabReport }) {
         />
         <PlotAxis
           placement="left"
-          format={(value) => rows()[value]?.name ?? ""}
+          format={(value) => lt(rows()[value]?.name ?? "")}
           labelClass="pr-1.5 text-[10px] text-muted-foreground"
         />
       </Plot>
@@ -325,56 +325,66 @@ function RiskReportView(props: { report: RiskLabReport }) {
           )}
         </Each>
       </View>
-      <Text class="text-xs text-muted-foreground">{t("plans.risk.stressTitle")}</Text>
-      <RiskStressChart report={report()} />
-      <View class="gap-0.5">
-        <Each of={report().stress} key={(item) => item.id}>
-          {(item) => (
-            <View
-              testID={`risk-stress-${item().id}`}
-              class="flex-row items-center justify-between gap-2"
-            >
-              <Text class="text-xs text-foreground">{item().name}</Text>
-              <Text class="text-xs text-muted-foreground">
-                {t("plans.risk.stressLine", {
-                  status: item().success
-                    ? t("plans.risk.survived")
-                    : t("plans.risk.depleted", { age: item().depletionAge }),
-                  amount: amount(item().terminalMinor),
+      <Columns
+        left={
+          <>
+            <Text class="text-xs text-muted-foreground">{t("plans.risk.stressTitle")}</Text>
+            <RiskStressChart report={report()} />
+            <View class="gap-0.5">
+              <Each of={report().stress} key={(item) => item.id}>
+                {(item) => (
+                  <View
+                    testID={`risk-stress-${item().id}`}
+                    class="flex-row items-center justify-between gap-2"
+                  >
+                    <Text class="text-xs text-foreground">{lt(item().name)}</Text>
+                    <Text class="text-xs text-muted-foreground">
+                      {t("plans.risk.stressLine", {
+                        status: item().success
+                          ? t("plans.risk.survived")
+                          : t("plans.risk.depleted", { age: item().depletionAge }),
+                        amount: amount(item().terminalMinor),
+                      })}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </>
+        }
+        right={
+          <>
+            <Text class="text-xs text-muted-foreground">{t("plans.risk.sorrTitle")}</Text>
+            <SorrChart report={report()} />
+            <View class="gap-0.5">
+              <View testID="risk-sorr-early" class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-foreground">{t("plans.risk.sorrEarly")}</Text>
+                <Text class="text-xs text-muted-foreground">
+                  {t("plans.risk.sorrValue", {
+                    success: report().sorr.early.successPercent,
+                    median: amount(report().sorr.early.medianTerminalMinor),
+                  })}
+                </Text>
+              </View>
+              <View testID="risk-sorr-late" class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs text-foreground">{t("plans.risk.sorrLate")}</Text>
+                <Text class="text-xs text-muted-foreground">
+                  {t("plans.risk.sorrValue", {
+                    success: report().sorr.late.successPercent,
+                    median: amount(report().sorr.late.medianTerminalMinor),
+                  })}
+                </Text>
+              </View>
+              <Text testID="risk-sorr-delta" class="text-xs text-muted-foreground">
+                {t("plans.risk.sorrDelta", {
+                  delta: signed(report().sorr.deltaSuccess),
+                  median: amount(report().sorr.deltaMedianMinor),
                 })}
               </Text>
             </View>
-          )}
-        </Each>
-      </View>
-      <Text class="text-xs text-muted-foreground">{t("plans.risk.sorrTitle")}</Text>
-      <SorrChart report={report()} />
-      <View class="gap-0.5">
-        <View testID="risk-sorr-early" class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-foreground">{t("plans.risk.sorrEarly")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("plans.risk.sorrValue", {
-              success: report().sorr.early.successPercent,
-              median: amount(report().sorr.early.medianTerminalMinor),
-            })}
-          </Text>
-        </View>
-        <View testID="risk-sorr-late" class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs text-foreground">{t("plans.risk.sorrLate")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("plans.risk.sorrValue", {
-              success: report().sorr.late.successPercent,
-              median: amount(report().sorr.late.medianTerminalMinor),
-            })}
-          </Text>
-        </View>
-        <Text testID="risk-sorr-delta" class="text-xs text-muted-foreground">
-          {t("plans.risk.sorrDelta", {
-            delta: signed(report().sorr.deltaSuccess),
-            median: amount(report().sorr.deltaMedianMinor),
-          })}
-        </Text>
-      </View>
+          </>
+        }
+      />
       <Text class="text-xs text-muted-foreground">
         {report().sensitivity.mode === "return_spending"
           ? t("plans.risk.sensitivityMode.return")

@@ -75,8 +75,8 @@ export const exact: Record<string, string> = {
   "基线": "Baseline",
   "退休第 1 年 -30%": "Retirement year 1 -30%",
   "退休第 5 年 -30%": "Retirement year 5 -30%",
-  "连续两年 -30%": "Two consecutive years at -30%",
-  "退休后十年实际收益 0%": "0% real return for ten years after retirement",
+  "连续两年 -30%": "Two years at -30%",
+  "退休后十年实际收益 0%": "Ten years at 0% real",
   "不扣费率对照": "No-fee comparison",
 
   // Risk warnings
