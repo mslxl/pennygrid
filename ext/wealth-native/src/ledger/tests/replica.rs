@@ -346,6 +346,36 @@ fn two_devices_materialize_the_same_occurrences_without_duplicates() {
     }
 }
 
+/// Devices that sync a broker on their own name the same change alike.
+#[test]
+fn a_position_aligned_on_two_devices_counts_once() {
+    let (mut owner, mut sibling) = paired_stores();
+    for (id, payload) in [
+        ("inv", json!({"type": "create_account", "name": "Broker", "kind": "investment", "subtype": "investment", "currency": "CNY"})),
+        ("aapl", json!({"type": "create_instrument", "ticker": "AAPL", "mic": "XNAS", "instrument_type": "stock", "currency": "CNY"})),
+    ] {
+        owner.dispatch_quiet(&command(id, payload)).unwrap();
+    }
+    sync_both(&mut owner, &mut sibling);
+    let instrument_id = only_instrument(&owner).id;
+    let align = json!({
+        "type": "sync_position",
+        "account_id": "acc-inv",
+        "instrument_id": instrument_id,
+        "target_quantity_scaled": 12 * QUANTITY_SCALE,
+        "cost_price_scaled": 100 * QUANTITY_SCALE,
+        "occurred_on": "2026-01-02",
+    });
+    owner.dispatch_quiet(&command("align-same", align.clone())).unwrap();
+    sibling.dispatch_quiet(&command_with(BOOK_ID, "device-b", "align-same", align)).unwrap();
+    sync_both(&mut owner, &mut sibling);
+    for store in [&owner, &sibling] {
+        let holdings = store.snapshot().unwrap().holdings;
+        assert_eq!(holdings.len(), 1);
+        assert_eq!(holdings[0].quantity_scaled, 12 * QUANTITY_SCALE);
+    }
+}
+
 #[test]
 fn a_thousand_mixed_operations_converge() {
     let (mut owner, mut sibling) = paired_stores();

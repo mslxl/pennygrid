@@ -20,6 +20,13 @@ broker:
     missingCredentials:
       en: "Enter both the Flex Token and Query ID before syncing."
       zh: 请先填写 Flex 令牌和查询编号。
+  auto:
+    label:
+      en: "Sync automatically"
+      zh: 自动同步
+    detail:
+      en: "Once an hour while the app is open, after the first sync succeeds. To continue after a restart, have the key remembered."
+      zh: 首次同步成功后，应用打开期间每小时同步一次。要在重启后继续，请选择记住密钥。
   remember:
     "on":
       en: "Key remembered on this device"
