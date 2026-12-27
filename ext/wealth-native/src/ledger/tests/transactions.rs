@@ -1039,6 +1039,9 @@ fn reimburses_several_expenses_with_what_was_received() {
     let row = transaction_of(&snapshot, &over);
     assert_eq!((row.reimbursed_minor, row.reimbursement_status.as_str()), (12_000, "full"));
     assert_eq!(transaction_of(&snapshot, "tx-cmd-r-1-2").occurred_time, "09:30");
+    for id in ["tx-cmd-r-1-1", "tx-cmd-r-1-2"] {
+        assert_eq!(transaction_of(&snapshot, id).reimbursement_id, "cmd-r-1");
+    }
     assert_eq!(category_total(&snapshot, "cat-food"), 3_000);
 
     // The rest is given up: no longer awaited, still only partly reimbursed.

@@ -28,6 +28,8 @@ import {
   canReimburse,
   openMinor,
   openTotal,
+  paymentOf,
+  paymentTotal,
   ReimburseForm,
   reimbursing,
   ReimbursementTag,
@@ -229,6 +231,11 @@ function Row(props: {
             {t("activity.net", {
               amount: money(openMinor(props.transaction), props.transaction.scale, props.transaction.currency),
             })}
+          </Text>
+        </If>
+        <If when={props.transaction.reversedBy === "" && paymentOf(props.transaction).length > 0}>
+          <Text testID={`tx-payment-${props.transaction.id}`} class="text-xs text-muted-foreground">
+            {t("reimburse.payment.total", { amount: paymentTotal(paymentOf(props.transaction)) })}
           </Text>
         </If>
       </View>
@@ -594,6 +601,47 @@ export function Detail(props: { transaction: Transaction }) {
             <Text class="text-xs font-medium text-muted-foreground">{t("activity.related")}</Text>
             <Each of={related()} key={(item) => item.id}>
               {(item) => <Row transaction={item()} selecting={false} selected={false} onPress={() => followLink(item())} />}
+            </Each>
+          </Card>
+        </If>
+
+        <If when={paymentOf(transaction).length > 0}>
+          <Card testID="tx-payment" class="gap-1">
+            <View class="flex-row items-center justify-between gap-3 pb-1">
+              <Text class="text-xs font-medium text-muted-foreground">
+                {t("reimburse.payment.title", { count: paymentOf(transaction).length })}
+              </Text>
+              <Text testID="tx-payment-total" class="text-base font-semibold text-foreground">
+                {paymentTotal(paymentOf(transaction))}
+              </Text>
+            </View>
+            <Each of={paymentOf(transaction)} key={(item) => item.id}>
+              {(item) => {
+                const current = () => item().id === transaction.id;
+                return (
+                  <View
+                    role="button"
+                    testID={`payment-row-${item().id}`}
+                    disabled={current()}
+                    onPress={() => followLink(item())}
+                    class="flex-row items-center gap-3 border-t border-border py-2.5 active:opacity-70"
+                    classList={{ "opacity-50": item().reversedBy !== "" }}
+                  >
+                    <Text class="min-w-0 flex-1 text-sm text-foreground" classList={{ "font-semibold": current() }}>
+                      {item().description}
+                    </Text>
+                    <If when={current()}>
+                      <Text class="text-xs text-muted-foreground">{t("reimburse.payment.current")}</Text>
+                    </If>
+                    <If when={item().reversedBy !== ""}>
+                      <Text class="text-xs text-muted-foreground">{t("activity.detail.reversed")}</Text>
+                    </If>
+                    <Text class="text-sm text-foreground" classList={{ "font-semibold": current() }}>
+                      {signedAmount(item())}
+                    </Text>
+                  </View>
+                );
+              }}
             </Each>
           </Card>
         </If>

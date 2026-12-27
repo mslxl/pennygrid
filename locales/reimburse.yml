@@ -65,6 +65,16 @@ reimburse:
     none:
       en: "Not reimbursed"
       zh: "未报销"
+  payment:
+    title:
+      en: "Received together · %{count} entries"
+      zh: "同一次到账 · %{count} 笔"
+    total:
+      en: "%{amount} received together"
+      zh: "同次到账共 %{amount}"
+    current:
+      en: "This entry"
+      zh: "本笔"
   confirm:
     en: "Record %{amount} into %{account}"
     zh: "确认 %{amount} 到账 %{account}"

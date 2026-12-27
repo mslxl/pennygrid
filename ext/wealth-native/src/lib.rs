@@ -2859,6 +2859,8 @@ pub struct Transaction {
     pub reimbursable: bool,
     /// Whether no more is expected for what was not reimbursed.
     pub reimbursement_closed: bool,
+    /// What the reimbursements received as one payment share, or empty.
+    pub reimbursement_id: String,
     /// Files kept with it, such as receipts.
     pub attachments: Vec<Attachment>,
     /// Who was paid, or who paid; empty when not said.
