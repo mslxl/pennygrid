@@ -31,6 +31,7 @@ import {
   startSecurity,
 } from "./src/settings/security";
 import { startAgent } from "./src/agent/server";
+import { syncBrokers } from "./src/brokers/autoSync";
 import { clearBrokerSessions } from "./src/brokers/brokerSync";
 import { openWaitingCapture, startCapture } from "./src/transactions/capture";
 import { LockScreen } from "./src/settings/security-view";
@@ -83,6 +84,7 @@ function SaveFailure() {
 }
 
 let idleTimer: ReturnType<typeof setInterval> | null = null;
+let brokerTimer: ReturnType<typeof setInterval> | null = null;
 let lastLifecycle: ReturnType<typeof lifecycle> | null = null;
 
 function App() {
@@ -123,6 +125,15 @@ function App() {
       void startCapture();
     }
   });
+  // Brokers are synced once the ledger is open, on coming back to the app and
+  // from time to time in between; each account knows when it is due.
+  const syncBrokersIfOpen = () => {
+    if (lifecycle() !== "background" && portfolio() && !loading() && !locked() && openError() === null) {
+      setTimeout(() => void syncBrokers(), 0);
+    }
+  };
+  effect(syncBrokersIfOpen);
+  if (brokerTimer === null) brokerTimer = setInterval(syncBrokersIfOpen, 60_000);
   // One snapshot and one reminder pass per ledger change; both read the
   // already-loaded snapshot, never the Loro document directly.
   effect(() => {

@@ -2869,6 +2869,51 @@ test("syncs IBKR Flex trades, dividends, open positions and mark prices idempote
   expect(app.texts().some((text) => text.includes("已同步 1 个仓位"))).toBe(false);
 });
 
+test("syncs a broker on its own once a sync succeeded, until its key is refused", async () => {
+  let calls = 0;
+  let refuse = false;
+  let activities = ALPACA_TRADES.slice(0, 2);
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18,
+    network: {
+      ...alpacaStubs({
+        account: () => {
+          calls += 1;
+          return refuse ? { status: 401, body: {} } : { body: ALPACA_ACCOUNT };
+        },
+      }),
+      [`GET ${ALPACA_ACTIVITIES_URL}`]: () => ({ body: activities }),
+    },
+  });
+  await app.waitFor("净资产");
+  await setupAlpaca(app);
+  await app.type("id:broker-key-id", "PKTESTKEY");
+  await app.type("id:broker-secret", "test-secret");
+  // Typed keys alone start nothing.
+  await app.clock?.runFor(61 * 60_000);
+  expect(calls).toBe(0);
+  await app.press("id:broker-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("新增 2 笔")));
+
+  activities = ALPACA_TRADES;
+  await app.clock?.runFor(30 * 60_000);
+  expect(calls).toBe(1);
+  await app.clock?.runFor(32 * 60_000);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("新增 2 笔，重复 2 笔")));
+  expect(calls).toBe(2);
+
+  await app.press("id:broker-auto");
+  await app.clock?.runFor(62 * 60_000);
+  expect(calls).toBe(2);
+
+  refuse = true;
+  await app.press("id:broker-auto");
+  await app.clock?.runFor(2 * 60_000);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("权限错误")));
+  await app.clock?.runFor(3 * 60 * 60_000);
+  expect(calls).toBe(3);
+});
+
 test("keeps the holdings when the broker returns no positions", async () => {
   const app = await openWithInvestmentAccount(alpacaStubs({ positions: { body: [] } }));
   await app.type("id:broker-key-id", "PKTESTKEY");

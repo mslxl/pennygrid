@@ -32,7 +32,6 @@ import { PerformanceCard } from "../accounts/performance";
 import { AccountBalances, AccountDangerZone, AccountSettings } from "../accounts/settings";
 import { CrossBookCard } from "../sharing/books";
 import { BudgetForm, BudgetRow } from "../plans/budgets";
-import { FirePlanSection } from "../plans/fire";
 import { focusText, plansFocus } from "../plans/focus";
 import { GoalForm, GoalsSection } from "../plans/goals";
 import { InstallmentForm } from "../plans/installments";
@@ -42,12 +41,11 @@ import { BillsSection } from "../plans/bills";
 import { PlanForm, prefillPlan } from "../plans/recurring";
 import { PortfolioChooser } from "../investments/portfolios";
 import { Review } from "../plans/review";
-import { RiskLabSection } from "../plans/risk";
 import { SavingForm } from "../plans/savings";
 import { message as planMessage } from "../plans/shared";
 import { accountColor, accountIcon, categoryColor, categoryIcon, Icon, IconBadge } from "../ui/icons";
 import { AccountBadge, CategoryBadge, categoryLabel, CurrencyBadge, currencyName } from "../ui/pickers";
-import { holdingsOpen, marketOpen, openedAccount, recordOpen } from "./links";
+import { fireOpen, holdingsOpen, marketOpen, openedAccount, recordOpen } from "./links";
 import { waitingCount } from "./review";
 import { prefillRecord } from "../transactions/record";
 import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, today } from "../data/state";
@@ -557,7 +555,6 @@ export function AnalyticsPage() {
 
 const plansTab = signal("budgets");
 const newKind = signal<string | null>(null);
-const goalDetail = signal(false);
 const NEW_KINDS = [
   { id: "plan", icon: "repeat", label: "pages.plans.kind.plan", form: () => <PlanForm /> },
   { id: "installment", icon: "installment", label: "pages.plans.kind.installment", form: () => <InstallmentForm /> },
@@ -576,7 +573,6 @@ export function PlansPage() {
     plansTab.set(focus.kind === "budget" ? "budgets" : focus.kind === "goal" ? "goals" : "plans");
   });
   const sheetTitle = () => {
-    if (goalDetail()) return t("pages.plans.fire");
     if (newKind() === null) return null;
     return newKind() === ""
       ? t("pages.plans.new")
@@ -585,26 +581,20 @@ export function PlansPage() {
   return (
     <WithSheet
       title={sheetTitle()}
-      onClose={() => { newKind.set(null); goalDetail.set(false); }}
-      entrance={goalDetail() ? "side" : "up"}
+      onClose={() => newKind.set(null)}
       sheet={() => (
-        <If when={goalDetail()} else={
-          <If when={newKind() === ""} else={NEW_KINDS.find((item) => item.id === newKind())?.form()}>
-            <View class="rounded-(--radius) border border-border bg-card">
-              <Each of={NEW_KINDS} key={(item) => item.id}>
-                {(item) => (
-                  <View role="button" testID={`plans-new-${item().id}`} onPress={() => newKind.set(item().id)} class="flex-row items-center gap-3 border-b border-border px-4 py-3 active:opacity-70">
-                    <Icon name={item().icon} />
-                    <Text class="flex-1 text-sm text-foreground">{t(item().label)}</Text>
-                    <Text class="text-sm text-muted-foreground">›</Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </If>
-        }>
-          <FirePlanSection />
-          <RiskLabSection />
+        <If when={newKind() === ""} else={NEW_KINDS.find((item) => item.id === newKind())?.form()}>
+          <View class="rounded-(--radius) border border-border bg-card">
+            <Each of={NEW_KINDS} key={(item) => item.id}>
+              {(item) => (
+                <View role="button" testID={`plans-new-${item().id}`} onPress={() => newKind.set(item().id)} class="flex-row items-center gap-3 border-b border-border px-4 py-3 active:opacity-70">
+                  <Icon name={item().icon} />
+                  <Text class="flex-1 text-sm text-foreground">{t(item().label)}</Text>
+                  <Text class="text-sm text-muted-foreground">›</Text>
+                </View>
+              )}
+            </Each>
+          </View>
         </If>
       )}
     >
@@ -612,7 +602,7 @@ export function PlansPage() {
         <View class={`gap-5 ${pad()}`}>
           <View class="flex-row items-center justify-between">
             <Text class="text-xl font-semibold text-foreground">{t("app.nav.plans")}</Text>
-            <Action primary testID="plans-new" icon="record" label={t("pages.plans.new")} onPress={() => { goalDetail.set(false); newKind.set(""); }} />
+            <Action primary testID="plans-new" icon="record" label={t("pages.plans.new")} onPress={() => newKind.set("")} />
           </View>
           <If when={plansFocus()}>
             {(focus) => (
@@ -656,11 +646,11 @@ export function PlansPage() {
             </If>
           </If>
           <If when={plansTab() === "bills"}>
-            <BillsSection onPlan={(guess) => { prefillPlan(guess); goalDetail.set(false); newKind.set("plan"); }} />
+            <BillsSection onPlan={(guess) => { prefillPlan(guess); newKind.set("plan"); }} />
           </If>
           <If when={plansTab() === "goals"}>
             <GoalsSection />
-            <Action testID="plans-fire" icon="goal" label={t("pages.plans.fireOpen")} onPress={() => { newKind.set(null); goalDetail.set(true); }} />
+            <Action testID="plans-fire" icon="goal" label={t("pages.plans.fireOpen")} onPress={() => { newKind.set(null); fireOpen.set(true); }} />
           </If>
         </View>
       </Scroll>

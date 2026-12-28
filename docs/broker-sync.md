@@ -12,6 +12,7 @@ import and recording are still available.
 | --- | --- | --- |
 | Shared sync | `src/brokers/brokerSync.tsx`, its card mounted in the account settings | Keeps settings and keys, imports activities, aligns or compares positions, caches prices, shows the result |
 | Provider adapters | `src/brokers/alpaca.tsx`, `src/brokers/ibkr.tsx` | Fetch one broker and turn it into broker CSV rows and positions (`BrokerProvider`) |
+| Automatic sync | `src/brokers/autoSync.ts`, started by `App.tsx` | Syncs the accounts that are due while the app is open |
 | Import core | `ext/wealth-native/src/import.rs` | Generates broker CSV from activities, reusing the existing broker parser, account mapping, and signed submission |
 | Book writing | `ext/wealth-native/src/ledger/` (`apply.rs`, `imports.rs`) | `broker_buy/sell/dividend/interest/cash_in/cash_out/fee` go through the existing signed command path |
 | Network authorization | `capabilities.network.hosts` in `nsh.json` | Only allow `paper-api.alpaca.markets` and `api.alpaca.markets` |
@@ -43,6 +44,21 @@ default the key only stays in the current app session; it is written to the loca
 [security-lock-encryption.md](security-lock-encryption.md#keys-to-other-services)).
 Responses are not cached, because the system's HTTP cache would keep the key and the
 account on disk.
+
+## Automatic sync
+
+`src/brokers/autoSync.ts` syncs the accounts of the open book on their own: when the ledger
+opens, on coming back to the app, and once a minute it looks for accounts that are due.
+
+- An account is due an hour after its last sync, by hand or not, failed or not.
+- It starts only after a sync by hand has succeeded with the current fields, and stops when
+  the broker refuses them (401, 403, or an expired or invalid Flex token or query).
+- It is on by default for accounts whose sync is on; the card has a switch for it.
+- After a restart it continues only when the key is remembered. While the app is locked, and
+  for viewers of a shared book, nothing is synced.
+- A position change is written under an id made of the account, instrument, day and
+  quantities, so two devices that make the same one offline count it once. One the user
+  reversed is not written again by itself that day.
 
 ## Activity mapping
 
@@ -130,7 +146,7 @@ CSV, the positions and any warnings. Give the institution an `accountSync` kind 
   cryptocurrency fills are skipped.
 - Activities are paginated at 100 per page with a maximum of 50 pages; very long histories
   (over 5,000 items) will need date-range or incremental cursor support later.
-- Sync is triggered manually by the user; there is no background scheduled task, as
+- Automatic sync runs only while the app is open; there is no background task, as
   background execution on mobile is inherently limited.
 - The account mapping is reselected on each sync; the same broker account must be mapped
   to the same investment account on the second sync, otherwise everything will be treated

@@ -40,12 +40,14 @@ function openReview(): void {
   tab.set("review");
 }
 
-/** Every holding, the market search, an asset outside the book and one in it:
+/** Every holding, the market search, an asset outside the book, one in it, and
+ * the retirement plan with its Risk Lab:
  * pages that lie over the current screen, each over the ones before. */
 export const holdingsOpen = signal(false);
 export const marketOpen = signal(false);
 export const quotedAsset = signal<CatalogAsset | null>(null);
 export const openedInstrument = signal<string | null>(null);
+export const fireOpen = signal(false);
 
 /** Leaves the pages that lie over the current screen. */
 export function closeOverlays(): void {
@@ -53,6 +55,7 @@ export function closeOverlays(): void {
   marketOpen.set(false);
   quotedAsset.set(null);
   openedInstrument.set(null);
+  fireOpen.set(false);
 }
 
 /** Opens one account's detail from a widget, notification or deep link. */

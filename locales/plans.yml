@@ -313,48 +313,48 @@ plans:
       en: "Create a “Retirement” goal and link asset accounts first, then come back to set ages, spending and income streams."
       zh: "先新建一个「退休」目标并关联资产账户，再回来配置年龄、支出和收入流。"
     assumptions:
-      en: "Assumptions: birth year, retirement/end age, annual retirement spending (%{currency}, today's purchasing power)"
-      zh: "假设：出生年份、退休/终点年龄、退休年支出（%{currency}，今天购买力）"
-    birthYearPlaceholder:
+      en: "Assumptions (%{currency}, in today's purchasing power)"
+      zh: "假设（%{currency}，按今天购买力）"
+    birthYearLabel:
       en: "Birth year"
       zh: "出生年份"
-    retirementAgePlaceholder:
+    retirementAgeLabel:
       en: "Retirement age"
       zh: "退休年龄"
-    endAgePlaceholder:
+    endAgeLabel:
       en: "End age"
       zh: "终点年龄"
-    spendingPlaceholder:
+    spendingLabel:
       en: "Annual retirement spending"
       zh: "退休年支出"
-    currentSpendingPlaceholder:
+    currentSpendingLabel:
       en: "Current annual spending (optional)"
       zh: "当前年支出（可选）"
-    volatilityPlaceholder:
+    volatilityLabel:
       en: "Volatility %"
       zh: "波动率 %"
-    feePlaceholder:
+    feeLabel:
       en: "Fee %"
       zh: "费率 %"
-    taxPlaceholder:
+    taxLabel:
       en: "Effective tax rate %"
       zh: "有效税率 %"
-    withdrawalPlaceholder:
+    withdrawalLabel:
       en: "Withdrawal rate %"
       zh: "提取率 %"
     incomeStreamsLabel:
       en: "Income streams (pension, rent, part-time work, annuities, etc.)"
       zh: "收入流（养老金、租金、兼职、年金等）"
-    streamNamePlaceholder:
+    streamNameLabel:
       en: "Name (optional)"
       zh: "名称（可选）"
-    streamAmountPlaceholder:
+    streamAmountLabel:
       en: "Annual amount"
       zh: "年金额"
-    streamStartPlaceholder:
+    streamStartLabel:
       en: "Start age"
       zh: "起始年龄"
-    streamEndPlaceholder:
+    streamEndLabel:
       en: "End age (blank = lifetime)"
       zh: "结束年龄（空=终身）"
     streamInflation:

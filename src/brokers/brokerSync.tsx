@@ -14,11 +14,13 @@ import {
   applyPayload,
   cacheQuotes,
   cancelQianjiImport,
+  canWrite,
   commitImport,
   importSetAccount,
   money,
   previewQianjiImport,
   reviewImport,
+  showLatest,
   shown,
   today,
 } from "../data/state";
@@ -29,6 +31,8 @@ import { Button, Card, Chip, SectionLabel } from "../ui/ui";
 const SCALE = 100_000_000;
 const MAX_WARNINGS = 8;
 const TIMEOUT_MS = 20_000;
+/** How long an automatic sync leaves the account alone after the last one. */
+const AUTO_SYNC_MS = 60 * 60 * 1000;
 /** The types a symbol alone describes: an option or a bond needs its terms. */
 const CREATABLE = ["stock", "etf", "fund", "crypto"];
 
@@ -243,16 +247,33 @@ const heldIn = (accountId: string) =>
   shown().holdings.filter((item) => item.accountId === accountId && item.quantityScaled !== 0);
 
 /** Makes the account's holdings what the broker says they are. */
-function alignPositions(accountId: string, positions: BrokerPosition[]): { synced: number; warnings: string[] } {
-  const align = (instrumentId: string, quantity: number, cost: number) =>
-    applyPayload({
-      type: "sync_position",
-      account_id: accountId,
-      instrument_id: instrumentId,
-      target_quantity_scaled: quantity,
-      cost_price_scaled: Math.max(0, cost),
-      occurred_on: today(),
-    });
+function alignPositions(
+  accountId: string,
+  positions: BrokerPosition[],
+  automatic: boolean,
+): { synced: number; warnings: string[] } {
+  const quantityOf = (instrumentId: string) =>
+    heldIn(accountId).find((item) => item.instrumentId === instrumentId)?.quantityScaled ?? 0;
+  const align = (instrumentId: string, quantity: number, cost: number) => {
+    // The ledger keeps the difference, so two devices that sync on their own
+    // must write it under one id, or it would count twice once they meet.
+    const id = automatic
+      ? `align-${accountId}-${instrumentId}-${today()}-${quantityOf(instrumentId)}-${quantity}`
+      : undefined;
+    // Written before and undone by the user since: theirs to decide.
+    if (id && shown().transactions.some((item) => item.id === `tx-${id}`)) return false;
+    return applyPayload(
+      {
+        type: "sync_position",
+        account_id: accountId,
+        instrument_id: instrumentId,
+        target_quantity_scaled: quantity,
+        cost_price_scaled: Math.max(0, cost),
+        occurred_on: today(),
+      },
+      id,
+    );
+  };
   // An empty answer may be a fault or a report without positions. Emptying the
   // account on it cannot be told from a loss, so the user decides.
   if (positions.length === 0) {
@@ -277,8 +298,7 @@ function alignPositions(accountId: string, positions: BrokerPosition[]): { synce
       warnings.push(t("broker.warning.positionUnsupported", { symbol: position.symbol }));
       continue;
     }
-    const current = heldIn(accountId).find((item) => item.instrumentId === instrument.id)?.quantityScaled ?? 0;
-    if (current !== position.quantity && align(instrument.id, position.quantity, position.cost)) synced += 1;
+    if (quantityOf(instrument.id) !== position.quantity && align(instrument.id, position.quantity, position.cost)) synced += 1;
   }
   const symbols = new Set(positions.map((position) => position.symbol));
   for (const holding of heldIn(accountId)) {
@@ -349,6 +369,10 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
   const fields = signal<BrokerFields>({ ...provider.settings, ...noCredentials() });
   const enabled = signal(false);
   const syncPositions = signal(true);
+  const auto = signal(true);
+  /** The broker has answered to these fields. Until then only the user syncs:
+   * a key half typed or refused is not tried again and again. */
+  const verified = signal(false);
   const remember = signal(false);
   const status = signal<BrokerStatus | null>(null);
   const busy = signal(false);
@@ -369,6 +393,8 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
     fields.set({ ...fields(), ...pick(saved, settingNames) });
     enabled.set(saved.enabled === true);
     syncPositions.set(saved.syncPositions !== false);
+    auto.set(saved.auto !== false);
+    verified.set(saved.verified === true);
     const keys = pick(parseJson<Record<string, unknown>>(credentials), provider.credentials);
     if (Object.keys(keys).length > 0 && enabled()) {
       fields.set({ ...fields(), ...keys });
@@ -386,6 +412,8 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
       ...pick(fields(), settingNames),
       enabled: enabled(),
       syncPositions: syncPositions(),
+      auto: auto(),
+      verified: verified(),
     });
     pending = pending.catch(() => undefined).then(async () => {
       if (credentials && keepsSecrets()) await secretSet(credentialsKey, credentials);
@@ -412,6 +440,7 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
 
   function setField(name: string, value: string) {
     fields.set({ ...fields(), [name]: value });
+    verified.set(false);
     persistQuietly();
   }
 
@@ -428,13 +457,26 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
     persistQuietly();
   }
 
-  void load()
+  const loaded = load()
     .catch((reason) => setStatus("error", errorText(reason)))
     .finally(() => ready.set(true));
 
-  async function sync() {
+  const trimmed = () => Object.fromEntries(Object.entries(fields()).map(([name, value]) => [name, value.trim()]));
+
+  /** Syncs without being asked, when it is time to. */
+  async function syncIfDue() {
+    await loaded;
+    if (!auto() || !verified() || !active() || !canWrite()) return;
+    // Keys for one session only are gone after a launch.
+    if (Object.values(trimmed()).some((value) => value === "")) return;
+    const since = Date.now() - Date.parse(status()?.at ?? "");
+    if (since >= 0 && since < AUTO_SYNC_MS) return;
+    await sync(true);
+  }
+
+  async function sync(automatic = false) {
     if (busy() || !enabled()) return;
-    const typed = Object.fromEntries(Object.entries(fields()).map(([name, value]) => [name, value.trim()]));
+    const typed = trimmed();
     if (Object.values(typed).some((value) => value === "")) {
       setStatus("error", t(provider.missingFields));
       return;
@@ -450,9 +492,15 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
       const data = await provider.fetch(typed);
       // A network request can outlive the page or a switch to another book.
       if (!enabled() || !active()) return;
+      if (JSON.stringify(trimmed()) === JSON.stringify(typed) && !verified()) {
+        verified.set(true);
+        persistQuietly();
+      }
+      // The holdings are compared as they are now, not as on a past day.
+      showLatest();
       const imported = await importActivities(provider, data, bookId, accountId);
       const aligned = syncPositions()
-        ? alignPositions(accountId, data.positions)
+        ? alignPositions(accountId, data.positions, automatic)
         : { synced: 0, warnings: comparePositions(provider, accountId, data.positions) };
       const prices = cachePositionPrices(data.positions);
 
@@ -465,6 +513,10 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
       warnings.push(...imported.warnings);
       setStatus(imported.failed > 0 ? "error" : warnings.length > 0 ? "warn" : "ok", summary.join(" · "), warnings);
     } catch (reason) {
+      if (reason instanceof BrokerError && [401, 403].includes(reason.status)) {
+        verified.set(false);
+        persistQuietly();
+      }
       if (reason instanceof BrokerError) setStatus(reason.tone, reason.message, reason.warnings);
       else setStatus("error", t("broker.error.syncFailed", { detail: errorText(reason) }));
     } finally {
@@ -472,7 +524,10 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
     }
   }
 
-  return { fields, enabled, syncPositions, remember, status, busy, ready, setField, persistQuietly, sync, toggle, clear };
+  return {
+    fields, enabled, syncPositions, auto, remember, status, busy, ready,
+    setField, persistQuietly, sync, syncIfDue, toggle, clear,
+  };
 }
 
 // Session-only keys survive changing tabs, scoped to the selected account.
@@ -484,13 +539,19 @@ export function clearBrokerSessions() {
   sessions.clear();
 }
 
+/** The session of one account, made when it is first asked for. */
+export function sessionOf(provider: BrokerProvider, bookId: string, accountId: string) {
+  const key = JSON.stringify([provider.id, bookId, accountId]);
+  const session = sessions.get(key) ?? brokerSession(provider, bookId, accountId);
+  sessions.set(key, session);
+  return session;
+}
+
 export function BrokerSyncCard(props: { provider: BrokerProvider; accountId: string }) {
   const provider = props.provider;
-  const bookId = shown().bookId;
-  const key = JSON.stringify([provider.id, bookId, props.accountId]);
-  const session = sessions.get(key) ?? brokerSession(provider, bookId, props.accountId);
-  sessions.set(key, session);
-  const { fields, enabled, syncPositions, remember, status, busy, ready, setField, persistQuietly, sync, toggle } = session;
+  const session = sessionOf(provider, shown().bookId, props.accountId);
+  const { fields, enabled, syncPositions, auto, remember, status, busy, ready, setField, persistQuietly, sync, toggle } =
+    session;
 
   return (
     <Card class="gap-3" testID={`${provider.id}-card`}>
@@ -539,6 +600,21 @@ export function BrokerSyncCard(props: { provider: BrokerProvider; accountId: str
             checked={syncPositions()}
             onChange={(on) => {
               syncPositions.set(on);
+              persistQuietly();
+            }}
+          />
+        </View>
+        <View class="flex-row items-center justify-between gap-3">
+          <View class="min-w-0 flex-1">
+            <Text class="text-sm text-foreground">{t("broker.auto.label")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("broker.auto.detail")}</Text>
+          </View>
+          <AppSwitch
+            testID={`${provider.id}-auto`}
+            label={t("broker.auto.label")}
+            checked={auto()}
+            onChange={(on) => {
+              auto.set(on);
               persistQuietly();
             }}
           />

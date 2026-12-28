@@ -22,6 +22,8 @@ const GET_URL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWeb
 const ALLOWED_HOSTS = new Set(["ndcdyn.interactivebrokers.com", "gdcdyn.interactivebrokers.com"]);
 /** The report is still being made. */
 const NOT_READY = "1019";
+/** The token expired, the query is invalid, the token is invalid. */
+const REFUSED = ["1012", "1014", "1015"];
 /** The types whose trades are imported. */
 const TRACKED = ["stock", "etf", "fund", "crypto"];
 const CSV_HEADER = [
@@ -258,7 +260,8 @@ async function flexRequest(url: string, token: string, query: string): Promise<s
 
 function flexError(xml: string): BrokerError {
   const detail = xmlTagText(xml, "ErrorMessage") || xmlTagText(xml, "ErrorCode") || t("broker.error.parse");
-  return new BrokerError(t("broker.error.syncFailed", { detail }));
+  const status = REFUSED.includes(xmlTagText(xml, "ErrorCode")) ? 401 : 0;
+  return new BrokerError(t("broker.error.syncFailed", { detail }), { status });
 }
 
 /** Asks for the report, then for its content once it is made. */
