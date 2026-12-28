@@ -90,6 +90,20 @@ export function ReimbursementTag(props: { expense: Transaction }) {
   );
 }
 
+/** The reimbursements that arrived as one payment with this one, itself
+ * included; empty when it came alone. */
+export function paymentOf(reimbursement: Transaction): Transaction[] {
+  if (reimbursement.reimbursementId === "") return [];
+  const rows = shown().transactions.filter((row) => row.reimbursementId === reimbursement.reimbursementId);
+  return rows.length > 1 ? rows : [];
+}
+
+/** What a payment brought in, without what was reversed since. */
+export function paymentTotal(rows: Transaction[]): string {
+  const minor = rows.reduce((sum, row) => sum + (row.reversedBy ? 0 : row.amountMinor), 0);
+  return money(minor, rows[0].scale, rows[0].currency);
+}
+
 /** An event's expenses that can still be reimbursed, marked or not. */
 export function eventExpenses(eventId: string): Transaction[] {
   return shown().transactions.filter((row) => row.eventId === eventId && canReimburse(row) && !row.reimbursementClosed);

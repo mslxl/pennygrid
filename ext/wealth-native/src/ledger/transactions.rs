@@ -993,7 +993,8 @@ fn check_recovery(
 /// linked reimbursement each, all into one account. Every row is checked
 /// before the first write. What stays open is still awaited, unless
 /// `close_rest` ends the wait for it. An amount of zero only marks its expense as
-/// awaited: the money received did not reach it.
+/// awaited: the money received did not reach it. The reimbursements share the
+/// command's id, which tells what arrived together.
 pub(super) fn reimburse_expenses(
     book: &LoroMap,
     command_id: &str,
@@ -1042,8 +1043,12 @@ pub(super) fn reimburse_expenses(
             occurred_on,
             &item.description,
         )?;
+        let tx_id = format!("tx-{id}");
+        transaction_map(book, &tx_id)?
+            .insert("reimbursement_id", command_id)
+            .map_err(|error| error.to_string())?;
         if !occurred_time.trim().is_empty() {
-            set_occurred_time(book, &format!("tx-{id}"), occurred_time)?;
+            set_occurred_time(book, &tx_id, occurred_time)?;
         }
         let (refunded, reimbursed) = recovery_totals(book)
             .get(&item.expense_id)
@@ -2008,6 +2013,7 @@ pub(super) fn read_transactions(
                 price_currency: string_of(map, "price_currency").unwrap_or_default(),
                 reimbursable: bool_of(map, "reimbursable"),
                 reimbursement_closed: bool_of(map, "reimbursement_closed"),
+                reimbursement_id: string_of(map, "reimbursement_id").unwrap_or_default(),
                 attachments: read_attachments(map),
                 payee: string_of(map, "payee").unwrap_or_default(),
                 event_id: string_of(map, "event_id").unwrap_or_default(),

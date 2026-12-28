@@ -423,6 +423,17 @@ test("reimburses everything awaited, or an event's expenses, with one total", as
   await app.waitUntil(() => !app.shows("id:reimburse-form"));
   await app.waitFor("text:待报销 1 笔 · ¥50.00");
 
+  // What arrived together says so, and its parts lead to each other.
+  await app.press("id:awaiting-toggle");
+  await app.waitFor("text:同次到账共 ¥250.00");
+  await app.press("id:activity-scroll >> text:报销 · 打车");
+  await app.waitFor("id:tx-payment");
+  await app.waitFor("id:tx-payment >> text:¥250.00");
+  await app.press("id:tx-payment >> text:报销 · 住宿");
+  await app.waitFor("text:关联原支出「住宿」，冲减其分类合计。");
+  await closeSheet(app);
+  await app.press("id:awaiting-toggle");
+
   // The rest comes short and is settled with it.
   await app.press("id:awaiting-reimburse");
   await app.clear("id:reimburse-amount");
