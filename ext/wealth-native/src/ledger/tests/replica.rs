@@ -547,7 +547,7 @@ fn a_refund_of_an_expense_reversed_meanwhile_is_reported() {
     sync_both(&mut owner, &mut sibling);
     assert_same_book(&owner, &sibling);
     let issues = sibling.health_report().issues;
-    assert!(issues.iter().any(|issue| issue.title == "退款或报销对应的支出已冲正"), "{issues:?}");
+    assert!(issues.iter().any(|issue| issue.title == "退款或报销对应的支出已删除"), "{issues:?}");
 }
 
 #[test]

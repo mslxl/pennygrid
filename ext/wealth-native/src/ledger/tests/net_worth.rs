@@ -188,3 +188,35 @@ fn an_account_outside_the_net_worth_counts_only_as_money_coming_and_going() {
     let back = store.dispatch(&command("out-off", set(false))).unwrap();
     assert_eq!(back.totals.net_worth_minor, 99_000);
 }
+
+#[test]
+fn a_reversed_entry_leaves_no_trace_in_the_days_before_its_reversal() {
+    let mut store = investment_store();
+    let instrument_id = only_instrument(&store).id;
+    set_price(&mut store, &instrument_id, 12_000, "2026-01-01");
+    let mut post = |id: &str, payload: Value| store.dispatch(&command(id, payload)).unwrap();
+    for (id, account) in [("undo-cash", "acc-cash"), ("undo-broker", "acc-cmd-inv-account")] {
+        post(id, json!({
+            "type": "post_opening", "account_id": account, "amount_minor": 100_000, "currency": "CNY", "occurred_on": "2026-01-01",
+        }));
+    }
+    post("undo-spend", json!({
+        "type": "post_expense", "account_id": "acc-cash", "category_id": "cat-food", "amount_minor": 10_000,
+        "currency": "CNY", "occurred_on": "2026-01-02",
+    }));
+    post("undo-buy", trade_payload(&instrument_id, "buy", QUANTITY_SCALE * 4, 10_000, 0, "2026-01-02"));
+    for id in ["undo-spend", "undo-buy"] {
+        post(&format!("{id}-back"), json!({
+            "type": "reverse_transaction", "transaction_id": format!("tx-{id}"), "occurred_on": "2026-01-04",
+        }));
+    }
+
+    let report = store.net_worth_report("2026-01-01", "2026-01-05").unwrap();
+    assert_eq!(report.points.iter().map(|point| point.net_worth_minor).collect::<Vec<_>>(), [200_000; 5]);
+    assert_eq!(report.attribution.net_flow_minor, 200_000);
+    assert_eq!(store.snapshot().unwrap().totals.net_worth_minor, 200_000);
+
+    // A period that starts between the two starts from the same value.
+    let change = store.net_worth_report("2026-01-03", "2026-01-05").unwrap().attribution;
+    assert_eq!((change.start_minor, change.change_minor, change.investment_pnl_minor, change.other_minor), (200_000, 0, 0, 0));
+}

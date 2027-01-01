@@ -7,6 +7,7 @@ import { investmentSummary } from "../analytics/reports";
 import { money, shown } from "../data/state";
 import { holdingsOpen, openedInstrument } from "../shell/links";
 import { TransactionDays } from "../transactions/activity";
+import { keptTransactions } from "../transactions/search";
 import { percentText } from "../ui/charts";
 import { Card, Hero, pad, PushedPage, SectionTitle } from "../ui/ui";
 import { PortfolioChooser, portfolioId, scoped } from "./portfolios";
@@ -80,7 +81,7 @@ export function HoldingsPage() {
 
 export function InstrumentPage(props: { instrumentId: string }) {
   const item = () => shown().instruments.find((candidate) => candidate.id === props.instrumentId);
-  const entries = () => shown().transactions.filter((entry) => entry.instrumentId === props.instrumentId);
+  const entries = () => keptTransactions().filter((entry) => entry.instrumentId === props.instrumentId);
   return (
     <PushedPage title={item()?.ticker ?? ""} backTestID="instrument-back" onBack={() => openedInstrument.set(null)}>
       <Scroll testID="instrument-page" class="flex-1">

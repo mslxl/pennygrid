@@ -10,6 +10,7 @@ import { t } from "nsh/i18n";
 import type { Account, Budget, NetWorthReport } from "wealth-native";
 import { showEntries, TransactionDays } from "../transactions/activity";
 import { awaited, openTotal } from "../transactions/reimburse";
+import { keptTransactions } from "../transactions/search";
 import { NetWorthChart } from "../ui/charts";
 import {
   AnnualReport,
@@ -412,7 +413,7 @@ export function HomePage(props: { navigate: Navigate }) {
           right={
             <>
               <SectionTitle>{t("pages.recent")}</SectionTitle>
-              <TransactionDays transactions={shown().transactions.slice(0, 10)} />
+              <TransactionDays transactions={keptTransactions().slice(0, 10)} />
             </>
           }
         />
@@ -789,7 +790,7 @@ function AccountPage(props: { account: Account }) {
     { id: "settings", label: t("pages.account.settings") },
   ];
   const related = () =>
-    shown().transactions.filter((item) => item.accountId === props.account.id || item.toAccountId === props.account.id);
+    keptTransactions().filter((item) => item.accountId === props.account.id || item.toAccountId === props.account.id);
   const filteredRelated = () => {
     const list = related();
     if (!investment() || activityFilter() === "all") return list;

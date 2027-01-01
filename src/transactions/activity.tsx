@@ -1,7 +1,7 @@
 // The ledger list and one transaction's detail. Editing writes a command that
 // rewrites the postings; refunds, reimbursements and reversals are their own
-// transactions linked to the original, so nothing is deleted and every total
-// is derived again, never patched in place.
+// transactions linked to the original, and deleting an entry reverses it and
+// hides both, so every total is derived again, never patched in place.
 
 import { Scroll, signal, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
@@ -20,9 +20,8 @@ import {
   shown,
   today,
 } from "../data/state";
-import { exportCsv, ExportMessage, transactionsCsv } from "../settings/export";
 import { EventPicker, liveEvents } from "./events";
-import { payees, PayeeSuggestions } from "./payees";
+import { PayeeSuggestions } from "./payees";
 import {
   awaited,
   canReimburse,
@@ -37,17 +36,34 @@ import {
   reimbursementState,
   startReimbursement,
 } from "./reimburse";
-import { eventName, filterTransactions, type TransactionFilter } from "./search";
+import {
+  activeFilters,
+  awaitingFilter,
+  clearFilters,
+  closeFilters,
+  filtered,
+  filterOnly,
+  FilterPills,
+  FilterSheet,
+  filtersOpen,
+  filtersTitle,
+  leaveOptions,
+  limit,
+  listed,
+  pickingOption,
+  query,
+  resetPage,
+  showMore,
+} from "./filters";
+import { eventName, isDeleted, keptTransactions } from "./search";
 import {
   AppSwitch,
   AttachmentTile,
   CategoryBadge,
-  categoryLabel,
   categoryPath,
   CategoryPicker,
   DateTimeField,
   splitDateTime,
-  topCategoryId,
 } from "../ui/pickers";
 
 /** Its day, and its time when it has one: `2026-12-07 09:30`. */
@@ -57,8 +73,8 @@ import { positionQuantity } from "../investments/positions";
 import { Icon } from "../ui/icons";
 import { closeOverlays, recordOpen, tab } from "../shell/links";
 import { startRefund } from "./record";
-import { accountLabel, noAccount } from "../accounts/noAccount";
-import { Action, Button, Card, Chip, layout, pad, WithSheet } from "../ui/ui";
+import { accountLabel } from "../accounts/noAccount";
+import { Action, Button, Card, ConfirmDialog, layout, pad, WithSheet } from "../ui/ui";
 
 export const opened = signal<Transaction | null>(null);
 /** The details passed on the way to the open one, by its linked entries. */
@@ -81,21 +97,7 @@ function backToLinked() {
   trail.set(trail().slice(0, -1));
   opened.set(shown().transactions.find((item) => item.id === id) ?? null);
 }
-const PAGE = 200;
-const query = signal("");
-const kindFilter = signal("all");
-const accountFilter = signal("");
-const categoryFilter = signal("");
-const payeeFilter = signal("");
-const eventFilter = signal("");
-const awaitingFilter = signal(false);
-const fromFilter = signal("");
-const toFilter = signal("");
-const minFilter = signal("");
-const maxFilter = signal("");
-const filtersOpen = signal(false);
 const batchEditOpen = signal(false);
-const limit = signal(PAGE);
 const selecting = signal(false);
 const selectedIds = signal<string[]>([]);
 const batchCategory = signal("");
@@ -104,24 +106,12 @@ const batchDescription = signal("");
 const batchPayee = signal("");
 const batchEvent = signal("");
 const batchMessage = signal<string | null>(null);
-const confirmingReverse = signal(false);
-
-function clearFilters() {
-  for (const filter of [query, accountFilter, categoryFilter, payeeFilter, eventFilter, fromFilter, toFilter, minFilter, maxFilter]) {
-    filter.set("");
-  }
-  kindFilter.set("all");
-  awaitingFilter.set(false);
-  limit.set(PAGE);
-}
+const confirmingDelete = signal(false);
 
 /** Opens the ledger on the entries of one payee or event, or on those waiting
  * for reimbursement. */
 export function showEntries(filter: { payee?: string; eventId?: string; awaiting?: boolean }): void {
-  clearFilters();
-  awaitingFilter.set(filter.awaiting ?? false);
-  payeeFilter.set(filter.payee ?? "");
-  eventFilter.set(filter.eventId ?? "");
+  filterOnly(filter);
   openDetail(null);
   recordOpen.set(false);
   closeOverlays();
@@ -183,7 +173,7 @@ function Row(props: {
       testID={`tx-${props.transaction.id}`}
       onPress={props.onPress}
       class="flex-row items-center gap-3 rounded-(--radius) py-2 active:opacity-70"
-      classList={{ "bg-muted": props.selecting && props.selected, "opacity-50": props.transaction.reversedBy !== "" }}
+      classList={{ "bg-muted": props.selecting && props.selected, "opacity-50": isDeleted(props.transaction) }}
     >
       <If when={props.selecting}>
         <View
@@ -207,7 +197,7 @@ function Row(props: {
         </View>
         <Text class="text-xs text-muted-foreground">
           {props.transaction.reversedBy
-            ? t("activity.row.metaReversed", {
+            ? t("activity.row.metaDeleted", {
                 label: labelOf(props.transaction),
                 route: route(),
                 date: occurredAt(props.transaction),
@@ -333,6 +323,7 @@ export function Detail(props: { transaction: Transaction }) {
   const payee = signal(transaction.payee);
   const eventId = signal(transaction.eventId);
   const formError = signal<string | null>(null);
+  const confirming = signal(false);
   const categories = () => shown().categories.filter((category) => category.kind === transaction.primitive);
   const category = () => categories().find((item) => item.id === categoryId()) ?? categories()[0];
   const original = () =>
@@ -341,7 +332,7 @@ export function Detail(props: { transaction: Transaction }) {
     );
   /** What it recovers or reverses, and what recovers or reverses it. */
   const related = () =>
-    shown().transactions.filter(
+    (isDeleted(transaction) ? shown().transactions : keptTransactions()).filter(
       (item) =>
         item.recovers === transaction.id ||
         item.reverses === transaction.id ||
@@ -351,12 +342,12 @@ export function Detail(props: { transaction: Transaction }) {
   const hasRecoveries = () =>
     transaction.primitive === "expense" &&
     transaction.refundedMinor + transaction.reimbursedMinor > 0;
-  const canReverse = () =>
-    transaction.reversedBy === "" && transaction.reverses === "" && !hasRecoveries();
+  const canDelete = () =>
+    canWrite() && transaction.reversedBy === "" && transaction.reverses === "" && !hasRecoveries();
 
   const context = () => {
     if (transaction.reversedBy) {
-      return t("activity.context.reversed");
+      return t("activity.context.deleted");
     }
     if (transaction.reverses) {
       return t("activity.context.reverseOffsets", {
@@ -463,7 +454,9 @@ export function Detail(props: { transaction: Transaction }) {
     </View>
   );
 
-  const reverse = () => {
+  /** Writes the reversal that cancels the entry; lists then hide both. */
+  const remove = () => {
+    confirming.set(false);
     const ok = apply(
       JSON.stringify({
         command_id: nextCommandId(),
@@ -481,7 +474,7 @@ export function Detail(props: { transaction: Transaction }) {
     if (ok) {
       openDetail(null);
     } else {
-      formError.set(t("activity.error.reverseFailed"));
+      formError.set(t("activity.error.deleteFailed"));
     }
   };
 
@@ -676,7 +669,7 @@ export function Detail(props: { transaction: Transaction }) {
                       <Text class="text-xs text-muted-foreground">{t("reimburse.payment.current")}</Text>
                     </If>
                     <If when={item().reversedBy !== ""}>
-                      <Text class="text-xs text-muted-foreground">{t("activity.detail.reversed")}</Text>
+                      <Text class="text-xs text-muted-foreground">{t("activity.detail.deleted")}</Text>
                     </If>
                     <Text class="text-sm text-foreground" classList={{ "font-semibold": current() }}>
                       {signedAmount(item())}
@@ -715,8 +708,8 @@ export function Detail(props: { transaction: Transaction }) {
               <Text class="text-sm text-foreground">{occurredAt(transaction)}</Text>
               <Text class="text-sm text-muted-foreground">{transaction.description}</Text>
               <If when={transaction.reversedBy !== ""}>
-                <Text testID="tx-reversed" class="text-sm text-down">
-                  {t("activity.detail.reversed")}
+                <Text testID="tx-deleted" class="text-sm text-down">
+                  {t("activity.detail.deleted")}
                 </Text>
               </If>
             </Card>
@@ -789,15 +782,26 @@ export function Detail(props: { transaction: Transaction }) {
           </Card>
         </If>
 
-        <If when={canReverse()}>
+        <If when={canDelete()}>
           <Card class="gap-2">
+            <If when={!editable && formError() !== null}>
+              <Text class="text-xs text-down">{formError() ?? ""}</Text>
+            </If>
             <Button
-              label={t(transaction.settlementId ? "portfolio.reverse" : "activity.action.reverse")}
-              testID="reverse-tx"
+              label={t(transaction.settlementId ? "portfolio.delete" : "activity.action.delete")}
+              testID="delete-tx"
               variant="ghost"
-              onPress={reverse}
+              onPress={() => confirming.set(true)}
             />
           </Card>
+          <ConfirmDialog
+            open={confirming()}
+            title={t("activity.delete.title", { count: 1 })}
+            message={t(transaction.settlementId ? "activity.delete.tradeMessage" : "activity.delete.message")}
+            confirmLabel={t("activity.delete.confirm")}
+            onConfirm={remove}
+            onCancel={() => confirming.set(false)}
+          />
         </If>
         <If when={hasRecoveries() && transaction.reversedBy === ""}>
           <Text class="text-xs text-muted-foreground">
@@ -808,56 +812,10 @@ export function Detail(props: { transaction: Transaction }) {
   );
 }
 
-function amountValue(text: string): number | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
-}
-
 function HistoryList() {
-  const resetPage = () => limit.set(PAGE);
-  const filter = (): TransactionFilter => ({
-    query: query(),
-    kind: kindFilter(),
-    accountId: accountFilter(),
-    categoryId: categoryFilter(),
-    payee: payeeFilter(),
-    eventId: eventFilter(),
-    awaiting: awaitingFilter(),
-    from: fromFilter().trim(),
-    to: toFilter().trim(),
-    minAmount: amountValue(minFilter()),
-    maxAmount: amountValue(maxFilter()),
-  });
-  const filtered = () => filterTransactions(shown().transactions, filter());
   const visible = () => filtered().slice(0, limit());
   const filteredActive = () =>
-    Boolean(
-      query().trim() ||
-        kindFilter() !== "all" ||
-        accountFilter() ||
-        categoryFilter() ||
-        payeeFilter() ||
-        eventFilter() ||
-        awaitingFilter() ||
-        fromFilter().trim() ||
-        toFilter().trim() ||
-        minFilter().trim() ||
-        maxFilter().trim(),
-    );
-  const advancedFilterCount = () =>
-    [
-      kindFilter() !== "all",
-      Boolean(accountFilter()),
-      Boolean(categoryFilter()),
-      Boolean(payeeFilter()),
-      Boolean(eventFilter()),
-      Boolean(fromFilter().trim()),
-      Boolean(toFilter().trim()),
-      Boolean(minFilter().trim()),
-      Boolean(maxFilter().trim()),
-    ].filter(Boolean).length;
+    Boolean(query().trim() || awaitingFilter() || activeFilters().some((filter) => filter.id !== "deleted"));
   const selectedRows = () => {
     const ids = new Set(selectedIds());
     return shown().transactions.filter((transaction) => ids.has(transaction.id));
@@ -877,14 +835,12 @@ function HistoryList() {
     } else {
       selectedIds.set([...selectedIds(), id]);
     }
-    confirmingReverse.set(false);
   };
 
   const toggleSelecting = () => {
     selecting.set(!selecting());
     selectedIds.set([]);
     batchMessage.set(null);
-    confirmingReverse.set(false);
   };
 
   const applyBatch = () => {
@@ -915,29 +871,18 @@ function HistoryList() {
     batchDescription.set("");
     batchPayee.set("");
     batchEvent.set("");
-    confirmingReverse.set(false);
   };
 
-  const reverseBatch = () => {
+  const deleteBatch = () => {
+    confirmingDelete.set(false);
     const ids = selectedIds();
-    if (ids.length === 0) {
-      batchMessage.set(t("activity.batch.noSelectionReverse"));
-      return;
-    }
-    if (!confirmingReverse()) {
-      confirmingReverse.set(true);
-      batchMessage.set(t("activity.batch.confirmReverse", { count: ids.length }));
-      return;
-    }
     const failure = bulkReverseTransactions(ids);
     if (failure) {
       batchMessage.set(failure);
-      confirmingReverse.set(false);
       return;
     }
-    batchMessage.set(t("activity.batch.reversed", { count: ids.length }));
+    batchMessage.set(t("activity.batch.deleted", { count: ids.length }));
     selectedIds.set([]);
-    confirmingReverse.set(false);
   };
 
   /** Opens the sheet for the selected expenses. */
@@ -949,204 +894,10 @@ function HistoryList() {
     }
     batchMessage.set(null);
     openDetail(null);
-    filtersOpen.set(false);
+    closeFilters();
     batchEditOpen.set(false);
     startReimbursement(rows);
   };
-
-  const kinds = [
-    { id: "all", labelKey: "activity.kind.all" },
-    { id: "expense", labelKey: "activity.primitive.expense" },
-    { id: "income", labelKey: "activity.primitive.income" },
-    { id: "transfer", labelKey: "activity.primitive.transfer" },
-    { id: "trade", labelKey: "activity.kind.trade" },
-    { id: "adjustment", labelKey: "activity.primitive.adjustment" },
-  ];
-  const accounts = [...shown().accounts.filter((account) => !account.archived), noAccount()];
-  // Top-level categories, and the subcategories of the one filtered by.
-  const categories = () => {
-    const openTop = topCategoryId(categoryFilter());
-    return shown().categories.filter(
-      (category) =>
-        (kindFilter() === "all" || category.kind === kindFilter()) &&
-        (!category.parentId || category.parentId === openTop),
-    );
-  };
-
-  // The most used payees; the search box finds the others.
-  const payeeChoices = () => {
-    const names = payees().slice(0, 12).map((payee) => payee.name);
-    return payeeFilter() && !names.includes(payeeFilter()) ? [payeeFilter(), ...names] : names;
-  };
-
-  const filterFields = () => (
-    <View class="gap-4">
-      <View class="gap-2">
-        <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.kind")}</Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Each of={kinds} key={(item) => item.id}>
-            {(item) => (
-              <Chip
-                label={t(item().labelKey)}
-                testID={`filter-kind-${item().id}`}
-                selected={kindFilter() === item().id}
-                onPress={() => {
-                  kindFilter.set(item().id);
-                  categoryFilter.set("");
-                  resetPage();
-                }}
-              />
-            )}
-          </Each>
-        </View>
-      </View>
-      <View class="flex-row gap-3">
-        <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.from")}</Text>
-          <Input
-            testID="filter-from"
-            value={fromFilter()}
-            placeholder="2026-12-01"
-            onChange={(event) => {
-              fromFilter.set(event.value);
-              resetPage();
-            }}
-            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-          />
-        </View>
-        <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.to")}</Text>
-          <Input
-            testID="filter-to"
-            value={toFilter()}
-            placeholder="2026-12-31"
-            onChange={(event) => {
-              toFilter.set(event.value);
-              resetPage();
-            }}
-            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-          />
-        </View>
-      </View>
-      <View class="gap-2">
-        <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.account")}</Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Chip
-            label={t("activity.filter.allAccounts")}
-            testID="filter-account-all"
-            selected={accountFilter() === ""}
-            onPress={() => {
-              accountFilter.set("");
-              resetPage();
-            }}
-          />
-          <Each of={accounts} key={(account) => account.id}>
-            {(account) => (
-              <Chip
-                label={account().name}
-                testID={`filter-account-${account().id}`}
-                selected={accountFilter() === account().id}
-                onPress={() => {
-                  accountFilter.set(accountFilter() === account().id ? "" : account().id);
-                  resetPage();
-                }}
-              />
-            )}
-          </Each>
-        </View>
-      </View>
-      <View class="gap-2">
-        <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.category")}</Text>
-        <View class="flex-row flex-wrap gap-2">
-          <Chip
-            label={t("activity.filter.allCategories")}
-            testID="filter-category-all"
-            selected={categoryFilter() === ""}
-            onPress={() => {
-              categoryFilter.set("");
-              resetPage();
-            }}
-          />
-          <Each of={categories()} key={(category) => category.id}>
-            {(category) => (
-              <Chip
-                label={category().parentId ? `· ${categoryLabel(category())}` : categoryLabel(category())}
-                testID={`filter-category-${category().id}`}
-                selected={categoryFilter() === category().id}
-                onPress={() => {
-                  categoryFilter.set(categoryFilter() === category().id ? "" : category().id);
-                  resetPage();
-                }}
-              />
-            )}
-          </Each>
-        </View>
-      </View>
-      <If when={payeeChoices().length > 0}>
-        <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.payee")}</Text>
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={payeeChoices()} key={(name) => name}>
-              {(name) => (
-                <Chip
-                  label={name()}
-                  testID={`filter-payee-${name()}`}
-                  selected={payeeFilter() === name()}
-                  onPress={() => {
-                    payeeFilter.set(payeeFilter() === name() ? "" : name());
-                    resetPage();
-                  }}
-                />
-              )}
-            </Each>
-          </View>
-        </View>
-      </If>
-      <If when={liveEvents(eventFilter()).length > 0}>
-        <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">{t("activity.field.event")}</Text>
-          <EventPicker testID="filter-event" value={eventFilter()} onPick={(id) => { eventFilter.set(id); resetPage(); }} />
-        </View>
-      </If>
-      <View class="flex-row gap-3">
-        <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.min")}</Text>
-          <Input
-            testID="filter-min"
-            value={minFilter()}
-            keyboardType="decimal-pad"
-            onChange={(event) => {
-              minFilter.set(event.value);
-              resetPage();
-            }}
-            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-          />
-        </View>
-        <View class="flex-1 gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">{t("activity.filter.max")}</Text>
-          <Input
-            testID="filter-max"
-            value={maxFilter()}
-            keyboardType="decimal-pad"
-            onChange={(event) => {
-              maxFilter.set(event.value);
-              resetPage();
-            }}
-            class="rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground"
-          />
-        </View>
-      </View>
-      <Button label={t("activity.filter.clear")} testID="filter-clear" variant="ghost" onPress={clearFilters} />
-      <Button
-        label={t("activity.filter.export", { count: filtered().length })}
-        testID="filter-export"
-        variant="ghost"
-        disabled={filtered().length === 0}
-        onPress={() => void exportCsv("transactions", transactionsCsv(filtered()))}
-      />
-      <ExportMessage />
-    </View>
-  );
 
   const batchFields = () => (
     <View class="gap-4">
@@ -1221,7 +972,7 @@ function HistoryList() {
         : batchEditOpen() && selecting()
           ? t("activity.batch.title")
           : filtersOpen()
-            ? t("activity.sheet.filters")
+            ? filtersTitle()
             : null;
 
   return (
@@ -1229,11 +980,11 @@ function HistoryList() {
       title={sheetTitle()}
       // A row's detail is gone into; filters and batch edits are tasks.
       entrance={opened() ? "side" : "up"}
-      canBack={opened() !== null && trail().length > 0}
-      onBack={backToLinked}
+      canBack={opened() ? trail().length > 0 : filtersOpen() && pickingOption()}
+      onBack={() => (opened() ? backToLinked() : leaveOptions())}
       onClose={() => {
         openDetail(null);
-        filtersOpen.set(false);
+        closeFilters();
         batchEditOpen.set(false);
         reimbursing.set(null);
       }}
@@ -1249,7 +1000,7 @@ function HistoryList() {
             />
           }
         >
-          <If when={opened()} else={batchEditOpen() && selecting() ? batchFields() : filterFields()}>
+          <If when={opened()} else={batchEditOpen() && selecting() ? batchFields() : <FilterSheet />}>
             {/* Keyed: a linked entry gets a detail of its own. */}
             {(transaction) => (
               <Each of={[transaction()]} key={(item) => item.id}>
@@ -1267,8 +1018,8 @@ function HistoryList() {
               <Text class="text-xl font-semibold text-foreground">{t("activity.title")}</Text>
               <Text testID="activity-count" class="text-xs text-muted-foreground">
                 {filteredActive()
-                  ? t("activity.count.filtered", { filtered: filtered().length, total: shown().transactions.length })
-                  : t("activity.count.total", { count: shown().transactions.length })}
+                  ? t("activity.count.filtered", { filtered: filtered().length, total: listed().length })
+                  : t("activity.count.total", { count: listed().length })}
               </Text>
             </View>
             <View class="flex-row items-center gap-2">
@@ -1287,14 +1038,15 @@ function HistoryList() {
                 icon="filter"
                 active={filtersOpen()}
                 label={
-                  advancedFilterCount() > 0
-                    ? t("activity.filter.showCount", { count: advancedFilterCount() })
+                  activeFilters().length > 0
+                    ? t("activity.filter.showCount", { count: activeFilters().length })
                     : t("activity.filter.show")
                 }
                 onPress={() => {
                   openDetail(null);
                   batchEditOpen.set(false);
-                  filtersOpen.set(!filtersOpen());
+                  if (filtersOpen()) closeFilters();
+                  else filtersOpen.set(true);
                 }}
               />
               <Action
@@ -1308,6 +1060,7 @@ function HistoryList() {
                 }}
               />
             </View>
+            <FilterPills />
             <If when={awaitingFilter() || awaited().length > 0}>
               <View class="flex-row flex-wrap items-center gap-2 rounded-(--radius) border border-border bg-card px-4 py-3">
                 <View class="min-w-48 flex-1 flex-row items-center gap-2">
@@ -1338,7 +1091,7 @@ function HistoryList() {
             </If>
             <If when={filtered().length === 0}>
               <Text class="py-8 text-center text-sm text-muted-foreground">
-                {shown().transactions.length === 0 ? t("activity.empty.none") : t("activity.empty.filtered")}
+                {listed().length === 0 ? t("activity.empty.none") : t("activity.empty.filtered")}
               </Text>
             </If>
             <TransactionDays
@@ -1347,7 +1100,7 @@ function HistoryList() {
               isSelected={(id) => selectedIds().includes(id)}
               onPress={(transaction) => {
                 if (selecting()) return toggleSelection(transaction.id);
-                filtersOpen.set(false);
+                closeFilters();
                 batchEditOpen.set(false);
                 openDetail(transaction);
               }}
@@ -1357,7 +1110,7 @@ function HistoryList() {
                 label={t("activity.action.loadMore", { count: filtered().length - visible().length })}
                 testID="activity-more"
                 variant="ghost"
-                onPress={() => limit.set(limit() + PAGE)}
+                onPress={showMore}
               />
             </If>
           </View>
@@ -1381,30 +1134,32 @@ function HistoryList() {
                 active={batchEditOpen()}
                 onPress={() => {
                   openDetail(null);
-                  filtersOpen.set(false);
+                  closeFilters();
                   batchEditOpen.set(!batchEditOpen());
                 }}
               />
-              <If
-                when={confirmingReverse()}
-                else={<Action testID="batch-reverse" label={t("activity.batch.reverseSelected")} onPress={reverseBatch} />}
-              >
-                <Action
-                  primary
-                  testID="batch-reverse-confirm"
-                  label={t("activity.batch.confirmReverseButton", { count: selectedIds().length })}
-                  onPress={reverseBatch}
-                />
-              </If>
+              <Action
+                testID="batch-delete"
+                label={t("activity.batch.deleteSelected")}
+                onPress={() => {
+                  if (selectedIds().length === 0) batchMessage.set(t("activity.batch.noSelectionDelete"));
+                  else confirmingDelete.set(true);
+                }}
+              />
               <Action
                 testID="batch-cancel"
                 label={t("activity.batch.clearSelection")}
-                onPress={() => {
-                  selectedIds.set([]);
-                  confirmingReverse.set(false);
-                }}
+                onPress={() => selectedIds.set([])}
               />
             </View>
+            <ConfirmDialog
+              open={confirmingDelete()}
+              title={t("activity.delete.title", { count: selectedIds().length })}
+              message={t("activity.delete.message")}
+              confirmLabel={t("activity.delete.confirm")}
+              onConfirm={deleteBatch}
+              onCancel={() => confirmingDelete.set(false)}
+            />
             <If when={batchMessage() !== null}>
               <Text testID="batch-message" class="text-xs text-foreground">{batchMessage() ?? ""}</Text>
             </If>

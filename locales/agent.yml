@@ -56,8 +56,8 @@ agent:
       en: "Review before recording"
       zh: "入账前由我审核"
     detail:
-      en: "New entries, changes and reversals wait under Review until you approve them."
-      zh: "Agent 新增、修改或冲正的内容先进入「待审核」，你批准后才入账。"
+      en: "New entries, changes and deletions wait under Review until you approve them."
+      zh: "Agent 新增、修改或删除的内容先进入「待审核」，你批准后才入账。"
     off:
       en: "Review is off: what agents write goes straight into the ledger."
       zh: "审核已关闭：Agent 写入的内容会直接入账。"
@@ -66,8 +66,8 @@ agent:
       en: "Record without review?"
       zh: "关闭审核？"
     message:
-      en: "Agents will be able to add, change and reverse entries without asking you. Requests already waiting still need your approval."
-      zh: "Agent 将可以直接新增、修改和冲正流水，不再询问你。已在等待的请求仍需你批准。"
+      en: "Agents will be able to add, change and delete entries without asking you. Requests already waiting still need your approval."
+      zh: "Agent 将可以直接新增、修改和删除流水，不再询问你。已在等待的请求仍需你批准。"
     confirm:
       en: "Turn off review"
       zh: "关闭审核"
@@ -208,8 +208,8 @@ agent:
       en: "Change"
       zh: "修改"
     reverse_transaction:
-      en: "Reversal"
-      zh: "冲正"
+      en: "Deletion"
+      zh: "删除"
     create_category:
       en: "New category"
       zh: "新建分类"

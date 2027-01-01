@@ -1596,7 +1596,7 @@ pub(super) fn bulk_update_transactions(
             .unwrap_or_default()
             .is_empty()
         {
-            return Err(format!("流水 {id} 已冲正，不能修改"));
+            return Err(format!("流水 {id} 已删除，不能修改"));
         }
         if let Some(kind) = &category_kind {
             if kind != &primitive {
@@ -1644,20 +1644,20 @@ pub(super) fn bulk_reverse_transactions(
             .unwrap_or_default()
             .is_empty()
         {
-            return Err(format!("流水 {id} 本身是冲正，不能再冲正"));
+            return Err(format!("流水 {id} 本身是冲正记录，不能删除"));
         }
         if !map_string(&transaction, "reversed_by")
             .unwrap_or_default()
             .is_empty()
         {
-            return Err(format!("流水 {id} 已经冲正"));
+            return Err(format!("流水 {id} 已经删除"));
         }
         let (refunded, reimbursed) = recoveries.get(id).copied().unwrap_or((0, 0));
         if refunded + reimbursed != 0 {
-            return Err(format!("流水 {id} 还有关联退款或报销，先冲正它们"));
+            return Err(format!("流水 {id} 还有关联退款或报销，先删除它们"));
         }
         if transaction_postings(book, id)?.is_empty() {
-            return Err(format!("流水 {id} 没有分录，无法冲正"));
+            return Err(format!("流水 {id} 没有分录，无法删除"));
         }
     }
     let mut mirrored = BTreeSet::new();

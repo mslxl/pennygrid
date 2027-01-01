@@ -63,8 +63,8 @@ Liquid Glass and Classic themes are available, each in light and dark.
 - Events group entries across categories, such as a trip or a move.
 - Entries can be excluded from income and spending totals, from budgets, or from both.
   Accounts can be excluded from total assets.
-- Entries can be searched, filtered, edited in batches and exported as CSV. Corrections
-  are made by reversal, which preserves the history.
+- Entries can be searched, filtered, edited in batches and exported as CSV. Deleted
+  entries stop counting, and their history is preserved.
 
 | Record | Ledger |
 | --- | --- |

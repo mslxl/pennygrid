@@ -541,7 +541,7 @@ test("keeps hand-entered entries out of income and spending, or out of budgets",
   await app.waitFor("text:¥100.00 / ¥200.00");
 });
 
-test("reverses a mistaken transaction and keeps the original", async () => {
+test("deletes a mistaken transaction and shows it again when asked", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await postOpening(app, "1000");
@@ -562,7 +562,10 @@ test("reverses a mistaken transaction and keeps the original", async () => {
   await tab(app, "activity");
   await app.press("text:打车");
   await app.waitFor("id:tx-detail");
-  await app.press("id:reverse-tx");
+  await app.press("id:delete-tx");
+  await app.press("id:confirm-cancel");
+  await app.press("id:delete-tx");
+  await app.press("id:confirm-ok");
   await app.waitFor("id:activity-scroll");
 
   await tab(app, "home");
@@ -573,9 +576,13 @@ test("reverses a mistaken transaction and keeps the original", async () => {
   expect(app.shows("id:analytics-category-cat-transport")).toBe(false);
 
   await tab(app, "activity");
+  await app.waitFor("id:activity-scroll");
+  expect(app.texts().some((text) => text.includes("打车"))).toBe(false);
+  await app.press("id:filter-toggle");
+  await app.press("id:filter-deleted");
   await app.press("text:打车");
   await app.waitFor("id:tx-detail");
-  expect(app.texts()).toContain("已冲正");
+  expect(app.texts()).toContain("已删除");
   await closeSheet(app);
   await app.waitFor("id:activity-scroll");
   await app.waitFor("text:冲正 · 打车");
@@ -2083,7 +2090,7 @@ test("creates a saving plan whose progress comes from the account balance", asyn
 });
 
 test("tracks a goal from linked balances and switches actual and nominal views", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
   await app.waitFor("净资产");
   await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
@@ -2121,7 +2128,7 @@ test("tracks a goal from linked balances and switches actual and nominal views",
 });
 
 test("embeds a FIRE plan in a retirement goal and projects coverage", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
   await app.waitFor("净资产");
   await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
@@ -2139,7 +2146,7 @@ test("embeds a FIRE plan in a retirement goal and projects coverage", async () =
   // FIRE uses the goal's linked cash and the book's base currency.
   await app.press("id:plans-fire");
   await app.waitFor("id:fire-card");
-  const year = new Date().getUTCFullYear();
+  const year = DEC_18.time.getFullYear();
   await app.type("id:fire-birth-year", String(year - 30));
   await app.type("id:fire-spending", "12000");
   await app.type("id:fire-stream-amount", "3000");
@@ -2168,7 +2175,7 @@ test("embeds a FIRE plan in a retirement goal and projects coverage", async () =
 });
 
 test("runs Risk Lab with reproducible seeds and local-only results", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
+  const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
   await app.waitFor("净资产");
   await postOpening(app, "1000", { date: "2026-12-10" });
   await app.waitFor("¥1,000.00");
@@ -2184,7 +2191,7 @@ test("runs Risk Lab with reproducible seeds and local-only results", async () =>
   await app.waitFor("text:目标已保存；进度只读取关联余额，不会产生事务");
 
   await app.press("id:plans-fire");
-  const year = new Date().getUTCFullYear();
+  const year = DEC_18.time.getFullYear();
   await app.type("id:fire-birth-year", String(year - 30));
   await app.type("id:fire-spending", "12000");
   await app.press("id:fire-save");
@@ -2885,32 +2892,37 @@ test("syncs a broker on its own once a sync succeeded, until its key is refused"
       [`GET ${ALPACA_ACTIVITIES_URL}`]: () => ({ body: activities }),
     },
   });
+  // Jumps rather than runs every frame of hours, then lets a due sync finish.
+  const pass = async (minutes: number) => {
+    await app.clock?.fastForward(minutes * 60_000);
+    await app.clock?.runFor(1000);
+  };
   await app.waitFor("净资产");
   await setupAlpaca(app);
   await app.type("id:broker-key-id", "PKTESTKEY");
   await app.type("id:broker-secret", "test-secret");
   // Typed keys alone start nothing.
-  await app.clock?.runFor(61 * 60_000);
+  await pass(61);
   expect(calls).toBe(0);
   await app.press("id:broker-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("新增 2 笔")));
 
   activities = ALPACA_TRADES;
-  await app.clock?.runFor(30 * 60_000);
+  await pass(30);
   expect(calls).toBe(1);
-  await app.clock?.runFor(32 * 60_000);
+  await pass(32);
   await app.waitUntil(() => app.texts().some((text) => text.includes("新增 2 笔，重复 2 笔")));
   expect(calls).toBe(2);
 
   await app.press("id:broker-auto");
-  await app.clock?.runFor(62 * 60_000);
+  await pass(62);
   expect(calls).toBe(2);
 
   refuse = true;
   await app.press("id:broker-auto");
-  await app.clock?.runFor(2 * 60_000);
+  await pass(2);
   await app.waitUntil(() => app.texts().some((text) => text.includes("权限错误")));
-  await app.clock?.runFor(3 * 60 * 60_000);
+  await pass(62);
   expect(calls).toBe(3);
 });
 
@@ -3904,9 +3916,24 @@ test("filters the ledger by text, type and date without changing it", async () =
   await app.press("id:filter-kind-expense");
   await app.waitUntil(() => app.texts().includes("咖啡") && app.texts().includes("午餐"));
 
-  await app.type("id:filter-from", "2099-01-01");
+  await app.press("id:filter-period-lastMonth");
   await app.waitUntil(() => app.texts().includes("没有符合筛选条件的流水。"));
-  await app.clear("id:filter-from");
+  await app.press("id:filter-pill-period");
+  await app.waitUntil(() => app.texts().includes("咖啡") && app.texts().includes("午餐"));
+
+  // A day picked for one end of a custom period closes its calendar.
+  await app.press("id:filter-period-custom");
+  await app.press("id:filter-to");
+  await app.press("id:filter-to-dayBefore");
+  await app.waitUntil(() => !app.shows("id:filter-to-popup"));
+  await app.waitUntil(() => app.texts().includes("没有符合筛选条件的流水。"));
+  await app.press("id:filter-pill-period");
+
+  // A long choice opens as a list and comes back with the pick.
+  await app.press("id:filter-category");
+  await app.press("id:filter-category-cat-food");
+  await app.waitFor("id:filter-pill-category");
+  await app.press("id:filter-clear");
   await app.waitUntil(() => app.texts().includes("咖啡") && app.texts().includes("午餐"));
 
   // Search and filtering never wrote a command.
@@ -3914,7 +3941,7 @@ test("filters the ledger by text, type and date without changing it", async () =
   await app.waitFor("¥950.00");
 });
 
-test("bulk-edits and bulk-reverses selected rows while keeping the originals", async () => {
+test("bulk-edits and bulk-deletes selected rows", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 900,  storage: { ...ONBOARDED }, locale: "zh-CN" });
   await app.waitFor("净资产");
   await postOpening(app, "1000");
@@ -3948,10 +3975,11 @@ test("bulk-edits and bulk-reverses selected rows while keeping the originals", a
   await app.waitUntil(() => app.texts().some((text) => text.includes("已修改 2 笔")));
   expect(app.texts().filter((text) => text === "批量备注").length).toBeGreaterThanOrEqual(2);
 
-  await app.press("id:batch-reverse");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("将冲正 2 笔")));
-  await app.press("id:batch-reverse-confirm");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已冲正 2 笔")));
+  await app.press("id:batch-delete");
+  await app.waitFor("text:删除这 2 笔流水？");
+  await app.press("id:confirm-ok");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已删除 2 笔")));
+  expect(app.texts()).not.toContain("批量备注");
 
   await tab(app, "home");
   await app.waitFor("¥1,000.00");
@@ -4589,6 +4617,7 @@ test("records a payee and an event, then finds, renames and totals them", async 
   await app.press("id:analytics-payee-星巴克");
   await app.waitFor("已筛选 2 / 3 笔");
   await app.press("id:filter-toggle");
+  await app.press("id:filter-event");
   await app.press("id:filter-event-杭州周末");
   await app.waitFor("已筛选 1 / 3 笔");
   await app.press("id:filter-export");
@@ -4708,7 +4737,7 @@ test("asks for the price colors at first launch and opens with them again", asyn
 });
 
 test("turns rising prices red without touching what red means elsewhere", async () => {
-  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN" });
+  const app = await open("./dev-demo.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18 });
   await app.waitFor("美股账户", { timeout: 20000 });
   const colors = async () => {
     await assetsList(app);
@@ -4716,7 +4745,8 @@ test("turns rising prices red without touching what red means elsewhere", async 
     const loss = app.spanStyle("id:mover-NOVA >> nth=0 >> text:−3.10%").color;
     await app.press("id:holdings-back");
     await tab(app, "activity");
-    return { loss, spent: app.spanStyle("text:-¥5.59 >> nth=0").color };
+    const expense = app.texts().find((text) => text.startsWith("-¥"));
+    return { loss, spent: app.spanStyle(`text:${expense} >> nth=0`).color };
   };
   const before = await colors();
   await goSetting(app, "appearance");

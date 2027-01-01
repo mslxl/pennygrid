@@ -38,9 +38,9 @@ activity:
     meta:
       en: "%{label} · %{route} · %{date}"
       zh: "%{label} · %{route} · %{date}"
-    metaReversed:
-      en: "Reversed · %{label} · %{route} · %{date}"
-      zh: "已冲正 · %{label} · %{route} · %{date}"
+    metaDeleted:
+      en: "Deleted · %{label} · %{route} · %{date}"
+      zh: "已删除 · %{label} · %{route} · %{date}"
   detail:
     discount:
       en: "Discount"
@@ -90,12 +90,12 @@ activity:
     received:
       en: "Received %{amount}"
       zh: "到账 %{amount}"
-    reversed:
-      en: Reversed
-      zh: 已冲正
+    deleted:
+      en: "Deleted"
+      zh: "已删除"
     recoveriesHint:
-      en: This expense has refunds or reimbursements. Reverse those first, then the original.
-      zh: 已有关联退款/报销；先冲正这些事务，才能冲正原支出。
+      en: "This expense has refunds or reimbursements. Delete those first, then the expense."
+      zh: "这笔支出有关联的退款或报销，先删除它们才能删除这笔支出。"
   related:
     en: Linked entries
     zh: 关联流水
@@ -103,12 +103,12 @@ activity:
     en: "Net %{amount}"
     zh: "实际支出 %{amount}"
   context:
-    reversed:
-      en: This transaction has been reversed; the original record stays in the ledger.
-      zh: 这笔交易已冲正，原纪录保留在流水中。
+    deleted:
+      en: "This entry was deleted and no longer counts. Its record stays in the ledger."
+      zh: "这笔流水已删除，不再计入余额和统计，记录仍保留在账本中。"
     reverseOffsets:
-      en: "This reversal offsets “%{description}”."
-      zh: 这笔冲正抵销了「%{description}」。
+      en: "This reversal cancels the deleted entry “%{description}”."
+      zh: "这笔冲正抵销了已删除的「%{description}」。"
     linkedOriginal:
       en: "Linked to original expense “%{description}”; reduces that category's total."
       zh: 关联原支出「%{description}」，冲减其分类合计。
@@ -159,9 +159,9 @@ activity:
     saveFailed:
       en: Save failed; check the amount, category and date
       zh: 保存失败，请检查金额、分类与日期
-    reverseFailed:
-      en: Reversal failed
-      zh: 冲正失败
+    deleteFailed:
+      en: "Couldn't delete the entry"
+      zh: "删除失败"
   action:
     refund:
       en: Refund
@@ -172,9 +172,9 @@ activity:
     save:
       en: Save changes
       zh: 保存修改
-    reverse:
-      en: Reverse this transaction
-      zh: 冲正这笔交易
+    delete:
+      en: "Delete"
+      zh: "删除"
     batchSelect:
       en: Batch select
       zh: 批量选择
@@ -194,15 +194,12 @@ activity:
     updated:
       en: "Updated %{count} transactions; original values remain in history"
       zh: "已修改 %{count} 笔，原值仍保留在历史中"
-    noSelectionReverse:
-      en: Select transactions to reverse first
-      zh: 先选择要冲正的流水
-    confirmReverse:
-      en: "About to reverse %{count}; originals are kept—tap again to confirm"
-      zh: "将冲正 %{count} 笔；原记录保留，再点一次确认"
-    reversed:
-      en: "Reversed %{count} transactions; originals remain in the ledger"
-      zh: "已冲正 %{count} 笔，原记录仍在流水中"
+    noSelectionDelete:
+      en: "Select transactions to delete first"
+      zh: "先选择要删除的流水"
+    deleted:
+      en: "Deleted %{count} transactions"
+      zh: "已删除 %{count} 笔"
     selected:
       en: "%{count} selected"
       zh: "已选 %{count} 笔"
@@ -216,8 +213,8 @@ activity:
       en: Select all results
       zh: 全选当前结果
     editScopeHint:
-      en: Batch edit works on one kind—expenses or income. Transfers, trades and adjustments can be batch reversed.
-      zh: 批量修改只支持同一类支出或收入；转账、交易和调整可以批量冲正。
+      en: "Batch edit works on one kind: expenses or income. Transfers, trades and adjustments can only be deleted in batches."
+      zh: "批量修改只支持同一类支出或收入；转账、交易和调整只能批量删除。"
     category:
       en: Change category
       zh: 改成分类
@@ -230,16 +227,66 @@ activity:
     apply:
       en: Apply changes
       zh: 应用修改
-    confirmReverseButton:
-      en: "Confirm reverse %{count}"
-      zh: "确认冲正 %{count} 笔"
-    reverseSelected:
-      en: Reverse selected
-      zh: 冲正所选
+    deleteSelected:
+      en: "Delete selected"
+      zh: "删除所选"
     clearSelection:
       en: Clear selection
       zh: 清空选择
+  delete:
+    title:
+      en: "Delete transactions (%{count})?"
+      zh: "删除这 %{count} 笔流水？"
+    message:
+      en: "Balances and totals no longer count it. This can't be undone; deleted entries can still be seen from the filters."
+      zh: "删除后不再计入余额和统计，且不能恢复。之后可在筛选中打开「显示已删除」查看。"
+    tradeMessage:
+      en: "The trade and its settlement are deleted together and no longer count. This can't be undone; deleted entries can still be seen from the filters."
+      zh: "交易和对应的结算会一起删除，不再计入余额和统计，且不能恢复。之后可在筛选中打开「显示已删除」查看。"
+    confirm:
+      en: "Delete"
+      zh: "删除"
+  period:
+    all:
+      en: "Any time"
+      zh: "不限"
+    thisMonth:
+      en: "This month"
+      zh: "本月"
+    lastMonth:
+      en: "Last month"
+      zh: "上月"
+    threeMonths:
+      en: "Last 3 months"
+      zh: "近三个月"
+    thisYear:
+      en: "This year"
+      zh: "今年"
+    custom:
+      en: "Custom"
+      zh: "自定义"
   filter:
+    amount:
+      en: "Amount"
+      zh: "金额"
+    searchOptions:
+      en: "Search"
+      zh: "搜索"
+    noOptions:
+      en: "Nothing matches"
+      zh: "没有匹配的选项"
+    remove:
+      en: "Remove filter: %{name}"
+      zh: "移除筛选：%{name}"
+    view:
+      en: "Show %{count} transactions"
+      zh: "查看 %{count} 笔"
+    deleted:
+      en: "Show deleted"
+      zh: "显示已删除"
+    deletedDetail:
+      en: "Lists deleted entries and the reversals that cancel them."
+      zh: "列出已删除的流水，以及抵销它们的冲正记录。"
     export:
       en: "Export %{count} as CSV"
       zh: "导出 %{count} 笔为 CSV"
@@ -264,12 +311,6 @@ activity:
     account:
       en: Account
       zh: 账户
-    allAccounts:
-      en: All accounts
-      zh: 全部账户
-    allCategories:
-      en: All categories
-      zh: 全部分类
     min:
       en: Min amount
       zh: 最小金额

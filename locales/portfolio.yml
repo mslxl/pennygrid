@@ -166,9 +166,9 @@ portfolio:
   editCash:
     en: "Edit cash"
     zh: "编辑现金"
-  reverse:
-    en: "Reverse trade and settlement"
-    zh: "同时冲正交易与结算"
+  delete:
+    en: "Delete trade and settlement"
+    zh: "删除交易与结算"
   noRate:
     en: "Missing FX rate"
     zh: "缺少汇率"

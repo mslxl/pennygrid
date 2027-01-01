@@ -9,12 +9,8 @@ pub(super) struct NetWorthPosting {
     pub(super) account_id: String,
     pub(super) currency: String,
     pub(super) amount_minor: i64,
-    /// A reversal carries the primitive of what it reverses, so the two are
-    /// both flows or both not.
     pub(super) primitive: String,
     pub(super) external: bool,
-    /// Whether this is a reversed transaction or the reversal of one.
-    pub(super) reversed: bool,
 }
 
 fn external_transaction_ids(book: &LoroMapValue) -> BTreeSet<String> {
@@ -47,6 +43,9 @@ fn external_transaction_ids(book: &LoroMapValue) -> BTreeSet<String> {
     ids
 }
 
+/// What entered and left the accounts, by day. A reversed transaction and its
+/// reversal cancel out; the holdings leave both out on every day, so the cash
+/// does too.
 pub(super) fn net_worth_postings(book: &LoroMapValue) -> Vec<NetWorthPosting> {
     let external = external_transaction_ids(book);
     let Some(postings) = book.get("postings").and_then(LoroValue::as_map) else {
@@ -68,17 +67,18 @@ pub(super) fn net_worth_postings(book: &LoroMapValue) -> Vec<NetWorthPosting> {
             let transaction = transactions
                 .and_then(|map| map.get(&transaction_id))
                 .and_then(LoroValue::as_map);
+            if ["reversed_by", "reverses"]
+                .iter()
+                .any(|key| string_of(transaction, key).is_some_and(|id| !id.is_empty()))
+            {
+                return None;
+            }
             let day = transaction
                 .and_then(|map| string_of(Some(map), "occurred_on"))
                 .unwrap_or_default();
             if day.is_empty() {
                 return None;
             }
-            let reverses = string_of(transaction, "reverses").unwrap_or_default();
-            let original = transactions
-                .and_then(|map| map.get(&reverses))
-                .and_then(LoroValue::as_map)
-                .or(transaction);
             Some((
                 format!("{day}|{transaction_id}|{key}"),
                 NetWorthPosting {
@@ -86,10 +86,8 @@ pub(super) fn net_worth_postings(book: &LoroMapValue) -> Vec<NetWorthPosting> {
                     account_id,
                     currency: string_of(Some(map), "currency").unwrap_or_default(),
                     amount_minor: int_of(Some(map), "amount_minor"),
-                    primitive: string_of(original, "primitive").unwrap_or_default(),
+                    primitive: string_of(transaction, "primitive").unwrap_or_default(),
                     external: external.contains(&transaction_id),
-                    reversed: !reverses.is_empty()
-                        || !string_of(transaction, "reversed_by").unwrap_or_default().is_empty(),
                     tx_id: transaction_id,
                 },
             ))

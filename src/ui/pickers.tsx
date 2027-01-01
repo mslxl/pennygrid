@@ -1138,6 +1138,8 @@ export function DateTimeField(props: {
   onChange: (value: string) => void;
   accessibilityLabel: string;
   onOpen?: () => void;
+  /** Picks a day without a time; `onChange` gets `YYYY-MM-DD`. */
+  dayOnly?: boolean;
   /** The look of the button. */
   class?: string;
 }) {
@@ -1145,7 +1147,7 @@ export function DateTimeField(props: {
   const parts = () => splitDateTime(props.value) ?? { date: dayFromToday(0), time: "" };
   const hour = () => Number((parts().time || "00:00").slice(0, 2));
   const minute = () => Number((parts().time || "00:00").slice(3));
-  const set = (date: string, time: string) => props.onChange(`${date} ${time || "00:00"}`);
+  const set = (date: string, time: string) => props.onChange(props.dayOnly ? date : `${date} ${time || "00:00"}`);
   const wide = () => windowSize().width >= 600;
   const id = (part: string) => `${props.testID}-${part}`;
 
@@ -1180,18 +1182,20 @@ export function DateTimeField(props: {
           );
         }}
       </Each>
-      <View class="flex-1" />
-      <View
-        role="button"
-        testID={id("now")}
-        onPress={() => {
-          props.onChange(nowMinute());
-          open.set(false);
-        }}
-        class="rounded-full py-1.5 pl-2 active:opacity-70"
-      >
-        <Text class="text-sm font-medium text-primary">{t("categories.dateTime.now")}</Text>
-      </View>
+      <If when={!props.dayOnly}>
+        <View class="flex-1" />
+        <View
+          role="button"
+          testID={id("now")}
+          onPress={() => {
+            props.onChange(nowMinute());
+            open.set(false);
+          }}
+          class="rounded-full py-1.5 pl-2 active:opacity-70"
+        >
+          <Text class="text-sm font-medium text-primary">{t("categories.dateTime.now")}</Text>
+        </View>
+      </If>
     </View>
   );
 
@@ -1200,7 +1204,9 @@ export function DateTimeField(props: {
       testID={id("calendar")}
       value={parts().date}
       onChange={(event) => {
-        if (typeof event.value === "string") set(event.value.slice(0, 10), parts().time);
+        if (typeof event.value !== "string") return;
+        set(event.value.slice(0, 10), parts().time);
+        if (props.dayOnly) open.set(false);
       }}
       previousAccessibilityLabel={t("categories.dateTime.previous")}
       nextAccessibilityLabel={t("categories.dateTime.next")}
@@ -1232,26 +1238,30 @@ export function DateTimeField(props: {
       testID={id("popup")}
       class="gap-3"
       classList={{ "rounded-(--radius) border border-border bg-card p-4 shadow-lg": floating, "p-4": !floating }}
-      style={floating ? { width: 600 } : undefined}
+      style={floating ? { width: props.dayOnly ? 320 : 600 } : undefined}
     >
       {quickRow()}
       <View class={wide() ? "flex-row gap-5" : "gap-3"}>
         <View class="flex-1">{calendar()}</View>
-        <If when={wide()}>
-          <View class="w-px bg-border" />
+        <If when={!props.dayOnly}>
+          <If when={wide()}>
+            <View class="w-px bg-border" />
+          </If>
+          {timePanel()}
         </If>
-        {timePanel()}
       </View>
-      <View class="flex-row justify-end">
-        <View
-          role="button"
-          testID={id("done")}
-          onPress={() => open.set(false)}
-          class="rounded-full bg-primary px-5 py-2 active:opacity-70"
-        >
-          <Text class="text-sm font-medium text-primary-foreground">{t("categories.dateTime.done")}</Text>
+      <If when={!props.dayOnly}>
+        <View class="flex-row justify-end">
+          <View
+            role="button"
+            testID={id("done")}
+            onPress={() => open.set(false)}
+            class="rounded-full bg-primary px-5 py-2 active:opacity-70"
+          >
+            <Text class="text-sm font-medium text-primary-foreground">{t("categories.dateTime.done")}</Text>
+          </View>
         </View>
-      </View>
+      </If>
     </View>
   );
 
@@ -1264,7 +1274,7 @@ export function DateTimeField(props: {
         if (event.open) props.onOpen?.();
       }}
       align="start"
-      placement="top"
+      placement={props.dayOnly ? "bottom" : "top"}
       offset={6}
       margin={8}
       trigger={

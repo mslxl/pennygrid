@@ -8,6 +8,7 @@ import { spendingBy } from "../analytics/reports";
 import { applyPayload, canWrite, money, shown } from "../data/state";
 import { Button, Card, Chip } from "../ui/ui";
 import { showEntries } from "./activity";
+import { keptTransactions } from "./search";
 
 const SUGGESTIONS = 5;
 const FIELD = "rounded-(--radius) border border-input bg-background px-3 py-2.5 text-sm text-foreground";
@@ -15,7 +16,7 @@ const FIELD = "rounded-(--radius) border border-input bg-background px-3 py-2.5 
 /** Every payee in use and how many entries it has, most used first. */
 export function payees(): { name: string; count: number }[] {
   const counts = new Map<string, number>();
-  for (const transaction of shown().transactions) {
+  for (const transaction of keptTransactions()) {
     if (transaction.payee) counts.set(transaction.payee, (counts.get(transaction.payee) ?? 0) + 1);
   }
   return [...counts]
