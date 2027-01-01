@@ -4,12 +4,15 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Closes, MarketQuote, PairPrices } from "../adapters/adapter";
+import type { Closes, MarketMetric, MarketQuote, NewsItem, PairPrices } from "../adapters/adapter";
 import { KEYED } from "../adapters/registry";
 import { Storage } from "../data/storage";
 import { errorText } from "../i18n/runtime";
 import { BROKER_CREDENTIALS, keepsSecrets, secretGet, secretSet } from "../settings/security";
 import { Button, Card, SectionLabel } from "../ui/ui";
+
+/** The providers that want a key. */
+const LOCKED = KEYED.filter(({ keyed }) => !keyed.free);
 
 /** By the provider's id; empty without one. */
 const keys = signal<Record<string, string>>({});
@@ -18,7 +21,7 @@ const keptAs = (id: string) => `${BROKER_CREDENTIALS}.data.${id}`;
 
 /** Reads the keys kept on this device, once the app is unlocked. */
 export async function loadDataKeys(): Promise<void> {
-  const entries = await Promise.all(KEYED.map(async ({ id }) => [id, (await secretGet(keptAs(id))) ?? ""] as const));
+  const entries = await Promise.all(LOCKED.map(async ({ id }) => [id, (await secretGet(keptAs(id))) ?? ""] as const));
   // One typed for this session only stays.
   keys.set({ ...Object.fromEntries(entries.filter(([, key]) => key !== "")), ...keys() });
 }
@@ -33,7 +36,22 @@ async function saveDataKey(id: string, key: string): Promise<void> {
   keys.set({ ...keys(), [id]: key });
 }
 
-const withKeys = () => KEYED.flatMap((item) => (keys()[item.id] ? [{ ...item, key: keys()[item.id] }] : []));
+const withKeys = () =>
+  KEYED.flatMap((item) => (item.keyed.free || keys()[item.id] ? [{ ...item, key: keys()[item.id] ?? "" }] : []));
+
+/** Whether a provider of `part` can be asked. */
+export const provides = (part: "news" | "metrics") => withKeys().some(({ keyed }) => keyed[part] !== undefined);
+
+/** These two throw when the provider does, so that the page can say why. */
+export async function keyedNews(ticker: string): Promise<NewsItem[]> {
+  const provider = withKeys().find(({ keyed }) => keyed.news);
+  return (await provider?.keyed.news?.(provider.key, ticker)) ?? [];
+}
+
+export async function keyedMetrics(coin: string): Promise<MarketMetric[]> {
+  const provider = withKeys().find(({ keyed }) => keyed.metrics);
+  return (await provider?.keyed.metrics?.(provider.key, coin)) ?? [];
+}
 
 export async function keyedQuote(source: string): Promise<MarketQuote | null> {
   for (const { keyed, key } of withKeys()) {
@@ -107,7 +125,7 @@ export function DataKeySettings() {
   return (
     <View class="gap-4">
       <Text class="text-sm text-muted-foreground">{t("market.keys.summary")}</Text>
-      <Each of={KEYED} key={(item) => item.id}>{(item) => <DataKeyCard provider={item()} />}</Each>
+      <Each of={LOCKED} key={(item) => item.id}>{(item) => <DataKeyCard provider={item()} />}</Each>
     </View>
   );
 }

@@ -2,9 +2,9 @@
 // address. Nothing is secret here and nothing can be signed.
 
 import { t } from "nsh/i18n";
-import { accountKeys, type Adapter, type BrokerFields } from "./adapter";
-import { coinAccount, marketList, priceList, type CoinBalance } from "./coins";
-import { amountOf, brokerFetch, listOf, publicJson, unreadable } from "./http";
+import { accountKeys, type Adapter, type BrokerFields, type CoinBalance } from "./adapter";
+import { coinAccount, marketList, onCredit, priceList } from "./coins";
+import { amountOf, amountOrZero, brokerFetch, listOf, publicJson, SCALE, unreadable } from "./http";
 
 const INFO = "https://api.hyperliquid.xyz/info";
 /** Bitcoin, ether and SOL as Unit brings them there. */
@@ -30,14 +30,20 @@ async function spot() {
   return { pairs, prices };
 }
 
-/** What the address has of `type`. It sometimes answers `null` under load,
+const TRIES = 3;
+const RETRY_MS = 500;
+
+/** What the address has of `type`. It sometimes answers `null` for a moment,
  * which must not pass for an empty account. */
 async function read<T>(fields: BrokerFields, type: string): Promise<T> {
   const body = JSON.stringify({ type, user: fields.address });
-  const response = await brokerFetch(INFO, { "Content-Type": "application/json" }, body);
-  const value = (await response.json().catch(() => null)) as T | null;
-  if (value === null) throw unreadable();
-  return value;
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await brokerFetch(INFO, { "Content-Type": "application/json" }, body);
+    const value = (await response.json().catch(() => null)) as T | null;
+    if (value !== null) return value;
+    if (attempt === TRIES) throw unreadable();
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+  }
 }
 
 async function fetchAccount(fields: BrokerFields) {
@@ -47,16 +53,26 @@ async function fetchAccount(fields: BrokerFields) {
     // `+10` is a bet on an outcome, no coin.
     .filter((item) => /^[A-Za-z]/.test(item.coin))
     .map((item) => ({ code: coinOf(item.coin), amount: amountOf(item.total) }));
-  const perps = await read<{
-    marginSummary?: { accountValue: string };
-    assetPositions?: unknown;
-  }>(fields, "clearinghouseState");
-  const open = listOf<{ position: { unrealizedPnl: string } }>(perps.assetPositions);
-  // A unified account keeps all of it in the spot wallet, counted above.
-  if (mode !== "unifiedAccount" && mode !== "portfolioMargin") {
-    const unsettled = open.reduce((sum, item) => sum + amountOf(item.position.unrealizedPnl), 0);
-    balances.push({ code: "USDC", amount: amountOf(perps.marginSummary?.accountValue) - unsettled });
-  }
+  const perps = await read<{ marginSummary?: { accountValue: string }; assetPositions?: unknown }>(fields, "clearinghouseState");
+  const held = listOf<{
+    position: { coin: string; szi: string; entryPx?: string | null; positionValue: string; unrealizedPnl: string };
+  }>(perps.assetPositions).map(({ position }) => {
+    const quantity = amountOf(position.szi);
+    return {
+      symbol: `${position.coin}-PERP`,
+      quantity,
+      entry: amountOrZero(position.entryPx),
+      mark: quantity === 0 ? 0 : Math.round((amountOf(position.positionValue) / Math.abs(quantity)) * SCALE),
+    };
+  });
+  // A unified account keeps its dollars in the spot wallet, counted above,
+  // and only what is open stands to change them.
+  const dollars =
+    mode === "unifiedAccount" || mode === "portfolioMargin"
+      ? listOf<{ position: { unrealizedPnl: string } }>(perps.assetPositions).reduce((sum, item) => sum + amountOf(item.position.unrealizedPnl), 0)
+      : amountOf(perps.marginSummary?.accountValue);
+  const credit = onCredit(dollars, held);
+  balances.push({ code: "USDC", amount: credit.dollars });
   const staked = await read<{ delegated: string; undelegated: string; totalPendingWithdrawal: string }>(
     fields,
     "delegatorSummary",
@@ -65,7 +81,7 @@ async function fetchAccount(fields: BrokerFields) {
     code: "HYPE",
     amount: amountOf(staked.delegated) + amountOf(staked.undelegated) + amountOf(staked.totalPendingWithdrawal),
   });
-  return coinAccount(balances, open.length > 0 ? [t("broker.warning.derivativesLeftOut")] : []);
+  return coinAccount(balances, [], credit.positions);
 }
 
 export const HYPERLIQUID: Adapter = {
@@ -87,7 +103,7 @@ export const HYPERLIQUID: Adapter = {
     settings: { address: "" },
     credentials: [],
     inputs: [{ field: "address", testID: "address", placeholder: () => t("broker.address", { example: "0x…" }) }],
-    tracks: ["crypto"],
+    tracks: ["crypto", "perp"],
     fetch: fetchAccount,
   },
 };

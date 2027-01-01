@@ -69,6 +69,18 @@ market:
     databento:
       en: "The last close of US shares and ETFs when Yahoo Finance has no quote."
       zh: "Yahoo Finance 没有报价时的美股与 ETF 最近收盘价。"
+    finfeed:
+      en: "Prices of Polymarket and Kalshi outcomes when the markets themselves do not answer."
+      zh: "Polymarket、Kalshi 自身接口无响应时的事件合约价格。"
+    tardis:
+      en: "A price a month of coins no exchange trades any more."
+      zh: "已下架币种的每月价格。"
+    gridnews:
+      en: "News of a listed company, on its asset page."
+      zh: "在标的页面显示上市公司新闻。"
+    aperiodic:
+      en: "Funding rate and open interest of a coin's perpetual futures, on its asset page. Needs a paid plan."
+      zh: "在币种页面显示永续合约资金费率与未平仓量，需要付费套餐。"
     sealed:
       en: "The key is kept encrypted on this device."
       zh: "密钥加密保存在本机。"
@@ -78,3 +90,22 @@ market:
     save:
       en: "Save"
       zh: "保存"
+  insight:
+    news:
+      en: "News"
+      zh: "新闻"
+    metrics:
+      en: "Perpetual futures"
+      zh: "永续合约数据"
+    fundingRate:
+      en: "Funding rate"
+      zh: "资金费率"
+    openInterest:
+      en: "Open interest"
+      zh: "未平仓量"
+    loading:
+      en: "Loading…"
+      zh: "加载中…"
+    none:
+      en: "Nothing found"
+      zh: "暂无内容"

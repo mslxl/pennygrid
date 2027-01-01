@@ -22,6 +22,8 @@ const INSTRUMENT_TYPES = [
   { value: "metal_oz" },
   { value: "option" },
   { value: "bond" },
+  { value: "perp" },
+  { value: "event" },
 ];
 
 /** Enough of a new security to select it in the other forms. */
@@ -241,7 +243,7 @@ export function instrumentForm(props: InvestmentFormProps, onAdded: (instrument:
           }}
           class="rounded-(--radius) border border-input bg-background px-3 py-2 text-sm text-foreground"
         />
-        <If when={!(["crypto", "metal_oz", "metal_g"].includes(instrumentType()))}>
+        <If when={!(["crypto", "metal_oz", "metal_g", "perp"].includes(instrumentType()))}>
         <Input
           testID="instrument-mic"
           value={mic()}
@@ -267,7 +269,7 @@ export function instrumentForm(props: InvestmentFormProps, onAdded: (instrument:
                 testID={`instrument-type-${item().value}`}
                 onPress={() => {
                   setInstrumentType(item().value);
-                  if (["crypto", "metal_oz", "metal_g"].includes(item().value)) mic.set("");
+                  if (["crypto", "metal_oz", "metal_g", "perp"].includes(item().value)) mic.set("");
                   instrumentMultiplier.set(item().value === "option" ? "100" : "1");
                   instrumentMessage.set(null);
                 }}

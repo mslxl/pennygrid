@@ -2,8 +2,8 @@
 
 import { t } from "nsh/i18n";
 import { accountKeys, type Adapter, type BrokerFields } from "./adapter";
-import { coinAccount } from "./coins";
-import { amountOf, amountOrZero, brokerFetch, listOf, readJson, venueError } from "./http";
+import { coinAccount, onCredit, type PerpHolding } from "./coins";
+import { amountOf, amountOrZero, brokerFetch, listOf, readJson, SCALE, venueError } from "./http";
 
 interface Account {
   assets?: unknown;
@@ -19,15 +19,34 @@ async function fetchAccount(fields: BrokerFields) {
   );
   if (body.code !== 200) throw venueError(`${body.code} ${body.message ?? ""}`);
   const accounts = listOf<Account>(body.accounts);
-  const open = accounts
-    .flatMap((account) => listOf<{ position: string }>(account.positions ?? []))
-    .some((item) => amountOf(item.position) !== 0);
+  const held = new Map<string, PerpHolding>();
+  let gains = 0;
+  for (const position of accounts.flatMap((account) =>
+    listOf<{ symbol: string; sign: number; position: string; avg_entry_price: string; position_value: string; unrealized_pnl: string }>(account.positions ?? []),
+  )) {
+    const size = amountOf(position.position);
+    if (size === 0) continue;
+    gains += amountOf(position.unrealized_pnl);
+    const symbol = `${position.symbol}-PERP`;
+    held.set(symbol, {
+      symbol,
+      quantity: size * (position.sign < 0 ? -1 : 1) + (held.get(symbol)?.quantity ?? 0),
+      entry: amountOf(position.avg_entry_price),
+      mark: Math.round((Math.abs(amountOf(position.position_value)) / size) * SCALE),
+    });
+  }
+  // The margin is without the open positions' gains.
+  const credit = onCredit(gains, [...held.values()]);
   return coinAccount(
-    accounts
-      .flatMap((account) => listOf<{ symbol: string; balance: string; margin_balance?: string }>(account.assets))
-      // In the spot wallet, and what is set aside for perpetuals.
-      .map((item) => ({ code: item.symbol, amount: amountOf(item.balance) + amountOrZero(item.margin_balance) })),
-    open ? [t("broker.warning.derivativesLeftOut")] : [],
+    [
+      ...accounts
+        .flatMap((account) => listOf<{ symbol: string; balance: string; margin_balance?: string }>(account.assets))
+        // In the spot wallet, and what is set aside for perpetuals.
+        .map((item) => ({ code: item.symbol, amount: amountOf(item.balance) + amountOrZero(item.margin_balance) })),
+      { code: "USDC", amount: credit.dollars },
+    ],
+    [],
+    credit.positions,
   );
 }
 
@@ -40,7 +59,7 @@ export const LIGHTER: Adapter = {
     settings: { address: "" },
     credentials: [],
     inputs: [{ field: "address", testID: "address", placeholder: () => t("broker.address", { example: "0x…" }) }],
-    tracks: ["crypto"],
+    tracks: ["crypto", "perp"],
     fetch: fetchAccount,
   },
 };

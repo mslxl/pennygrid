@@ -30,16 +30,32 @@ export async function hmac(
 
 const base64Url = (bytes: Uint8Array) => toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-/** The DER of an ES256 key as PKCS #8, which is all WebCrypto reads. */
+const EC_P256 = [0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+const RSA = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+
+/** A DER element: its tag, its length and its content. */
+function der(tag: number, content: number[]): number[] {
+  const { length } = content;
+  if (length < 0x80) return [tag, length, ...content];
+  if (length < 0x100) return [tag, 0x81, length, ...content];
+  return [tag, 0x82, length >> 8, length & 0xff, ...content];
+}
+
+/** The DER of a private key in PEM, line breaks escaped or lost in pasting,
+ * as PKCS #8, which is all WebCrypto reads. */
 function pkcs8(pem: string): Uint8Array<ArrayBuffer> {
-  const der = fromBase64(pem.replace(/\\n/g, "").replace(/-----[^-]+-----/g, "").replace(/\s/g, ""));
-  if (!pem.includes("EC PRIVATE KEY")) return der;
-  // SEC 1: wrapped with the algorithm, EC on P-256.
-  const algorithm = [0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
-  // The key is under 128 bytes, and the whole under 256.
-  const key = [0x04, der.length, ...der];
-  const content = [0x02, 0x01, 0x00, ...algorithm, ...key];
-  return new Uint8Array([0x30, ...(content.length < 128 ? [] : [0x81]), content.length, ...content]);
+  const key = fromBase64(pem.replace(/\\n/g, "").replace(/-----[^-]+-----/g, "").replace(/\s/g, ""));
+  const algorithm = pem.includes("EC PRIVATE KEY") ? EC_P256 : pem.includes("RSA PRIVATE KEY") ? RSA : null;
+  return algorithm ? new Uint8Array(der(0x30, [0x02, 0x01, 0x00, ...algorithm, ...der(0x04, [...key])])) : key;
+}
+
+/** `message` signed with an RSA key (PSS) or an Ed25519 one, in PEM. */
+export async function pemSign(pem: string, message: string): Promise<string> {
+  const bytes = pkcs8(pem);
+  // An Ed25519 key is 32 bytes and its wrapping; an RSA one is hundreds.
+  const algorithm = bytes.length < 100 ? { name: "Ed25519" } : { name: "RSA-PSS", hash: "SHA-256", saltLength: 32 };
+  const key = await crypto.subtle.importKey("pkcs8", bytes, algorithm, false, ["sign"]);
+  return toBase64(new Uint8Array(await crypto.subtle.sign(algorithm, key, utf8(message))));
 }
 
 /** A JWT signed with an ES256 key in PEM. */

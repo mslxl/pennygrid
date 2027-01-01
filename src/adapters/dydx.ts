@@ -3,27 +3,31 @@
 
 import { t } from "nsh/i18n";
 import { accountKeys, type Adapter, type BrokerFields } from "./adapter";
-import { coinAccount } from "./coins";
-import { amountOf, brokerFetch, listOf, readJson } from "./http";
+import { coinAccount, onCredit, type PerpHolding } from "./coins";
+import { amountOf, brokerFetch, listOf, readJson, SCALE } from "./http";
 
 interface Subaccount {
   equity: string;
-  openPerpetualPositions?: Record<string, { unrealizedPnl: string }>;
+  openPerpetualPositions?: Record<string, { market: string; size: string; entryPrice: string; unrealizedPnl: string }>;
 }
 
 async function fetchAccount(fields: BrokerFields) {
   const body = await readJson<{ subaccounts?: unknown }>(
     await brokerFetch(`https://indexer.dydx.trade/v4/addresses/${encodeURIComponent(fields.address)}`, {}),
   );
-  let derivatives = false;
-  const balances = listOf<Subaccount>(body.subaccounts).map((item) => {
-    const open = Object.values(item.openPerpetualPositions ?? {});
-    derivatives ||= open.length > 0;
-    // The collateral with what is settled; an open position's gain is not.
-    const unsettled = open.reduce((sum, position) => sum + amountOf(position.unrealizedPnl), 0);
-    return { code: "USDC", amount: amountOf(item.equity) - unsettled };
-  });
-  return coinAccount(balances, derivatives ? [t("broker.warning.derivativesLeftOut")] : []);
+  const accounts = listOf<Subaccount>(body.subaccounts);
+  const held = new Map<string, PerpHolding>();
+  for (const position of accounts.flatMap((account) => Object.values(account.openPerpetualPositions ?? {}))) {
+    const quantity = amountOf(position.size);
+    if (quantity === 0) continue;
+    const entry = amountOf(position.entryPrice);
+    const perp = { symbol: `${position.market}-PERP`, quantity, entry, mark: entry + Math.round((amountOf(position.unrealizedPnl) / quantity) * SCALE) };
+    // The same market in two subaccounts is one position here.
+    const other = held.get(perp.symbol);
+    held.set(perp.symbol, other ? { ...perp, quantity: quantity + other.quantity } : perp);
+  }
+  const credit = onCredit(accounts.reduce((sum, account) => sum + amountOf(account.equity), 0), [...held.values()]);
+  return coinAccount([{ code: "USDC", amount: credit.dollars }], [], credit.positions);
 }
 
 export const DYDX: Adapter = {
@@ -35,7 +39,7 @@ export const DYDX: Adapter = {
     settings: { address: "" },
     credentials: [],
     inputs: [{ field: "address", testID: "address", placeholder: () => t("broker.address", { example: "dydx1…" }) }],
-    tracks: ["crypto"],
+    tracks: ["crypto", "perp"],
     fetch: fetchAccount,
   },
 };

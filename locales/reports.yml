@@ -171,6 +171,12 @@ reports:
     bond:
       en: Bond
       zh: 债券
+    perp:
+      en: Perpetual future
+      zh: 永续合约
+    event:
+      en: Event contract
+      zh: 事件合约
   consumption:
     uncategorized:
       en: Uncategorized

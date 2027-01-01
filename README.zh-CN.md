@@ -79,9 +79,9 @@
 
 ### 券商与交易所同步
 
-- 支持通过 API Key 连接 Alpaca，通过 Flex 令牌连接盈透证券（IBKR）；通过 API Key 连接 Binance、OKX、Coinbase、Kraken、Bybit 和 Deribit；通过公开地址连接 Hyperliquid、dYdX 和 Lighter。应用与这些机构直接通信，仅读取数据。
+- 支持通过 API Key 连接 Alpaca，通过 Flex 令牌连接盈透证券（IBKR）；通过 API Key 连接 Binance、OKX、Coinbase、Kraken、Bybit、Deribit、Kalshi 和 AX Exchange；通过会话密钥连接 Derive；通过账号登录连接 Betfair；通过公开地址连接 Hyperliquid、dYdX、Lighter、Polymarket 和以太坊钱包。应用与这些机构直接通信，仅读取数据。
 - 首次同步成功后，应用打开期间自动更新账户。
-- 券商的成交、分红、预扣税、利息、费用和出入金记录为流水，后续同步仅添加新增内容。交易所仅同步币种余额，不含成交历史。
+- 券商的成交、分红、预扣税、利息、费用和出入金记录为流水，后续同步仅添加新增内容。其余机构同步余额、现金和未平仓合约，不含成交历史。
 - 同步不会覆盖手动录入的内容。持仓存在差异时，可选择仅提示，或以券商数据为准。
 
 | 投资账户 | 券商同步 |

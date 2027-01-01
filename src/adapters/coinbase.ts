@@ -1,8 +1,8 @@
 // Coinbase: the exchange's markets and prices, and the balances of an account
 // with the user's own API key (Advanced Trade).
 
-import { accountKeys, type Adapter, type BrokerFields } from "./adapter";
-import { coinAccount, marketList, priceList, type CoinBalance } from "./coins";
+import { accountKeys, type Adapter, type BrokerFields, type CoinBalance } from "./adapter";
+import { coinAccount, marketList, priceList } from "./coins";
 import { amountOf, amountOrZero, brokerFetch, listOf, publicJson, readJson, refused, unreadable } from "./http";
 import { es256Jwt } from "./signing";
 

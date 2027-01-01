@@ -9,6 +9,7 @@ import { holdingsOpen, openedInstrument } from "../shell/links";
 import { TransactionDays } from "../transactions/activity";
 import { percentText } from "../ui/charts";
 import { Card, Hero, pad, PushedPage, SectionTitle } from "../ui/ui";
+import { Insight } from "./insight";
 import { PortfolioChooser, portfolioId, scoped } from "./portfolios";
 import { RiskStats } from "./portfolioCharts";
 import { AssetDetails, holdingTiles, InstrumentChart, Positions, type HoldingTile } from "./positions";
@@ -87,7 +88,12 @@ export function InstrumentPage(props: { instrumentId: string }) {
         <View class={`gap-5 ${pad()}`}>
           {/* Made anew for another asset, not when a quote changes this one. */}
           <Each of={item() ? [props.instrumentId] : []} key={(id) => id}>
-            {() => <Card class="gap-3"><InstrumentChart item={item()!} /></Card>}
+            {() => (
+              <View class="gap-5">
+                <Card class="gap-3"><InstrumentChart item={item()!} /></Card>
+                <Insight item={item()!} />
+              </View>
+            )}
           </Each>
           <AssetDetails instrumentId={props.instrumentId} page />
           <Card class="gap-3">

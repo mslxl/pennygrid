@@ -21,7 +21,8 @@ import and recording are still available.
 | Network authorization | `capabilities.network.hosts` in `nsh.json` | The hosts of the adapters |
 
 The split follows NautilusTrader's: its instrument provider and data client are `coins` and
-`listed` here, its execution client is `account`. There are no orders: this app is a ledger,
+`listed` here, its execution client is `account`, and what its custom data clients bring (news,
+aggregates) is `keyed`. There are no orders: this app is a ledger,
 and an account client only reads.
 
 ## Adapters
@@ -37,18 +38,39 @@ and an account client only reads.
 | Hyperliquid | spot, for its own accounts | spot, perpetuals' collateral, staked HYPE | public address |
 | dYdX | | collateral of all subaccounts | public address |
 | Lighter | | spot and margin balances | public address |
+| Derive | | collateral, perpetual futures | wallet address, a session key |
 | Alpaca | | activities, positions, cash | API key, secret |
 | IBKR | | Flex report: activities, positions | Flex token, query ID |
+| AX Exchange | | money, perpetual futures | API key, secret |
+| Polymarket | outcomes: prices, history, search | outcomes, cash | public address |
+| Kalshi | outcomes: prices, history, lookup by ticker | outcomes, cash | API key ID, RSA or Ed25519 key |
+| Betfair | | money, open bets at their stake | application key, username, password |
+| Ethereum / L2 | | listed coins on Ethereum, Arbitrum, Base, Optimism, Polygon, for the wallets the app knows | public address |
 | Yahoo Finance | securities, metals, currencies | | |
 | Eastmoney | mainland funds | | |
-| CoinAPI | coins no exchange above has | | API key, in Settings → Market data |
-| Databento | last close of US listings Yahoo has no quote of | | API key, in Settings → Market data |
 
-Not taken over from NautilusTrader: Betfair, Kalshi, Polymarket and FinFeed (bets and event
-contracts) and AX Exchange (perpetual futures) have nothing the ledger has an instrument type
-for; Derive signs reads with an Ethereum key, which this app does not hold; Tardis,
-Aperiodic, GridNews and Blockchain provide tick archives, aggregates, news and pool events,
-none of which values a holding.
+Data providers, with the user's key from Settings → Market data:
+
+| Provider | Asked for |
+| --- | --- |
+| CoinAPI | Prices and closes of coins no exchange above has |
+| Databento | The last close of US listings Yahoo has no quote of |
+| FinFeedAPI | Polymarket's and Kalshi's outcomes when those do not answer |
+| GridNews | News on a stock's page |
+| Aperiodic | Funding rate and open interest on a coin's page, by WebSocket; native platforms only, as browsers send no key with one |
+| Tardis | A price a month of coins no exchange trades any more; free, without a key |
+
+Every adapter of NautilusTrader has its counterpart, for what a ledger reads. Its order
+entry, order books, tick streams and backtest files have none.
+
+## Contracts
+
+- `event` is a share in an outcome, priced between 0 and 1 in dollars. Its `mic` is the venue.
+  One that settled is let go at its last price, and the cash follows the account.
+- `perp` is a perpetual future, held as if bought on credit: the position counts at its
+  market value and the dollars beside it are less by as much (more, for a short). Both
+  together are the account's equity, so the dollars of a leveraged account are negative.
+- Options, and Deribit's futures, are left out with a notice.
 
 ## Exchange accounts
 
@@ -57,9 +79,9 @@ none of which values a holding.
 - Exchanges tell no cost, so a coin enters at its market price of that moment, and its gain
   counts from there. Without a market price or a rate to the base currency it is not written,
   with a notice, and the next sync tries again.
-- Open derivatives are left out with a notice. The collateral counts without their unsettled
-  gains, so that it does not move with every price.
-- Money in a currency is not written; the notice says how much there is.
+- Money in a currency sets the account's balance, outside income and spending. Where the
+  account cannot hold the currency, the notice says how much there is.
+- A wallet's sync sees only the coins it lists, and leaves the account's others alone.
 - Locked savings, other products, and sub-accounts of an exchange are not read, nor are
   Hyperliquid's vaults and builder-deployed perpetual markets or a dYdX wallet outside its
   subaccounts.

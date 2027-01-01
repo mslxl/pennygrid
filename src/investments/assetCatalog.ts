@@ -325,7 +325,7 @@ export function ensureCatalogInstrument(
 ): Instrument | null {
   const code = asset.ticker.trim().toUpperCase();
   const kind = asset.instrumentType;
-  const market = ["crypto", "metal_g", "metal_oz"].includes(kind) ? "" : asset.mic.trim().toUpperCase();
+  const market = ["crypto", "metal_g", "metal_oz", "perp"].includes(kind) ? "" : asset.mic.trim().toUpperCase();
   if (!code) return null;
 
   const existing = shown().instruments.find(

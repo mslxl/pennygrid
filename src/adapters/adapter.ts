@@ -3,8 +3,8 @@
 //
 // - `coins`: an exchange's public markets, prices and candles;
 // - `listed`: quotes, closes and candles of securities, funds and metals;
-// - `keyed`: what a paid data provider fills in where the public ones have no
-//   answer, with the user's own key;
+// - `keyed`: what a data provider adds with the user's own key: prices the
+//   public sources have no answer for, news, figures of a market;
 // - `account`: the user's own account there, read and never written.
 //
 // The engines ask `registry.ts` and never a venue: `brokers/` syncs accounts
@@ -19,6 +19,8 @@ export interface Adapter {
   id: string;
   /** As the institution is called in the app. */
   name: string;
+  /** The institutions it serves, when that is not just the one of its name. */
+  institutions?: string[];
   coins?: CoinData;
   listed?: ListedData;
   keyed?: KeyedData;
@@ -135,17 +137,45 @@ export interface ListedData {
 export interface KeyedData {
   /** What it is asked for, for the settings. */
   detail: () => string;
+  /** It is asked without a key, and has none to enter. */
+  free?: boolean;
   /** Prices of coins no exchange has, against USDT. */
   prices?: (key: string, wanted: string[]) => Promise<PairPrices>;
   /** Null for a source it does not cover. */
   quote?: (key: string, source: string) => Promise<MarketQuote | null>;
   history?: (key: string, source: string, years: number) => Promise<Closes | null>;
+  /** The latest about a listed company, newest first. */
+  news?: (key: string, ticker: string) => Promise<NewsItem[]>;
+  /** Figures of a coin's derivatives market. */
+  metrics?: (key: string, coin: string) => Promise<MarketMetric[]>;
+}
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  /** Who published it. */
+  source: string;
+  url: string;
+  /** When, as an ISO date and time. */
+  at: string;
+}
+
+export interface MarketMetric {
+  id: "fundingRate" | "openInterest";
+  value: number;
 }
 
 // ---------- the user's account ----------
 
 /** What the user typed or chose, by field name. */
 export type BrokerFields = Record<string, string>;
+
+/** So much of a coin or currency. */
+export interface CoinBalance {
+  code: string;
+  /** Scaled; negative for what is owed. */
+  amount: number;
+}
 
 export interface BrokerPosition {
   symbol: string;
@@ -169,6 +199,13 @@ export interface BrokerData {
   skipped: number;
   positions: BrokerPosition[];
   warnings: string[];
+  /** Money in the account, by currency; the ledger's balances follow it. */
+  balances?: CoinBalance[];
+  /** The only symbols the client can tell of: others the user holds are left
+   * alone. Without it, a holding it does not list is one that is gone. */
+  covers?: string[];
+  /** An empty list of positions is an answer, not perhaps a fault. */
+  mayBeEmpty?: boolean;
   /** The account's cash, compared with the imported activity. `source` is the
    * account label in the CSV. */
   cash?: { source: string; currency: string; amount: string };

@@ -8,7 +8,7 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { AccountClient, BrokerData, BrokerFields, BrokerPosition } from "../adapters/adapter";
+import type { AccountClient, BrokerData, BrokerFields, BrokerPosition, CoinBalance } from "../adapters/adapter";
 import { accountClientOf } from "../adapters/registry";
 import { BrokerError, fromScaled, SCALE, toScaled, type Tone } from "../adapters/http";
 import { errorText, lt } from "../i18n/runtime";
@@ -16,7 +16,7 @@ import { ensureCatalogInstrument } from "../investments/assetCatalog";
 import { dollarPrice, refreshCryptoQuotes } from "../quotes/cryptoQuotes";
 import { convertUnitPrice } from "../quotes/marketQuotes";
 import { refreshLiveRates } from "../quotes/rates";
-import { AppSwitch } from "../ui/pickers";
+import { addBookCurrency, AppSwitch } from "../ui/pickers";
 import { keepsSecrets, secretGet, secretSet, secureGet, secureSet } from "../settings/security";
 import {
   applyPayload,
@@ -39,7 +39,9 @@ const MAX_WARNINGS = 8;
 /** How long an automatic sync leaves the account alone after the last one. */
 const AUTO_SYNC_MS = 60 * 60 * 1000;
 /** The types a symbol alone describes: an option or a bond needs its terms. */
-const CREATABLE = ["stock", "etf", "fund", "crypto"];
+const CREATABLE = ["stock", "etf", "fund", "crypto", "event", "perp"];
+/** The types whose symbols mean something else than a security's. */
+const OWN_CODES = ["crypto", "event", "perp"];
 
 type BrokerStatus = { tone: Tone; message: string; warnings: string[]; at: string };
 
@@ -122,8 +124,8 @@ function findInstrument(position: BrokerPosition) {
   return shown().instruments.find(
     (item) =>
       item.ticker.toUpperCase() === position.symbol &&
-      // A coin may have the code of a share.
-      (item.instrumentType === "crypto") === (position.type === "crypto") &&
+      // A coin may have the code of a share, and a contract that of either.
+      OWN_CODES.every((type) => (item.instrumentType === type) === (position.type === type)) &&
       (!position.mic || item.mic === position.mic || !item.mic),
   );
 }
@@ -169,6 +171,7 @@ const heldIn = (accountId: string) =>
 function alignPositions(
   accountId: string,
   positions: BrokerPosition[],
+  { covers, mayBeEmpty }: BrokerData,
   automatic: boolean,
 ): { synced: number; warnings: string[] } {
   const quantityOf = (instrumentId: string) =>
@@ -195,7 +198,7 @@ function alignPositions(
   };
   // An empty answer may be a fault or a report without positions. Emptying the
   // account on it cannot be told from a loss, so the user decides.
-  if (positions.length === 0) {
+  if (positions.length === 0 && !mayBeEmpty && !covers) {
     return { synced: 0, warnings: heldIn(accountId).length > 0 ? [t("broker.warning.positionsEmpty")] : [] };
   }
   let synced = 0;
@@ -228,17 +231,55 @@ function alignPositions(
   }
   const symbols = new Set(positions.map((position) => position.symbol));
   for (const holding of heldIn(accountId)) {
-    if (!symbols.has(holding.ticker.toUpperCase()) && align(holding.instrumentId, 0, 0)) synced += 1;
+    const ticker = holding.ticker.toUpperCase();
+    if (symbols.has(ticker) || (covers && !covers.includes(ticker))) continue;
+    // Gone at the last price known: at zero, all of its cost would be a loss.
+    if (align(holding.instrumentId, 0, holding.missingPrice ? 0 : holding.priceScaled)) synced += 1;
   }
   return { synced, warnings };
 }
 
+/** The account's money, in the currencies the venue told of: set to what it
+ * says, or with `write` off only compared. */
+function alignCash(
+  accountId: string,
+  balances: CoinBalance[],
+  write: boolean,
+  automatic: boolean,
+): { synced: number; warnings: string[] } {
+  let synced = 0;
+  const differing: string[] = [];
+  for (const { code, amount } of balances) {
+    const account = shown().accounts.find((item) => item.id === accountId);
+    const have = account?.balances.find((item) => item.currency === code)?.amountMinor ?? 0;
+    if (amount === 0 && have === 0) continue;
+    if (write) addBookCurrency(code);
+    const scale = shown().currencies.find((item) => item.code === code)?.scale ?? 2;
+    const target = Math.round(amount / 10 ** (8 - scale));
+    if (target === have) continue;
+    // As a position's: one id for two devices that do the same.
+    const id = automatic ? `cash-${accountId}-${code}-${today()}-${have}-${target}` : undefined;
+    if (id && shown().transactions.some((item) => item.id === `tx-${id}`)) continue;
+    const payload = {
+      type: "adjust_balance", account_id: accountId, amount_minor: target - have, currency: code, occurred_on: today(),
+    };
+    if (write && applyPayload(payload, id)) synced += 1;
+    else differing.push(`${fromScaled(amount)} ${code}`);
+  }
+  return { synced, warnings: differing.length > 0 ? [t("broker.warning.fiatCash", { cash: differing.join(", ") })] : [] };
+}
+
 /** Says where the account's holdings differ from the broker's. */
-function comparePositions(provider: AccountClient, accountId: string, positions: BrokerPosition[]): string[] {
+function comparePositions(
+  provider: AccountClient,
+  accountId: string,
+  { positions, covers }: BrokerData,
+): string[] {
   const ledger = new Map<string, number>();
   for (const holding of heldIn(accountId)) {
     if (!provider.tracks.includes(holding.instrumentType)) continue;
     const ticker = holding.ticker.toUpperCase();
+    if (covers && !covers.includes(ticker)) continue;
     ledger.set(ticker, (ledger.get(ticker) ?? 0) + holding.quantityScaled);
   }
   const warnings: string[] = [];
@@ -429,15 +470,17 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
       showLatest();
       const imported = await importActivities(provider, data, bookId, accountId);
       const aligned = syncPositions()
-        ? alignPositions(accountId, priced.positions, automatic)
-        : { synced: 0, warnings: comparePositions(provider, accountId, data.positions) };
+        ? alignPositions(accountId, priced.positions, data, automatic)
+        : { synced: 0, warnings: comparePositions(provider, accountId, data) };
+      const cash = alignCash(accountId, data.balances ?? [], syncPositions(), automatic);
       const prices = cachePositionPrices(priced.positions);
 
       const summary = [imported.summary];
       if (aligned.synced > 0) summary.push(t("broker.status.positionsSynced", { count: aligned.synced }));
+      if (cash.synced > 0) summary.push(t("broker.status.cashSynced", { count: cash.synced }));
       if (prices > 0) summary.push(t("broker.status.pricesSynced", { count: prices }));
       // What may need the user's hand comes before the notes on single rows.
-      const warnings = [...aligned.warnings, ...data.warnings, ...priced.warnings];
+      const warnings = [...aligned.warnings, ...cash.warnings, ...data.warnings, ...priced.warnings];
       if (data.skipped > 0) warnings.push(t("broker.warning.skippedActivities", { count: data.skipped }));
       warnings.push(...imported.warnings);
       setStatus(imported.failed > 0 ? "error" : warnings.length > 0 ? "warn" : "ok", summary.join(" · "), warnings);

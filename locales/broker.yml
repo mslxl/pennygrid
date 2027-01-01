@@ -17,6 +17,15 @@ broker:
   address:
     en: "Account address (%{example})"
     zh: 账户地址（%{example}）
+  username:
+    en: Username
+    zh: 用户名
+  password:
+    en: Password
+    zh: 密码
+  sessionKey:
+    en: "Session key (read-only; not your wallet's key)"
+    zh: 会话密钥（仅需只读权限，不是钱包私钥）
   auto:
     label:
       en: "Sync automatically"
@@ -72,6 +81,9 @@ broker:
     positionsSynced:
       en: "%{count} positions synced"
       zh: 已同步 %{count} 个仓位
+    cashSynced:
+      en: "%{count} cash balances synced"
+      zh: 已同步 %{count} 项现金
     pricesSynced:
       en: "%{count} prices updated"
       zh: 已更新 %{count} 项行情
@@ -101,11 +113,14 @@ broker:
       en: "%{symbol} couldn't be added automatically (options and bonds need manual entry)"
       zh: "%{symbol} 无法自动添加（期权和债券需手动录入）"
     fiatCash:
-      en: "Cash is not synced; check it by hand: %{cash}"
-      zh: 现金不会自动同步，请手动核对：%{cash}
+      en: "Cash differs and was not changed; check it by hand: %{cash}"
+      zh: 现金与账本不一致且未写入，请手动核对：%{cash}
     derivativesLeftOut:
       en: "Open derivatives are not recorded, nor their unsettled gains"
       zh: 未平仓的衍生品及其未结算盈亏不计入账本
+    openBets:
+      en: "Open bets count at their stake until they settle"
+      zh: 未结算的投注在结算前按本金计入
     priceUnknown:
       en: "Not synced, for lack of a market price: %{symbols}"
       zh: 没有市场价格，暂未同步：%{symbols}
@@ -155,6 +170,9 @@ broker:
     syncFailed:
       en: "Sync failed: %{detail}"
       zh: 同步失败：%{detail}
+    address:
+      en: "That is no Ethereum address (0x and 40 hex digits)"
+      zh: 不是有效的以太坊地址（0x 加 40 位十六进制）
     missingFields:
       en: "Fill in first: %{fields}"
       zh: 请先填写：%{fields}

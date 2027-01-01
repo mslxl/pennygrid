@@ -5,7 +5,19 @@ use super::*;
 pub(super) fn valid_instrument_type(kind: &str) -> bool {
     matches!(
         kind,
-        "stock" | "etf" | "fund" | "crypto" | "option" | "bond" | "metal_g" | "metal_oz"
+        "stock"
+            | "etf"
+            | "fund"
+            | "crypto"
+            | "option"
+            | "bond"
+            | "metal_g"
+            | "metal_oz"
+            // A share in the outcome of an event, worth one when it comes true.
+            | "event"
+            // A perpetual future, held as if bought on credit: the cash or
+            // stablecoin beside it is less by what the contracts are worth.
+            | "perp"
     )
 }
 

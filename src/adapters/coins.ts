@@ -1,9 +1,8 @@
 // What the exchanges' adapters share: balances into positions, and their
 // public lists into markets and prices.
 
-import { t } from "nsh/i18n";
-import type { BrokerData, CryptoBar, ExchangeMarket, PairPrices } from "./adapter";
-import { fromScaled } from "./http";
+import type { BrokerData, BrokerPosition, CoinBalance, CryptoBar, ExchangeMarket, PairPrices } from "./adapter";
+import { SCALE } from "./http";
 
 const FIAT = new Set([
   "USD", "EUR", "GBP", "JPY", "CNY", "HKD", "AUD", "CAD", "CHF", "SGD", "KRW", "TWD", "INR", "BRL", "TRY", "RUB", "UAH",
@@ -11,31 +10,52 @@ const FIAT = new Set([
   "VND", "PHP", "MYR", "KZT", "NZD", "ILS",
 ]);
 
-export interface CoinBalance {
-  code: string;
-  /** Scaled; negative for what is owed. */
-  amount: number;
+/** A perpetual future the account holds. */
+export interface PerpHolding {
+  symbol: string;
+  /** Scaled; negative when short. */
+  quantity: number;
+  /** In dollars, scaled. */
+  entry: number;
+  mark: number;
+}
+
+/** Quantity times price, all three scaled. */
+export const valueOf = (quantity: number, price: number) => Math.round((quantity * price) / SCALE);
+
+/** Perpetual futures as if bought on credit: each at its market value, and the
+ * `dollars` beside them less by as much, so that both make the account's
+ * equity. `dollars` come with the open positions' gains in them. */
+export function onCredit(dollars: number, perps: PerpHolding[]): { dollars: number; positions: BrokerPosition[] } {
+  const open = perps.filter((perp) => perp.quantity !== 0);
+  return {
+    dollars: open.reduce((left, perp) => left - valueOf(perp.quantity, perp.mark), dollars),
+    positions: open.map(({ symbol, quantity, entry, mark }) => ({
+      symbol: symbol.toUpperCase(), name: symbol, type: "perp", mic: "", currency: "USD", quantity, cost: entry, price: mark,
+    })),
+  };
 }
 
 /** An account's coins as positions, one per coin however many wallets it is
- * in. Money in a currency is no coin: it is told, and left to the user. */
-export function coinAccount(balances: CoinBalance[], warnings: string[] = []): BrokerData {
+ * in, and its money in currencies as balances. */
+export function coinAccount(balances: CoinBalance[], warnings: string[] = [], others: BrokerPosition[] = []): BrokerData {
   const totals = new Map<string, number>();
   for (const { code, amount } of balances) {
     const ticker = code.trim().toUpperCase();
     totals.set(ticker, (totals.get(ticker) ?? 0) + amount);
   }
-  const held = [...totals].filter(([, amount]) => amount !== 0);
-  const cash = held.filter(([code]) => FIAT.has(code)).map(([code, amount]) => `${fromScaled(amount)} ${code}`);
+  const coins = [...totals].filter(([code, amount]) => amount !== 0 && !FIAT.has(code));
   return {
     csv: null,
     skipped: 0,
-    positions: held
-      .filter(([code]) => !FIAT.has(code))
-      .map(([symbol, quantity]) => ({
+    positions: [
+      ...coins.map(([symbol, quantity]) => ({
         symbol, name: symbol, type: "crypto", mic: "", currency: "USD", quantity, cost: 0, price: null,
       })),
-    warnings: cash.length > 0 ? [...warnings, t("broker.warning.fiatCash", { cash: cash.join(", ") })] : warnings,
+      ...others,
+    ],
+    balances: [...totals].filter(([code]) => FIAT.has(code)).map(([code, amount]) => ({ code, amount })),
+    warnings,
   };
 }
 

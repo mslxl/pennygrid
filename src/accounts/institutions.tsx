@@ -3,10 +3,11 @@ import { t } from "nsh/i18n";
 import { AccountBadge, findBank, searchBanks } from "../ui/pickers";
 import { Chip } from "../ui/ui";
 
-const brokers = ["IBKR", "Charles Schwab", "Charles Schwab Global Account", "Alpaca", "富途牛牛", "Fidelity Investments", "Robinhood", "Firstrade", "E*TRADE"];
+const brokers = ["IBKR", "Charles Schwab", "Charles Schwab Global Account", "Alpaca", "富途牛牛", "Fidelity Investments", "Robinhood", "Firstrade", "E*TRADE", "AX Exchange"];
 const groups: Record<string, string[]> = {
   brokers,
-  exchanges: ["Binance", "Coinbase", "OKX", "Kraken", "Bybit", "Deribit", "Hyperliquid", "dYdX", "Lighter"],
+  exchanges: ["Binance", "Coinbase", "OKX", "Kraken", "Bybit", "Deribit", "Hyperliquid", "dYdX", "Lighter", "Derive"],
+  predictions: ["Polymarket", "Kalshi", "Betfair"],
   wallets: ["MetaMask", "imToken", "Bitget Wallet", "SafePal", "Ledger", "Trezor", "Trust Wallet", "Phantom"],
   funds: ["支付宝", "天天基金", "腾讯理财通", "京东金融"],
   pensions: ["401(k)", "IRA", "Roth IRA", "ISA", "个人养老金"],
@@ -14,7 +15,7 @@ const groups: Record<string, string[]> = {
   insurance: ["AIA", "中国人寿", "平安人寿", "太平洋人寿"],
 };
 const sections: Record<string, string[]> = {
-  investment: ["brokers"],
+  investment: ["brokers", "predictions"],
   crypto: ["exchanges", "wallets"],
   fund: ["funds", "banks", "brokers"],
   retirement: ["pensions", "brokers", "banks"],
@@ -100,6 +101,10 @@ const INSTITUTION_CAPABILITIES: Record<string, InstitutionCapability> = {
     multiCurrency: "none",
     assetTypes: [...INVESTMENT_ASSETS],
   },
+  "AX Exchange": { primary: "USD", multiCurrency: "none", assetTypes: ["perp"] },
+  Polymarket: { primary: "USD", multiCurrency: "none", assetTypes: ["event"] },
+  Kalshi: { primary: "USD", multiCurrency: "none", assetTypes: ["event"] },
+  Betfair: { primary: "GBP", currencies: ["GBP", "EUR", "USD", "AUD"], multiCurrency: "optional", assetTypes: ["event"] },
   "401(k)": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] },
   IRA: { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] },
   "Roth IRA": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] },

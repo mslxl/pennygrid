@@ -3,27 +3,39 @@
 
 import type { AccountClient, Adapter, CoinData, KeyedData, ListedAsset, ListedData } from "./adapter";
 import { ALPACA } from "./alpaca";
+import { APERIODIC } from "./aperiodic";
+import { ARCHITECT } from "./architect";
+import { BETFAIR } from "./betfair";
 import { BINANCE } from "./binance";
+import { BLOCKCHAIN } from "./blockchain";
 import { BYBIT } from "./bybit";
 import { COINAPI } from "./coinapi";
 import { COINBASE } from "./coinbase";
 import { DATABENTO } from "./databento";
 import { DERIBIT } from "./deribit";
+import { DERIVE } from "./derive";
 import { DYDX } from "./dydx";
 import { EASTMONEY } from "./eastmoney";
+import { FINFEED } from "./finfeed";
+import { GRIDNEWS } from "./gridnews";
 import { HYPERLIQUID } from "./hyperliquid";
 import { IBKR } from "./ibkr";
+import { KALSHI } from "./kalshi";
 import { KRAKEN } from "./kraken";
 import { LIGHTER } from "./lighter";
 import { OKX } from "./okx";
+import { POLYMARKET } from "./polymarket";
+import { TARDIS } from "./tardis";
 import { YAHOO } from "./yahoo";
 
 /** Of several with the same data, the first that has an answer gives it. */
 const ADAPTERS: Adapter[] = [
-  OKX, BINANCE, COINBASE, KRAKEN, BYBIT, DERIBIT, HYPERLIQUID, DYDX, LIGHTER,
-  ALPACA, IBKR,
+  OKX, BINANCE, COINBASE, KRAKEN, BYBIT, DERIBIT, HYPERLIQUID, DYDX, LIGHTER, DERIVE,
+  ALPACA, IBKR, ARCHITECT,
+  POLYMARKET, KALSHI, BETFAIR,
+  BLOCKCHAIN,
   EASTMONEY, YAHOO,
-  COINAPI, DATABENTO,
+  COINAPI, DATABENTO, FINFEED, TARDIS, GRIDNEWS, APERIODIC,
 ];
 
 export const EXCHANGES = ADAPTERS.filter((item): item is Adapter & { coins: CoinData } => item.coins !== undefined);
@@ -36,7 +48,7 @@ export const exchangeOf = (institution: string) =>
 
 /** What syncs an account, by its institution's name. */
 export const accountClientOf = (institution: string): AccountClient | undefined =>
-  ADAPTERS.find((item) => item.account && item.name === institution)?.account;
+  ADAPTERS.find((item) => item.account && (item.institutions ?? [item.name]).includes(institution))?.account;
 
 export const listedById = (id: string) => LISTED.find((item) => item.id === id)?.listed;
 
