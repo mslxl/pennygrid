@@ -98,14 +98,17 @@ Liquid Glass and Classic themes are available, each in light and dark.
 | --- | --- |
 | ![Holdings and the market directory](docs/screenshots/market.webp) | ![Daily candles of a stock with volume and moving averages](docs/screenshots/candles.webp) |
 
-### Broker sync
+### Broker and exchange sync
 
-- Alpaca is connected with an API key and Interactive Brokers with a Flex token. The app
-  connects to the broker directly and only reads data.
+- Alpaca is connected with an API key and Interactive Brokers with a Flex token; Binance,
+  OKX, Coinbase, Kraken, Bybit, Deribit, Kalshi and AX Exchange with an API key; Derive with
+  a session key; Betfair with its login; Hyperliquid, dYdX, Lighter, Polymarket and
+  Ethereum wallets with a public address. The app connects to them directly and only reads data.
 - After the first successful sync, accounts are updated automatically while the app is
   open.
-- Trades, dividends, withholding tax, interest, fees and cash movements are recorded as
-  entries. Later syncs add only new activity.
+- From brokers, trades, dividends, withholding tax, interest, fees and cash movements are
+  recorded as entries. Later syncs add only new activity. From the others, balances, cash
+  and open contracts are synced, without trade history.
 - Manual entries are not overwritten. Differences in holdings can be reported or aligned
   with the broker.
 

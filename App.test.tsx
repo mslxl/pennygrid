@@ -2958,6 +2958,180 @@ test("keeps a broker sync made right after a launch", async () => {
   expect(third.texts()).toContain("10 股");
 });
 
+/** Opens an account at `institution` with its sync on and `fields` typed in. */
+async function openExchange(
+  institution: string,
+  network: Record<string, AlpacaStub>,
+  fields: Record<string, string>,
+  subtype = "crypto",
+  id = institution.toLowerCase(),
+) {
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, network, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await createAccount(app, "交易所", subtype, undefined, institution);
+  await openAccount(app, "交易所", "settings");
+  await app.waitFor(`id:${id}-enable`);
+  await app.press(`id:${id}-enable`);
+  for (const [field, value] of Object.entries(fields)) await app.type(`id:${id}-${field}`, value);
+  return app;
+}
+
+test("syncs an exchange's balances as one position per coin, priced in the book's currency", async () => {
+  const asked: StubRequest[] = [];
+  let bitcoin = "0.5";
+  const app = await openExchange(
+    "Binance",
+    {
+      "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7, EUR: 0.5 } } },
+      "https://api.binance.com/api/v3/ticker/price": { body: [{ symbol: "BTCUSDT", price: "40000" }] },
+      "https://api.binance.com/api/v3/account?*": (request: StubRequest) => {
+        asked.push(request);
+        return {
+          body: {
+            balances: [
+              { asset: "BTC", free: bitcoin, locked: "0.1" },
+              { asset: "LDBTC", free: "0.4", locked: "0" },
+              { asset: "USDT", free: "100", locked: "0" },
+              { asset: "EUR", free: "12.5", locked: "0" },
+            ],
+          },
+        };
+      },
+    },
+    { key: "BINANCEKEY", secret: "binance-secret" },
+  );
+  await app.press("id:binance-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 2 个仓位")));
+  expect(app.texts().some((text) => text.includes("已同步 1 项现金"))).toBe(true);
+  expect(asked[0].url).toMatch(/&timestamp=\d+&signature=[0-9a-f]{64}$/);
+  expect(asked[0].url).not.toContain("binance-secret");
+  await openInvestment(app, "交易所");
+  await app.waitFor("1 BTC");
+  await app.waitFor("100 USDT");
+  // 1 × 40,000 + 100 dollars, and 12.5 euros of 2 dollars each, at 7.
+  await app.waitFor("≈ ¥280,875.00");
+
+  bitcoin = "0";
+  await openAccount(app, "交易所", "settings");
+  await app.press("id:binance-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("0.5 BTC");
+});
+
+test("keeps the holdings when an exchange's answer is no account", async () => {
+  let down = false;
+  const app = await openExchange(
+    "Hyperliquid",
+    {
+      "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } },
+      "POST https://api.hyperliquid.xyz/info": (request: StubRequest) => {
+        const { type } = JSON.parse(String(request.body)) as { type: string };
+        if (type === "userAbstraction") return { body: JSON.stringify("default") };
+        if (down) return { body: "null" };
+        if (type === "spotClearinghouseState") return { body: { balances: [{ coin: "USDC", total: "10" }, { coin: "+10", total: "5" }] } };
+        if (type === "clearinghouseState") {
+          const position = { coin: "BTC", szi: "-0.01", entryPx: "93000", positionValue: "900", unrealizedPnl: "30" };
+          return { body: { marginSummary: { accountValue: "130" }, assetPositions: [{ position }] } };
+        }
+        if (type === "delegatorSummary") return { body: { delegated: "0", undelegated: "0", totalPendingWithdrawal: "0" } };
+        return { status: 500 };
+      },
+    },
+    { address: "0xabc" },
+  );
+  await app.press("id:hyperliquid-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 2 个仓位")));
+  // An address is no secret: there is nothing to remember.
+  expect(app.shows("id:hyperliquid-remember")).toBe(false);
+  await openInvestment(app, "交易所");
+  // The short's 900 are in the dollars and owed by the position: together they
+  // make the 10 in the wallet and the 130 of equity, at 7.
+  await app.waitFor("1040 USDC");
+  await app.waitFor("-0.01 张");
+  expect(app.texts().join(" ")).toContain("¥980.00");
+
+  down = true;
+  await openAccount(app, "交易所", "settings");
+  await app.press("id:hyperliquid-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("无法解析")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("1040 USDC");
+});
+
+test("syncs a prediction market's outcomes and cash, and lets go of a settled one", async () => {
+  let settled = false;
+  const app = await openExchange(
+    "Polymarket",
+    {
+      "https://data-api.polymarket.com/v2/positions?*": () => ({
+        body: {
+          data: settled
+            ? []
+            : [{ slug: "rain-tomorrow", title: "Rain tomorrow?", outcome: "Yes", current_size: 100, avg_price: 0.4, current_price: 0.55 }],
+          pagination: { next_cursor: null },
+        },
+      }),
+      // 20 dollars and nothing of the older one, then what the outcome paid.
+      "POST https://polygon-bor-rpc.publicnode.com/": (request: StubRequest) => {
+        const ours = String(request.body).includes("0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB");
+        const dollars = ours ? (settled ? 120_000_000 : 20_000_000) : 0;
+        return { body: [{ jsonrpc: "2.0", id: 0, result: `0x${dollars.toString(16)}` }] };
+      },
+    },
+    { address: `0x${"ab".repeat(20)}` },
+    "investment",
+  );
+  await app.press("id:polymarket-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位 · 已同步 1 项现金")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("100 份");
+  expect(app.texts()).toContain("$55.00");
+  expect(app.texts()).toContain("$20.00");
+
+  settled = true;
+  await openAccount(app, "交易所", "settings");
+  await app.press("id:polymarket-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位 · 已同步 1 项现金")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("$120.00");
+  expect(app.shows("100 份")).toBe(false);
+});
+
+test("leaves alone what a wallet holds that its sync cannot see", async () => {
+  const zero = (request: StubRequest) => ({
+    body: (JSON.parse(String(request.body)) as { id: number; method: string }[]).map(({ id, method }) => ({
+      jsonrpc: "2.0", id, result: method === "eth_getBalance" ? "0x0de0b6b3a7640000" : "0x0",
+    })),
+  });
+  const nodes = ["ethereum", "arbitrum-one", "base", "optimism", "polygon-bor"].map((name) => [`POST https://${name}-rpc.publicnode.com/`, zero]);
+  const app = await openExchange("Ledger", {
+    "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } },
+    "https://api.binance.com/api/v3/ticker/price": { body: [{ symbol: "ETHUSDT", price: "2000" }, { symbol: "POLUSDT", price: "0.5" }] },
+    ...Object.fromEntries(nodes),
+  }, {}, "crypto", "blockchain");
+  // Bought by hand before: bitcoin is on no chain asked here.
+  await openAccount(app, "交易所", "holdings");
+  await app.press("id:account-transfer");
+  await app.waitFor("id:transfer-operation-summary");
+  await app.press("id:transfer-from");
+  await app.press("label:从 现金");
+  await app.press("id:transfer-to-currency");
+  await app.press("id:asset-window-item-BTC");
+  await app.type("id:record-amount", "7200");
+  await app.type("id:record-to-amount", "0.02");
+  await app.press("id:save-record");
+  await app.waitFor("id:account-transfer");
+  await openAccount(app, "交易所", "settings");
+  await app.type("id:blockchain-address", `0x${"ab".repeat(20)}`);
+  await app.press("id:blockchain-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 2 个仓位")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("4 ETH");
+  await app.waitFor("1 POL");
+  await app.waitFor("0.02 BTC");
+});
+
 test("imports nothing from an IBKR report with a row it cannot read", async () => {
   const trade = (id: string, side: string, price: string, fee: string) =>
     `<Trade tradeID="${id}" symbol="NVDA" assetCategory="STK" listingExchange="NASDAQ" currency="USD" buySell="${side}" quantity="1" tradePrice="${price}" tradeMoney="${price}" ibCommission="${fee}" dateTime="20261210;100000" />`;

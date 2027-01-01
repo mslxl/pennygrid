@@ -469,7 +469,16 @@ pub(super) fn write_account_currencies(
 fn institution_supports_multi_currency(institution: &str) -> bool {
     matches!(
         institution.trim(),
-        "IBKR" | "富途牛牛" | "Charles Schwab Global Account"
+        "IBKR"
+            | "富途牛牛"
+            | "Charles Schwab Global Account"
+            // They keep money in several currencies beside the coins.
+            | "Binance"
+            | "OKX"
+            | "Coinbase"
+            | "Kraken"
+            | "Bybit"
+            | "Betfair"
     )
 }
 

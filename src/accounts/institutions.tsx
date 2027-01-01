@@ -3,10 +3,11 @@ import { t } from "nsh/i18n";
 import { AccountBadge, findBank, searchBanks } from "../ui/pickers";
 import { Chip } from "../ui/ui";
 
-const brokers = ["IBKR", "Charles Schwab", "Charles Schwab Global Account", "Alpaca", "富途牛牛", "Fidelity Investments", "Robinhood", "Firstrade", "E*TRADE"];
+const brokers = ["IBKR", "Charles Schwab", "Charles Schwab Global Account", "Alpaca", "富途牛牛", "Fidelity Investments", "Robinhood", "Firstrade", "E*TRADE", "AX Exchange"];
 const groups: Record<string, string[]> = {
   brokers,
-  exchanges: ["Binance", "Coinbase", "OKX", "Kraken", "Bybit"],
+  exchanges: ["Binance", "Coinbase", "OKX", "Kraken", "Bybit", "Deribit", "Hyperliquid", "dYdX", "Lighter", "Derive"],
+  predictions: ["Polymarket", "Kalshi", "Betfair"],
   wallets: ["MetaMask", "imToken", "Bitget Wallet", "SafePal", "Ledger", "Trezor", "Trust Wallet", "Phantom"],
   funds: ["支付宝", "天天基金", "腾讯理财通", "京东金融"],
   pensions: ["401(k)", "IRA", "Roth IRA", "ISA", "个人养老金"],
@@ -14,7 +15,7 @@ const groups: Record<string, string[]> = {
   insurance: ["AIA", "中国人寿", "平安人寿", "太平洋人寿"],
 };
 const sections: Record<string, string[]> = {
-  investment: ["brokers"],
+  investment: ["brokers", "predictions"],
   crypto: ["exchanges", "wallets"],
   fund: ["funds", "banks", "brokers"],
   retirement: ["pensions", "brokers", "banks"],
@@ -30,7 +31,6 @@ export interface AccountCurrencyDefault {
 }
 
 export type MultiCurrencyAvailability = "none" | "optional" | "default";
-export type AccountSyncKind = "manual" | "alpaca" | "ibkr-flex";
 
 export interface InstitutionCapability {
   primary: string;
@@ -40,7 +40,6 @@ export interface InstitutionCapability {
   /** What the assets it trades are quoted in, when that is more than the
    * currencies the account holds. */
   assetCurrencies?: string[];
-  accountSync: AccountSyncKind;
   publicCatalog?: string;
 }
 
@@ -48,7 +47,8 @@ const INVESTMENT_ASSETS = ["stock", "etf", "option", "bond", "fund"];
 
 /**
  * Product capabilities are kept in one table so account creation, asset
- * picking, currency settings and account-sync status use the same rules.
+ * picking and currency settings use the same rules. What an account syncs with
+ * is the adapters' (`adapters/registry.ts`).
  * `optional` means the product can hold separate currencies after the user
  * enables that feature. It does not make a newly created account multi-currency.
  */
@@ -58,74 +58,69 @@ const INSTITUTION_CAPABILITIES: Record<string, InstitutionCapability> = {
     currencies: ["USD", "EUR", "GBP", "HKD", "JPY", "AUD", "CAD", "SGD", "CHF", "CNY"],
     multiCurrency: "default",
     assetTypes: [...INVESTMENT_ASSETS],
-    accountSync: "ibkr-flex",
   },
   "Charles Schwab": {
     primary: "USD",
     multiCurrency: "none",
     assetTypes: [...INVESTMENT_ASSETS],
-    accountSync: "manual",
   },
   "Charles Schwab Global Account": {
     primary: "USD",
     currencies: ["USD", "AUD", "CAD", "EUR", "GBP", "HKD", "JPY", "NOK"],
     multiCurrency: "default",
     assetTypes: [...INVESTMENT_ASSETS],
-    accountSync: "manual",
   },
   Alpaca: {
     primary: "USD",
     multiCurrency: "none",
     assetTypes: [...INVESTMENT_ASSETS, "crypto"],
-    accountSync: "alpaca",
   },
   "富途牛牛": {
     primary: "HKD",
     currencies: ["HKD", "USD", "CNY"],
     multiCurrency: "default",
     assetTypes: [...INVESTMENT_ASSETS],
-    accountSync: "manual",
   },
   "Fidelity Investments": {
     primary: "USD",
     multiCurrency: "none",
     assetTypes: [...INVESTMENT_ASSETS],
-    accountSync: "manual",
   },
   Robinhood: {
     primary: "USD",
     multiCurrency: "none",
     assetTypes: ["stock", "etf", "option", "crypto"],
-    accountSync: "manual",
   },
   Firstrade: {
     primary: "USD",
     multiCurrency: "none",
     assetTypes: [...INVESTMENT_ASSETS],
-    accountSync: "manual",
   },
   "E*TRADE": {
     primary: "USD",
     multiCurrency: "none",
     assetTypes: [...INVESTMENT_ASSETS],
-    accountSync: "manual",
   },
-  "401(k)": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
-  IRA: { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
-  "Roth IRA": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
-  ISA: { primary: "GBP", assetCurrencies: ["GBP", "USD", "EUR"], multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" },
-  AIA: { primary: "HKD", multiCurrency: "none", assetTypes: ["fund", "bond"], accountSync: "manual" },
-  "个人养老金": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"], accountSync: "manual" },
-  "支付宝": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"], accountSync: "manual" },
-  "天天基金": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"], accountSync: "manual" },
-  "腾讯理财通": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"], accountSync: "manual" },
-  "京东金融": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"], accountSync: "manual" },
-  "中信期货": { primary: "CNY", multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"], accountSync: "manual" },
-  "国泰君安期货": { primary: "CNY", multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"], accountSync: "manual" },
-  "永安期货": { primary: "CNY", multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"], accountSync: "manual" },
-  "中国人寿": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"], accountSync: "manual" },
-  "平安人寿": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"], accountSync: "manual" },
-  "太平洋人寿": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"], accountSync: "manual" },
+  "AX Exchange": { primary: "USD", multiCurrency: "none", assetTypes: ["perp"] },
+  Polymarket: { primary: "USD", multiCurrency: "none", assetTypes: ["event"] },
+  Kalshi: { primary: "USD", multiCurrency: "none", assetTypes: ["event"] },
+  Betfair: { primary: "GBP", currencies: ["GBP", "EUR", "USD", "AUD"], multiCurrency: "optional", assetTypes: ["event"] },
+  "401(k)": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] },
+  IRA: { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] },
+  "Roth IRA": { primary: "USD", multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] },
+  ISA: { primary: "GBP", assetCurrencies: ["GBP", "USD", "EUR"], multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] },
+  AIA: { primary: "HKD", multiCurrency: "none", assetTypes: ["fund", "bond"] },
+  "个人养老金": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"] },
+  "支付宝": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"] },
+  "天天基金": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"] },
+  "腾讯理财通": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"] },
+  "京东金融": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"] },
+  "中信期货": { primary: "CNY", multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"] },
+  "国泰君安期货": { primary: "CNY", multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"] },
+  "永安期货": { primary: "CNY", multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"] },
+  "中国人寿": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"] },
+  "平安人寿": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"] },
+  "太平洋人寿": { primary: "CNY", multiCurrency: "none", assetTypes: ["fund", "bond"] },
 };
 
 export function institutionCapability(institution: string): InstitutionCapability | null {
@@ -134,24 +129,24 @@ export function institutionCapability(institution: string): InstitutionCapabilit
 
 function fallbackCapability(subtype: string, baseCurrency: string): InstitutionCapability {
   if (subtype === "crypto") {
-    return { primary: baseCurrency, multiCurrency: "default", assetTypes: ["crypto"], accountSync: "manual" };
+    return { primary: baseCurrency, multiCurrency: "default", assetTypes: ["crypto"] };
   }
   if (subtype === "fund") {
-    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"], accountSync: "manual" };
+    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["fund", "etf", "metal_g"] };
   }
   if (subtype === "gold") {
-    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["metal_g", "metal_oz"], accountSync: "manual" };
+    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["metal_g", "metal_oz"] };
   }
   if (subtype === "saving") {
-    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["bond", "fund"], accountSync: "manual" };
+    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["bond", "fund"] };
   }
   if (subtype === "retirement") {
-    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" };
+    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] };
   }
   if (subtype === "futures") {
-    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"], accountSync: "manual" };
+    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"] };
   }
-  return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"], accountSync: "manual" };
+  return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] };
 }
 
 export function allowedAssetTypes(subtype: string, institution = ""): string[] {
@@ -194,10 +189,6 @@ export function institutionSupportsMultiCurrency(institution: string): boolean {
 
 export function institutionDefaultsMultiCurrency(institution: string): boolean {
   return institutionCapability(institution)?.multiCurrency === "default";
-}
-
-export function institutionAccountSyncKind(institution: string): AccountSyncKind {
-  return institutionCapability(institution)?.accountSync ?? "manual";
 }
 
 const MIC_CURRENCIES: Record<string, string> = {

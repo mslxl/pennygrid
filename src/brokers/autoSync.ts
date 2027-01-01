@@ -2,9 +2,8 @@
 // open. What is synced, how often and with which keys is `brokerSync.tsx`'s.
 
 import { portfolio } from "../data/state";
-import { ALPACA } from "./alpaca";
+import { accountClientOf } from "../adapters/registry";
 import { sessionOf } from "./brokerSync";
-import { IBKR } from "./ibkr";
 
 let running = false;
 
@@ -15,7 +14,7 @@ export async function syncBrokers(): Promise<void> {
   try {
     const book = portfolio();
     for (const account of book.accounts) {
-      const provider = [ALPACA, IBKR].find((item) => item.institution === account.institution);
+      const provider = accountClientOf(account.institution);
       if (!provider || account.archived || account.kind !== "investment") continue;
       await sessionOf(provider, book.bookId, account.id).syncIfDue();
     }

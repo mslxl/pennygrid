@@ -12,6 +12,7 @@ mod capture;
 mod crypto;
 mod dev;
 mod device_key;
+mod evm;
 #[cfg(not(target_arch = "wasm32"))]
 mod discovery;
 mod files;
@@ -377,6 +378,11 @@ impl Wealth {
     /// Opens a `d1` envelope. One from another device fails.
     pub async fn device_open(sealed: String) -> Result<String, String> {
         device_key::open(sealed).await
+    }
+
+    /// Signs a text with an Ethereum key, as a wallet does (EIP-191).
+    pub fn evm_sign(private_key: String, message: String) -> Result<String, String> {
+        evm::sign_message(&private_key, &message)
     }
 
     /// Reads one accessibility snapshot of a payment page and returns a

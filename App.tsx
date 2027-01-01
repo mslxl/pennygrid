@@ -5,6 +5,7 @@ import { startBack } from "./src/shell/nav";
 import { startAccountDisplay } from "./src/accounts/accountCurrencies";
 import { refreshLiveRates, syncBookRates } from "./src/quotes/rates";
 import { refreshCryptoQuotes, syncCryptoPairQuotes } from "./src/quotes/cryptoQuotes";
+import { clearDataKeys, loadDataKeys } from "./src/quotes/dataKeys";
 import { refreshMarketQuotes, syncMarketQuotes } from "./src/quotes/marketQuotes";
 import { loadPriceHistory, returnInstruments } from "./src/quotes/priceHistory";
 import { effect, lifecycle, mount, Text, View } from "nsh";
@@ -92,6 +93,7 @@ function App() {
     if (locked() || !localEncryption()) {
       clearBrokerSessions();
     }
+    if (locked()) clearDataKeys();
   });
   void startAppearance();
   void startSecurity();
@@ -111,6 +113,7 @@ function App() {
     void start();
     void loadAnalyticsLayout();
     void loadWidgetConfigs();
+    void loadDataKeys();
     startReminders(routeTarget);
   });
   // A read page opens the record form as soon as there is a ledger to fill it from.

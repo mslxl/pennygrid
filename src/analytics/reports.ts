@@ -1084,7 +1084,7 @@ export function allocationName(snapshot: Snapshot, dimension: string, id: string
   return snapshot.instruments.find((item) => item.id === id)?.ticker ?? id;
 }
 
-export const INSTRUMENT_TYPES = ["stock", "etf", "fund", "bond", "crypto", "metal_g", "metal_oz", "option"];
+export const INSTRUMENT_TYPES = ["stock", "etf", "fund", "bond", "crypto", "metal_g", "metal_oz", "option", "perp", "event"];
 
 const INSTRUMENT_LABELS: Record<string, string> = {
   stock: "reports.instrument.stock",
@@ -1095,6 +1095,8 @@ const INSTRUMENT_LABELS: Record<string, string> = {
   metal_oz: "reports.instrument.metal_oz",
   option: "reports.instrument.option",
   bond: "reports.instrument.bond",
+  perp: "reports.instrument.perp",
+  event: "reports.instrument.event",
 };
 
 export function instrumentName(typeId: string): string {

@@ -43,8 +43,10 @@ function unit(item: Instrument) {
     case "crypto": return item.ticker;
     case "metal_g": return "g";
     case "metal_oz": return "oz t";
+    case "event":
     case "fund":
     case "etf": return t("overview.investment.unit.fund");
+    case "perp":
     case "option": return t("overview.investment.unit.contract");
     case "bond": return t("overview.investment.unit.bond");
     default: return t("overview.investment.unit.share");

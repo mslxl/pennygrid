@@ -22,6 +22,7 @@ import { CommonCurrencyChoices, CurrencyWindow } from "../ui/pickers";
 import { BookCryptoRates } from "../investments/positions";
 import { BackupCard } from "../settings/backup";
 import { ExportCard } from "../settings/export";
+import { DataKeySettings } from "../quotes/dataKeys";
 import { captureNotice, CaptureSettings, pendingCaptures } from "../transactions/capture";
 import { aiSees } from "../transactions/captureAi";
 import { HealthCard } from "../settings/health";
@@ -85,6 +86,7 @@ const SETTING_GROUPS: { title: string; rows: SettingRow[] }[] = [
     rows: [
       { id: "agent", icon: "terminal", label: "app.settings.agent", body: () => <AgentPage /> },
       { id: "capture", icon: "capture", label: "app.settings.capture", body: () => <CaptureSettings /> },
+      { id: "market-data", icon: "price", label: "app.settings.marketData", body: () => <DataKeySettings /> },
       { id: "import", icon: "import", label: "app.settings.import", body: () => <Import /> },
     ],
   },

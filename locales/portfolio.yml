@@ -19,6 +19,9 @@ portfolio:
   exchanges:
     en: "Exchanges"
     zh: "交易所"
+  predictions:
+    en: "Prediction and betting markets"
+    zh: "预测与博彩市场"
   wallets:
     en: "On-chain wallets"
     zh: "链上钱包"

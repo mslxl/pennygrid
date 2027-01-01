@@ -13,7 +13,7 @@ import { AssetRow, AssetSection, catalogDetail, catalogKey } from "./assetPicker
 import { loadExchangeCatalog, queryLocalCatalog, searchOnlineCatalog, type CatalogAsset } from "./assetCatalog";
 import { CandleChart } from "./candleChart";
 
-const TYPES = ["stock", "etf", "fund", "crypto", "metal_oz"];
+const TYPES = ["stock", "etf", "fund", "crypto", "metal_oz", "event"];
 const SEARCH_DELAY_MS = 400;
 
 export function MarketPage() {
