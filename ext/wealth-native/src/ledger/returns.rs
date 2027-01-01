@@ -131,10 +131,7 @@ pub(super) fn account_performance(
     series_points: usize,
 ) -> Option<AccountPerformance> {
     let inside = |id: &str| account_ids.contains(&id);
-    // A reversed transaction and its reversal cancel out; the holdings already
-    // leave both out, so the cash does too.
     let mut postings = net_worth_postings(book);
-    postings.retain(|posting| !posting.reversed);
     let mut security = security_events(book);
     let crossing = portfolio_flows(&postings, &security, &inside);
     let mut flows: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
