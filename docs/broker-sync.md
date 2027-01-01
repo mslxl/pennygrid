@@ -70,6 +70,9 @@ entry, order books, tick streams and backtest files have none.
 - `perp` is a perpetual future, held as if bought on credit: the position counts at its
   market value and the dollars beside it are less by as much (more, for a short). Both
   together are the account's equity, so the dollars of a leveraged account are negative.
+  The charts take it off credit again (`investmentParts` in `analytics/reports.ts`):
+  exposure shows the contract at its size beside the margin, and allocation, which asks
+  where the money is, the margin alone. By region and industry both types are their own.
 - Options, and Deribit's futures, are left out with a notice.
 
 ## Exchange accounts

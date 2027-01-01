@@ -16,6 +16,7 @@ import type {
   Account,
   Budget,
   FxRate,
+  Holding,
   Instrument,
   PerformancePoint,
   Snapshot,
@@ -1042,6 +1043,45 @@ export interface AllocationReport {
   missing: boolean;
 }
 
+/** One holding of the investment accounts, or their cash in one currency. */
+interface InvestmentPart {
+  account: Account;
+  holding: Holding | null;
+  currency: string;
+  /** In the base currency; null without a price or an exchange rate. */
+  minor: number | null;
+}
+
+/** What the investment accounts hold, with perpetual futures taken off credit:
+ * the ledger has the dollars beside one less by what it is worth, which is
+ * neither money owed nor a coin sold. Here those dollars are the margin that
+ * is there. A perpetual future is at its market value, so the parts add up to
+ * more than the accounts are worth, by just the perpetual futures. */
+function investmentParts(snapshot: Snapshot): InvestmentPart[] {
+  return snapshot.accounts.filter((account) => account.kind === "investment").flatMap((account) => {
+    const parts: InvestmentPart[] = snapshot.holdings
+      .filter((holding) => holding.accountId === account.id)
+      .map((holding) => ({
+        account, holding, currency: holding.currency,
+        minor: holding.missingPrice || holding.missingFx ? null : holding.marketValueBaseMinor,
+      }));
+    for (const { currency, amountMinor } of account.balances) {
+      if (amountMinor === 0) continue;
+      const converted = convertMinor(amountMinor, currency, snapshot.baseCurrency, snapshot.fxRates);
+      parts.push({ account, holding: null, currency, minor: converted.missing ? null : converted.minor });
+    }
+    const credit = parts.reduce((sum, { holding, minor }) => sum + (holding?.instrumentType === "perp" ? minor ?? 0 : 0), 0);
+    if (credit === 0) return parts;
+    const cash = parts.find((part) => !part.holding && part.currency === "USD" && part.minor !== null);
+    const coin = parts.find((part) => part.holding?.instrumentType === "crypto" && part.holding.ticker === "USDC" && part.minor !== null);
+    // Where the debt is; of a short, which has none, where the venue keeps its dollars.
+    const dollars = cash && (cash.minor ?? 0) < 0 ? cash : coin ?? cash;
+    if (dollars) dollars.minor = (dollars.minor ?? 0) + credit;
+    else parts.push({ account, holding: null, currency: "USD", minor: credit });
+    return parts;
+  });
+}
+
 /** The investment portfolio by `dimension` against the book's targets. */
 export function allocationReport(snapshot: Snapshot, dimension: string): AllocationReport {
   const saved = snapshot.allocationTargets;
@@ -1051,14 +1091,11 @@ export function allocationReport(snapshot: Snapshot, dimension: string): Allocat
   const values = new Map<string, number>([...targets.keys()].map((id) => [id, 0]));
   const add = (id: string, minor: number) => values.set(id, (values.get(id) ?? 0) + minor);
   let missing = false;
-  for (const holding of snapshot.holdings) {
-    if (holding.missingPrice || holding.missingFx) missing = true;
-    else add(dimension === "type" ? holding.instrumentType : holding.instrumentId, holding.marketValueBaseMinor);
-  }
-  for (const value of accountValues(snapshot)) {
-    if (value.account.kind !== "investment") continue;
-    if (value.missingFx) missing = true;
-    if (value.minor !== 0) add("cash", value.minor);
+  for (const { holding, minor } of investmentParts(snapshot)) {
+    if (minor === null) missing = true;
+    // No money is in a perpetual future but its margin, which is counted.
+    else if (holding?.instrumentType === "perp") continue;
+    else add(!holding ? "cash" : dimension === "type" ? holding.instrumentType : holding.instrumentId, minor);
   }
   const totalMinor = [...values.values()].reduce((sum, minor) => sum + minor, 0);
   const rows = [...values].map(([id, minor]): AllocationRow => {
@@ -1084,7 +1121,8 @@ export function allocationName(snapshot: Snapshot, dimension: string, id: string
   return snapshot.instruments.find((item) => item.id === id)?.ticker ?? id;
 }
 
-export const INSTRUMENT_TYPES = ["stock", "etf", "fund", "bond", "crypto", "metal_g", "metal_oz", "option", "perp", "event"];
+/** What a target can be set for. Not perpetual futures: the money is in their margin. */
+export const INSTRUMENT_TYPES = ["stock", "etf", "fund", "bond", "crypto", "metal_g", "metal_oz", "option", "event"];
 
 const INSTRUMENT_LABELS: Record<string, string> = {
   stock: "reports.instrument.stock",
@@ -1131,6 +1169,9 @@ export function instrumentClass(
   return { sector: item.sector, region: item.region || listed };
 }
 
+/** The types that are neither a company's nor a country's. */
+const UNCLASSED = ["crypto", "metal_g", "metal_oz", "perp", "event"];
+
 export const EXPOSURE_LENSES = ["type", "asset", "account", "currency", "region", "sector"] as const;
 export type ExposureLens = (typeof EXPOSURE_LENSES)[number];
 
@@ -1151,9 +1192,6 @@ export interface ExposureGroup extends ExposureSlice {
  * are absolute, so a short does not quietly cancel a long. */
 export function exposureBy(snapshot: Snapshot, lens: ExposureLens): ExposureGroup[] {
   const instruments = new Map(snapshot.instruments.map((item) => [item.id, item]));
-  const accounts = new Map(
-    snapshot.accounts.filter((account) => account.kind === "investment").map((account) => [account.id, account]),
-  );
   const groups = new Map<string, ExposureGroup>();
   const add = (group: [string, string], part: [string, string], minor: number | null) => {
     const entry = groups.get(group[0]) ?? { id: group[0], name: group[1], minor: 0, missing: false, parts: [] };
@@ -1170,38 +1208,33 @@ export function exposureBy(snapshot: Snapshot, lens: ExposureLens): ExposureGrou
   };
   const classed = (kind: "region" | "sector", id: string): [string, string] =>
     id ? [id, t(`charts.${kind}.${id}`)] : ["__open", t("charts.explorer.unclassified")];
-  for (const holding of snapshot.holdings) {
-    const account = accounts.get(holding.accountId);
+  for (const { account, holding, currency, minor } of investmentParts(snapshot)) {
+    if (!holding) {
+      const group: [string, string] =
+        lens === "account" ? [account.id, account.name]
+        : lens === "currency" ? [currency, currency]
+        : ["__cash", t("portfolio.cash")];
+      add(group, [`cash:${currency}`, `${t("portfolio.cash")} · ${currency}`], minor);
+      continue;
+    }
     const item = instruments.get(holding.instrumentId);
-    if (!account || !item) continue;
+    if (!item) continue;
     const group = (): [string, string] => {
       switch (lens) {
         case "type": return [holding.instrumentType, instrumentName(holding.instrumentType)];
         case "asset": return [holding.instrumentId, holding.ticker];
         case "account": return [account.id, account.name];
-        case "currency": return [holding.currency, holding.currency || t("reports.exposure.unknownCurrency")];
+        case "currency": return [currency, currency || t("reports.exposure.unknownCurrency")];
         default: {
           const id = instrumentClass(snapshot, item)[lens];
-          // Coins and metals belong to no region or industry.
-          return !id && /^(crypto|metal_)/.test(item.instrumentType)
+          // These belong to no region or industry.
+          return !id && UNCLASSED.includes(item.instrumentType)
             ? [item.instrumentType, instrumentName(item.instrumentType)]
             : classed(lens, id);
         }
       }
     };
-    const value = holding.missingPrice || holding.missingFx ? null : holding.marketValueBaseMinor;
-    add(group(), [holding.instrumentId, holding.ticker], value);
-  }
-  for (const account of accounts.values()) {
-    for (const balance of account.balances) {
-      if (balance.amountMinor === 0) continue;
-      const converted = convertMinor(balance.amountMinor, balance.currency, snapshot.baseCurrency, snapshot.fxRates);
-      const group: [string, string] =
-        lens === "account" ? [account.id, account.name]
-        : lens === "currency" ? [balance.currency, balance.currency]
-        : ["__cash", t("portfolio.cash")];
-      add(group, [`cash:${balance.currency}`, `${t("portfolio.cash")} · ${balance.currency}`], converted.missing ? null : converted.minor);
-    }
+    add(group(), [holding.instrumentId, holding.ticker], minor);
   }
   const order = (left: ExposureSlice, right: ExposureSlice) => right.minor - left.minor;
   for (const group of groups.values()) group.parts.sort(order);
@@ -1225,37 +1258,27 @@ export interface InvestmentExposure {
 /** How much the investment portfolio is exposed to the market in all, and how
  * concentrated it is. */
 export function investmentExposure(snapshot: Snapshot): InvestmentExposure {
-  const investmentAccounts = snapshot.accounts.filter((account) => account.kind === "investment");
-  const investmentIds = new Set(investmentAccounts.map((account) => account.id));
   let grossMinor = 0;
   let netMinor = 0;
   let holdingValueMinor = 0;
   let missingPrices = false;
   let missingFx = false;
-  for (const holding of snapshot.holdings) {
-    if (!investmentIds.has(holding.accountId)) continue;
-    if (holding.missingPrice || holding.priceSource === "trade") missingPrices = true;
-    if (holding.missingPrice) continue;
-    if (holding.missingFx) {
-      missingFx = true;
+  const byAsset = new Map<string, number>();
+  for (const { holding, minor } of investmentParts(snapshot)) {
+    if (holding && (holding.missingPrice || holding.priceSource === "trade")) missingPrices = true;
+    if (minor === null) {
+      if (!holding?.missingPrice) missingFx = true;
       continue;
     }
-    grossMinor += Math.abs(holding.marketValueBaseMinor);
-    netMinor += holding.marketValueBaseMinor;
-    holdingValueMinor += holding.marketValueBaseMinor;
+    grossMinor += Math.abs(minor);
+    const perp = holding?.instrumentType === "perp";
+    // The parts add up to the accounts' worth without the perpetual futures.
+    if (!perp) netMinor += minor;
+    if (!holding) continue;
+    holdingValueMinor += perp ? Math.abs(minor) : minor;
+    byAsset.set(holding.instrumentId, (byAsset.get(holding.instrumentId) ?? 0) + minor);
   }
-  for (const balance of investmentAccounts.flatMap((account) => account.balances)) {
-    const converted = convertMinor(balance.amountMinor, balance.currency, snapshot.baseCurrency, snapshot.fxRates);
-    if (converted.missing) {
-      missingFx = true;
-      continue;
-    }
-    grossMinor += Math.abs(converted.minor);
-    netMinor += converted.minor;
-  }
-  const holdingValues = combinedHoldings(snapshot)
-    .map((row) => Math.abs(row.marketValueBaseMinor))
-    .sort((left, right) => right - left);
+  const holdingValues = [...byAsset.values()].map(Math.abs).sort((left, right) => right - left);
   return {
     currency: snapshot.baseCurrency,
     scale: snapshot.baseScale,

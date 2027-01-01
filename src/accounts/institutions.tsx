@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { AccountBadge, findBank, searchBanks } from "../ui/pickers";
 import { Chip } from "../ui/ui";
 
-const brokers = ["IBKR", "Charles Schwab", "Charles Schwab Global Account", "Alpaca", "富途牛牛", "Fidelity Investments", "Robinhood", "Firstrade", "E*TRADE", "AX Exchange"];
+const brokers = ["IBKR", "Charles Schwab", "Charles Schwab Global Account", "Alpaca", "富途牛牛", "Fidelity Investments", "Robinhood", "Firstrade", "E*TRADE"];
 const groups: Record<string, string[]> = {
   brokers,
   exchanges: ["Binance", "Coinbase", "OKX", "Kraken", "Bybit", "Deribit", "Hyperliquid", "dYdX", "Lighter", "Derive"],
@@ -11,7 +11,7 @@ const groups: Record<string, string[]> = {
   wallets: ["MetaMask", "imToken", "Bitget Wallet", "SafePal", "Ledger", "Trezor", "Trust Wallet", "Phantom"],
   funds: ["支付宝", "天天基金", "腾讯理财通", "京东金融"],
   pensions: ["401(k)", "IRA", "Roth IRA", "ISA", "个人养老金"],
-  futures: ["IBKR", "中信期货", "国泰君安期货", "永安期货"],
+  futures: ["IBKR", "AX Exchange", "中信期货", "国泰君安期货", "永安期货"],
   insurance: ["AIA", "中国人寿", "平安人寿", "太平洋人寿"],
 };
 const sections: Record<string, string[]> = {
@@ -101,6 +101,10 @@ const INSTITUTION_CAPABILITIES: Record<string, InstitutionCapability> = {
     multiCurrency: "none",
     assetTypes: [...INVESTMENT_ASSETS],
   },
+  Hyperliquid: { primary: "USD", multiCurrency: "none", assetTypes: ["crypto", "perp"] },
+  dYdX: { primary: "USD", multiCurrency: "none", assetTypes: ["crypto", "perp"] },
+  Lighter: { primary: "USD", multiCurrency: "none", assetTypes: ["crypto", "perp"] },
+  Derive: { primary: "USD", multiCurrency: "none", assetTypes: ["crypto", "perp"] },
   "AX Exchange": { primary: "USD", multiCurrency: "none", assetTypes: ["perp"] },
   Polymarket: { primary: "USD", multiCurrency: "none", assetTypes: ["event"] },
   Kalshi: { primary: "USD", multiCurrency: "none", assetTypes: ["event"] },
@@ -144,13 +148,20 @@ function fallbackCapability(subtype: string, baseCurrency: string): InstitutionC
     return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] };
   }
   if (subtype === "futures") {
-    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock"] };
+    return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["metal_oz", "metal_g", "option", "stock", "perp"] };
   }
   return { primary: baseCurrency, multiCurrency: "none", assetTypes: ["stock", "etf", "fund", "bond"] };
 }
 
+/** What the institution offers, where that and not the kind of account says it:
+ * in an investment account, and at a venue of perpetual futures in any. */
+function ownCapability(subtype: string, institution: string): InstitutionCapability | null {
+  const capability = institutionCapability(institution);
+  return subtype === "investment" || capability?.assetTypes?.includes("perp") ? capability : null;
+}
+
 export function allowedAssetTypes(subtype: string, institution = ""): string[] {
-  const capability = subtype === "investment" ? institutionCapability(institution) : null;
+  const capability = ownCapability(subtype, institution);
   return [...(capability?.assetTypes ?? fallbackCapability(subtype, "USD").assetTypes ?? [])];
 }
 
@@ -173,9 +184,9 @@ export function defaultAccountCurrency(
   institution: string,
   baseCurrency: string,
 ): AccountCurrencyDefault {
-  const capability = subtype === "investment"
-    ? institutionCapability(institution) ?? fallbackCapability(subtype, baseCurrency)
-    : fallbackCapability(subtype, baseCurrency);
+  // Coins are valued in the book's currency wherever they are.
+  const own = subtype === "crypto" ? null : ownCapability(subtype, institution);
+  const capability = own ?? fallbackCapability(subtype, baseCurrency);
   if (!capability.currencies || capability.multiCurrency === "none") {
     return { primary: capability.primary };
   }
@@ -223,7 +234,7 @@ export function inferInstrumentCurrency(
 ): string {
   const byMic = MIC_CURRENCIES[mic.trim().toUpperCase()];
   if (byMic) return byMic;
-  if (instrumentType === "metal_oz") return "USD";
+  if (instrumentType === "metal_oz" || instrumentType === "perp") return "USD";
   return fallback;
 }
 

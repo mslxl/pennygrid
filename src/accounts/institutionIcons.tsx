@@ -105,6 +105,71 @@ const VECTOR_BRANDS: Record<string, VectorBrand> = {
     ],
   },
 
+  deribit: {
+    bg: "#0052FF",
+    strokes: [
+      {
+        // A D crossed like a bitcoin sign
+        color: "#FFFFFF",
+        width: 2,
+        path: "M6.5 8.2 H13 A3.8 3.8 0 0 1 13 15.8 H6.5 M9 5.8 V18.2 M12.6 5.8 V8.2 M12.6 15.8 V18.2",
+      },
+    ],
+  },
+  hyperliquid: {
+    bg: "#072723",
+    fills: [
+      {
+        // Two uneven drops flowing into each other
+        color: "#97FCE4",
+        path: "M4.5 12 C4.5 9.4 5.8 7.8 7.3 7.8 C9.4 7.8 9.7 11.3 12 11.3 C14.2 11.3 14.2 6.4 16.9 6.4 C18.6 6.4 19.6 8.8 19.6 12 C19.6 15.2 18.6 17.6 16.9 17.6 C14.2 17.6 14.2 12.9 12 12.9 C9.7 12.9 9.4 16.2 7.3 16.2 C5.8 16.2 4.5 14.6 4.5 12 Z",
+      },
+    ],
+  },
+  dydx: {
+    bg: "#1C1C28",
+    fills: [
+      { color: "#C8C7D8", path: "M6.8 6.2 H9.6 L12 9.7 L10.5 11.8 Z" },
+      { color: "#6966FF", path: "M13.4 13.9 L14.8 11.9 L18 17.8 H15.9 Z" },
+      { color: "#FFFFFF", path: "M15.4 6.2 H18 L9.2 17.8 H6.6 Z" },
+    ],
+  },
+  lighter: {
+    bg: "#0A0A12",
+    fills: [{ color: "#FFFFFF", path: "M8.6 9 L11.5 5.8 V15.2 L8.6 18.2 Z M12.7 14.6 L15.6 11.6 V15.2 L12.7 18.2 Z" }],
+  },
+  derive: {
+    bg: "#1B1512",
+    fills: [
+      // A horse's head, its neck cut off along the slant
+      { color: "#FF6A45", path: "M7.6 8.6 L14.4 18.4 H8.6 L5 13 Z" },
+      { color: "#FF9A33", path: "M8.9 6.6 C10.4 5.6 12.4 6.6 14 5 L19 12.6 V14.8 H16.6 L15.6 13.2 H13.4 Z" },
+    ],
+  },
+
+  // Prediction and betting markets
+  polymarket: {
+    bg: "#1652F0",
+    strokes: [{ color: "#FFFFFF", width: 1.7, path: "M7 8.8 L17 6 V18 L7 15.2 Z M7 8.8 L17 12 L7 15.2" }],
+  },
+  kalshi: {
+    bg: "#00D091",
+    fills: [{ color: "#04231A", path: "M7.2 6.4 H10.6 V10.9 L13.6 6.4 H17.5 L13.9 11.7 L17.6 17.6 H13.6 L10.6 12.7 V17.6 H7.2 Z" }],
+  },
+  betfair: {
+    bg: "#FFB80C",
+    fills: [
+      // Up and down: to back and to lay
+      { color: "#1E1E1E", path: "M8.3 9.4 L12 13.4 H10.2 V17.4 H6.4 V13.4 H4.6 Z M13.8 6.6 H17.6 V10.6 H19.4 L15.7 14.6 L12 10.6 H13.8 Z" },
+    ],
+  },
+
+  // Futures exchange
+  "ax exchange": {
+    bg: "#0B1626",
+    strokes: [{ color: "#FFFFFF", width: 2.2, path: "M7 7 L11.6 11.8 L7 16.6 M12.6 16.8 H17.6" }],
+  },
+
   // Broker missing from banks.ts
   alpaca: {
     bg: "#FCD72B",
