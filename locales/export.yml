@@ -23,8 +23,8 @@ export:
     en: "Saved to %{path}"
     zh: "已保存到 %{path}"
   reversed:
-    en: "Reversed"
-    zh: "已冲正"
+    en: "Deleted"
+    zh: "已删除"
   posted:
     en: "Posted"
     zh: "已入账"

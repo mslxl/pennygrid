@@ -246,10 +246,10 @@ impl Ledger {
                     format!("orphan-{}", orphan.transaction_id),
                     "跨账本转账缺少另一腿".into(),
                     format!(
-                        "「{}」的 {amount} 在账本 {} 中缺失或已冲正。",
+                        "「{}」的 {amount} 在账本 {} 中缺失或已删除。",
                         orphan.description, orphan.peer_book_id
                     ),
-                    "在另一账本补记或恢复对应的转账，或冲正本账本的这一腿。".into(),
+                    "在另一账本补记或恢复对应的转账，或删除本账本的这一腿。".into(),
                 );
             }
         }

@@ -6,8 +6,8 @@ state:
       en: Couldn't update the transactions
       zh: 批量修改失败
     bulkReverse:
-      en: Couldn't reverse the transactions
-      zh: 批量冲正失败
+      en: "Couldn't delete the transactions"
+      zh: "批量删除失败"
   kind:
     cash:
       en: Cash

@@ -111,7 +111,7 @@ pub(super) fn health_book(
                     format!("posting-{posting_id}-tx"),
                     "分录指向不存在的流水".into(),
                     format!("分录 {posting_id} 指向 {transaction_id}，但流水中没有这条记录。"),
-                    "从其他设备同步该账本，或冲正后重新记账。".into(),
+                    "从其他设备同步该账本，或删除后重新记账。".into(),
                 );
             }
             postings_by_tx
@@ -155,7 +155,7 @@ pub(super) fn health_book(
                     format!(
                         "流水 {transaction_id} 的类型是「{primitive}」。"
                     ),
-                    "编辑或冲正该流水，使其使用支出、收入、转账、交易或调整。".into(),
+                    "编辑或删除该流水，使其使用支出、收入、转账、交易或调整。".into(),
                 );
             }
             let day = string_of(Some(transaction), "occurred_on").unwrap_or_default();
@@ -188,7 +188,7 @@ pub(super) fn health_book(
                         format!("transaction-{transaction_id}-{field}"),
                         format!("{label}不存在"),
                         format!("流水 {transaction_id} 指向 {link}，但这条记录已经不存在。"),
-                        "冲正这条流水，或从其他设备同步缺失的记录。".into(),
+                        "删除这条流水，或从其他设备同步缺失的记录。".into(),
                     );
                 }
             }
@@ -206,9 +206,9 @@ pub(super) fn health_book(
                     "balance",
                     "warning",
                     format!("transaction-{transaction_id}-recovers-reversed"),
-                    "退款或报销对应的支出已冲正".into(),
-                    format!("流水 {transaction_id} 仍计入收入，但它对应的支出已被冲正。"),
-                    "如果这笔钱没有收到，冲正这条退款或报销。".into(),
+                    "退款或报销对应的支出已删除".into(),
+                    format!("流水 {transaction_id} 仍计入收入，但它对应的支出已被删除。"),
+                    "如果这笔钱没有收到，删除这条退款或报销。".into(),
                 );
             }
 
@@ -225,7 +225,7 @@ pub(super) fn health_book(
                     format!("transaction-{transaction_id}-empty"),
                     "流水没有分录".into(),
                     format!("流水 {transaction_id}（{}）没有任何分录。", primitive),
-                    "冲正这条流水，或从其他设备同步缺失的分录。".into(),
+                    "删除这条流水，或从其他设备同步缺失的分录。".into(),
                 );
                 continue;
             }
@@ -280,7 +280,7 @@ pub(super) fn health_book(
                                 format!("posting-{posting_id}-account"),
                                 "账户分录指向不存在的账户".into(),
                                 format!("流水 {transaction_id} 引用了账户 {target_id}。"),
-                                "编辑或冲正这条流水，选择仍存在的账户；必要时恢复已删除的账户。".into(),
+                                "编辑或删除这条流水，选择仍存在的账户；必要时恢复已删除的账户。".into(),
                             );
                         }
                         account_legs.push((target_id, amount, currency.clone()));
@@ -306,7 +306,7 @@ pub(super) fn health_book(
                                 format!("posting-{posting_id}-category"),
                                 "分类分录指向不存在的分类".into(),
                                 format!("流水 {transaction_id} 引用了分类 {target_id}。"),
-                                "编辑或冲正这条流水，选择仍存在的分类。".into(),
+                                "编辑或删除这条流水，选择仍存在的分类。".into(),
                             );
                         }
                         category_legs.push(amount);
@@ -332,7 +332,7 @@ pub(super) fn health_book(
                                 format!("posting-{posting_id}-security"),
                                 "证券分录指向不存在的证券".into(),
                                 format!("流水 {transaction_id} 引用了证券 {target_id}。"),
-                                "编辑或冲正这条流水，选择仍存在的证券。".into(),
+                                "编辑或删除这条流水，选择仍存在的证券。".into(),
                             );
                         }
                         security_legs.push(amount);
@@ -383,7 +383,7 @@ pub(super) fn health_book(
                                 account_legs.len(),
                                 category_legs.len()
                             ),
-                            "冲正这条流水后重新记账。".into(),
+                            "删除这条流水后重新记账。".into(),
                         );
                     } else if account_legs[0].1 != -category_legs[0] {
                         push_health(
@@ -397,7 +397,7 @@ pub(super) fn health_book(
                                 "流水 {transaction_id} 的账户分录是 {}，分类分录是 {}。",
                                 account_legs[0].1, category_legs[0]
                             ),
-                            "编辑金额使两边相等，或冲正后重新记账。".into(),
+                            "编辑金额使两边相等，或删除后重新记账。".into(),
                         );
                     }
                 }
@@ -418,7 +418,7 @@ pub(super) fn health_book(
                                 "流水 {transaction_id} 有 {} 条账户分录（转出 {outgoing}、转入 {incoming}）。",
                                 account_legs.len()
                             ),
-                            "冲正这条转账，重新选择转出和转入账户。".into(),
+                            "删除这条转账，重新选择转出和转入账户。".into(),
                         );
                     }
                 }
@@ -436,7 +436,7 @@ pub(super) fn health_book(
                                 account_legs.len(),
                                 security_legs.len()
                             ),
-                            "冲正这笔交易后重新记录买卖。".into(),
+                            "删除这笔交易后重新记录买卖。".into(),
                         );
                     }
                 }
@@ -456,7 +456,7 @@ pub(super) fn health_book(
                                 "流水 {transaction_id} 的 {currency} 分录合计是 {}。",
                                 health_amount(total, &currency, currencies)
                             ),
-                            "编辑或冲正这条流水，使借贷两边相等。".into(),
+                            "编辑或删除这条流水，使借贷两边相等。".into(),
                         );
                     }
                 }

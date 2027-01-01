@@ -22,6 +22,8 @@ export interface TransactionFilter {
   eventId: string;
   /** Only expenses waiting for reimbursement. */
   awaiting: boolean;
+  /** Leaves out deleted entries. */
+  hideDeleted: boolean;
   /** Inclusive first day, `YYYY-MM-DD`, or empty. */
   from: string;
   /** Inclusive last day, `YYYY-MM-DD`, or empty. */
@@ -40,11 +42,23 @@ export const EMPTY_FILTER: TransactionFilter = {
   payee: "",
   eventId: "",
   awaiting: false,
+  hideDeleted: false,
   from: "",
   to: "",
   minAmount: null,
   maxAmount: null,
 };
+
+/** Whether an entry was deleted, or is the reversal that deleted one. Both stay
+ * in the ledger and cancel out; lists leave them out unless asked. */
+export function isDeleted(transaction: Transaction): boolean {
+  return transaction.reversedBy !== "" || transaction.reverses !== "";
+}
+
+/** The entries of the open book that were not deleted, newest first. */
+export function keptTransactions(): Transaction[] {
+  return shown().transactions.filter((transaction) => !isDeleted(transaction));
+}
 
 export function eventName(id: string): string {
   return id ? shown().events.find((event) => event.id === id)?.name ?? "" : "";
@@ -56,6 +70,7 @@ function amountOf(transaction: Transaction): number {
 
 /** Whether one row matches every active filter. */
 export function matchesFilter(transaction: Transaction, filter: TransactionFilter): boolean {
+  if (filter.hideDeleted && isDeleted(transaction)) return false;
   if (filter.kind !== "all" && transaction.primitive !== filter.kind) return false;
   if (
     filter.accountId &&
