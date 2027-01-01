@@ -11,13 +11,13 @@ import {
   allowedAssetTypes,
   catalogSyncBusy,
   ensureCatalogInstrument,
-  exchangeCatalog,
   loadExchangeCatalog,
   queryLocalCatalog,
   searchOnlineCatalog,
   syncExchangeCatalog,
   type CatalogAsset,
 } from "./assetCatalog";
+import { EXCHANGES, exchangeOf } from "../adapters/registry";
 import { inferInstrumentCurrency, institutionTrades } from "../accounts/institutions";
 import { Icon } from "../ui/icons";
 import { CurrencyBadge, currencyName } from "../ui/pickers";
@@ -25,16 +25,7 @@ import { instrumentName } from "../analytics/reports";
 import { decimalText, error as ledgerError, shown } from "../data/state";
 import { AppWindow } from "../ui/ui";
 
-function exchangeLabel(id: string): string {
-  switch (id) {
-    case "binance": return "Binance";
-    case "okx": return "OKX";
-    case "coinbase": return "Coinbase";
-    case "kraken": return "Kraken";
-    case "bybit": return "Bybit";
-    default: return id;
-  }
-}
+const exchangeLabel = (id: string) => EXCHANGES.find((item) => item.id === id)?.name ?? id;
 
 /** Context-aware noun for assets in an investment account (coin, security, fund, metal, contract). */
 export function accountAssetNoun(subtype: string): string {
@@ -159,9 +150,9 @@ export function catalogDetail(item: CatalogAsset): string {
 function AssetSearch(props: { account: Account }) {
   const allowed = () => allowedAssetTypes(props.account.subtype, props.account.institution);
   const syncLabel = () => {
-    const exchange = props.account.institution.trim().toLowerCase();
-    return ["binance", "okx", "coinbase", "kraken", "bybit"].includes(exchange)
-      ? t("portfolio.syncExchangeCatalog", { exchange: exchangeLabel(exchange) })
+    const exchange = exchangeOf(props.account.institution);
+    return exchange
+      ? t("portfolio.syncExchangeCatalog", { exchange: exchange.name })
       : t("portfolio.syncCatalog");
   };
   const doSync = async () => {

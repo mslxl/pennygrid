@@ -4,29 +4,21 @@
 // pairs relevant to the book's crypto instruments into the Rust quote cache.
 
 import { signal } from "nsh";
+import type { PairPrices } from "../adapters/adapter";
+import { EXCHANGES, KEYED } from "../adapters/registry";
 import { Storage } from "../data/storage";
 import { cachePairQuotes, shown, today } from "../data/state";
+import { keyedPrices } from "./dataKeys";
 
 const QUOTES_KEY = "wealth.crypto.quotes";
-const OKX_URL = "https://www.okx.com/api/v5/market/tickers?instType=SPOT";
-const BINANCE_URL = "https://api.binance.com/api/v3/ticker/price";
-const BYBIT_URL = "https://api.bybit.com/v5/market/tickers?category=spot";
-const BYBIT_INFO_URL = "https://api.bybit.com/v5/market/instruments-info?category=spot";
-const COINBASE_PRODUCTS_URL = "https://api.exchange.coinbase.com/products";
-const COINBASE_TICKER_URL = "https://api.exchange.coinbase.com/products";
-const KRAKEN_PAIRS_URL = "https://api.kraken.com/0/public/AssetPairs";
-const KRAKEN_TICKER_URL = "https://api.kraken.com/0/public/Ticker?pair=all";
 const STALE_MS = 5 * 60 * 1000;
 const PRICE_SCALE = 100_000_000;
+const DOLLARS = ["USDT", "USDC", "USD"];
 
 interface CachedPairs {
   at: number;
-  /** `BASE/QUOTE` -> price as positive number. */
-  pairs: Record<string, number>;
-  /** Raw Binance concatenated symbols (`BTCUSDT` -> price) for arbitrary ticker matching. */
-  binance: Record<string, number>;
-  /** Quotes kept per public exchange so an account can use its own venue. */
-  exchanges?: Record<string, Record<string, number>>;
+  /** Kept per exchange, so an account can use its own venue. */
+  exchanges: Record<string, PairPrices>;
 }
 
 const cache = signal<CachedPairs | null>(null);
@@ -34,190 +26,22 @@ export const cryptoQuotesBusy = signal(false);
 let inflight: Promise<boolean> | null = null;
 let lastSyncedKey = "";
 
-async function fetchOkx(): Promise<Record<string, number> | null> {
-  try {
-    const res = await fetch(OKX_URL);
-    if (!res.ok) return null;
-    const body = (await res.json()) as { data?: { instId?: string; last?: string }[] };
-    if (!Array.isArray(body.data)) return null;
-    const pairs: Record<string, number> = {};
-    for (const row of body.data) {
-      if (!row.instId || !row.last) continue;
-      const parts = row.instId.split("-");
-      if (parts.length !== 2) continue;
-      const price = Number(row.last);
-      if (Number.isFinite(price) && price > 0) {
-        pairs[`${parts[0].toUpperCase()}/${parts[1].toUpperCase()}`] = price;
-      }
-    }
-    return Object.keys(pairs).length > 0 ? pairs : null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchBinance(): Promise<Record<string, number> | null> {
-  try {
-    const res = await fetch(BINANCE_URL);
-    if (!res.ok) return null;
-    const body = (await res.json()) as { symbol?: string; price?: string }[];
-    if (!Array.isArray(body)) return null;
-    const map: Record<string, number> = {};
-    for (const row of body) {
-      if (!row.symbol || !row.price) continue;
-      const price = Number(row.price);
-      if (Number.isFinite(price) && price > 0) map[row.symbol.toUpperCase()] = price;
-    }
-    return Object.keys(map).length > 0 ? map : null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchBybit(): Promise<Record<string, number> | null> {
-  try {
-    const [tickerRes, infoRes] = await Promise.all([fetch(BYBIT_URL), fetch(BYBIT_INFO_URL)]);
-    if (!tickerRes.ok || !infoRes.ok) return null;
-    const body = (await tickerRes.json()) as {
-      retCode?: number;
-      result?: { list?: { symbol?: string; lastPrice?: string }[] };
-    };
-    const info = (await infoRes.json()) as {
-      retCode?: number;
-      result?: { list?: { symbol?: string; baseCoin?: string; quoteCoin?: string; status?: string }[] };
-    };
-    if (body.retCode !== undefined && body.retCode !== 0) return null;
-    if (info.retCode !== undefined && info.retCode !== 0) return null;
-    const markets = new Map<string, { base: string; quote: string }>();
-    for (const row of info.result?.list ?? []) {
-      if (row.status && row.status !== "Trading") continue;
-      const symbol = row.symbol?.trim().toUpperCase() ?? "";
-      const base = row.baseCoin?.trim().toUpperCase() ?? "";
-      const quote = row.quoteCoin?.trim().toUpperCase() ?? "";
-      if (symbol && base && quote) markets.set(symbol, { base, quote });
-    }
-    const pairs: Record<string, number> = {};
-    for (const row of body.result?.list ?? []) {
-      const symbol = row.symbol?.toUpperCase() ?? "";
-      const price = Number(row.lastPrice);
-      if (!symbol || !Number.isFinite(price) || price <= 0) continue;
-      const market = markets.get(symbol);
-      if (!market) continue;
-      pairs[`${market.base}/${market.quote}`] = price;
-    }
-    return Object.keys(pairs).length > 0 ? pairs : null;
-  } catch {
-    return null;
-  }
-}
-
-function normalizeKrakenTicker(code: string): string {
-  const value = code.toUpperCase();
-  const aliases: Record<string, string> = {
-    XBT: "BTC",
-    XXBT: "BTC",
-    XDG: "DOGE",
-    XXDG: "DOGE",
-  };
-  return aliases[value] ?? value.replace(/^X(?=[A-Z]{3,})/, "").replace(/^Z(?=[A-Z]{3,})/, "");
-}
-
-async function fetchKraken(): Promise<Record<string, number> | null> {
-  try {
-    const [pairsRes, tickerRes] = await Promise.all([fetch(KRAKEN_PAIRS_URL), fetch(KRAKEN_TICKER_URL)]);
-    if (!pairsRes.ok || !tickerRes.ok) return null;
-    const pairsBody = (await pairsRes.json()) as {
-      result?: Record<string, { altname?: string; wsname?: string; base?: string; quote?: string }>;
-    };
-    const tickerBody = (await tickerRes.json()) as {
-      result?: Record<string, { c?: string[] }>;
-    };
-    const pairNames = new Map<string, string>();
-    for (const [key, row] of Object.entries(pairsBody.result ?? {})) {
-      const pieces = row.wsname?.split("/") ?? [];
-      const base = normalizeKrakenTicker(pieces[0] || row.base || "");
-      const quote = normalizeKrakenTicker(pieces[1] || row.quote || "");
-      if (!base || !quote) continue;
-      for (const alias of [key, row.altname, row.wsname]) {
-        if (alias) pairNames.set(alias.toUpperCase(), `${base}/${quote}`);
-      }
-    }
-    const pairs: Record<string, number> = {};
-    for (const [key, row] of Object.entries(tickerBody.result ?? {})) {
-      const pair = pairNames.get(key.toUpperCase());
-      const price = Number(row.c?.[0]);
-      if (pair && Number.isFinite(price) && price > 0) pairs[pair] = price;
-    }
-    return Object.keys(pairs).length > 0 ? pairs : null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchCoinbase(): Promise<Record<string, number> | null> {
-  try {
-    const productsRes = await fetch(COINBASE_PRODUCTS_URL);
-    if (!productsRes.ok) return null;
-    const products = (await productsRes.json()) as {
-      id?: string;
-      base_currency?: string;
-      quote_currency?: string;
-      status?: string;
-    }[];
-    if (!Array.isArray(products)) return null;
-    const wanted = new Set(bookCryptoTickers());
-    if (wanted.size === 0) return null;
-    const candidates = products.filter((product) => {
-      const base = product.base_currency?.toUpperCase() ?? "";
-      const quote = product.quote_currency?.toUpperCase() ?? "";
-      return (
-        product.status === undefined || product.status === "online"
-      ) && product.id && base && quote && (wanted.has(base) || wanted.has(quote));
-    });
-    const entries = await Promise.all(
-      candidates.map(async (product) => {
-        try {
-          const response = await fetch(`${COINBASE_TICKER_URL}/${encodeURIComponent(product.id!)}/ticker`);
-          if (!response.ok) return null;
-          const body = (await response.json()) as { price?: string };
-          const price = Number(body.price);
-          if (!Number.isFinite(price) || price <= 0) return null;
-          const base = product.base_currency!.toUpperCase();
-          const quote = product.quote_currency!.toUpperCase();
-          return [`${base}/${quote}`, price] as const;
-        } catch {
-          return null;
-        }
-      }),
-    );
-    const pairs: Record<string, number> = {};
-    for (const entry of entries) {
-      if (entry) pairs[entry[0]] = entry[1];
-    }
-    return Object.keys(pairs).length > 0 ? pairs : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Looks up `base/quote` directly or inverted from the live exchange cache. */
-function rawExchangePair(stored: CachedPairs, base: string, quote: string, exchange = ""): number | null {
-  const b = base.trim().toUpperCase();
-  const q = quote.trim().toUpperCase();
-  if (!b || !q) return null;
-  if (b === q) return 1;
-  const exchangeId = exchange.trim().toLowerCase();
-  const source = exchangeId ? stored.exchanges?.[exchangeId] : undefined;
-  const direct = exchangeId
-    ? source?.[`${b}/${q}`] ?? source?.[`${b}${q}`]
-    : stored.pairs[`${b}/${q}`] ?? stored.binance[`${b}${q}`];
+/** `base/quote` among one exchange's prices, directly or inverted. */
+function pairIn(prices: PairPrices | undefined, base: string, quote: string): number | null {
+  const direct = prices?.[`${base}/${quote}`] ?? prices?.[`${base}${quote}`];
   if (direct && direct > 0) return direct;
-  const inv = exchangeId
-    ? source?.[`${q}/${b}`] ?? source?.[`${q}${b}`]
-    : stored.pairs[`${q}/${b}`] ?? stored.binance[`${q}${b}`];
-  if (inv && inv > 0) return 1 / inv;
-  return null;
+  const inverse = prices?.[`${quote}/${base}`] ?? prices?.[`${quote}${base}`];
+  return inverse && inverse > 0 ? 1 / inverse : null;
 }
+
+/** The exchanges the book has accounts at. */
+function ownExchanges(): string[] {
+  const institutions = new Set(shown().accounts.map((account) => account.institution.trim().toLowerCase()));
+  return EXCHANGES.map(({ id }) => id).filter((id) => institutions.has(id));
+}
+
+/** Where to look for a price, best first. */
+const exchangeOrder = () => [...new Set([...ownExchanges(), ...EXCHANGES.map(({ id }) => id), ...KEYED.map(({ id }) => id)])];
 
 /** Collects every crypto ticker referenced in the active book (instruments,
  * account display cryptos, and book-wide crypto→fiat benchmarks). */
@@ -247,34 +71,14 @@ export function syncCryptoPairQuotes(force = false): void {
   const syncKey = `${shown().bookId}:${day}:${stored.at}:${tickers.join(",")}`;
   if (!force && syncKey === lastSyncedKey) return;
   const batch: { baseTicker: string; quoteTicker: string; priceScaled: number; occurredOn: string; exchange: string }[] = [];
-  const preferredExchanges = [...new Set(
-    shown().accounts
-      .map(account => account.institution.trim().toLowerCase())
-      .filter(exchange => ["binance", "okx", "coinbase", "kraken", "bybit"].includes(exchange)),
-  )];
-  const exchangeOrder = [...preferredExchanges, "okx", "binance", "coinbase", "kraken", "bybit"];
-  const pairPrices = (base: string, quote: string): { exchange: string; price: number }[] => {
-    const prices: { exchange: string; price: number }[] = [];
-    for (const exchange of [...new Set(exchangeOrder)]) {
-      const source = stored.exchanges?.[exchange];
-      if (!source) continue;
-      const direct = source[`${base}/${quote}`] ?? source[`${base}${quote}`];
-      if (direct && direct > 0) {
-        prices.push({ exchange, price: direct });
-        continue;
-      }
-      const inverse = source[`${quote}/${base}`] ?? source[`${quote}${base}`];
-      if (inverse && inverse > 0) prices.push({ exchange, price: 1 / inverse });
-    }
-    return prices;
-  };
+  const order = exchangeOrder();
   for (let i = 0; i < tickers.length; i++) {
     for (let j = i + 1; j < tickers.length; j++) {
       const a = tickers[i];
       const b = tickers[j];
-      for (const quote of pairPrices(a, b)) {
-        const scaled = Math.round(quote.price * PRICE_SCALE);
-        if (scaled > 0) batch.push({ baseTicker: a, quoteTicker: b, priceScaled: scaled, occurredOn: day, exchange: quote.exchange });
+      for (const exchange of order) {
+        const scaled = Math.round((pairIn(stored.exchanges[exchange], a, b) ?? 0) * PRICE_SCALE);
+        if (scaled > 0) batch.push({ baseTicker: a, quoteTicker: b, priceScaled: scaled, occurredOn: day, exchange });
       }
     }
   }
@@ -282,10 +86,15 @@ export function syncCryptoPairQuotes(force = false): void {
   if (batch.length > 0) cachePairQuotes(batch);
 }
 
-/** Refreshes public exchange spot tickers (OKX primary, Binance fallback) and
- * syncs pairs relevant to this book into Rust. */
-export function refreshCryptoQuotes(force = false): Promise<boolean> {
-  if (inflight) return inflight;
+/** Whether one of the sources has the coin's price in dollars. */
+const isPriced = (exchanges: Record<string, PairPrices>, ticker: string) =>
+  DOLLARS.some((dollar) => ticker === dollar || Object.values(exchanges).some((prices) => pairIn(prices, ticker, dollar) !== null));
+
+/** Refreshes the exchanges' public spot prices and syncs the pairs relevant to
+ * this book into Rust. `also` are coins about to enter the book: the kept
+ * prices do for them only when they are among those. */
+export function refreshCryptoQuotes(force = false, also: string[] = []): Promise<boolean> {
+  if (inflight) return also.length > 0 ? inflight.then(() => refreshCryptoQuotes(false, also)) : inflight;
   inflight = (async () => {
     cryptoQuotesBusy.set(true);
     try {
@@ -293,62 +102,41 @@ export function refreshCryptoQuotes(force = false): Promise<boolean> {
         try {
           const raw = await Storage.getItem(QUOTES_KEY);
           const parsed = raw ? (JSON.parse(raw) as CachedPairs) : null;
-          if (parsed && typeof parsed.at === "number" && (parsed.pairs || parsed.binance)) {
-            cache.set({
-              at: parsed.at,
-              pairs: parsed.pairs ?? {},
-              binance: parsed.binance ?? {},
-              exchanges: parsed.exchanges ?? {},
-            });
-          }
+          if (parsed && typeof parsed.at === "number" && parsed.exchanges) cache.set(parsed);
         } catch {
           // Ignore malformed cache; fetch fresh below.
         }
       }
       const existing = cache();
-      if (!force && existing && Date.now() - existing.at < STALE_MS) {
+      if (!force && existing && Date.now() - existing.at < STALE_MS && also.every((ticker) => isPriced(existing.exchanges, ticker))) {
         syncCryptoPairQuotes();
         return true;
       }
-      const [okx, binance, bybit, kraken, coinbase] = await Promise.all([
-        fetchOkx(),
-        fetchBinance(),
-        fetchBybit(),
-        fetchKraken(),
-        fetchCoinbase(),
-      ]);
-      if (!okx && !binance && !bybit && !kraken && !coinbase) {
+      const own = ownExchanges();
+      const tickers = [...new Set([...bookCryptoTickers(), ...also])];
+      const asked = EXCHANGES.filter(({ id, coins }) => !coins.ownAccountsOnly || own.includes(id));
+      const answers = await Promise.all(
+        asked.map(async ({ id, coins }) => [id, await coins.prices(tickers).catch(() => null)] as const),
+      );
+      const fresh = Object.fromEntries(answers.flatMap(([id, prices]) => (prices ? [[id, prices]] : [])));
+      const unpriced = tickers.filter((ticker) => !isPriced(fresh, ticker));
+      Object.assign(fresh, await keyedPrices(unpriced));
+      if (Object.keys(fresh).length === 0) {
         if (existing) syncCryptoPairQuotes();
         return false;
       }
-      const next: CachedPairs = {
-        at: Date.now(),
-        pairs: {
-          ...(existing?.pairs ?? {}),
-          ...(okx ?? {}),
-          ...(bybit ?? {}),
-          ...(kraken ?? {}),
-          ...(coinbase ?? {}),
-        },
-        binance: binance ?? existing?.binance ?? {},
-        exchanges: {
-          ...(existing?.exchanges ?? {}),
-          okx: okx ?? existing?.exchanges?.okx ?? {},
-          binance: binance ?? existing?.exchanges?.binance ?? {},
-          bybit: bybit ?? existing?.exchanges?.bybit ?? {},
-          kraken: kraken ?? existing?.exchanges?.kraken ?? {},
-          coinbase: coinbase ?? existing?.exchanges?.coinbase ?? {},
-        },
-      };
+      const next: CachedPairs = { at: Date.now(), exchanges: { ...existing?.exchanges, ...fresh } };
       cache.set(next);
       void Storage.setItem(QUOTES_KEY, JSON.stringify(next));
       syncCryptoPairQuotes(true);
       return true;
     } finally {
       cryptoQuotesBusy.set(false);
-      inflight = null;
     }
-  })();
+  })().finally(() => {
+    // Not inside: with nothing to wait for, that would run before the assignment.
+    inflight = null;
+  });
   return inflight;
 }
 
@@ -373,9 +161,22 @@ export function defaultPairPrice(base: string, quote: string, exchange = ""): nu
   const inv = pairFor(q, b);
   if (inv) return PRICE_SCALE / inv.priceScaled;
   const stored = cache();
-  if (stored) {
-    const live = rawExchangePair(stored, b, q, exchange);
+  if (!stored) return null;
+  for (const id of venue ? [venue] : exchangeOrder()) {
+    const live = pairIn(stored.exchanges[id], b, q);
     if (live !== null) return live;
+  }
+  return null;
+}
+
+/** What a coin is worth in US dollars, a stablecoin of one counting as one. */
+export function dollarPrice(ticker: string, exchange: string): number | null {
+  if (ticker === "USDT" || ticker === "USDC") return 1;
+  for (const venue of [exchange, ""]) {
+    for (const dollar of DOLLARS) {
+      const price = defaultPairPrice(ticker, dollar, venue);
+      if (price !== null) return price;
+    }
   }
   return null;
 }

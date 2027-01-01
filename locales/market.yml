@@ -59,3 +59,22 @@ market:
     "1mo":
       en: "Month"
       zh: "月 K"
+  keys:
+    summary:
+      en: "Prices come from public sources and need no key. With a key of your own, a provider here is asked only for what those do not have. Its charges are yours."
+      zh: "行情来自公开来源，无需密钥。填写自己的密钥后，仅在公开来源没有数据时才会向对应服务查询，费用由你承担。"
+    coinapi:
+      en: "Prices and daily closes of coins the supported exchanges do not list."
+      zh: "已支持的交易所没有的币种：价格与历史日线。"
+    databento:
+      en: "The last close of US shares and ETFs when Yahoo Finance has no quote."
+      zh: "Yahoo Finance 没有报价时的美股与 ETF 最近收盘价。"
+    sealed:
+      en: "The key is kept encrypted on this device."
+      zh: "密钥加密保存在本机。"
+    session:
+      en: "The key is kept until the app closes. To save it, enable local encryption in Security."
+      zh: "密钥仅保留到应用关闭。在安全设置中开启本地加密后可保存。"
+    save:
+      en: "Save"
+      zh: "保存"

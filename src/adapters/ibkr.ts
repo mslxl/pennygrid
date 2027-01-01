@@ -1,21 +1,10 @@
-// Interactive Brokers (IBKR) for the read-only broker sync (`brokerSync.tsx`):
-// the Flex Web Service, fetched with the user's read-only Flex Token and Query
-// ID. A Flex report holds trades, cash transactions (dividends, withholding
+// Interactive Brokers (IBKR): an account's Flex report from the Flex Web
+// Service, fetched with the user's read-only Flex Token and Query ID. A Flex report holds trades, cash transactions (dividends, withholding
 // tax, interest, fees, cash flows), open positions and market prices.
 
 import { t } from "nsh/i18n";
-import { BROKER_CREDENTIALS } from "../settings/security";
-import {
-  BrokerError,
-  brokerCsv,
-  brokerFetch,
-  fromScaled,
-  toScaled,
-  type BrokerData,
-  type BrokerFields,
-  type BrokerPosition,
-  type BrokerProvider,
-} from "./brokerSync";
+import { accountKeys, type Adapter, type BrokerData, type BrokerFields, type BrokerPosition } from "./adapter";
+import { BrokerError, brokerCsv, brokerFetch, fromScaled, toScaled } from "./http";
 
 const SEND_URL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest";
 const GET_URL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement";
@@ -291,20 +280,20 @@ async function fetchIbkr(fields: BrokerFields): Promise<BrokerData> {
   };
 }
 
-export const IBKR: BrokerProvider = {
-  institution: "IBKR",
+export const IBKR: Adapter = {
   id: "ibkr",
-  storageKey: "wealth.ibkr",
-  credentialsKey: `${BROKER_CREDENTIALS}.ibkr`,
-  section: "broker.ibkr.section",
-  settings: { queryId: "" },
-  credentials: ["token"],
-  inputs: [
-    { field: "token", testID: "token", placeholder: () => t("broker.ibkr.token"), masked: true },
-    { field: "queryId", testID: "query-id", placeholder: () => t("broker.ibkr.queryId") },
-  ],
-  missingFields: "broker.ibkr.missingCredentials",
-  tracks: TRACKED,
-  fileName: "ibkr-flex.csv",
-  fetch: fetchIbkr,
+  name: "IBKR",
+  account: {
+    ...accountKeys("ibkr"),
+    service: "IBKR Flex",
+    settings: { queryId: "" },
+    credentials: ["token"],
+    inputs: [
+      { field: "token", testID: "token", placeholder: () => t("broker.ibkr.token"), masked: true },
+      { field: "queryId", testID: "query-id", placeholder: () => t("broker.ibkr.queryId") },
+    ],
+    tracks: TRACKED,
+    fileName: "ibkr-flex.csv",
+    fetch: fetchIbkr,
+  },
 };

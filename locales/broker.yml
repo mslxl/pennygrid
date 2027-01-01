@@ -2,24 +2,21 @@ _version: 2
 
 broker:
   section:
-    en: Alpaca sync (read-only)
-    zh: Alpaca 只读同步
+    en: "%{service} sync (read-only)"
+    zh: "%{service} 只读同步"
   syncPositions:
     en: "Sync open positions"
     zh: 同步持仓仓位
   ibkr:
-    section:
-      en: IBKR Flex sync (read-only)
-      zh: IBKR Flex 只读同步
     token:
       en: Flex Token
       zh: Flex 令牌
     queryId:
       en: Flex Query ID
       zh: Flex 查询编号
-    missingCredentials:
-      en: "Enter both the Flex Token and Query ID before syncing."
-      zh: 请先填写 Flex 令牌和查询编号。
+  address:
+    en: "Account address (%{example})"
+    zh: 账户地址（%{example}）
   auto:
     label:
       en: "Sync automatically"
@@ -63,6 +60,9 @@ broker:
     syncCompleteEmpty:
       en: "Sync complete: no activity to import from the brokerage"
       zh: 同步完成：券商没有可导入的流水
+    syncCompleteBalances:
+      en: "Sync complete: balances checked"
+      zh: 同步完成：已核对余额
     syncCompleteSimple:
       en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped"
       zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔
@@ -100,6 +100,18 @@ broker:
     positionUnsupported:
       en: "%{symbol} couldn't be added automatically (options and bonds need manual entry)"
       zh: "%{symbol} 无法自动添加（期权和债券需手动录入）"
+    fiatCash:
+      en: "Cash is not synced; check it by hand: %{cash}"
+      zh: 现金不会自动同步，请手动核对：%{cash}
+    derivativesLeftOut:
+      en: "Open derivatives are not recorded, nor their unsettled gains"
+      zh: 未平仓的衍生品及其未结算盈亏不计入账本
+    priceUnknown:
+      en: "Not synced, for lack of a market price: %{symbols}"
+      zh: 没有市场价格，暂未同步：%{symbols}
+    rateUnknown:
+      en: "%{symbol} was not synced: no exchange rate from %{currency} yet"
+      zh: "%{symbol} 未同步：暂无 %{currency} 汇率"
     rowIssue:
       en: "Row %{row}: %{message}"
       zh: 第 %{row} 行：%{message}
@@ -117,8 +129,8 @@ broker:
       en: "Couldn't reach the brokerage API: %{detail}"
       zh: 无法连接券商 API：%{detail}
     authRejected:
-      en: "The brokerage rejected this key pair. Check the Key ID and Secret."
-      zh: 券商拒绝了这组密钥，请检查 Key ID 与 Secret
+      en: "The brokerage rejected this key pair. Check that the Key ID and Secret are complete and have not expired."
+      zh: 券商拒绝了这组密钥，请检查 Key ID 与 Secret 是否完整、是否已过期
     authForbidden:
       en: "This key pair can't read the account (read-only permission required)"
       zh: 这组密钥没有读取账户的权限（需要只读权限）
@@ -143,9 +155,9 @@ broker:
     syncFailed:
       en: "Sync failed: %{detail}"
       zh: 同步失败：%{detail}
-    missingCredentials:
-      en: "Fill in the Alpaca Key ID and Secret first"
-      zh: 请先填写 Alpaca Key ID 与 Secret
+    missingFields:
+      en: "Fill in first: %{fields}"
+      zh: 请先填写：%{fields}
     noAccountToSync:
       en: "Create an investment account on the home screen first, then choose a sync target"
       zh: 请先在首页新建一个投资账户，再选择同步目标

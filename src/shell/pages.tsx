@@ -52,10 +52,9 @@ import { applyPayload, kindLabel, money, netWorthReport, shown, switchBook, toda
 import { Action, Chip, Columns, EmptyState, Hero, layout, More, pad, PushedPage, SectionTitle, Segmented, WithSheet } from "../ui/ui";
 import { allowedAssetTypes } from "../investments/assetCatalog";
 import { accountAssetNoun } from "../investments/assetPicker";
-import { ALPACA } from "../brokers/alpaca";
+import { accountClientOf } from "../adapters/registry";
 import { BrokerSyncCard } from "../brokers/brokerSync";
-import { IBKR } from "../brokers/ibkr";
-import { institutionAccountSyncKind, TaxTreatment } from "../accounts/institutions";
+import { TaxTreatment } from "../accounts/institutions";
 import { AccountAllocationCard, CryptoValuationCard, HoldingsCalibrator, HoldingsPnlChart, PortfolioSummary } from "../investments/positions";
 import { BalanceEditor } from "../accounts/balanceEdit";
 
@@ -756,6 +755,8 @@ function openRecordSection(section: InvestmentSection) {
   detailTab.set("holdings");
 }
 function AccountPage(props: { account: Account }) {
+  /** One or none, as a list: another institution then gets a card of its own. */
+  const syncClients = () => [accountClientOf(props.account.institution)].filter((client) => client !== undefined);
   const investment = () => props.account.kind === "investment" && props.account.subtype !== "insurance";
   const allowedSections = () => {
     const allowed = allowedAssetTypes(props.account.subtype, props.account.institution);
@@ -976,17 +977,16 @@ function AccountPage(props: { account: Account }) {
             <CreditCardCard account={props.account} />
           </If>
           <If when={detailTab() === "settings"}>
-            <If when={institutionAccountSyncKind(props.account.institution) === "alpaca" && investment() && !props.account.archived}>
-              <BrokerSyncCard provider={ALPACA} accountId={props.account.id} />
-            </If>
-            <If when={institutionAccountSyncKind(props.account.institution) === "ibkr-flex" && investment() && !props.account.archived}>
-              <BrokerSyncCard provider={IBKR} accountId={props.account.id} />
-            </If>
-            <If when={investment() && !props.account.archived && institutionAccountSyncKind(props.account.institution) === "manual"}>
-              <View testID="account-sync-manual" class="gap-1.5 rounded-(--radius) border border-border bg-card p-4">
-                <Text class="text-sm font-medium text-foreground">{t("portfolio.accountSyncManual")}</Text>
-                <Text class="text-xs leading-5 text-muted-foreground">{t("portfolio.accountSyncManualDetail")}</Text>
-              </View>
+            <If when={investment() && !props.account.archived}>
+              <Each of={syncClients()} key={(client) => client.id}>
+                {(client) => <BrokerSyncCard provider={client()} accountId={props.account.id} />}
+              </Each>
+              <If when={syncClients().length === 0}>
+                <View testID="account-sync-manual" class="gap-1.5 rounded-(--radius) border border-border bg-card p-4">
+                  <Text class="text-sm font-medium text-foreground">{t("portfolio.accountSyncManual")}</Text>
+                  <Text class="text-xs leading-5 text-muted-foreground">{t("portfolio.accountSyncManualDetail")}</Text>
+                </View>
+              </If>
             </If>
             <If when={props.account.subtype === "retirement"}>
               <TaxTreatment value={props.account.taxTreatment} onChange={value =>

@@ -1,15 +1,23 @@
-// Read-only broker sync, shared by every broker. A provider fetches the
-// account with the user's own key and turns it into broker CSV rows (which the
-// file importer already understands) and open positions; the rest is here: the
-// saved settings, the import into the signed ledger, positions, prices and the
-// card. Activities are only added, never written over what the user entered.
+// The account side of the adapters, read-only and shared by all: a client
+// (`adapters/`) fetches the account with the user's own key or address and
+// turns it into positions and, from a broker, CSV rows that the file importer
+// already understands; the rest is here: the saved settings, the import into
+// the signed ledger, positions, prices and the card. Activities are only
+// added, never written over what the user entered.
 
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
+import type { AccountClient, BrokerData, BrokerFields, BrokerPosition } from "../adapters/adapter";
+import { accountClientOf } from "../adapters/registry";
+import { BrokerError, fromScaled, SCALE, toScaled, type Tone } from "../adapters/http";
 import { errorText, lt } from "../i18n/runtime";
-import { addBookCurrency, AppSwitch } from "../ui/pickers";
-import { BROKER_CREDENTIALS, keepsSecrets, secretGet, secretSet, secureGet, secureSet } from "../settings/security";
+import { ensureCatalogInstrument } from "../investments/assetCatalog";
+import { dollarPrice, refreshCryptoQuotes } from "../quotes/cryptoQuotes";
+import { convertUnitPrice } from "../quotes/marketQuotes";
+import { refreshLiveRates } from "../quotes/rates";
+import { AppSwitch } from "../ui/pickers";
+import { keepsSecrets, secretGet, secretSet, secureGet, secureSet } from "../settings/security";
 import {
   applyPayload,
   cacheQuotes,
@@ -27,151 +35,25 @@ import {
 import { Storage } from "../data/storage";
 import { Button, Card, Chip, SectionLabel } from "../ui/ui";
 
-/** Quantities and prices are integers scaled by this. */
-const SCALE = 100_000_000;
 const MAX_WARNINGS = 8;
-const TIMEOUT_MS = 20_000;
 /** How long an automatic sync leaves the account alone after the last one. */
 const AUTO_SYNC_MS = 60 * 60 * 1000;
 /** The types a symbol alone describes: an option or a bond needs its terms. */
 const CREATABLE = ["stock", "etf", "fund", "crypto"];
 
-type Tone = "info" | "ok" | "warn" | "error";
 type BrokerStatus = { tone: Tone; message: string; warnings: string[]; at: string };
-/** What the user typed or chose, by field name. */
-export type BrokerFields = Record<string, string>;
-
-export interface BrokerPosition {
-  symbol: string;
-  name: string;
-  type: string;
-  mic: string;
-  currency: string;
-  /** Scaled; negative when short. */
-  quantity: number;
-  cost: number;
-  /** The market price, or null without one. */
-  price: number | null;
-}
-
-export interface BrokerData {
-  /** Broker CSV for the importer; empty without activities. */
-  csv: string;
-  /** Activities the provider could not turn into rows. */
-  skipped: number;
-  positions: BrokerPosition[];
-  warnings: string[];
-  /** The account's cash, compared with the imported activity. `source` is the
-   * account label in the CSV. */
-  cash?: { source: string; currency: string; amount: string };
-}
-
-export interface BrokerProvider {
-  /** The accounts it syncs, by their institution. */
-  institution: string;
-  /** Names the card's controls (`<id>-sync`). */
-  id: string;
-  /** The Storage prefixes of its settings and its keys. */
-  storageKey: string;
-  credentialsKey: string;
-  section: string;
-  /** Fields kept with the settings, with their defaults. */
-  settings: BrokerFields;
-  /** Fields that are secret: kept only when remembered, sealed. */
-  credentials: string[];
-  choices?: { field: string; options: { value: string; label: string }[] };
-  inputs: { field: string; testID: string; placeholder: () => string; masked?: boolean }[];
-  missingFields: string;
-  /** The instrument types whose trades it imports, so that a difference from
-   * the ledger means something. */
-  tracks: string[];
-  fileName: string;
-  fetch: (fields: BrokerFields) => Promise<BrokerData>;
-}
-
-/** A failure with a message for the user. */
-export class BrokerError extends Error {
-  tone: Tone;
-  warnings: string[];
-  status: number;
-
-  constructor(message: string, options: { tone?: Tone; warnings?: string[]; status?: number } = {}) {
-    super(message);
-    this.tone = options.tone ?? "error";
-    this.warnings = options.warnings ?? [];
-    this.status = options.status ?? 0;
-  }
-}
-
-// ---------- numbers and rows ----------
-
-/** Decimal text as a scaled integer, digit by digit: no float rounding. */
-export function toScaled(text: string | undefined): number | null {
-  const value = (text ?? "").trim();
-  if (!/^-?\d+(\.\d+)?$/.test(value)) return null;
-  const [whole, fraction = ""] = value.replace("-", "").split(".");
-  const result = Number(whole) * SCALE + Number(`${fraction}00000000`.slice(0, 8));
-  return value.startsWith("-") ? -result : result;
-}
-
-export function fromScaled(value: number): string {
-  const digits = String(Math.abs(value)).padStart(9, "0");
-  const fraction = digits.slice(-8).replace(/0+$/, "");
-  return `${value < 0 ? "-" : ""}${digits.slice(0, -8)}${fraction ? `.${fraction}` : ""}`;
-}
-
-export function brokerCsv(header: string[], rows: string[][]): string {
-  if (rows.length === 0) return "";
-  const cell = (text: string) => (/[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
-  return `${[header, ...rows].map((row) => row.map(cell).join(",")).join("\n")}\n`;
-}
-
-// ---------- network ----------
-
-/** A GET that fails with a message for the user. */
-export async function brokerFetch(url: string, headers: Record<string, string>): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let response: Response;
-  try {
-    // Or the system's HTTP cache keeps the keys and the account on disk, unencrypted.
-    response = await fetch(url, { headers, cache: "no-store", signal: controller.signal });
-  } catch (reason) {
-    // The status is saved as it is shown, and IBKR takes its token in the query.
-    const query = new URL(url).search;
-    const detail = query === "" ? errorText(reason) : errorText(reason).replaceAll(query, "");
-    throw new BrokerError(t("broker.error.network", { detail }));
-  } finally {
-    clearTimeout(timer);
-  }
-  if (response.ok) return response;
-  const status = response.status;
-  if (status === 401 || status === 403) {
-    const detail = t(status === 401 ? "broker.error.authRejected" : "broker.error.authForbidden");
-    throw new BrokerError(t("broker.error.permission", { detail }), { status });
-  }
-  if (status === 429) {
-    const seconds = Number(response.headers.get("retry-after") ?? "0");
-    throw new BrokerError(
-      seconds > 0 ? t("broker.error.rateLimitedRetry", { seconds }) : t("broker.error.rateLimited"),
-      { tone: "warn", warnings: [t("broker.warning.rateLimitHint")], status },
-    );
-  }
-  const body = (await response.text()).slice(0, 160).trim();
-  const detail = body ? t("broker.error.httpWithDetail", { status, detail: body }) : t("broker.error.http", { status });
-  throw new BrokerError(t("broker.error.syncFailed", { detail }), { status });
-}
 
 // ---------- into the ledger ----------
 
 /** Imports the activities as one batch: a row that cannot be read stops all
  * of it, so the ledger never holds part of a sync. */
 async function importActivities(
-  provider: BrokerProvider,
+  provider: AccountClient,
   data: BrokerData,
   bookId: string,
   accountId: string,
 ): Promise<{ summary: string; failed: number; warnings: string[] }> {
+  if (data.csv === null) return { summary: t("broker.status.syncCompleteBalances"), failed: 0, warnings: [] };
   if (data.csv === "") return { summary: t("broker.status.syncCompleteEmpty"), failed: 0, warnings: [] };
   let preview = previewQianjiImport(provider.fileName, new TextEncoder().encode(data.csv), "{}", "net", bookId, "");
   const batchId = preview.batchId;
@@ -239,8 +121,45 @@ async function importActivities(
 function findInstrument(position: BrokerPosition) {
   return shown().instruments.find(
     (item) =>
-      item.ticker.toUpperCase() === position.symbol && (!position.mic || item.mic === position.mic || !item.mic),
+      item.ticker.toUpperCase() === position.symbol &&
+      // A coin may have the code of a share.
+      (item.instrumentType === "crypto") === (position.type === "crypto") &&
+      (!position.mic || item.mic === position.mic || !item.mic),
   );
+}
+
+/** A position's price in what its instrument is valued in, which for a coin is
+ * the book's base currency; null without a rate. */
+function valuedIn(position: BrokerPosition, price: number): { price: number; currency: string } | null {
+  const instrument = findInstrument(position);
+  if (!instrument) return null;
+  if (position.type !== "crypto") return { price, currency: instrument.currency };
+  // By the million: a cheap coin's own price is lost in the rounding to cents.
+  const million = convertUnitPrice(1_000_000, position.currency, instrument);
+  return million === null ? null : { price: Math.round((price * million) / SCALE / 1_000_000), currency: shown().baseCurrency };
+}
+
+/** Gives the coins their market price, and it for a cost where the exchange
+ * tells none: a gain then counts from when the coin was first seen. */
+async function priceCoins(
+  institution: string,
+  positions: BrokerPosition[],
+): Promise<{ positions: BrokerPosition[]; warnings: string[] }> {
+  const coins = positions.filter((position) => position.type === "crypto" && position.price === null);
+  if (coins.length === 0) return { positions, warnings: [] };
+  await Promise.all([refreshCryptoQuotes(false, coins.map((position) => position.symbol)), refreshLiveRates()]);
+  const unknown: string[] = [];
+  const priced = positions.map((position) => {
+    if (position.type !== "crypto" || position.price !== null) return position;
+    const dollars = dollarPrice(position.symbol, institution);
+    if (dollars === null) unknown.push(position.symbol);
+    const price = dollars === null ? null : Math.round(dollars * SCALE);
+    return { ...position, price, cost: position.cost || (price ?? 0) };
+  });
+  return {
+    positions: priced,
+    warnings: unknown.length > 0 ? [t("broker.warning.priceUnknown", { symbols: unknown.join(", ") })] : [],
+  };
 }
 
 const heldIn = (accountId: string) =>
@@ -283,13 +202,11 @@ function alignPositions(
   const warnings: string[] = [];
   for (const position of positions) {
     if (!findInstrument(position) && CREATABLE.includes(position.type)) {
-      addBookCurrency(position.currency);
-      applyPayload({
-        type: "create_instrument",
+      ensureCatalogInstrument({
         ticker: position.symbol,
-        mic: position.mic,
         name: position.name,
-        instrument_type: position.type,
+        instrumentType: position.type,
+        mic: position.mic,
         currency: position.currency,
       });
     }
@@ -298,7 +215,16 @@ function alignPositions(
       warnings.push(t("broker.warning.positionUnsupported", { symbol: position.symbol }));
       continue;
     }
-    if (quantityOf(instrument.id) !== position.quantity && align(instrument.id, position.quantity, position.cost)) synced += 1;
+    if (quantityOf(instrument.id) === position.quantity) continue;
+    // At a cost of zero a coin's whole value would count as a gain for good.
+    // One without a price was told of already; the next sync may have it.
+    if (position.type === "crypto" && position.cost === 0) continue;
+    const cost = valuedIn(position, position.cost);
+    if (!cost) {
+      warnings.push(t("broker.warning.rateUnknown", { symbol: position.symbol, currency: position.currency }));
+      continue;
+    }
+    if (align(instrument.id, position.quantity, cost.price)) synced += 1;
   }
   const symbols = new Set(positions.map((position) => position.symbol));
   for (const holding of heldIn(accountId)) {
@@ -308,7 +234,7 @@ function alignPositions(
 }
 
 /** Says where the account's holdings differ from the broker's. */
-function comparePositions(provider: BrokerProvider, accountId: string, positions: BrokerPosition[]): string[] {
+function comparePositions(provider: AccountClient, accountId: string, positions: BrokerPosition[]): string[] {
   const ledger = new Map<string, number>();
   for (const holding of heldIn(accountId)) {
     if (!provider.tracks.includes(holding.instrumentType)) continue;
@@ -336,8 +262,9 @@ function comparePositions(provider: BrokerProvider, accountId: string, positions
 function cachePositionPrices(positions: BrokerPosition[]): number {
   const quotes = positions.flatMap((position) => {
     const instrument = findInstrument(position);
-    return instrument && position.price !== null && position.price > 0
-      ? [{ instrumentId: instrument.id, priceScaled: position.price, currency: instrument.currency, occurredOn: today() }]
+    const value = position.price !== null && position.price > 0 ? valuedIn(position, position.price) : null;
+    return instrument && value
+      ? [{ instrumentId: instrument.id, priceScaled: value.price, currency: value.currency, occurredOn: today() }]
       : [];
   });
   cacheQuotes(quotes);
@@ -359,7 +286,7 @@ function pick(from: Record<string, unknown>, names: string[]): BrokerFields {
   return Object.fromEntries(names.flatMap((name) => (typeof from[name] === "string" ? [[name, from[name] as string]] : [])));
 }
 
-function brokerSession(provider: BrokerProvider, bookId: string, accountId: string) {
+function brokerSession(provider: AccountClient, bookId: string, accountId: string) {
   const scope = JSON.stringify([bookId, accountId]);
   const configKey = `${provider.storageKey}.config.${scope}`;
   const statusKey = `${provider.storageKey}.status.${scope}`;
@@ -380,7 +307,7 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
   const active = () =>
     shown().bookId === bookId &&
     shown().accounts.some(
-      (item) => item.id === accountId && !item.archived && item.institution === provider.institution,
+      (item) => item.id === accountId && !item.archived && accountClientOf(item.institution) === provider,
     );
 
   async function load() {
@@ -478,7 +405,8 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
     if (busy() || !enabled()) return;
     const typed = trimmed();
     if (Object.values(typed).some((value) => value === "")) {
-      setStatus("error", t(provider.missingFields));
+      const names = provider.inputs.map((input) => input.placeholder()).join(" · ");
+      setStatus("error", t("broker.error.missingFields", { fields: names }));
       return;
     }
     if (!active()) {
@@ -490,6 +418,7 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
     try {
       await persist();
       const data = await provider.fetch(typed);
+      const priced = await priceCoins(shown().accounts.find((item) => item.id === accountId)?.institution ?? "", data.positions);
       // A network request can outlive the page or a switch to another book.
       if (!enabled() || !active()) return;
       if (JSON.stringify(trimmed()) === JSON.stringify(typed) && !verified()) {
@@ -500,15 +429,15 @@ function brokerSession(provider: BrokerProvider, bookId: string, accountId: stri
       showLatest();
       const imported = await importActivities(provider, data, bookId, accountId);
       const aligned = syncPositions()
-        ? alignPositions(accountId, data.positions, automatic)
+        ? alignPositions(accountId, priced.positions, automatic)
         : { synced: 0, warnings: comparePositions(provider, accountId, data.positions) };
-      const prices = cachePositionPrices(data.positions);
+      const prices = cachePositionPrices(priced.positions);
 
       const summary = [imported.summary];
       if (aligned.synced > 0) summary.push(t("broker.status.positionsSynced", { count: aligned.synced }));
       if (prices > 0) summary.push(t("broker.status.pricesSynced", { count: prices }));
       // What may need the user's hand comes before the notes on single rows.
-      const warnings = [...aligned.warnings, ...data.warnings];
+      const warnings = [...aligned.warnings, ...data.warnings, ...priced.warnings];
       if (data.skipped > 0) warnings.push(t("broker.warning.skippedActivities", { count: data.skipped }));
       warnings.push(...imported.warnings);
       setStatus(imported.failed > 0 ? "error" : warnings.length > 0 ? "warn" : "ok", summary.join(" · "), warnings);
@@ -540,25 +469,26 @@ export function clearBrokerSessions() {
 }
 
 /** The session of one account, made when it is first asked for. */
-export function sessionOf(provider: BrokerProvider, bookId: string, accountId: string) {
+export function sessionOf(provider: AccountClient, bookId: string, accountId: string) {
   const key = JSON.stringify([provider.id, bookId, accountId]);
   const session = sessions.get(key) ?? brokerSession(provider, bookId, accountId);
   sessions.set(key, session);
   return session;
 }
 
-export function BrokerSyncCard(props: { provider: BrokerProvider; accountId: string }) {
+export function BrokerSyncCard(props: { provider: AccountClient; accountId: string }) {
   const provider = props.provider;
   const session = sessionOf(provider, shown().bookId, props.accountId);
+  const title = () => t("broker.section", { service: provider.service });
   const { fields, enabled, syncPositions, auto, remember, status, busy, ready, setField, persistQuietly, sync, toggle } =
     session;
 
   return (
     <Card class="gap-3" testID={`${provider.id}-card`}>
       <View class="flex-row items-center justify-between">
-        <SectionLabel>{t(provider.section)}</SectionLabel>
+        <SectionLabel>{title()}</SectionLabel>
         <If when={ready()}>
-          <AppSwitch testID={`${provider.id}-enable`} label={t(provider.section)} checked={enabled()} onChange={toggle} />
+          <AppSwitch testID={`${provider.id}-enable`} label={title()} checked={enabled()} onChange={toggle} />
         </If>
       </View>
       <If when={enabled()}>
@@ -619,19 +549,21 @@ export function BrokerSyncCard(props: { provider: BrokerProvider; accountId: str
             }}
           />
         </View>
-        <If
-          when={keepsSecrets()}
-          else={<Text class="text-xs text-muted-foreground">{t("broker.remember.requiresEncryption")}</Text>}
-        >
-          <Chip
-            label={t(remember() ? "broker.remember.on" : "broker.remember.off")}
-            selected={remember()}
-            testID={`${provider.id}-remember`}
-            onPress={() => {
-              remember.set(!remember());
-              persistQuietly();
-            }}
-          />
+        <If when={provider.credentials.length > 0}>
+          <If
+            when={keepsSecrets()}
+            else={<Text class="text-xs text-muted-foreground">{t("broker.remember.requiresEncryption")}</Text>}
+          >
+            <Chip
+              label={t(remember() ? "broker.remember.on" : "broker.remember.off")}
+              selected={remember()}
+              testID={`${provider.id}-remember`}
+              onPress={() => {
+                remember.set(!remember());
+                persistQuietly();
+              }}
+            />
+          </If>
         </If>
         <Button
           label={t(busy() ? "broker.sync.busy" : "broker.sync.action")}

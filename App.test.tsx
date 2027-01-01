@@ -2946,6 +2946,98 @@ test("keeps a broker sync made right after a launch", async () => {
   expect(third.texts()).toContain("10 股");
 });
 
+/** Opens an account at `institution` with its sync on and `fields` typed in. */
+async function openExchange(institution: string, network: Record<string, AlpacaStub>, fields: Record<string, string>) {
+  const id = institution.toLowerCase();
+  const app = await open("./App.tsx", { width: 1280, height: 900, storage: { ...ONBOARDED }, network, locale: "zh-CN" });
+  await app.waitFor("净资产");
+  await createAccount(app, "交易所", "crypto", undefined, institution);
+  await openAccount(app, "交易所", "settings");
+  await app.waitFor(`id:${id}-enable`);
+  await app.press(`id:${id}-enable`);
+  for (const [field, value] of Object.entries(fields)) await app.type(`id:${id}-${field}`, value);
+  return app;
+}
+
+test("syncs an exchange's balances as one position per coin, priced in the book's currency", async () => {
+  const asked: StubRequest[] = [];
+  let bitcoin = "0.5";
+  const app = await openExchange(
+    "Binance",
+    {
+      "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } },
+      "https://api.binance.com/api/v3/ticker/price": { body: [{ symbol: "BTCUSDT", price: "40000" }] },
+      "https://api.binance.com/api/v3/account?*": (request: StubRequest) => {
+        asked.push(request);
+        return {
+          body: {
+            balances: [
+              { asset: "BTC", free: bitcoin, locked: "0.1" },
+              { asset: "LDBTC", free: "0.4", locked: "0" },
+              { asset: "USDT", free: "100", locked: "0" },
+              { asset: "EUR", free: "12.5", locked: "0" },
+            ],
+          },
+        };
+      },
+    },
+    { key: "BINANCEKEY", secret: "binance-secret" },
+  );
+  await app.press("id:binance-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 2 个仓位")));
+  expect(app.texts().some((text) => text.includes("请手动核对：12.5 EUR"))).toBe(true);
+  expect(asked[0].url).toMatch(/&timestamp=\d+&signature=[0-9a-f]{64}$/);
+  expect(asked[0].url).not.toContain("binance-secret");
+  await openInvestment(app, "交易所");
+  await app.waitFor("1 BTC");
+  await app.waitFor("100 USDT");
+  // 1 × 40,000 + 100 dollars, at 7.
+  expect(app.texts().join(" ")).toContain("¥280,700.00");
+
+  bitcoin = "0";
+  await openAccount(app, "交易所", "settings");
+  await app.press("id:binance-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("0.5 BTC");
+});
+
+test("keeps the holdings when an exchange's answer is no account", async () => {
+  let down = false;
+  const app = await openExchange(
+    "Hyperliquid",
+    {
+      "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } },
+      "POST https://api.hyperliquid.xyz/info": (request: StubRequest) => {
+        const { type } = JSON.parse(String(request.body)) as { type: string };
+        if (type === "userAbstraction") return { body: JSON.stringify("default") };
+        if (down) return { body: "null" };
+        if (type === "spotClearinghouseState") return { body: { balances: [{ coin: "USDC", total: "10" }, { coin: "+10", total: "5" }] } };
+        if (type === "clearinghouseState") {
+          return { body: { marginSummary: { accountValue: "130" }, assetPositions: [{ position: { unrealizedPnl: "30" } }] } };
+        }
+        if (type === "delegatorSummary") return { body: { delegated: "0", undelegated: "0", totalPendingWithdrawal: "0" } };
+        return { status: 500 };
+      },
+    },
+    { address: "0xabc" },
+  );
+  await app.press("id:hyperliquid-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  expect(app.texts().some((text) => text.includes("未平仓的衍生品"))).toBe(true);
+  // An address is no secret: there is nothing to remember.
+  expect(app.shows("id:hyperliquid-remember")).toBe(false);
+  await openInvestment(app, "交易所");
+  await app.waitFor("110 USDC");
+
+  down = true;
+  await openAccount(app, "交易所", "settings");
+  await app.press("id:hyperliquid-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("无法解析")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("110 USDC");
+});
+
 test("imports nothing from an IBKR report with a row it cannot read", async () => {
   const trade = (id: string, side: string, price: string, fee: string) =>
     `<Trade tradeID="${id}" symbol="NVDA" assetCategory="STK" listingExchange="NASDAQ" currency="USD" buySell="${side}" quantity="1" tradePrice="${price}" tradeMoney="${price}" ibCommission="${fee}" dateTime="20261210;100000" />`;

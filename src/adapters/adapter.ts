@@ -1,0 +1,206 @@
+// What an adapter is: one file per venue or data provider, which turns its
+// API into the app's own types. It has the parts its source can give:
+//
+// - `coins`: an exchange's public markets, prices and candles;
+// - `listed`: quotes, closes and candles of securities, funds and metals;
+// - `keyed`: what a paid data provider fills in where the public ones have no
+//   answer, with the user's own key;
+// - `account`: the user's own account there, read and never written.
+//
+// The engines ask `registry.ts` and never a venue: `brokers/` syncs accounts
+// into the ledger, `quotes/` and `investments/assetCatalog.ts` keep prices and
+// directories. An adapter keeps no state and does not touch the ledger.
+
+import type { Instrument } from "wealth-native";
+import { BROKER_CREDENTIALS } from "../settings/security";
+
+export interface Adapter {
+  /** Lower case; names its quotes and its kept data. */
+  id: string;
+  /** As the institution is called in the app. */
+  name: string;
+  coins?: CoinData;
+  listed?: ListedData;
+  keyed?: KeyedData;
+  account?: AccountClient;
+}
+
+// ---------- an exchange's public data ----------
+
+export interface ExchangeMarket {
+  base: string;
+  quote: string;
+  symbol: string;
+}
+
+/** Each interval's length. */
+export const BAR_MS = {
+  "5m": 300_000,
+  "60m": 3_600_000,
+  "1d": 86_400_000,
+  "1wk": 7 * 86_400_000,
+  "1mo": 31 * 86_400_000,
+};
+export type CandleInterval = keyof typeof BAR_MS;
+
+export interface CryptoBar {
+  /** When it began, in Unix milliseconds. */
+  at: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+/** `BASE/QUOTE` (or `BASEQUOTE`, where the exchange does not split it) → price. */
+export type PairPrices = Record<string, number>;
+
+/** Public, without a key. Each function may throw: the source then had no answer. */
+export interface CoinData {
+  /** Asked only for a book with an account there: a small or special market. */
+  ownAccountsOnly?: boolean;
+  markets: () => Promise<ExchangeMarket[]>;
+  /** The whole list where there is one, so that the exchange learns nothing
+   * of the book; `wanted` is for one that answers coin by coin. */
+  prices: (wanted: string[]) => Promise<PairPrices>;
+  /** Up to `count` of the latest bars against USDT, newest first; empty when
+   * not listed. */
+  bars?: (ticker: string, interval: CandleInterval, count: number) => Promise<CryptoBar[]>;
+}
+
+// ---------- securities, funds and metals ----------
+
+/** What tells one listing from another. */
+export type ListedAsset = Pick<Instrument, "ticker" | "instrumentType" | "mic" | "currency">;
+
+export interface MarketQuote {
+  /** When it was fetched, in ms. */
+  at: number;
+  price: number;
+  previousClose: number | null;
+  currency: string;
+  day: string;
+  previousDay: string;
+}
+
+export interface Closes {
+  currency: string;
+  /** Days since 1970-01-01, oldest first. */
+  days: number[];
+  /** The close of each day, adjusted for later splits. */
+  prices: number[];
+}
+
+export interface Candle {
+  /** When it began at the exchange: `YYYY-MM-DD`, with ` HH:MM` within a day.
+   * A coin's days are UTC and its times local. */
+  at: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface CandleSeries {
+  currency: string;
+  candles: Candle[];
+  /** One published value a day (a mainland fund), so nothing to draw a body of. */
+  flat: boolean;
+}
+
+export interface FoundAsset {
+  ticker: string;
+  name: string;
+  instrumentType: string;
+  mic: string;
+  currency: string;
+}
+
+/** Public, without a key. Each function may throw, as `CoinData`'s. */
+export interface ListedData {
+  /** What the source calls the asset, or null when it does not have it. */
+  symbolOf: (item: ListedAsset) => string | null;
+  quote: (symbol: string) => Promise<MarketQuote | null>;
+  history: (symbol: string, years: number) => Promise<Closes | null>;
+  candles: (symbol: string, interval: CandleInterval) => Promise<CandleSeries | null>;
+  search: (query: string, types: string[]) => Promise<FoundAsset[]>;
+}
+
+// ---------- a data provider with a key ----------
+
+/** A `source` is where an asset's prices come from: `yahoo:<symbol>`,
+ * `cnfund:<code>` or `crypto:<code>`. Each function may throw. */
+export interface KeyedData {
+  /** What it is asked for, for the settings. */
+  detail: () => string;
+  /** Prices of coins no exchange has, against USDT. */
+  prices?: (key: string, wanted: string[]) => Promise<PairPrices>;
+  /** Null for a source it does not cover. */
+  quote?: (key: string, source: string) => Promise<MarketQuote | null>;
+  history?: (key: string, source: string, years: number) => Promise<Closes | null>;
+}
+
+// ---------- the user's account ----------
+
+/** What the user typed or chose, by field name. */
+export type BrokerFields = Record<string, string>;
+
+export interface BrokerPosition {
+  symbol: string;
+  name: string;
+  type: string;
+  mic: string;
+  currency: string;
+  /** Scaled; negative when short. */
+  quantity: number;
+  /** Per unit, scaled; 0 when the venue does not tell. */
+  cost: number;
+  /** The market price, or null without one. */
+  price: number | null;
+}
+
+export interface BrokerData {
+  /** Broker CSV for the importer: empty without activities, null from a venue
+   * that is only asked for its balances. */
+  csv: string | null;
+  /** Activities the client could not turn into rows. */
+  skipped: number;
+  positions: BrokerPosition[];
+  warnings: string[];
+  /** The account's cash, compared with the imported activity. `source` is the
+   * account label in the CSV. */
+  cash?: { source: string; currency: string; amount: string };
+}
+
+export interface AccountClient {
+  /** Names the card's controls (`<id>-sync`). */
+  id: string;
+  /** The Storage prefixes of its settings and its keys. */
+  storageKey: string;
+  credentialsKey: string;
+  /** The service, as the card's title says it. */
+  service: string;
+  /** Fields kept with the settings, with their defaults. */
+  settings: BrokerFields;
+  /** Fields that are secret: kept only when remembered, sealed. */
+  credentials: string[];
+  choices?: { field: string; options: { value: string; label: string }[] };
+  inputs: { field: string; testID: string; placeholder: () => string; masked?: boolean }[];
+  /** The instrument types whose positions it knows all of, so that a
+   * difference from the ledger means something. */
+  tracks: string[];
+  /** Names the imported batch. */
+  fileName: string;
+  /** Must throw when an answer cannot be read, never pass it for an empty account. */
+  fetch: (fields: BrokerFields) => Promise<BrokerData>;
+}
+
+/** What an account client is kept under. */
+export const accountKeys = (id: string) => ({
+  id,
+  storageKey: `wealth.${id}`,
+  credentialsKey: `${BROKER_CREDENTIALS}.${id}`,
+  fileName: `${id}.csv`,
+});

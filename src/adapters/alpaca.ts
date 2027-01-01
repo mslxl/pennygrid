@@ -1,19 +1,10 @@
-// Alpaca for the read-only broker sync (`brokerSync.tsx`): its official
-// Trading API, fetched with the user's own API key.
+// Alpaca: an account's activities and positions from its official Trading API,
+// fetched with the user's own API key.
 
 import { t } from "nsh/i18n";
 import { BROKER_CREDENTIALS } from "../settings/security";
-import {
-  BrokerError,
-  brokerCsv,
-  brokerFetch,
-  fromScaled,
-  toScaled,
-  type BrokerData,
-  type BrokerFields,
-  type BrokerPosition,
-  type BrokerProvider,
-} from "./brokerSync";
+import type { Adapter, BrokerData, BrokerFields, BrokerPosition } from "./adapter";
+import { BrokerError, brokerCsv, brokerFetch, fromScaled, listOf, readJson, toScaled } from "./http";
 
 type AlpacaAccount = {
   account_number?: string;
@@ -68,23 +59,6 @@ function request(fields: BrokerFields, path: string): Promise<Response> {
   });
 }
 
-const unreadable = () => new BrokerError(t("broker.error.parse"));
-
-async function readJson<T>(response: Response): Promise<T> {
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw unreadable();
-  }
-}
-
-/** A list, or an error: anything else must not pass for an empty account. */
-async function readList<T>(response: Response): Promise<T[]> {
-  const value = await readJson<unknown>(response);
-  if (!Array.isArray(value)) throw unreadable();
-  return value as T[];
-}
-
 async function fetchActivities(fields: BrokerFields): Promise<AlpacaActivity[]> {
   const activities: AlpacaActivity[] = [];
   let token = "";
@@ -93,7 +67,7 @@ async function fetchActivities(fields: BrokerFields): Promise<AlpacaActivity[]> 
       `activity_types=${ACTIVITY_TYPES}&direction=asc&page_size=100` +
       (token ? `&page_token=${encodeURIComponent(token)}` : "");
     const response = await request(fields, `/v2/account/activities?${query}`);
-    activities.push(...(await readList<AlpacaActivity>(response)));
+    activities.push(...listOf<AlpacaActivity>(await readJson(response)));
     token = response.headers.get("x-next-page-token") ?? "";
     if (!token) break;
   }
@@ -238,7 +212,7 @@ function readPosition(position: AlpacaPosition, asset: AlpacaAsset | null, curre
 
 async function fetchAlpaca(fields: BrokerFields): Promise<BrokerData> {
   const account = await readJson<AlpacaAccount>(await request(fields, "/v2/account"));
-  const positions = await readList<AlpacaPosition>(await request(fields, "/v2/positions"));
+  const positions = listOf<AlpacaPosition>(await readJson(await request(fields, "/v2/positions")));
   const activities = await fetchActivities(fields);
   const symbols = new Set([...activities, ...positions].map(symbolOf).filter(Boolean));
   const { assets, warning } = await fetchAssets(fields, symbols);
@@ -260,21 +234,24 @@ async function fetchAlpaca(fields: BrokerFields): Promise<BrokerData> {
   };
 }
 
-export const ALPACA: BrokerProvider = {
-  institution: "Alpaca",
-  id: "broker",
-  storageKey: "wealth.broker",
-  credentialsKey: BROKER_CREDENTIALS,
-  section: "broker.section",
-  settings: { mode: "paper" },
-  credentials: ["keyId", "secret"],
-  choices: { field: "mode", options: [{ value: "paper", label: "Paper" }, { value: "live", label: "Live" }] },
-  inputs: [
-    { field: "keyId", testID: "key-id", placeholder: () => "Alpaca Key ID" },
-    { field: "secret", testID: "secret", placeholder: () => "Alpaca Secret", masked: true },
-  ],
-  missingFields: "broker.error.missingCredentials",
-  tracks: ["stock", "etf"],
-  fileName: "alpaca-activities.csv",
-  fetch: fetchAlpaca,
+export const ALPACA: Adapter = {
+  id: "alpaca",
+  name: "Alpaca",
+  account: {
+    // The first broker there was: what it keeps has no name of its own.
+    id: "broker",
+    storageKey: "wealth.broker",
+    credentialsKey: BROKER_CREDENTIALS,
+    service: "Alpaca",
+    settings: { mode: "paper" },
+    credentials: ["keyId", "secret"],
+    choices: { field: "mode", options: [{ value: "paper", label: "Paper" }, { value: "live", label: "Live" }] },
+    inputs: [
+      { field: "keyId", testID: "key-id", placeholder: () => "Alpaca Key ID" },
+      { field: "secret", testID: "secret", placeholder: () => "Alpaca Secret", masked: true },
+    ],
+    tracks: ["stock", "etf"],
+    fileName: "alpaca-activities.csv",
+    fetch: fetchAlpaca,
+  },
 };

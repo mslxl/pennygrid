@@ -128,6 +128,9 @@ app:
     capture:
       en: Automatic capture
       zh: 自动记账
+    marketData:
+      en: Market data
+      zh: 行情数据
     import:
       en: Import bills
       zh: 导入账单

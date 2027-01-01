@@ -1,4 +1,4 @@
-# Overseas Broker API Read-Only Sync
+# Adapters and Read-Only Account Sync
 
 Use the broker's official API to sync trades, dividends, fees, and cash read-only. Sync
 results go into the existing book and coexist with manual import, manual transactions,
@@ -10,12 +10,61 @@ import and recording are still available.
 
 | Part | Location | Purpose |
 | --- | --- | --- |
-| Shared sync | `src/brokers/brokerSync.tsx`, its card mounted in the account settings | Keeps settings and keys, imports activities, aligns or compares positions, caches prices, shows the result |
-| Provider adapters | `src/brokers/alpaca.tsx`, `src/brokers/ibkr.tsx` | Fetch one broker and turn it into broker CSV rows and positions (`BrokerProvider`) |
+| Contract | `src/adapters/adapter.ts` | The parts an adapter can have, and their types |
+| Adapters | one file per source in `src/adapters/` | Turn one source's API into those types; no state, no ledger access |
+| Registry | `src/adapters/registry.ts` | The list of adapters; the only way the rest of the app reaches one |
+| Account engine | `src/brokers/brokerSync.tsx`, its card mounted in the account settings | Keeps settings and keys, imports activities, aligns or compares positions, caches prices, shows the result |
 | Automatic sync | `src/brokers/autoSync.ts`, started by `App.tsx` | Syncs the accounts that are due while the app is open |
+| Data engines | `src/quotes/`, `src/investments/assetCatalog.ts` | Quotes, closes, candles, and the directories assets are picked from |
 | Import core | `ext/wealth-native/src/import.rs` | Generates broker CSV from activities, reusing the existing broker parser, account mapping, and signed submission |
 | Book writing | `ext/wealth-native/src/ledger/` (`apply.rs`, `imports.rs`) | `broker_buy/sell/dividend/interest/cash_in/cash_out/fee` go through the existing signed command path |
-| Network authorization | `capabilities.network.hosts` in `nsh.json` | Only allow `paper-api.alpaca.markets` and `api.alpaca.markets` |
+| Network authorization | `capabilities.network.hosts` in `nsh.json` | The hosts of the adapters |
+
+The split follows NautilusTrader's: its instrument provider and data client are `coins` and
+`listed` here, its execution client is `account`. There are no orders: this app is a ledger,
+and an account client only reads.
+
+## Adapters
+
+| Adapter | Directory, prices | Account sync | What the user enters |
+| --- | --- | --- | --- |
+| OKX | spot, candles | trading and funding accounts | API key, secret, passphrase, region |
+| Binance | spot, candles | spot wallet, with flexible savings | API key, secret |
+| Coinbase | spot | all wallets | API key name, ES256 private key |
+| Kraken | spot | spot balances, earning ones included | API key, private key |
+| Bybit | spot | unified and funding accounts | API key, secret |
+| Deribit | spot, for its own accounts | balance of each currency | client ID, client secret |
+| Hyperliquid | spot, for its own accounts | spot, perpetuals' collateral, staked HYPE | public address |
+| dYdX | | collateral of all subaccounts | public address |
+| Lighter | | spot and margin balances | public address |
+| Alpaca | | activities, positions, cash | API key, secret |
+| IBKR | | Flex report: activities, positions | Flex token, query ID |
+| Yahoo Finance | securities, metals, currencies | | |
+| Eastmoney | mainland funds | | |
+| CoinAPI | coins no exchange above has | | API key, in Settings → Market data |
+| Databento | last close of US listings Yahoo has no quote of | | API key, in Settings → Market data |
+
+Not taken over from NautilusTrader: Betfair, Kalshi, Polymarket and FinFeed (bets and event
+contracts) and AX Exchange (perpetual futures) have nothing the ledger has an instrument type
+for; Derive signs reads with an Ethereum key, which this app does not hold; Tardis,
+Aperiodic, GridNews and Blockchain provide tick archives, aggregates, news and pool events,
+none of which values a holding.
+
+## Exchange accounts
+
+- An exchange is asked for balances, not trades: each coin becomes one position, set to what
+  the exchange says. A change is an adjustment in the ledger and never touches cash.
+- Exchanges tell no cost, so a coin enters at its market price of that moment, and its gain
+  counts from there. Without a market price or a rate to the base currency it is not written,
+  with a notice, and the next sync tries again.
+- Open derivatives are left out with a notice. The collateral counts without their unsettled
+  gains, so that it does not move with every price.
+- Money in a currency is not written; the notice says how much there is.
+- Locked savings, other products, and sub-accounts of an exchange are not read, nor are
+  Hyperliquid's vaults and builder-deployed perpetual markets or a dYdX wallet outside its
+  subaccounts.
+- Interest and funding change balances all the time, so automatic sync can add several
+  adjustments a day.
 
 ## Data flow
 
@@ -100,12 +149,12 @@ notice.
   fault cannot be told from an account that sold everything.
 - Options and bonds need their terms, so a position in one is not created automatically.
 
-## Adding a broker
+## Adding an adapter
 
-Write a `BrokerProvider`: its fields, the Storage prefixes, and `fetch`, which returns the
-CSV, the positions and any warnings. Give the institution an `accountSync` kind in
-`institutions.tsx`, mount `BrokerSyncCard` for it in `pages.tsx`, and allow its hosts in
-`nsh.json`. `fetch` must throw when an answer cannot be read, never return an empty list.
+Write a file in `src/adapters/` with the parts the source has, add it to `registry.ts`, and
+allow its hosts in `nsh.json`. An account's institution in `institutions.tsx` has the
+adapter's `name`. `account.fetch` must throw when an answer cannot be read, never return an
+empty list; the public functions throw too, and the engine goes on to the next source.
 
 ## Errors and rate limiting
 
@@ -137,12 +186,12 @@ CSV, the positions and any warnings. Give the institution an `accountSync` kind 
 
 ## Known limitations
 
-- There are two providers: Alpaca (Trading API) and IBKR (Flex Web Service). Both use the
-  official API, not unofficial scraping.
+- Account clients use official APIs, not unofficial scraping. Those of the exchanges were
+  written from documentation and public answers, and have yet to run against a real key.
 - Alpaca API Keys themselves have no read-only scope; this app only sends GET requests,
   but the key should still be kept safe—generate a dedicated one for Pennygrid and rotate it
   regularly.
-- Only US stock/ETF fills, dividends, interest, fees, and cash are handled; options and
+- From Alpaca only US stock/ETF fills, dividends, interest, fees, and cash are handled; options and
   cryptocurrency fills are skipped.
 - Activities are paginated at 100 per page with a maximum of 50 pages; very long histories
   (over 5,000 items) will need date-range or incremental cursor support later.

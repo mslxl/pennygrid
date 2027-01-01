@@ -4,8 +4,12 @@
 
 import { signal } from "nsh";
 import type { Instrument, Snapshot } from "wealth-native";
-import { exchangeBars, yahooCoin } from "./cryptoCandles";
-import { convertUnitPrice, isCnOpenFund, yahooMoney, yahooSymbol, type ListedAsset } from "./marketQuotes";
+import type { Closes } from "../adapters/adapter";
+import { listedById, marketSource } from "../adapters/registry";
+import { yahooCoin, YAHOO } from "../adapters/yahoo";
+import { exchangeBars } from "./cryptoCandles";
+import { keyedHistory } from "./dataKeys";
+import { convertUnitPrice } from "./marketQuotes";
 import { cachePriceHistory, shown, today } from "../data/state";
 import { Storage } from "../data/storage";
 
@@ -14,17 +18,10 @@ const YEARS = 5;
 const RETRY_MS = 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 
-interface StoredHistory {
+interface StoredHistory extends Closes {
   /** The day it was fetched. */
   on: string;
-  currency: string;
-  /** Days since 1970-01-01, oldest first. */
-  days: number[];
-  /** The close of each day, adjusted for later splits. */
-  prices: number[];
 }
-
-type Closes = Omit<StoredHistory, "on">;
 
 export const historyBusy = signal(false);
 const kept = new Map<string, StoredHistory | null>();
@@ -34,82 +31,6 @@ const pushed = new Map<string, string>();
 let queue: Promise<void> = Promise.resolve();
 let waiting = 0;
 
-/** Where an asset's prices come from, `yahoo:<symbol>`, `cnfund:<code>` or
- * `crypto:<code>`;
- * null when no public source is known to have them. */
-export function marketSource(item: ListedAsset): string | null {
-  if (item.instrumentType === "crypto") {
-    const ticker = item.ticker.trim().toUpperCase();
-    return ticker ? `crypto:${ticker}` : null;
-  }
-  if (isCnOpenFund(item)) return `cnfund:${item.ticker.trim()}`;
-  const symbol = yahooSymbol(item);
-  return symbol ? `yahoo:${symbol}` : null;
-}
-
-async function fetchYahooHistory(symbol: string): Promise<Closes | null> {
-  const res = await fetch(
-    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${YEARS}y&interval=1d`,
-  );
-  if (!res.ok) return null;
-  const body = (await res.json()) as {
-    chart?: {
-      result?: {
-        meta?: { currency?: string; gmtoffset?: number };
-        timestamp?: number[];
-        indicators?: { quote?: { close?: (number | null)[] }[] };
-      }[];
-    };
-  };
-  const result = body.chart?.result?.[0];
-  const closes = result?.indicators?.quote?.[0]?.close;
-  if (!result?.timestamp || !closes) return null;
-  const { currency, unit } = yahooMoney(result.meta?.currency);
-  const out: Closes = { currency, days: [], prices: [] };
-  result.timestamp.forEach((seconds, index) => {
-    const close = closes[index];
-    if (typeof close !== "number" || !(close > 0)) return;
-    out.days.push(Math.floor((seconds + (result.meta?.gmtoffset ?? 0)) / 86_400));
-    out.prices.push(close / unit);
-  });
-  return out;
-}
-
-/** A mainland fund's published net values, its share conversions adjusted
- * for like a split. */
-export async function fetchCnFundHistory(code: string): Promise<Closes | null> {
-  const res = await fetch(`https://fund.eastmoney.com/pingzhongdata/${encodeURIComponent(code)}.js`);
-  if (!res.ok) return null;
-  const match = (await res.text()).match(/Data_netWorthTrend\s*=\s*(\[.*?\]);/s);
-  if (!match) return null;
-  const rows = JSON.parse(match[1]) as {
-    x: number;
-    y: number;
-    equityReturn?: number | null;
-    unitMoney?: string;
-  }[];
-  const oldest = Date.now() / DAY_MS - YEARS * 366;
-  const out: Closes = { currency: "CNY", days: [], prices: [] };
-  let factor = 1;
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const row = rows[index];
-    // Midnight in Beijing.
-    const day = Math.floor((row.x + 8 * 3_600_000) / DAY_MS);
-    if (day < oldest) break;
-    if (!(row.y > 0)) continue;
-    out.days.push(day);
-    out.prices.push(row.y / factor);
-    // A conversion comes without its ratio; the day's own return tells it.
-    if (index > 0 && row.unitMoney?.includes("折算") && typeof row.equityReturn === "number") {
-      const ratio = (rows[index - 1].y * (1 + row.equityReturn / 100)) / row.y;
-      if (ratio > 0) factor *= ratio;
-    }
-  }
-  out.days.reverse();
-  out.prices.reverse();
-  return out;
-}
-
 /** A coin's closes, from the exchanges or, for the coins it is right about,
  * from Yahoo. A USDT counts as a dollar. */
 async function fetchCryptoHistory(ticker: string): Promise<Closes | null> {
@@ -118,7 +39,7 @@ async function fetchCryptoHistory(ticker: string): Promise<Closes | null> {
     return { currency: "USD", days: bars.map((bar) => Math.floor(bar.at / DAY_MS)), prices: bars.map((bar) => bar.close) };
   }
   const symbol = yahooCoin(ticker);
-  return symbol ? fetchYahooHistory(symbol) : null;
+  return symbol ? YAHOO.listed.history(symbol, YEARS) : null;
 }
 
 async function historyOf(key: string, refresh: boolean): Promise<StoredHistory | null> {
@@ -136,9 +57,10 @@ async function historyOf(key: string, refresh: boolean): Promise<StoredHistory |
   try {
     const separator = key.indexOf(":");
     const code = key.slice(separator + 1);
-    const closes = key.startsWith("cnfund:")
-      ? await fetchCnFundHistory(code)
-      : key.startsWith("crypto:") ? await fetchCryptoHistory(code) : await fetchYahooHistory(code);
+    const fetched = key.startsWith("crypto:")
+      ? fetchCryptoHistory(code)
+      : listedById(key.slice(0, separator))?.history(code, YEARS);
+    const closes = (await fetched?.catch(() => null)) ?? (await keyedHistory(key, YEARS));
     if (closes && closes.days.length > 0) {
       const next = { on: today(), ...closes };
       kept.set(key, next);
