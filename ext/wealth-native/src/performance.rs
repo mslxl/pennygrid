@@ -103,10 +103,10 @@ pub(crate) fn annualize(total_return: f64, days: i64) -> f64 {
 }
 
 /// Money-weighted annual return from dated cash flows. `days` is the offset
-/// from the first flow. Returns `None` when the flows have no sign change or
-/// no rate brackets zero NPV.
+/// from the first flow. Returns `None` when the flows have no sign change, no
+/// rate brackets zero NPV, or all of them are on one day, which any rate fits.
 pub(crate) fn irr(flows: &[(i64, f64)]) -> Option<f64> {
-    if flows.len() < 2
+    if flows.iter().all(|(days, _)| *days == flows[0].0)
         || !flows.iter().any(|(_, amount)| *amount > 0.0)
         || !flows.iter().any(|(_, amount)| *amount < 0.0)
     {
@@ -188,5 +188,8 @@ mod tests {
         let rate = irr(&[(0, -100.0), (365, 110.0)]).unwrap();
         assert!((rate - 0.1).abs() < 1e-6);
         assert!(irr(&[(0, -100.0), (365, -10.0)]).is_none());
+        // An account opened today has earned nothing a year yet.
+        assert!(irr(&[(0, -100.0), (0, 100.0)]).is_none());
+        assert!(irr(&[]).is_none());
     }
 }

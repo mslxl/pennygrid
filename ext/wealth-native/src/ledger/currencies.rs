@@ -213,14 +213,15 @@ pub(super) fn convert_to_base(
 
 /// Converts an amount through a rate lookup, preferring the direct direction
 /// and falling back to the inverse. A missing or non-positive rate returns
-/// `None`: values are never silently treated as 1:1.
+/// `None`: values are never silently treated as 1:1. Nothing is nothing in any
+/// currency, rate or not.
 fn convert_amount(
     amount: i64,
     from: &str,
     to: &str,
     rate_of: impl Fn(&str, &str) -> Option<i64>,
 ) -> Option<i64> {
-    if from == to {
+    if from == to || amount == 0 {
         return Some(amount);
     }
     if let Some(rate) = rate_of(from, to).filter(|rate| *rate > 0) {

@@ -61,8 +61,8 @@ market:
       zh: "月 K"
   keys:
     summary:
-      en: "Prices come from public sources and need no key. With a key of your own, a provider here is asked only for what those do not have. Its charges are yours."
-      zh: "行情来自公开来源，无需密钥。填写自己的密钥后，仅在公开来源没有数据时才会向对应服务查询，费用由你承担。"
+      en: "Prices come from public sources and need no key. A provider here is asked only once you enter your own key: for prices those do not have, or for what its card says when you open an asset. Its charges are yours."
+      zh: "行情来自公开来源，无需密钥。以下服务只有填写你自己的密钥后才会查询：补充公开来源没有的价格，或在你打开标的页面时获取卡片中注明的内容。费用由你承担。"
     coinapi:
       en: "Prices and daily closes of coins the supported exchanges do not list."
       zh: "已支持的交易所没有的币种：价格与历史日线。"
@@ -76,11 +76,11 @@ market:
       en: "A price a month of coins no exchange trades any more."
       zh: "已下架币种的每月价格。"
     gridnews:
-      en: "News of a listed company, on its asset page."
-      zh: "在标的页面显示上市公司新闻。"
+      en: "News of a stock, asked for each time you open its page."
+      zh: "股票新闻，每次打开该股票页面时查询。"
     aperiodic:
-      en: "Funding rate and open interest of a coin's perpetual futures, on its asset page. Needs a paid plan."
-      zh: "在币种页面显示永续合约资金费率与未平仓量，需要付费套餐。"
+      en: "Funding rate and open interest of a coin's perpetual futures, asked for each time you open its page. Needs a paid plan."
+      zh: "永续合约资金费率与未平仓量，每次打开该币种页面时查询。需要付费套餐。"
     sealed:
       en: "The key is kept encrypted on this device."
       zh: "密钥加密保存在本机。"

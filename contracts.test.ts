@@ -4,7 +4,7 @@
 import { expect, test } from "nsh/test";
 import type { Snapshot } from "wealth-native";
 import { allowedAssetTypes, defaultAccountCurrency } from "./src/accounts/institutions";
-import { allocationReport, exposureBy, investmentExposure } from "./src/analytics/reports";
+import { allocationReport, exposureBy, investmentExposure, investmentSummary } from "./src/analytics/reports";
 
 /** An account worth 5,000 in all, its contract worth `perp`. */
 function book(perp: number, dollarsAs: "coin" | "cash"): Snapshot {
@@ -44,4 +44,13 @@ test("offers perpetual futures where they are traded", () => {
   expect(allowedAssetTypes("futures", "AX Exchange")).toEqual(["perp"]);
   expect(defaultAccountCurrency("futures", "AX Exchange", "CNY")).toEqual({ primary: "USD" });
   expect(defaultAccountCurrency("crypto", "Hyperliquid", "CNY")).toEqual({ primary: "CNY" });
+});
+
+test("asks for no exchange rate where there is no money", () => {
+  const snapshot = book(0, "cash");
+  const balances = (amountMinor: number) => [{ currency: "GBP", amountMinor }] as Snapshot["accounts"][number]["balances"];
+  snapshot.accounts[0].balances = balances(0);
+  expect(investmentSummary(snapshot).missingFx).toBe(false);
+  snapshot.accounts[0].balances = balances(1);
+  expect(investmentSummary(snapshot).missingFx).toBe(true);
 });

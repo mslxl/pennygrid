@@ -327,7 +327,8 @@ export function convertMinor(
   to: string,
   rates: FxRate[],
 ): MoneyValue {
-  if (from === to) return { minor: amount, missing: false };
+  // Nothing is nothing in any currency, rate or not.
+  if (from === to || amount === 0) return { minor: amount, missing: false };
   const direct = rates.find(
     (rate) => rate.fromCurrency === from && rate.toCurrency === to && rate.rateScaled > 0,
   );

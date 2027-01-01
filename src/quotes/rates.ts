@@ -7,7 +7,7 @@ import { signal } from "nsh";
 import { Storage } from "../data/storage";
 import type { FxRate } from "wealth-native";
 import { convertMinor } from "../analytics/reports";
-import { applyPayload, shown, today } from "../data/state";
+import { applyPayload, canWrite, shown, today } from "../data/state";
 
 const LIVE_KEY = "wealth.fx.live";
 const LIVE_URL = "https://open.er-api.com/v6/latest/USD";
@@ -104,7 +104,8 @@ function marketToBase(code: string, base: string): number | null {
  * its totals and reports convert: once a day per book, and for a currency
  * the book has no rate of yet whenever one turns up (`codes`). */
 export async function syncBookRates(codes?: string[]): Promise<void> {
-  if (!live()) return;
+  // A viewer's book gets its rates from those who can write it.
+  if (!live() || !canWrite()) return;
   const snapshot = shown();
   const base = snapshot.baseCurrency;
   const marker = `${snapshot.bookId}:${today()}`;

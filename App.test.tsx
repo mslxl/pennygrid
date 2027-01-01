@@ -588,6 +588,30 @@ test("deletes a mistaken transaction and shows it again when asked", async () =>
   await app.waitFor("text:冲正 · 打车");
 });
 
+test("fills in an exchange rate by itself once the network is back", async () => {
+  let online = false;
+  const app = await open("./App.tsx", {
+    width: 1280, height: 900, storage: { ...ONBOARDED }, locale: "zh-CN", clock: DEC_18,
+    network: {
+      "GET https://open.er-api.com/v6/latest/USD": () =>
+        online ? { body: { result: "success", rates: { USD: 1, CNY: 7 } } } : { status: 503 },
+    },
+  });
+  await app.waitFor("净资产");
+  await makeMultiCurrency(app, "现金", ["USD"], "spend");
+  // Nothing held in dollars needs no rate.
+  await tab(app, "home");
+  expect(app.shows("● 缺汇率")).toBe(false);
+  await postOpening(app, "10", { currency: "USD" });
+  await tab(app, "home");
+  await app.waitFor("● 缺汇率");
+
+  online = true;
+  await app.clock?.runFor(61_000);
+  await app.waitFor("¥70.00");
+  expect(app.shows("● 缺汇率")).toBe(false);
+});
+
 test("holds multiple currencies, converts at the rate and books FX loss", async () => {
   // The day's market rates come in at start and go into the book.
   const app = await open("./App.tsx", {

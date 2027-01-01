@@ -85,7 +85,7 @@ function SaveFailure() {
 }
 
 let idleTimer: ReturnType<typeof setInterval> | null = null;
-let brokerTimer: ReturnType<typeof setInterval> | null = null;
+let syncTimer: ReturnType<typeof setInterval> | null = null;
 let lastLifecycle: ReturnType<typeof lifecycle> | null = null;
 
 function App() {
@@ -128,15 +128,20 @@ function App() {
       void startCapture();
     }
   });
-  // Brokers are synced once the ledger is open, on coming back to the app and
-  // from time to time in between; each account knows when it is due.
-  const syncBrokersIfOpen = () => {
+  // Exchange rates and brokers are synced once the ledger is open, on coming
+  // back to the app and from time to time in between. Rates that could not be
+  // had are so asked for again; each account knows when it is due.
+  const syncRates = () => void refreshLiveRates().then(() => syncBookRates());
+  const syncIfOpen = () => {
     if (lifecycle() !== "background" && portfolio() && !loading() && !locked() && openError() === null) {
-      setTimeout(() => void syncBrokers(), 0);
+      setTimeout(() => {
+        syncRates();
+        void syncBrokers();
+      }, 0);
     }
   };
-  effect(syncBrokersIfOpen);
-  if (brokerTimer === null) brokerTimer = setInterval(syncBrokersIfOpen, 60_000);
+  effect(syncIfOpen);
+  if (syncTimer === null) syncTimer = setInterval(syncIfOpen, 60_000);
   // One snapshot and one reminder pass per ledger change; both read the
   // already-loaded snapshot, never the Loro document directly.
   effect(() => {
@@ -145,7 +150,7 @@ function App() {
     void book.bookId;
     scheduleWidgetRefresh();
     // The day's exchange rates, into the book once a day.
-    void refreshLiveRates().then(() => syncBookRates());
+    syncRates();
     if (book.instruments.some((item) => item.instrumentType === "crypto")) {
       syncCryptoPairQuotes();
       void refreshCryptoQuotes();
