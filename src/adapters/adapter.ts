@@ -199,16 +199,55 @@ export interface BrokerData {
   skipped: number;
   positions: BrokerPosition[];
   warnings: string[];
-  /** Money in the account, by currency; the ledger's balances follow it. */
+  /** Deposits and withdrawals found beside the CSV. */
+  movements?: Movement[];
+  /** Money in the account, by currency. */
   balances?: CoinBalance[];
   /** The only symbols the client can tell of: others the user holds are left
    * alone. Without it, a holding it does not list is one that is gone. */
   covers?: string[];
   /** An empty list of positions is an answer, not perhaps a fault. */
   mayBeEmpty?: boolean;
-  /** The account's cash, compared with the imported activity. `source` is the
-   * account label in the CSV. */
-  cash?: { source: string; currency: string; amount: string };
+}
+
+/** So much of an asset that came (positive) or went. */
+export interface Leg extends CoinBalance {
+  /** What it is, when not a coin or money: `perp`, `event`, `stock`… */
+  type?: string;
+  /** For those: as an instrument's. */
+  name?: string;
+  mic?: string;
+  currency?: string;
+}
+
+/** One thing that happened in the account, as the venue tells it. */
+export interface Movement {
+  /** The venue's name for it, the same each time it is asked. */
+  id: string;
+  /** In ms. */
+  at: number;
+  /** `in` and `out` cross the account's edge: whether the other side is an
+   * account of the user's is for the engine, or the user, to say. */
+  kind: "trade" | "in" | "out" | "reward" | "fee";
+  /** A trade has one leg each way; the others one leg. */
+  legs: Leg[];
+  /** What the venue took on top, each amount positive. */
+  fees?: CoinBalance[];
+  /** Fills with one `order` are written as one trade. */
+  order?: string;
+  /** The transaction on a chain, which the other side knows too. */
+  hash?: string;
+  /** The address on the other side. */
+  address?: string;
+  /** Money paid (or got) for it outside the venue, as in a P2P purchase. */
+  paid?: CoinBalance;
+  note?: string;
+}
+
+export interface History {
+  movements: Movement[];
+  /** Nothing before this was asked for or could be had, in ms. */
+  from: number;
 }
 
 export interface AccountClient {
@@ -224,7 +263,8 @@ export interface AccountClient {
   /** Fields that are secret: kept only when remembered, sealed. */
   credentials: string[];
   choices?: { field: string; options: { value: string; label: string }[] };
-  inputs: { field: string; testID: string; placeholder: () => string; masked?: boolean }[];
+  /** `optional` ones may stay empty. */
+  inputs: { field: string; testID: string; placeholder: () => string; masked?: boolean; optional?: boolean }[];
   /** The instrument types whose positions it knows all of, so that a
    * difference from the ledger means something. */
   tracks: string[];
@@ -232,6 +272,14 @@ export interface AccountClient {
   fileName: string;
   /** Must throw when an answer cannot be read, never pass it for an empty account. */
   fetch: (fields: BrokerFields) => Promise<BrokerData>;
+  /** What happened since `since`, or as far back as the venue tells; as `fetch`
+   * it throws rather than leave something out. Without it the user is asked
+   * about every change of a balance. */
+  history?: (fields: BrokerFields, since: number | null) => Promise<History>;
+  /** What a contract paid when its event was decided; null while it is not. */
+  settled?: (symbol: string) => Promise<number | null>;
+  /** Its contracts are settled in dollars kept as USDC: both are one here. */
+  dollars?: boolean;
 }
 
 /** What an account client is kept under. */

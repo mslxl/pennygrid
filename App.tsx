@@ -33,6 +33,7 @@ import {
 } from "./src/settings/security";
 import { startAgent } from "./src/agent/server";
 import { syncBrokers } from "./src/brokers/autoSync";
+import { clearMovements, loadMovements } from "./src/brokers/movements";
 import { clearBrokerSessions } from "./src/brokers/brokerSync";
 import { openWaitingCapture, startCapture } from "./src/transactions/capture";
 import { LockScreen } from "./src/settings/security-view";
@@ -93,7 +94,10 @@ function App() {
     if (locked() || !localEncryption()) {
       clearBrokerSessions();
     }
-    if (locked()) clearDataKeys();
+    if (locked()) {
+      clearDataKeys();
+      clearMovements();
+    }
   });
   void startAppearance();
   void startSecurity();
@@ -147,7 +151,7 @@ function App() {
   effect(() => {
     const book = portfolio();
     if (!book || loading() || locked()) return;
-    void book.bookId;
+    void loadMovements(book.bookId).catch(() => undefined);
     scheduleWidgetRefresh();
     // The day's exchange rates, into the book once a day.
     syncRates();

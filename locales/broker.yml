@@ -4,9 +4,6 @@ broker:
   section:
     en: "%{service} sync (read-only)"
     zh: "%{service} 只读同步"
-  syncPositions:
-    en: "Sync open positions"
-    zh: 同步持仓仓位
   ibkr:
     token:
       en: Flex Token
@@ -23,6 +20,9 @@ broker:
   password:
     en: Password
     zh: 密码
+  explorerKey:
+    en: "Etherscan API key (optional: reads past transactions)"
+    zh: Etherscan API Key（选填，用来读取历史交易）
   sessionKey:
     en: "Session key (read-only; not your wallet's key)"
     zh: 会话密钥（仅需只读权限，不是钱包私钥）
@@ -54,18 +54,6 @@ broker:
     connecting:
       en: "Connecting to the brokerage…"
       zh: 正在连接券商…
-    syncComplete:
-      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped; brokerage cash %{cash}"
-      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔；券商现金 %{cash}
-    syncCompleteFailed:
-      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped, %{failed} failed; brokerage cash %{cash}"
-      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔，失败 %{failed} 笔；券商现金 %{cash}
-    syncCompleteReconciled:
-      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped; brokerage cash %{cash}; net flow this batch %{flow}, difference %{difference}"
-      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔；券商现金 %{cash}，本次流水净额 %{flow}，差额 %{difference}
-    syncCompleteFailedReconciled:
-      en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped, %{failed} failed; brokerage cash %{cash}; net flow this batch %{flow}, difference %{difference}"
-      zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔，失败 %{failed} 笔；券商现金 %{cash}，本次流水净额 %{flow}，差额 %{difference}
     syncCompleteEmpty:
       en: "Sync complete: no activity to import from the brokerage"
       zh: 同步完成：券商没有可导入的流水
@@ -78,12 +66,9 @@ broker:
     syncCompleteSimpleFailed:
       en: "Sync complete: %{imported} added, %{duplicate} duplicate, %{skipped} skipped, %{failed} failed"
       zh: 同步完成：新增 %{imported} 笔，重复 %{duplicate} 笔，跳过 %{skipped} 笔，失败 %{failed} 笔
-    positionsSynced:
-      en: "%{count} positions synced"
-      zh: 已同步 %{count} 个仓位
-    cashSynced:
-      en: "%{count} cash balances synced"
-      zh: 已同步 %{count} 项现金
+    written:
+      en: "%{count} entries recorded"
+      zh: 已入账 %{count} 笔
     pricesSynced:
       en: "%{count} prices updated"
       zh: 已更新 %{count} 项行情
@@ -97,42 +82,27 @@ broker:
     assetFetchPartial:
       en: "Some security info was unavailable; treated as US default market"
       zh: 部分证券信息未取到，已按美股默认市场处理
-    positionMissingInLedger:
-      en: "Position difference: brokerage has %{qty} of %{symbol}; the ledger has none"
-      zh: 持仓差异：%{symbol} 券商 %{qty}，账本没有该持仓
-    positionDifference:
-      en: "Position difference: brokerage has %{broker} of %{symbol}; the ledger has %{ledger}"
-      zh: 持仓差异：%{symbol} 券商 %{broker}，账本 %{ledger}
-    positionMissingAtBroker:
-      en: "Position difference: brokerage has none of %{symbol}; the ledger has %{qty}"
-      zh: 持仓差异：%{symbol} 券商没有，账本 %{qty}
-    positionsEmpty:
-      en: "The brokerage returned no open positions, so the ledger's holdings were left as they are. If you sold everything, record it by hand."
-      zh: 券商没有返回任何持仓，账本持仓保持不变；如果确实已全部卖出，请手动记录
     positionUnsupported:
       en: "%{symbol} couldn't be added automatically (options and bonds need manual entry)"
       zh: "%{symbol} 无法自动添加（期权和债券需手动录入）"
-    fiatCash:
-      en: "Cash differs and was not changed; check it by hand: %{cash}"
-      zh: 现金与账本不一致且未写入，请手动核对：%{cash}
     derivativesLeftOut:
       en: "Open derivatives are not recorded, nor their unsettled gains"
       zh: 未平仓的衍生品及其未结算盈亏不计入账本
+    toConfirm:
+      en: "%{count} to confirm under Review; nothing was recorded for them"
+      zh: 有 %{count} 笔需要你在「待审核」中确认，确认前不会入账
+    heldBack:
+      en: "%{count} trades wait: they use coins whose origin is not confirmed yet"
+      zh: 有 %{count} 笔交易在等待：它们用到了来源尚未确认的资产
     openBets:
       en: "Open bets count at their stake until they settle"
       zh: 未结算的投注在结算前按本金计入
     priceUnknown:
       en: "Not synced, for lack of a market price: %{symbols}"
       zh: 没有市场价格，暂未同步：%{symbols}
-    rateUnknown:
-      en: "%{symbol} was not synced: no exchange rate from %{currency} yet"
-      zh: "%{symbol} 未同步：暂无 %{currency} 汇率"
     rowIssue:
       en: "Row %{row}: %{message}"
       zh: 第 %{row} 行：%{message}
-    reconcileDifference:
-      en: "Brokerage cash differs from ledger activity; not adjusted automatically. Check the opening balance or missing activity."
-      zh: 券商现金与账本流水有差额，未自动调整；请核对期初或遗漏的流水
     accountStatus:
       en: "Brokerage account status: %{status}"
       zh: 券商账户状态：%{status}
@@ -182,3 +152,85 @@ broker:
     importRows:
       en: "%{count} rows of brokerage activity couldn't be imported; no activity was written"
       zh: 有 %{count} 行券商流水无法导入，本次没有写入任何流水
+  review:
+    title:
+      en: "Synced accounts: where did it come from or go?"
+      zh: 已同步账户：这些钱或币从哪来、到哪去？
+    nothingYet:
+      en: "Not recorded until you confirm"
+      zh: 确认前不会入账
+    confirm:
+      en: Confirm
+      zh: 确认
+    ignore:
+      en: Leave out
+      zh: 不记
+    pickAccount:
+      en: "Choose the account"
+      zh: 选择账户
+    received:
+      en: "%{code} that arrived"
+      zh: 实际到账的 %{code} 数量
+    paid:
+      en: "Paid, in %{code}"
+      zh: 付了多少（%{code}）
+    got:
+      en: "Received, in %{code}"
+      zh: 收到多少（%{code}）
+    cost:
+      en: "What it cost in all, in %{code}"
+      zh: 当时一共花了多少买的（%{code}）
+    noPrice:
+      en: "No price or exchange rate for that day yet. Try again later."
+      zh: 暂时取不到当天的价格或汇率，请稍后再试。
+    openings:
+      en: "All %{count} were there before"
+      zh: "%{count} 项都是原来就有的"
+    openingsDetail:
+      en: "From before the exchange's records begin. This takes the market value shown as the cost."
+      zh: 这些早于交易所能提供的记录。点右侧会以显示的市价作为买入成本。
+    reason:
+      unknownIn:
+        en: "Deposit from an unknown source"
+        zh: 充值，来源未知
+      unknownOut:
+        en: "Withdrawal to an unknown place"
+        zh: 提取，去向未知
+      opening:
+        en: "There before the records begin"
+        zh: 最早的记录之前就有
+      difference:
+        en: "No record explains this change"
+        zh: 余额变了，但查不到记录
+    in:
+      account:
+        en: "From my account"
+        zh: 从我的账户转入
+      money:
+        en: "Bought with money"
+        zh: 花钱买的
+      cash:
+        en: "From my account"
+        zh: 从我的账户转入
+      income:
+        en: "Interest or a gift"
+        zh: 收益或赠送
+      outside:
+        en: "I already had it"
+        zh: 原来就有
+    out:
+      account:
+        en: "To my account"
+        zh: 转到我的账户
+      money:
+        en: "Sold for money"
+        zh: 卖掉换成钱
+      cash:
+        en: "To my account"
+        zh: 转到我的账户
+      spent:
+        en: "Spent"
+        zh: 花掉了
+      outside:
+        en: "To a place not kept here"
+        zh: 转到没有记账的地方

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use super::*;
 
 mod accounts;
+mod coins;
 mod acl;
 mod allocation;
 mod benchmarks;

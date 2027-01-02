@@ -333,7 +333,7 @@ pub(super) fn net_worth_report_on(
         .collect();
     let security: Vec<SecurityEvent> = all_security
         .iter()
-        .filter(|event| !outside.contains(event.account_id.as_str()))
+        .filter(|event| event.account_id != ACC_NONE && !outside.contains(event.account_id.as_str()))
         .cloned()
         .collect();
 

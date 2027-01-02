@@ -43,7 +43,7 @@ async function fetchAccount(fields: BrokerFields) {
         .flatMap((account) => listOf<{ symbol: string; balance: string; margin_balance?: string }>(account.assets))
         // In the spot wallet, and what is set aside for perpetuals.
         .map((item) => ({ code: item.symbol, amount: amountOf(item.balance) + amountOrZero(item.margin_balance) })),
-      { code: "USDC", amount: credit.dollars },
+      { code: "USD", amount: credit.dollars },
     ],
     [],
     credit.positions,
@@ -61,5 +61,6 @@ export const LIGHTER: Adapter = {
     inputs: [{ field: "address", testID: "address", placeholder: () => t("broker.address", { example: "0x…" }) }],
     tracks: ["crypto", "perp"],
     fetch: fetchAccount,
+    dollars: true,
   },
 };

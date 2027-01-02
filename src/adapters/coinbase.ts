@@ -1,8 +1,8 @@
 // Coinbase: the exchange's markets and prices, and the balances of an account
 // with the user's own API key (Advanced Trade).
 
-import { accountKeys, type Adapter, type BrokerFields, type CoinBalance } from "./adapter";
-import { coinAccount, marketList, priceList } from "./coins";
+import { accountKeys, type Adapter, type BrokerFields, type CoinBalance, type History, type Movement } from "./adapter";
+import { chainHash, coinAccount, inTurn, marketList, priceList } from "./coins";
 import { amountOf, amountOrZero, brokerFetch, listOf, publicJson, readJson, refused, unreadable } from "./http";
 import { es256Jwt } from "./signing";
 
@@ -16,13 +16,13 @@ type Product = { id?: string; base_currency?: string; quote_currency?: string; s
 const products = async () =>
   (await publicJson<Product[]>(PRODUCTS)).filter((row) => !row.status || row.status === "online");
 
-async function token(fields: BrokerFields): Promise<string> {
+async function token(fields: BrokerFields, path = ACCOUNTS): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   try {
     return await es256Jwt(
       fields.secret,
       { kid: fields.key, nonce: crypto.randomUUID() },
-      { iss: "cdp", sub: fields.key, nbf: now, exp: now + 120, uri: `GET ${HOST}${ACCOUNTS}` },
+      { iss: "cdp", sub: fields.key, nbf: now, exp: now + 120, uri: `GET ${HOST}${path}` },
     );
   } catch {
     // Not an ES256 key in PEM: it was not copied whole, or is of the other kind.
@@ -50,6 +50,60 @@ async function fetchAccount(fields: BrokerFields) {
   }
   // Part of an account must not pass for all of it.
   throw unreadable();
+}
+
+interface Money { amount: string; currency: string }
+interface Transaction {
+  id: string; type: string; status: string; amount: Money; native_amount?: Money; created_at: string; details?: { title?: string };
+  network?: { hash?: string }; to?: { address?: string }; from?: { address?: string };
+  advanced_trade_fill?: { order_id?: string }; trade?: { id?: string };
+}
+
+async function pages<T>(fields: BrokerFields, path: string, enough: (rows: T[]) => boolean = () => false): Promise<T[]> {
+  const out: T[] = [];
+  let next: string | null = `${path}?limit=100`;
+  while (next) {
+    const body: { data?: unknown; pagination?: { next_uri?: string | null } } = await readJson(
+      await brokerFetch(`https://${HOST}${next}`, { Authorization: `Bearer ${await token(fields, next.split("?")[0])}` }),
+    );
+    const rows = listOf<T>(body.data);
+    out.push(...rows);
+    next = enough(rows) ? null : body.pagination?.next_uri || null;
+  }
+  return out;
+}
+
+/** What only moves between the wallets that are read together. */
+const INSIDE = ["pro_deposit", "pro_withdrawal", "exchange_deposit", "exchange_withdrawal", "transfer", "vault_withdrawal", "intx_deposit", "intx_withdrawal"];
+
+/** Every wallet has its own list, a trade being in both of its coins'. */
+async function history(fields: BrokerFields, since: number | null): Promise<History> {
+  const from = since ?? 0;
+  const wallets = (await pages<{ id: string; created_at?: string | null; updated_at?: string | null }>(fields, "/v2/accounts")).filter(
+    (wallet) => wallet.updated_at !== wallet.created_at && (!wallet.updated_at || Date.parse(wallet.updated_at) >= from),
+  );
+  const lists = await inTurn(wallets, (wallet) =>
+    pages<Transaction>(fields, `/v2/accounts/${encodeURIComponent(wallet.id)}/transactions`, (rows) => rows.some((row) => Date.parse(row.created_at) < from)),
+  );
+  const movements: Movement[] = [];
+  for (const item of lists.flat()) {
+    const at = Date.parse(item.created_at);
+    const amount = amountOf(item.amount.amount);
+    if (at < from || item.status !== "completed" || amount === 0 || INSIDE.includes(item.type)) continue;
+    const common = { id: item.id, at, legs: [{ code: item.amount.currency, amount }] };
+    const order = item.advanced_trade_fill?.order_id ?? item.trade?.id;
+    if (order) movements.push({ ...common, kind: "trade", order });
+    else if (/reward|interest|staking|inflation|learning|incentive/.test(item.type) && amount > 0) movements.push({ ...common, kind: "reward" });
+    else {
+      // Bought by card or bank, or sold to one: what that took or gave is told.
+      const paid = ["buy", "sell"].includes(item.type) && item.native_amount ? { code: item.native_amount.currency, amount: Math.abs(amountOf(item.native_amount.amount)) } : undefined;
+      movements.push({
+        ...common, kind: amount > 0 ? "in" : "out", paid, hash: chainHash(item.network?.hash),
+        address: (amount > 0 ? item.from : item.to)?.address, note: item.details?.title,
+      });
+    }
+  }
+  return { movements, from: since ?? Math.min(Date.now(), ...movements.map((item) => item.at)) };
 }
 
 export const COINBASE: Adapter = {
@@ -86,5 +140,6 @@ export const COINBASE: Adapter = {
     ],
     tracks: ["crypto"],
     fetch: fetchAccount,
+    history,
   },
 };

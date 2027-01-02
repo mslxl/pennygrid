@@ -4,8 +4,8 @@
 
 import { t } from "nsh/i18n";
 import { Wealth } from "wealth-native";
-import { accountKeys, type Adapter, type BrokerFields } from "./adapter";
-import { coinAccount, onCredit, type PerpHolding } from "./coins";
+import { accountKeys, type Adapter, type BrokerFields, type History, type Movement } from "./adapter";
+import { coinAccount, onCredit, perpLegs, tradeLegs, valueOf, type PerpHolding } from "./coins";
 import { amountOf, amountOrZero, brokerFetch, listOf, readJson, refused, unreadable, venueError } from "./http";
 
 const API = "https://api.derive.xyz/v3/private";
@@ -76,10 +76,39 @@ async function fetchAccount(fields: BrokerFields) {
   }
   const credit = onCredit(gains, [...held.values()]);
   return coinAccount(
-    [...balances, { code: "USDC", amount: credit.dollars }],
+    [...balances, { code: "USD", amount: credit.dollars }],
     others ? [t("broker.warning.derivativesLeftOut")] : [],
     credit.positions,
   );
+}
+
+/** The trades; its deposits and withdrawals show as differences to confirm. */
+async function history(fields: BrokerFields, since: number | null): Promise<History> {
+  const { subaccount_ids: ids } = await call<{ subaccount_ids?: unknown }>(fields, "get_account", { wallet: fields.address });
+  const movements: Movement[] = [];
+  for (const id of listOf<number>(ids)) {
+    for (let page = 1; ; page += 1) {
+      const body = await call<{ trades?: unknown; pagination?: { num_pages?: number } }>(fields, "get_trade_history", {
+        subaccount_id: id, page, page_size: 500, ...(since === null ? {} : { from_timestamp: since }),
+      });
+      for (const item of listOf<{
+        trade_id: string; order_id: string; timestamp: number; direction: string; instrument_name: string; trade_amount: string; trade_price: string; trade_fee: string; is_transfer?: boolean;
+      }>(body.trades)) {
+        const [buy, quantity, price] = [item.direction === "buy", amountOf(item.trade_amount), amountOf(item.trade_price)];
+        const perp = item.instrument_name.endsWith("-PERP");
+        // `ETH-USDC` is a coin; an option has more parts, and is left out.
+        const pair = item.instrument_name.split("-");
+        if (item.is_transfer || (!perp && pair.length !== 2)) continue;
+        movements.push({
+          id: item.trade_id, at: item.timestamp, kind: "trade", order: item.order_id,
+          legs: perp ? perpLegs(buy, item.instrument_name, quantity, price) : tradeLegs(buy, pair[0], quantity, pair[1], valueOf(quantity, price)),
+          fees: [{ code: perp ? "USD" : pair[1], amount: amountOrZero(item.trade_fee) }],
+        });
+      }
+      if (page >= (body.pagination?.num_pages ?? 1)) break;
+    }
+  }
+  return { movements, from: since ?? Math.min(Date.now(), ...movements.map((item) => item.at)) };
 }
 
 export const DERIVE: Adapter = {
@@ -96,5 +125,7 @@ export const DERIVE: Adapter = {
     ],
     tracks: ["crypto", "perp"],
     fetch: fetchAccount,
+    history,
+    dollars: true,
   },
 };

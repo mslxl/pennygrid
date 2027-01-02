@@ -13,15 +13,19 @@ pub(super) fn record_investment_income(
     gross_minor: i64,
     tax_minor: i64,
     price_scaled: i64,
+    quantity_scaled: i64,
     currency: &str,
     occurred_on: &str,
     description: &str,
 ) -> Result<(), String> {
     let kind = kind.trim();
-    if !matches!(kind, "dividend" | "reinvest" | "interest") {
-        return Err("投资收入类型只能是 dividend、reinvest 或 interest".into());
+    if !matches!(kind, "dividend" | "reinvest" | "interest" | "reward") {
+        return Err("投资收入类型只能是 dividend、reinvest、interest 或 reward".into());
     }
-    if gross_minor <= 0 {
+    // It adds units, whether bought with the income or given as such.
+    let in_units = matches!(kind, "reinvest" | "reward");
+    // A few units of a coin may be worth less than a cent.
+    if gross_minor < 0 || (gross_minor == 0 && kind != "reward") {
         return Err("收入金额必须大于零".into());
     }
     if tax_minor < 0 || tax_minor > gross_minor {
@@ -38,7 +42,7 @@ pub(super) fn record_investment_income(
     } else {
         Some(instrument_map(book, instrument_id)?)
     };
-    if kind == "reinvest" && instrument.is_none() {
+    if in_units && instrument.is_none() {
         return Err("红利再投资需要证券".into());
     }
     if let Some(instrument) = &instrument {
@@ -53,11 +57,14 @@ pub(super) fn record_investment_income(
         }
     }
     let net_minor = gross_minor - tax_minor;
-    let quantity_scaled = if kind == "reinvest" {
-        if price_scaled <= 0 {
+    let quantity_scaled = if in_units {
+        if quantity_scaled < 0 || (kind == "reward" && quantity_scaled == 0) {
+            return Err("the quantity must be greater than zero".into());
+        }
+        if quantity_scaled == 0 && price_scaled <= 0 {
             return Err("红利再投资需要一个大于零的价格".into());
         }
-        if net_minor <= 0 {
+        if net_minor <= 0 && kind != "reward" {
             return Err("扣税后的红利不足以再投资".into());
         }
         check_trade_date(
@@ -68,11 +75,15 @@ pub(super) fn record_investment_income(
             &format!("tx-{command_id}"),
         )?;
         let units = price_units_per_minor(currency_scale_in(book, currency));
-        let quantity = i64::try_from(rounded_ratio(
-            net_minor as i128 * QUANTITY_SCALE as i128 * units,
-            price_scaled as i128,
-        ))
-        .map_err(|_| "红利再投资数量超出范围")?;
+        let quantity = if quantity_scaled > 0 {
+            quantity_scaled
+        } else {
+            i64::try_from(rounded_ratio(
+                net_minor as i128 * QUANTITY_SCALE as i128 * units,
+                price_scaled as i128,
+            ))
+            .map_err(|_| "红利再投资数量超出范围")?
+        };
         if quantity <= 0 {
             return Err("红利再投资的数量太小".into());
         }
@@ -115,7 +126,7 @@ pub(super) fn record_investment_income(
     for (key, value) in [
         (
             "primitive",
-            if kind == "reinvest" {
+            if in_units {
                 "reinvest"
             } else {
                 "income"
@@ -173,7 +184,13 @@ pub(super) fn record_investment_income(
             tax_minor,
         )?;
     }
-    if kind == "reinvest" {
+    if in_units {
+        let units = price_units_per_minor(currency_scale_in(book, currency));
+        let price_scaled = if price_scaled > 0 {
+            price_scaled
+        } else {
+            rounded_ratio(net_minor as i128 * QUANTITY_SCALE as i128 * units, quantity_scaled as i128) as i64
+        };
         insert_posting(
             &postings, &tx_id, "-5", "account", account_id, currency, -net_minor,
         )?;
@@ -190,7 +207,7 @@ pub(super) fn record_investment_income(
             net_minor,
             "buy",
         )?;
-        recompute_realized(book, account_id)?;
+        recompute_realized(book)?;
     }
     Ok(())
 }
@@ -202,10 +219,13 @@ pub(super) fn record_investment_fee(
     account_id: &str,
     amount_minor: i64,
     currency: &str,
+    paid_with: Option<(&str, i64)>,
+    category_id: &str,
     occurred_on: &str,
     description: &str,
 ) -> Result<(), String> {
-    if amount_minor <= 0 {
+    // A few units of a coin may be worth less than a cent.
+    if amount_minor < 0 || (amount_minor == 0 && paid_with.is_none()) {
         return Err("费用金额必须大于零".into());
     }
     let account = account_map(book, account_id)?;
@@ -214,12 +234,33 @@ pub(super) fn record_investment_fee(
     }
     require_currency(book, currency)?;
     require_date(occurred_on)?;
+    let category_id = category_id.trim();
+    let category_id = if category_id.is_empty() { CAT_INVESTMENT_FEE } else { category_id };
+    if category_kind(book, category_id)? != "expense" {
+        return Err("the fee category must be an expense".into());
+    }
     let transactions = book
         .ensure_mergeable_map("transactions")
         .map_err(|error| error.to_string())?;
     let tx_id = format!("tx-{command_id}");
     if transactions.get(&tx_id).is_some() {
         return Err("the transaction already exists".into());
+    }
+    if let Some((instrument_id, quantity_scaled)) = paid_with {
+        if quantity_scaled <= 0 {
+            return Err("the quantity must be greater than zero".into());
+        }
+        let instrument = instrument_map(book, instrument_id)?;
+        let valued_in = if map_string(&instrument, "instrument_type").as_deref() == Some("crypto") {
+            book_base_currency(book)
+        } else {
+            map_string(&instrument, "currency").unwrap_or_else(|| BASE_CURRENCY.into())
+        };
+        if valued_in != currency {
+            return Err("费用币种必须与资产的估值币种一致".into());
+        }
+        check_trade_date(book, account_id, instrument_id, occurred_on, &tx_id)?;
+        check_token_balance(book, account_id, instrument_id, occurred_on, &tx_id, -quantity_scaled)?;
     }
     let transaction = transactions
         .ensure_mergeable_map(&tx_id)
@@ -230,7 +271,7 @@ pub(super) fn record_investment_fee(
         description.trim()
     };
     for (key, value) in [
-        ("primitive", "fee"),
+        ("primitive", if category_id == CAT_INVESTMENT_FEE { "fee" } else { "expense" }),
         ("occurred_on", occurred_on.trim()),
         ("description", description),
         ("status", "posted"),
@@ -244,23 +285,47 @@ pub(super) fn record_investment_fee(
     let postings = book
         .ensure_mergeable_map("postings")
         .map_err(|error| error.to_string())?;
-    insert_posting(
-        &postings,
-        &tx_id,
-        "-1",
-        "account",
-        account_id,
-        currency,
-        -amount_minor,
-    )?;
+    match paid_with {
+        Some((instrument_id, quantity_scaled)) => {
+            transaction
+                .insert("instrument_id", instrument_id)
+                .map_err(|error| error.to_string())?;
+            let units = price_units_per_minor(currency_scale_in(book, currency));
+            write_security_posting(
+                &postings,
+                &format!("{tx_id}-1"),
+                &tx_id,
+                account_id,
+                instrument_id,
+                currency,
+                -quantity_scaled,
+                rounded_ratio(amount_minor as i128 * QUANTITY_SCALE as i128 * units, quantity_scaled as i128) as i64,
+                1,
+                -amount_minor,
+                "sell",
+            )?;
+        }
+        None => insert_posting(
+            &postings,
+            &tx_id,
+            "-1",
+            "account",
+            account_id,
+            currency,
+            -amount_minor,
+        )?,
+    }
     insert_posting(
         &postings,
         &tx_id,
         "-2",
         "category",
-        CAT_INVESTMENT_FEE,
+        category_id,
         currency,
         amount_minor,
     )?;
+    if paid_with.is_some() {
+        recompute_realized(book)?;
+    }
     Ok(())
 }

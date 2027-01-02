@@ -142,7 +142,7 @@ pub(super) fn health_book(
                 string_of(Some(transaction), "primitive").unwrap_or_default();
             let known = matches!(
                 primitive.as_str(),
-                "expense" | "income" | "transfer" | "trade" | "adjustment"
+                "expense" | "income" | "transfer" | "trade" | "adjustment" | "fee" | "reinvest"
             );
             if !known {
                 push_health(

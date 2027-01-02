@@ -790,22 +790,24 @@ impl CommandPayload {
                 instrument_id,
                 quantity_scaled,
                 fee_quantity_scaled,
+                cost_minor,
                 occurred_on,
                 description,
                 extras,
             } => {
                 extras.validate(book, "holding", "")?;
                 transfer_holding(
-                book,
-                &command.command_id,
-                &command.issued_at,
-                from_account_id,
-                to_account_id,
-                instrument_id,
-                *quantity_scaled,
-                *fee_quantity_scaled,
-                occurred_on,
-                description,
+                    book,
+                    &command.command_id,
+                    &command.issued_at,
+                    from_account_id,
+                    to_account_id,
+                    instrument_id,
+                    *quantity_scaled,
+                    *fee_quantity_scaled,
+                    *cost_minor,
+                    occurred_on,
+                    description,
                 )?;
                 extras.write(&transaction_map(book, &format!("tx-{}", command.command_id))?)?;
             }
@@ -850,41 +852,58 @@ impl CommandPayload {
                 instrument_id,
                 kind,
                 gross_minor,
+                quantity_scaled,
                 tax_minor,
                 price_scaled,
                 currency,
                 occurred_on,
                 description,
-            } => record_investment_income(
-                book,
-                &command.command_id,
-                &command.issued_at,
-                account_id,
-                instrument_id,
-                kind,
-                *gross_minor,
-                *tax_minor,
-                *price_scaled,
-                currency,
-                occurred_on,
-                description,
-            )?,
+                extras,
+            } => {
+                extras.validate(book, "holding", "")?;
+                record_investment_income(
+                    book,
+                    &command.command_id,
+                    &command.issued_at,
+                    account_id,
+                    instrument_id,
+                    kind,
+                    *gross_minor,
+                    *tax_minor,
+                    *price_scaled,
+                    *quantity_scaled,
+                    currency,
+                    occurred_on,
+                    description,
+                )?;
+                extras.write(&transaction_map(book, &format!("tx-{}", command.command_id))?)?;
+            }
             CommandPayload::RecordInvestmentFee {
                 account_id,
                 amount_minor,
                 currency,
+                instrument_id,
+                quantity_scaled,
+                category_id,
                 occurred_on,
                 description,
-            } => record_investment_fee(
-                book,
-                &command.command_id,
-                &command.issued_at,
-                account_id,
-                *amount_minor,
-                currency,
-                occurred_on,
-                description,
-            )?,
+                extras,
+            } => {
+                extras.validate(book, "holding", "")?;
+                record_investment_fee(
+                    book,
+                    &command.command_id,
+                    &command.issued_at,
+                    account_id,
+                    *amount_minor,
+                    currency,
+                    (!instrument_id.is_empty()).then_some((instrument_id.as_str(), *quantity_scaled)),
+                    category_id,
+                    occurred_on,
+                    description,
+                )?;
+                extras.write(&transaction_map(book, &format!("tx-{}", command.command_id))?)?;
+            }
             CommandPayload::SetBenchmark { instrument_id } => set_benchmark(book, instrument_id)?,
             CommandPayload::SetAllocationTargets {
                 dimension,

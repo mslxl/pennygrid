@@ -33,6 +33,7 @@ mod accounts;
 mod acl;
 mod allocation;
 mod apply;
+mod batch;
 mod books;
 mod budgets;
 mod categories;
@@ -67,6 +68,7 @@ mod values;
 pub(crate) use accounts::*;
 use acl::*;
 use allocation::*;
+use batch::*;
 pub(crate) use books::*;
 use budgets::*;
 use categories::*;
@@ -391,31 +393,51 @@ pub(crate) fn dispatch(raw: &str) -> Result<Snapshot, String> {
     store.snapshot()
 }
 
+#[derive(Deserialize)]
+struct BatchCommand {
+    id: String,
+    payload: Value,
+}
+
+fn run_batch(store: &mut Ledger, commands_json: &str, issued_at: &str) -> Result<Vec<(String, Result<(), String>)>, String> {
+    let commands: Vec<BatchCommand> =
+        serde_json::from_str(commands_json).map_err(|error| format!("invalid commands: {error}"))?;
+    let book_id = store.active.book_id.clone();
+    let envelopes: Vec<_> = commands
+        .iter()
+        .map(|command| {
+            let raw = json!({
+                "command_id": command.id,
+                "book_id": book_id,
+                "device_id": "",
+                "acl_rev": 0,
+                "issued_at": issued_at,
+                "payload": command.payload,
+            });
+            (command.payload["type"].as_str().unwrap_or_default().to_string(), raw.to_string())
+        })
+        .collect();
+    let results = store.dispatch_batch(&envelopes)?;
+    Ok(commands.into_iter().map(|command| command.id).zip(results).collect())
+}
+
 /// Signs and applies many commands, building the snapshot once at the end.
 pub(crate) fn seed_commands(commands_json: &str, issued_at: &str) -> Result<Snapshot, String> {
-    #[derive(Deserialize)]
-    struct SeedCommand {
-        id: String,
-        payload: Value,
-    }
-    let commands: Vec<SeedCommand> = serde_json::from_str(commands_json)
-        .map_err(|error| format!("invalid demo data: {error}"))?;
     let mut store = store();
-    let book_id = store.active.book_id.clone();
-    for command in commands {
-        let raw = json!({
-            "command_id": command.id,
-            "book_id": book_id,
-            "device_id": "",
-            "acl_rev": 0,
-            "issued_at": issued_at,
-            "payload": command.payload,
-        });
-        store
-            .dispatch_quiet(&raw.to_string())
-            .map_err(|error| format!("{}: {error}", command.id))?;
+    for (id, result) in run_batch(&mut store, commands_json, issued_at)? {
+        result.map_err(|error| format!("{id}: {error}"))?;
     }
     store.snapshot()
+}
+
+/// As `seed_commands`, going on past the commands that are refused.
+pub(crate) fn dispatch_all(commands_json: &str, issued_at: &str) -> Result<crate::BatchResult, String> {
+    let mut store = store();
+    let results = run_batch(&mut store, commands_json, issued_at)?;
+    Ok(crate::BatchResult {
+        errors: results.into_iter().map(|(_, result)| result.err().unwrap_or_default()).collect(),
+        snapshot: store.snapshot()?,
+    })
 }
 
 pub(crate) fn confirm_recovery() -> Result<Snapshot, String> {

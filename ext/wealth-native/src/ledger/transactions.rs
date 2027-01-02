@@ -173,6 +173,13 @@ pub(super) struct EntryExtras {
     /// The event it belongs to, or empty.
     #[serde(default)]
     pub(super) event_id: String,
+    /// What venues call the movements it records, so that a sync knows them
+    /// again: a transfer between two venues has a name at each.
+    #[serde(default)]
+    pub(super) refs: Vec<String>,
+    /// The time of day, `HH:MM`, of an entry whose command has no field for it.
+    #[serde(default)]
+    pub(super) at_time: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -270,7 +277,13 @@ impl EntryExtras {
                 .insert("attachments", text)
                 .map_err(|error| error.to_string())?;
         }
-        for (key, value) in [("payee", self.payee.trim()), ("event_id", self.event_id.as_str())] {
+        checked_time(&self.at_time)?;
+        for (key, value) in [
+            ("payee", self.payee.trim()),
+            ("event_id", self.event_id.as_str()),
+            ("refs", self.refs.join("\n").as_str()),
+            ("occurred_time", self.at_time.as_str()),
+        ] {
             if !value.is_empty() {
                 transaction.insert(key, value).map_err(|error| error.to_string())?;
             }
@@ -1214,7 +1227,6 @@ pub(super) fn reverse_transaction(
     }
     let deep = book.get_deep_value();
     let events = security_events(deep.as_map().ok_or("the book is not a map")?);
-    let mut accounts = BTreeSet::new();
     for (source, target) in &legs {
         if transaction_map(book, target).is_ok() {
             return Err("the transaction already exists".into());
@@ -1247,15 +1259,11 @@ pub(super) fn reverse_transaction(
                 -event.quantity_scaled,
             )?;
         }
-        accounts.insert(&event.account_id);
     }
     for (source, target) in legs {
         mirror_transaction(book, &target, issued_at, source, occurred_on, description)?;
     }
-    for account in accounts {
-        recompute_realized(book, account)?;
-    }
-    Ok(())
+    recompute_realized(book)
 }
 
 /// Reverses a transaction with a new mirror transaction. The original stays in
@@ -1382,8 +1390,8 @@ fn mirror_transaction(
 /// Edits an expense or income in place. The postings are rewritten with the
 /// new amount or category, so balances and category totals re-derive; nothing
 /// stores a balance to patch.
-/// Sets the time of day a transaction happened, `HH:MM`, or clears it.
-pub(super) fn set_occurred_time(book: &LoroMap, transaction_id: &str, time: &str) -> Result<(), String> {
+/// A time of day, `HH:MM`, or empty.
+fn checked_time(time: &str) -> Result<&str, String> {
     let time = time.trim();
     let bytes = time.as_bytes();
     let shaped = time.is_empty()
@@ -1395,6 +1403,12 @@ pub(super) fn set_occurred_time(book: &LoroMap, transaction_id: &str, time: &str
     if !shaped {
         return Err(format!("the time must be written as HH:MM, not {time}"));
     }
+    Ok(time)
+}
+
+/// Sets the time of day a transaction happened, `HH:MM`, or clears it.
+pub(super) fn set_occurred_time(book: &LoroMap, transaction_id: &str, time: &str) -> Result<(), String> {
+    let time = checked_time(time)?;
     let transaction = book
         .get("transactions")
         .and_then(ValueExt::map)
@@ -1767,6 +1781,9 @@ pub(super) fn read_transactions(
         .iter()
         .map(|(id, value)| {
             let map = value.as_map();
+            let primitive = string_of(map, "primitive").unwrap_or_else(|| "adjustment".into());
+            // What was paid in units of a holding: no money moved.
+            let mut category_minor = 0i64;
             let mut account_postings: Vec<(String, i64, String)> = Vec::new();
             let mut security_postings: Vec<(String, i64, i64, String)> = Vec::new();
             let mut category_id = String::new();
@@ -1798,7 +1815,9 @@ pub(super) fn read_transactions(
                                 instrument_id = target.clone();
                             }
                             let qty = int_of(Some(posting), "quantity_scaled");
-                            if target == instrument_id {
+                            // What lies with no account is not the user's.
+                            let outside = string_of(Some(posting), "account_id").as_deref() == Some(ACC_NONE);
+                            if target == instrument_id && !outside {
                                 security_quantity += qty;
                             }
                             if let (Some(acct), Some(curr)) = (
@@ -1816,6 +1835,11 @@ pub(super) fn read_transactions(
                         Some("category") => {
                             if let Some(id) = string_of(Some(posting), "target_id") {
                                 let amount = int_of(Some(posting), "amount_minor");
+                                let gain =
+                                    matches!(id.as_str(), CAT_INVESTMENT_GAIN | CAT_INVESTMENT_LOSS);
+                                if !gain {
+                                    category_minor = category_minor.max(amount.abs());
+                                }
                                 match id.as_str() {
                                     CAT_INVESTMENT_GAIN | CAT_INVESTMENT_LOSS => {
                                         realized_minor -= amount
@@ -1827,9 +1851,9 @@ pub(super) fn read_transactions(
                                     _ => {}
                                 }
                                 // A sale is named by its result, not by its fee.
-                                let gain =
-                                    matches!(id.as_str(), CAT_INVESTMENT_GAIN | CAT_INVESTMENT_LOSS);
-                                if category_id.is_empty() || gain {
+                                if category_id.is_empty()
+                                    || (gain && !matches!(primitive.as_str(), "expense" | "fee"))
+                                {
                                     let category = categories
                                         .and_then(|map| map.get(&id))
                                         .and_then(LoroValue::as_map);
@@ -1847,7 +1871,6 @@ pub(super) fn read_transactions(
                     }
                 }
             }
-            let primitive = string_of(map, "primitive").unwrap_or_else(|| "adjustment".into());
             let mut to_account_id = String::new();
             let mut to_amount_minor = 0i64;
             let mut to_currency = String::new();
@@ -1921,6 +1944,10 @@ pub(super) fn read_transactions(
                     .map(|(account_id, amount, currency)| {
                         (account_id.clone(), amount.abs(), currency.clone())
                     })
+                    .or_else(|| {
+                        let (account_id, _, _, currency) = security_postings.first()?;
+                        Some((account_id.clone(), category_minor, currency.clone()))
+                    })
                     .unwrap_or_else(|| (String::new(), 0, base_currency.to_owned()))
             };
             let name_of = |id: &str| {
@@ -1954,6 +1981,7 @@ pub(super) fn read_transactions(
                 primitive,
                 instrument_id,
                 security_quantity,
+                sent_quantity: security_postings.iter().map(|(_, qty, _, _)| -qty).max().unwrap_or(0).max(0),
                 trade_side: string_of(map, "trade_side").unwrap_or_default(),
                 trade_fee_minor: int_of(map, "trade_fee_minor"),
                 settlement_currency: string_of(map, "settlement_currency").unwrap_or_default(),
@@ -2017,6 +2045,9 @@ pub(super) fn read_transactions(
                 attachments: read_attachments(map),
                 payee: string_of(map, "payee").unwrap_or_default(),
                 event_id: string_of(map, "event_id").unwrap_or_default(),
+                refs: string_of(map, "refs")
+                    .map(|refs| refs.lines().map(String::from).collect())
+                    .unwrap_or_default(),
             }
         })
         .collect();

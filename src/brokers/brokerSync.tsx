@@ -8,24 +8,22 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { AccountClient, BrokerData, BrokerFields, BrokerPosition, CoinBalance } from "../adapters/adapter";
+import type { AccountClient, BrokerData, BrokerFields, BrokerPosition } from "../adapters/adapter";
 import { accountClientOf } from "../adapters/registry";
-import { BrokerError, fromScaled, SCALE, toScaled, type Tone } from "../adapters/http";
+import { BrokerError, SCALE, type Tone } from "../adapters/http";
 import { errorText, lt } from "../i18n/runtime";
-import { ensureCatalogInstrument } from "../investments/assetCatalog";
+import { heldBack, historySince, loadMovements, pendingMovements, rememberAddress, settle, takeIn } from "./movements";
 import { dollarPrice, refreshCryptoQuotes } from "../quotes/cryptoQuotes";
 import { convertUnitPrice } from "../quotes/marketQuotes";
 import { refreshLiveRates } from "../quotes/rates";
-import { addBookCurrency, AppSwitch } from "../ui/pickers";
+import { AppSwitch } from "../ui/pickers";
 import { keepsSecrets, secretGet, secretSet, secureGet, secureSet } from "../settings/security";
 import {
-  applyPayload,
   cacheQuotes,
   cancelQianjiImport,
   canWrite,
   commitImport,
   importSetAccount,
-  money,
   previewQianjiImport,
   reviewImport,
   showLatest,
@@ -39,7 +37,7 @@ const MAX_WARNINGS = 8;
 /** How long an automatic sync leaves the account alone after the last one. */
 const AUTO_SYNC_MS = 60 * 60 * 1000;
 /** The types a symbol alone describes: an option or a bond needs its terms. */
-const CREATABLE = ["stock", "etf", "fund", "crypto", "event", "perp"];
+const DESCRIBED = ["stock", "etf", "fund", "crypto", "event", "perp"];
 /** The types whose symbols mean something else than a security's. */
 const OWN_CODES = ["crypto", "event", "perp"];
 
@@ -76,34 +74,16 @@ async function importActivities(
     }
     refuseErrors();
 
-    const cash = data.cash;
-    const balances = cash ? { [`${cash.source}|${cash.currency}`]: cash.amount } : {};
-    // The user asked for this sync; there is nothing more to confirm.
-    const ends = { balancesJson: JSON.stringify(balances), cutoffOn: today() };
+    // The user asked for this sync; there is nothing more to confirm. What the
+    // account holds beyond the activities is asked about, not filled in.
+    const ends = { balancesJson: "{}", cutoffOn: today() };
     const report = await commitImport(batchId, reviewImport(batchId, ends).digest, undefined, ends);
     committed = true;
     const warnings: string[] = [];
     const failed = report.failedRows;
-    const counts = {
-      imported: report.importedRows,
-      duplicate: report.duplicateRows,
-      skipped: report.skippedRows,
-      failed,
-    };
-    let summary: string;
-    if (cash) {
-      const scaled = toScaled(cash.amount);
-      const reconciled = report.reconcile.find((item) => item.currency === cash.currency);
-      if (reconciled && reconciled.differenceMinor !== 0) warnings.push(t("broker.warning.reconcileDifference"));
-      summary = t(`broker.status.syncComplete${failed > 0 ? "Failed" : ""}${reconciled ? "Reconciled" : ""}`, {
-        ...counts,
-        cash: scaled === null ? cash.amount : money(Math.round(scaled / 1_000_000), 2, cash.currency),
-        flow: reconciled ? money(reconciled.importedFlowMinor, reconciled.scale, reconciled.currency) : "",
-        difference: reconciled ? money(reconciled.differenceMinor, reconciled.scale, reconciled.currency) : "",
-      });
-    } else {
-      summary = t(failed > 0 ? "broker.status.syncCompleteSimpleFailed" : "broker.status.syncCompleteSimple", counts);
-    }
+    const summary = t(failed > 0 ? "broker.status.syncCompleteSimpleFailed" : "broker.status.syncCompleteSimple", {
+      imported: report.importedRows, duplicate: report.duplicateRows, skipped: report.skippedRows, failed,
+    });
     for (const issue of report.issues) {
       if (issue.level !== "error" && issue.level !== "warning") continue;
       warnings.push(t("broker.warning.rowIssue", { row: issue.rowNumber, message: lt(issue.message) }));
@@ -164,141 +144,6 @@ async function priceCoins(
   };
 }
 
-const heldIn = (accountId: string) =>
-  shown().holdings.filter((item) => item.accountId === accountId && item.quantityScaled !== 0);
-
-/** Makes the account's holdings what the broker says they are. */
-function alignPositions(
-  accountId: string,
-  positions: BrokerPosition[],
-  { covers, mayBeEmpty }: BrokerData,
-  automatic: boolean,
-): { synced: number; warnings: string[] } {
-  const quantityOf = (instrumentId: string) =>
-    heldIn(accountId).find((item) => item.instrumentId === instrumentId)?.quantityScaled ?? 0;
-  const align = (instrumentId: string, quantity: number, cost: number) => {
-    // The ledger keeps the difference, so two devices that sync on their own
-    // must write it under one id, or it would count twice once they meet.
-    const id = automatic
-      ? `align-${accountId}-${instrumentId}-${today()}-${quantityOf(instrumentId)}-${quantity}`
-      : undefined;
-    // Written before and undone by the user since: theirs to decide.
-    if (id && shown().transactions.some((item) => item.id === `tx-${id}`)) return false;
-    return applyPayload(
-      {
-        type: "sync_position",
-        account_id: accountId,
-        instrument_id: instrumentId,
-        target_quantity_scaled: quantity,
-        cost_price_scaled: Math.max(0, cost),
-        occurred_on: today(),
-      },
-      id,
-    );
-  };
-  // An empty answer may be a fault or a report without positions. Emptying the
-  // account on it cannot be told from a loss, so the user decides.
-  if (positions.length === 0 && !mayBeEmpty && !covers) {
-    return { synced: 0, warnings: heldIn(accountId).length > 0 ? [t("broker.warning.positionsEmpty")] : [] };
-  }
-  let synced = 0;
-  const warnings: string[] = [];
-  for (const position of positions) {
-    if (!findInstrument(position) && CREATABLE.includes(position.type)) {
-      ensureCatalogInstrument({
-        ticker: position.symbol,
-        name: position.name,
-        instrumentType: position.type,
-        mic: position.mic,
-        currency: position.currency,
-      });
-    }
-    const instrument = findInstrument(position);
-    if (!instrument) {
-      warnings.push(t("broker.warning.positionUnsupported", { symbol: position.symbol }));
-      continue;
-    }
-    if (quantityOf(instrument.id) === position.quantity) continue;
-    // At a cost of zero a coin's whole value would count as a gain for good.
-    // One without a price was told of already; the next sync may have it.
-    if (position.type === "crypto" && position.cost === 0) continue;
-    const cost = valuedIn(position, position.cost);
-    if (!cost) {
-      warnings.push(t("broker.warning.rateUnknown", { symbol: position.symbol, currency: position.currency }));
-      continue;
-    }
-    if (align(instrument.id, position.quantity, cost.price)) synced += 1;
-  }
-  const symbols = new Set(positions.map((position) => position.symbol));
-  for (const holding of heldIn(accountId)) {
-    const ticker = holding.ticker.toUpperCase();
-    if (symbols.has(ticker) || (covers && !covers.includes(ticker))) continue;
-    // Gone at the last price known: at zero, all of its cost would be a loss.
-    if (align(holding.instrumentId, 0, holding.missingPrice ? 0 : holding.priceScaled)) synced += 1;
-  }
-  return { synced, warnings };
-}
-
-/** The account's money, in the currencies the venue told of: set to what it
- * says, or with `write` off only compared. */
-function alignCash(
-  accountId: string,
-  balances: CoinBalance[],
-  write: boolean,
-  automatic: boolean,
-): { synced: number; warnings: string[] } {
-  let synced = 0;
-  const differing: string[] = [];
-  for (const { code, amount } of balances) {
-    const account = shown().accounts.find((item) => item.id === accountId);
-    const have = account?.balances.find((item) => item.currency === code)?.amountMinor ?? 0;
-    if (amount === 0 && have === 0) continue;
-    if (write) addBookCurrency(code);
-    const scale = shown().currencies.find((item) => item.code === code)?.scale ?? 2;
-    const target = Math.round(amount / 10 ** (8 - scale));
-    if (target === have) continue;
-    // As a position's: one id for two devices that do the same.
-    const id = automatic ? `cash-${accountId}-${code}-${today()}-${have}-${target}` : undefined;
-    if (id && shown().transactions.some((item) => item.id === `tx-${id}`)) continue;
-    const payload = {
-      type: "adjust_balance", account_id: accountId, amount_minor: target - have, currency: code, occurred_on: today(),
-    };
-    if (write && applyPayload(payload, id)) synced += 1;
-    else differing.push(`${fromScaled(amount)} ${code}`);
-  }
-  return { synced, warnings: differing.length > 0 ? [t("broker.warning.fiatCash", { cash: differing.join(", ") })] : [] };
-}
-
-/** Says where the account's holdings differ from the broker's. */
-function comparePositions(
-  provider: AccountClient,
-  accountId: string,
-  { positions, covers }: BrokerData,
-): string[] {
-  const ledger = new Map<string, number>();
-  for (const holding of heldIn(accountId)) {
-    if (!provider.tracks.includes(holding.instrumentType)) continue;
-    const ticker = holding.ticker.toUpperCase();
-    if (covers && !covers.includes(ticker)) continue;
-    ledger.set(ticker, (ledger.get(ticker) ?? 0) + holding.quantityScaled);
-  }
-  const warnings: string[] = [];
-  for (const { symbol, type, quantity } of positions) {
-    const current = ledger.get(symbol);
-    ledger.delete(symbol);
-    if (!provider.tracks.includes(type) || current === quantity) continue;
-    warnings.push(
-      current === undefined
-        ? t("broker.warning.positionMissingInLedger", { symbol, qty: fromScaled(quantity) })
-        : t("broker.warning.positionDifference", { symbol, broker: fromScaled(quantity), ledger: fromScaled(current) }),
-    );
-  }
-  for (const [symbol, quantity] of ledger) {
-    warnings.push(t("broker.warning.positionMissingAtBroker", { symbol, qty: fromScaled(quantity) }));
-  }
-  return warnings;
-}
-
 /** Keeps the broker's market prices on this device; how many there were. */
 function cachePositionPrices(positions: BrokerPosition[]): number {
   const quotes = positions.flatMap((position) => {
@@ -336,7 +181,6 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
   const noCredentials = () => Object.fromEntries(provider.credentials.map((name) => [name, ""]));
   const fields = signal<BrokerFields>({ ...provider.settings, ...noCredentials() });
   const enabled = signal(false);
-  const syncPositions = signal(true);
   const auto = signal(true);
   /** The broker has answered to these fields. Until then only the user syncs:
    * a key half typed or refused is not tried again and again. */
@@ -360,7 +204,6 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
     const saved = parseJson<Record<string, unknown>>(config);
     fields.set({ ...fields(), ...pick(saved, settingNames) });
     enabled.set(saved.enabled === true);
-    syncPositions.set(saved.syncPositions !== false);
     auto.set(saved.auto !== false);
     verified.set(saved.verified === true);
     const keys = pick(parseJson<Record<string, unknown>>(credentials), provider.credentials);
@@ -368,6 +211,7 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
       fields.set({ ...fields(), ...keys });
       remember.set(true);
     }
+    rememberAddress(fields().address ?? "", accountId);
     const last = parseJson<BrokerStatus>(savedStatus);
     if (last.message) status.set({ tone: "info", warnings: [], at: "", ...last } as BrokerStatus);
   }
@@ -379,7 +223,6 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
     const config = JSON.stringify({
       ...pick(fields(), settingNames),
       enabled: enabled(),
-      syncPositions: syncPositions(),
       auto: auto(),
       verified: verified(),
     });
@@ -429,6 +272,9 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
     .catch((reason) => setStatus("error", errorText(reason)))
     .finally(() => ready.set(true));
 
+  /** A field that has to be filled in is not. */
+  const incomplete = (typed: BrokerFields) =>
+    provider.inputs.some((input) => !input.optional && typed[input.field] === "");
   const trimmed = () => Object.fromEntries(Object.entries(fields()).map(([name, value]) => [name, value.trim()]));
 
   /** Syncs without being asked, when it is time to. */
@@ -436,7 +282,7 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
     await loaded;
     if (!auto() || !verified() || !active() || !canWrite()) return;
     // Keys for one session only are gone after a launch.
-    if (Object.values(trimmed()).some((value) => value === "")) return;
+    if (incomplete(trimmed())) return;
     const since = Date.now() - Date.parse(status()?.at ?? "");
     if (since >= 0 && since < AUTO_SYNC_MS) return;
     await sync(true);
@@ -445,8 +291,8 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
   async function sync(automatic = false) {
     if (busy() || !enabled()) return;
     const typed = trimmed();
-    if (Object.values(typed).some((value) => value === "")) {
-      const names = provider.inputs.map((input) => input.placeholder()).join(" · ");
+    if (incomplete(typed)) {
+      const names = provider.inputs.filter((input) => !input.optional).map((input) => input.placeholder()).join(" · ");
       setStatus("error", t("broker.error.missingFields", { fields: names }));
       return;
     }
@@ -458,29 +304,52 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
     setStatus("info", t("broker.status.connecting"));
     try {
       await persist();
+      await loadMovements(bookId);
+      rememberAddress(typed.address ?? "", accountId);
+      // The history first: what happens in between shows as a difference the
+      // next time, not as one that is gone by then.
+      const history = (await provider.history?.(typed, historySince(accountId))) ?? { movements: [], from: Date.now() };
       const data = await provider.fetch(typed);
-      const priced = await priceCoins(shown().accounts.find((item) => item.id === accountId)?.institution ?? "", data.positions);
+      const institution = shown().accounts.find((item) => item.id === accountId)?.institution ?? "";
+      const priced = await priceCoins(institution, data.positions);
       // A network request can outlive the page or a switch to another book.
       if (!enabled() || !active()) return;
+      await loadMovements(bookId);
       if (JSON.stringify(trimmed()) === JSON.stringify(typed) && !verified()) {
         verified.set(true);
         persistQuietly();
       }
-      // The holdings are compared as they are now, not as on a past day.
       showLatest();
       const imported = await importActivities(provider, data, bookId, accountId);
-      const aligned = syncPositions()
-        ? alignPositions(accountId, priced.positions, data, automatic)
-        : { synced: 0, warnings: comparePositions(provider, accountId, data) };
-      const cash = alignCash(accountId, data.balances ?? [], syncPositions(), automatic);
+      const described = priced.positions.filter((position) => DESCRIBED.includes(position.type));
+      await takeIn(
+        accountId,
+        institution,
+        { ...history, movements: [...history.movements, ...(data.movements ?? [])] },
+        [
+          ...described.map((position) => ({
+            leg: { code: position.symbol, amount: position.quantity, type: position.type, name: position.name, mic: position.mic, currency: position.currency },
+            cost: position.cost,
+          })),
+          ...(data.balances ?? []).map(({ code, amount }) => ({ leg: { code, amount }, cost: 0 })),
+        ],
+        { dollars: provider.dollars, covers: data.covers, cash: data.balances !== undefined, start: data.csv === null ? undefined : 1, settled: provider.settled },
+      );
+      const written = await settle();
       const prices = cachePositionPrices(priced.positions);
 
       const summary = [imported.summary];
-      if (aligned.synced > 0) summary.push(t("broker.status.positionsSynced", { count: aligned.synced }));
-      if (cash.synced > 0) summary.push(t("broker.status.cashSynced", { count: cash.synced }));
+      if (written > 0) summary.push(t("broker.status.written", { count: written }));
       if (prices > 0) summary.push(t("broker.status.pricesSynced", { count: prices }));
       // What may need the user's hand comes before the notes on single rows.
-      const warnings = [...aligned.warnings, ...cash.warnings, ...data.warnings, ...priced.warnings];
+      const warnings: string[] = [];
+      const asked = pendingMovements().filter((item) => item.accountId === accountId).length;
+      if (asked > 0) warnings.push(t("broker.warning.toConfirm", { count: asked }));
+      if (heldBack(accountId) > 0) warnings.push(t("broker.warning.heldBack", { count: heldBack(accountId) }));
+      for (const position of priced.positions) {
+        if (!DESCRIBED.includes(position.type)) warnings.push(t("broker.warning.positionUnsupported", { symbol: position.symbol }));
+      }
+      warnings.push(...data.warnings, ...priced.warnings);
       if (data.skipped > 0) warnings.push(t("broker.warning.skippedActivities", { count: data.skipped }));
       warnings.push(...imported.warnings);
       setStatus(imported.failed > 0 ? "error" : warnings.length > 0 ? "warn" : "ok", summary.join(" · "), warnings);
@@ -497,7 +366,7 @@ function brokerSession(provider: AccountClient, bookId: string, accountId: strin
   }
 
   return {
-    fields, enabled, syncPositions, auto, remember, status, busy, ready,
+    fields, enabled, auto, remember, status, busy, ready,
     setField, persistQuietly, sync, syncIfDue, toggle, clear,
   };
 }
@@ -523,7 +392,7 @@ export function BrokerSyncCard(props: { provider: AccountClient; accountId: stri
   const provider = props.provider;
   const session = sessionOf(provider, shown().bookId, props.accountId);
   const title = () => t("broker.section", { service: provider.service });
-  const { fields, enabled, syncPositions, auto, remember, status, busy, ready, setField, persistQuietly, sync, toggle } =
+  const { fields, enabled, auto, remember, status, busy, ready, setField, persistQuietly, sync, toggle } =
     session;
 
   return (
@@ -565,18 +434,6 @@ export function BrokerSyncCard(props: { provider: AccountClient; accountId: stri
             />
           )}
         </Each>
-        <View class="flex-row items-center justify-between">
-          <Text class="text-sm text-foreground">{t("broker.syncPositions")}</Text>
-          <AppSwitch
-            testID={`${provider.id}-sync-positions`}
-            label={t("broker.syncPositions")}
-            checked={syncPositions()}
-            onChange={(on) => {
-              syncPositions.set(on);
-              persistQuietly();
-            }}
-          />
-        </View>
         <View class="flex-row items-center justify-between gap-3">
           <View class="min-w-0 flex-1">
             <Text class="text-sm text-foreground">{t("broker.auto.label")}</Text>

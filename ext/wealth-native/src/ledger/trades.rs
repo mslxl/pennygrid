@@ -2,61 +2,10 @@
 
 use super::*;
 
-/// A split, conversion or settlement fixes quantities from the position on
-/// that day. Replaying trades alone cannot reconstruct those instructions.
-pub(super) fn check_trade_date(
-    book: &LoroMap,
-    account_id: &str,
-    instrument_id: &str,
-    occurred_on: &str,
-    tx_id: &str,
-) -> Result<(), String> {
-    let deep = book.get_deep_value();
-    let events = security_events(deep.as_map().ok_or("the book is not a map")?);
-    if events.iter().any(|event| {
-        event.account_id == account_id
-            && event.instrument_id == instrument_id
-            && (event.occurred_on.as_str(), event.tx_id.as_str()) > (occurred_on, tx_id)
-            && !matches!(event.action.as_str(), "buy" | "sell" | "bonus" | "rights")
-    }) {
-        return Err("补录日期之后有拆股、转换或合约结算，请先核对持仓变动".into());
-    }
-    Ok(())
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct TokenSettlement {
     pub(super) instrument_id: String,
     pub(super) quantity_scaled: i64,
-}
-
-/// A token spent in settlement must be available on that day and remain
-/// available for later trades if this was a backfill.
-pub(super) fn check_token_balance(
-    book: &LoroMap,
-    account_id: &str,
-    instrument_id: &str,
-    date: &str,
-    tx_id: &str,
-    change: i64,
-) -> Result<(), String> {
-    let deep = book.get_deep_value();
-    let mut balance = 0i128;
-    for event in security_events(deep.as_map().ok_or("the book is not a map")?) {
-        if event.account_id != account_id || event.instrument_id != instrument_id {
-            continue;
-        }
-        if (event.occurred_on.as_str(), event.tx_id.as_str()) > (date, tx_id)
-            && balance + (change as i128) < 0
-        {
-            return Err("加密货币余额不足".into());
-        }
-        balance += event.quantity_scaled as i128;
-    }
-    if balance + (change as i128) < 0 {
-        return Err("加密货币余额不足".into());
-    }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -515,7 +464,7 @@ pub(super) fn record_trade(
                 .map_err(|error| error.to_string())?;
         }
     }
-    recompute_realized(book, account_id)
+    recompute_realized(book)
 }
 
 fn unit_price(amount: i64, quantity: i64, scale: i64) -> Result<i64, String> {
@@ -549,6 +498,7 @@ pub(super) fn transfer_holding(
     instrument_id: &str,
     quantity_scaled: i64,
     fee_quantity_scaled: i64,
+    cost_minor: i64,
     occurred_on: &str,
     description: &str,
 ) -> Result<(), String> {
@@ -561,12 +511,13 @@ pub(super) fn transfer_holding(
     if fee_quantity_scaled < 0 || fee_quantity_scaled >= quantity_scaled {
         return Err("手续费数量必须大于等于 0 且小于转出数量".into());
     }
-    let from_acct = account_map(book, from_account_id)?;
-    let to_acct = account_map(book, to_account_id)?;
-    if map_string(&from_acct, "kind").as_deref() != Some("investment")
-        || map_string(&to_acct, "kind").as_deref() != Some("investment")
-    {
-        return Err("转仓/提币需要在两个投资账户之间进行".into());
+    for id in [from_account_id, to_account_id] {
+        if id != ACC_NONE && map_string(&account_map(book, id)?, "kind").as_deref() != Some("investment") {
+            return Err("转仓/提币需要在两个投资账户之间进行".into());
+        }
+    }
+    if cost_minor < 0 {
+        return Err("the cost must not be negative".into());
     }
     let instrument = instrument_map(book, instrument_id)?;
     let currency = if map_string(&instrument, "instrument_type").as_deref() == Some("crypto") {
@@ -595,12 +546,16 @@ pub(super) fn transfer_holding(
     let replay = replay_cost(book_val);
     let source_pair = (from_account_id.to_string(), instrument_id.to_string());
     let (held_qty, _) = replay.positions.get(&source_pair).copied().unwrap_or((0, 0));
-    if held_qty < quantity_scaled {
+    if from_account_id != ACC_NONE && held_qty < quantity_scaled {
         return Err("转出账户持仓不足".into());
     }
     let method = cost_basis_method(book_val, from_account_id);
     let mut source_lots = replay.lots.get(&source_pair).cloned().unwrap_or_default();
-    let moved_basis = consume_lots(&mut source_lots, &method, quantity_scaled).max(0);
+    let moved_basis = if from_account_id == ACC_NONE {
+        cost_minor
+    } else {
+        consume_lots(&mut source_lots, &method, quantity_scaled).max(0)
+    };
     let received_qty = quantity_scaled - fee_quantity_scaled;
     let out_price = if moved_basis > 0 {
         unit_price_multiplied(moved_basis, quantity_scaled, multiplier, scale).unwrap_or(0)
@@ -670,8 +625,7 @@ pub(super) fn transfer_holding(
         moved_basis,
         "transfer_in",
     )?;
-    recompute_realized(book, from_account_id)?;
-    recompute_realized(book, to_account_id)
+    recompute_realized(book)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -803,6 +757,7 @@ pub(super) fn write_security_posting(
             .insert(field, json!(value))
             .map_err(|error| error.to_string())?;
     }
+    note_written(key);
     Ok(())
 }
 
@@ -853,9 +808,28 @@ pub(super) fn sync_position(
     if delta == 0 {
         return Ok(());
     }
-    let side = if delta > 0 { "buy" } else { "sell" };
+    let kind = map_string(&instrument, "instrument_type").unwrap_or_default();
+    // Units that are gone are not known to be sold: they leave at their cost,
+    // without a gain. A contract does not go anywhere but by being closed.
+    let leaves = delta < 0
+        && target_quantity_scaled >= 0
+        && !matches!(kind.as_str(), "perp" | "event" | "option");
+    let side = if delta > 0 {
+        "buy"
+    } else if leaves {
+        "transfer_out"
+    } else {
+        "sell"
+    };
     let abs_delta = delta.abs();
-    let gross = trade_value(abs_delta, cost_price_scaled, multiplier, scale)?;
+    let gross = if leaves {
+        let pair = (account_id.to_string(), instrument_id.to_string());
+        let method = cost_basis_method(deep.as_map().ok_or("the book is not a map")?, account_id);
+        let mut lots = replay.lots.get(&pair).cloned().unwrap_or_default();
+        consume_lots(&mut lots, &method, abs_delta).max(0)
+    } else {
+        trade_value(abs_delta, cost_price_scaled, multiplier, scale)?
+    };
     let signed_cost = if delta > 0 { gross } else { -gross };
     let tx_id = format!("tx-{command_id}");
     let transactions = book
@@ -915,5 +889,5 @@ pub(super) fn sync_position(
         signed_cost,
         side,
     )?;
-    recompute_realized(book, account_id)
+    recompute_realized(book)
 }

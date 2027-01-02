@@ -479,6 +479,12 @@ fn institution_supports_multi_currency(institution: &str) -> bool {
             | "Kraken"
             | "Bybit"
             | "Betfair"
+            | "Deribit"
+            | "Hyperliquid"
+            | "dYdX"
+            | "Lighter"
+            | "Derive"
+            | "AX Exchange"
     )
 }
 

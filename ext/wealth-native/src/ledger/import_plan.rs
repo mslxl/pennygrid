@@ -1516,6 +1516,7 @@ pub(super) fn apply_coin_row(book: &LoroMap, issued_at: &str, row: &ImportRowCom
             &instrument,
             coin.quantity_scaled,
             0,
+            0,
             &row.occurred_on,
             &row.description,
         ),

@@ -1628,6 +1628,7 @@ pub(super) fn apply_import_batch(
                     row.amount_minor,
                     row.broker.withholding_minor,
                     0,
+                    0,
                     &row.currency,
                     &row.occurred_on,
                     &row.description,

@@ -43,6 +43,7 @@ import {
 } from "../ui/pickers";
 import { recordOpen } from "../shell/links";
 import { convertCode, settlement } from "../accounts/accountCurrencies";
+import { loadPrices, tradeWorth } from "../brokers/movements";
 import { canHoldCurrencies } from "../accounts/accountTypes";
 import { noAccount } from "../accounts/noAccount";
 import { institutionSupportsMultiCurrency } from "../accounts/institutions";
@@ -924,6 +925,11 @@ export function Record() {
           return;
         }
         const pairPrice = Math.round(((swapPriceFixed() ? null : tradeUnitPrice()) ?? fromQty / toQty) * 1e8);
+        // At the market price of that day, as a sync books one, unless the
+        // book has a price of its own for the coin.
+        const ownPrice = shown().cryptoFiatRates.some((rate) => rate.ticker === fromInst.ticker.toUpperCase());
+        const legs = [{ code: fromInst.ticker.toUpperCase(), amount: -fromQty }, { code: toInst.ticker.toUpperCase(), amount: toQty }];
+        const at = Date.parse(`${moment.date}T${moment.time || "12:00"}:00`);
         const ok = send({
           type: "record_trade",
           account_id: from.id,
@@ -932,7 +938,7 @@ export function Record() {
           quantity_scaled: toQty,
           price_scaled: 0,
           fee_minor: 0,
-          paid_minor: null,
+          paid_minor: ownPrice ? null : tradeWorth({ at, legs }, shown().baseCurrency),
           settlement: { instrument_id: fromInst.id, quantity_scaled: fromQty },
           settlement_fee_quantity_scaled: feeQty,
           pair_price_scaled: pairPrice > 0 ? pairPrice : null,
@@ -1465,6 +1471,7 @@ export function Record() {
                   const dst = shown().instruments.find((i) => i.id === instId);
                   if (f && dst && f.id !== dst.id && f.instrumentType === "crypto" && dst.instrumentType === "crypto") {
                     investUnitPrice.set("");
+                    void loadPrices([{ legs: [f, dst].map((item) => ({ code: item.ticker.toUpperCase(), amount: 0 })) }], account()?.institution ?? "");
                     if (defaultPairPrice(dst.ticker, f.ticker, account()?.institution) === null) void refreshCryptoQuotes();
                   }
                 }}

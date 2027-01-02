@@ -1,10 +1,10 @@
 // What the exchanges' adapters share: balances into positions, and their
 // public lists into markets and prices.
 
-import type { BrokerData, BrokerPosition, CoinBalance, CryptoBar, ExchangeMarket, PairPrices } from "./adapter";
+import type { BrokerData, BrokerPosition, CoinBalance, CryptoBar, ExchangeMarket, Leg, Movement, PairPrices } from "./adapter";
 import { SCALE } from "./http";
 
-const FIAT = new Set([
+export const FIAT = new Set([
   "USD", "EUR", "GBP", "JPY", "CNY", "HKD", "AUD", "CAD", "CHF", "SGD", "KRW", "TWD", "INR", "BRL", "TRY", "RUB", "UAH",
   "PLN", "CZK", "RON", "SEK", "NOK", "DKK", "HUF", "BGN", "MXN", "ARS", "COP", "ZAR", "NGN", "AED", "SAR", "IDR", "THB",
   "VND", "PHP", "MYR", "KZT", "NZD", "ILS",
@@ -92,3 +92,45 @@ export const toBar = (row: (string | number)[]): CryptoBar => ({
   close: Number(row[4]),
   volume: Number(row[5]),
 });
+
+/** The legs of a fill of `quantity` `base` at `price`. */
+export function tradeLegs(buy: boolean, base: string, quantity: number, quote: string, paid: number): Leg[] {
+  const sign = buy ? 1 : -1;
+  return [{ code: base, amount: sign * quantity }, { code: quote, amount: -sign * paid }];
+}
+
+export const DAY_MS = 86_400_000;
+
+/** `[from, to]` cut into pieces no longer than `span`, for a venue that answers
+ * only for so much at a time. */
+export function windows(from: number, to: number, span: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let start = from; start < to; start += span) out.push([start, Math.min(to, start + span) - 1]);
+  return out;
+}
+
+/** The answers for all `items`, a few asked for at a time. */
+export async function inTurn<T, R>(items: T[], ask: (item: T) => Promise<R>, atOnce = 4): Promise<R[]> {
+  const out: R[] = [];
+  for (let at = 0; at < items.length; at += atOnce) out.push(...(await Promise.all(items.slice(at, at + atOnce).map(ask))));
+  return out;
+}
+
+/** A transaction on a chain, or nothing for a name that is only the venue's. */
+export const chainHash = (text: string | undefined) => (text && /^(0x)?[0-9a-zA-Z]{43,}$/.test(text) ? text : undefined);
+
+/** Payments that come by the hour as one a day, of the days that are over. */
+export function daily(name: string, payments: { at: number; amount: number }[]): Movement[] {
+  const days = new Map<number, number>();
+  for (const { at, amount } of payments) days.set(Math.floor(at / DAY_MS), (days.get(Math.floor(at / DAY_MS)) ?? 0) + amount);
+  return [...days]
+    .filter(([day, amount]) => day < Math.floor(Date.now() / DAY_MS) && amount !== 0)
+    .map(([day, amount]) => ({ id: `${name}:${day}`, at: (day + 1) * DAY_MS - 1, kind: amount > 0 ? "reward" : "fee", legs: [{ code: "USD", amount }], note: name }));
+}
+
+/** A fill of a perpetual future: held on credit, it takes its whole worth of
+ * the account's dollars. */
+export const perpLegs = (buy: boolean, symbol: string, quantity: number, price: number): Leg[] => [
+  { code: symbol.toUpperCase(), name: symbol, type: "perp", currency: "USD", amount: (buy ? 1 : -1) * quantity },
+  { code: "USD", amount: (buy ? -1 : 1) * valueOf(quantity, price) },
+];

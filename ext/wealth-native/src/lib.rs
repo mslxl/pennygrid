@@ -497,6 +497,12 @@ impl Wealth {
         ledger::dispatch(&command)
     }
 
+    /// Signs and applies several commands, each `{ id, payload }`, and builds
+    /// the snapshot once. One that is refused does not stop the rest.
+    pub fn dispatch_all(commands_json: String, issued_at: String) -> Result<BatchResult, String> {
+        ledger::dispatch_all(&commands_json, &issued_at)
+    }
+
     /// Marks the 24-word recovery code as backed up.
     pub fn confirm_recovery() -> Result<Snapshot, String> {
         ledger::confirm_recovery()
@@ -3028,6 +3034,8 @@ pub struct Transaction {
     pub primitive: String,
     pub instrument_id: String,
     pub security_quantity: i64,
+    /// The units a transfer of a holding sent, its fee included.
+    pub sent_quantity: i64,
     pub trade_side: String,
     pub trade_fee_minor: i64,
     /// Asset unit used to settle a trade, or the cash currency for a cash trade.
@@ -3131,6 +3139,16 @@ pub struct Transaction {
     pub payee: String,
     /// The event it belongs to, or empty.
     pub event_id: String,
+    /// What venues call the movements it records.
+    pub refs: Vec<String>,
+}
+
+/// What became of a batch of commands.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BatchResult {
+    pub snapshot: Snapshot,
+    /// Why each command was refused, in order; empty for one that was applied.
+    pub errors: Vec<String>,
 }
 
 /// A file kept with a transaction, in the app's data directory.

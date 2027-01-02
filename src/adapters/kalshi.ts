@@ -18,6 +18,8 @@ interface Market {
   title?: string;
   last_price_dollars?: string;
   yes_bid_dollars?: string;
+  /** `yes` or `no` once it is decided. */
+  result?: string;
 }
 
 /** What a "yes" last went for, or is bid for while none was sold. */
@@ -97,6 +99,12 @@ async function fetchAccount(fields: BrokerFields) {
   return { csv: null, skipped: 0, positions, warnings: [], mayBeEmpty: true, balances: [{ code: "USD", amount: amountOf(cash) }] };
 }
 
+async function settled(ticker: string): Promise<number | null> {
+  const { market, yes } = sideOf(ticker);
+  const { result } = await marketOf(market);
+  return result === "yes" || result === "no" ? Number((result === "yes") === yes) : null;
+}
+
 export const KALSHI: Adapter = {
   id: "kalshi",
   name: "Kalshi",
@@ -137,5 +145,6 @@ export const KALSHI: Adapter = {
     ],
     tracks: ["event"],
     fetch: fetchAccount,
+    settled,
   },
 };

@@ -23,7 +23,7 @@ import { BookCryptoRates } from "../investments/positions";
 import { BackupCard } from "../settings/backup";
 import { ExportCard } from "../settings/export";
 import { DataKeySettings } from "../quotes/dataKeys";
-import { captureNotice, CaptureSettings, pendingCaptures } from "../transactions/capture";
+import { captureNotice, CaptureSettings } from "../transactions/capture";
 import { aiSees } from "../transactions/captureAi";
 import { HealthCard } from "../settings/health";
 import { AppearancePicker, GlassLayer, glassOn } from "../ui/appearance";
@@ -307,7 +307,7 @@ export function Shell() {
   // captures payments or picks screenshots of them there. It stays while it is
   // open and the last one is settled.
   const reviewShown = () =>
-    agentSettings().enabled || aiSees() || agentRequests().length > 0 || pendingCaptures().length > 0 || tab() === "review";
+    agentSettings().enabled || aiSees() || agentRequests().length > 0 || waitingCount() > 0 || tab() === "review";
   const reviewItems = () =>
     reviewShown() ? [{ id: "review", icon: "inbox", label: "app.nav.review" }] : [];
   const waitingOn = (id: string) => (id === "review" ? waitingCount() : 0);

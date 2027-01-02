@@ -106,11 +106,12 @@ Liquid Glass and Classic themes are available, each in light and dark.
   Ethereum wallets with a public address. The app connects to them directly and only reads data.
 - After the first successful sync, accounts are updated automatically while the app is
   open.
-- From brokers, trades, dividends, withholding tax, interest, fees and cash movements are
-  recorded as entries. Later syncs add only new activity. From the others, balances, cash
-  and open contracts are synced, without trade history.
-- Manual entries are not overwritten. Differences in holdings can be reported or aligned
-  with the broker.
+- Trades, dividends, interest and fees are recorded as entries with their realized gains, as
+  far back as each institution provides them. Later syncs add only new activity.
+- A transfer between two of the user's own accounts is recorded as one transfer. Deposits
+  and withdrawals with an unknown other side are not recorded until the user confirms what
+  they were on the Review page; the dashboard shows how many are waiting.
+- Manual entries are not overwritten. Differences in holdings are asked about.
 
 | Investment account | Broker sync |
 | --- | --- |

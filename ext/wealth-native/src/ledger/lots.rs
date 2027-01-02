@@ -159,6 +159,8 @@ pub(super) struct CostReplay {
     pub(super) lots: BTreeMap<(String, String), Vec<LotState>>,
     /// Realized gain or loss per closing transaction, including short covers.
     pub(super) realized: BTreeMap<String, i64>,
+    /// The cost each transfer of units took along.
+    pub(super) moved: BTreeMap<String, i64>,
 }
 
 pub(super) fn cost_basis_method(book: &LoroMapValue, account_id: &str) -> String {
@@ -197,6 +199,7 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
         .unwrap_or_default();
     let mut lots: BTreeMap<(String, String), Vec<LotState>> = BTreeMap::new();
     let mut realized: BTreeMap<String, i64> = BTreeMap::new();
+    let mut moved: BTreeMap<String, i64> = BTreeMap::new();
     // Option premium basis/proceeds removed by the close leg, consumed by the
     // paired underlying leg of the same transaction.
     let mut option_closed: BTreeMap<String, i64> = BTreeMap::new();
@@ -265,8 +268,10 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
         let entry = lots.entry(pair).or_default();
         match event.action.as_str() {
             "transfer_out" => {
-                if event.quantity_scaled < 0 {
-                    let _ = consume_lots(entry, method, -event.quantity_scaled);
+                // From no account it costs what the entry says.
+                if event.quantity_scaled < 0 && event.account_id != ACC_NONE {
+                    let basis = consume_lots(entry, method, -event.quantity_scaled).max(0);
+                    moved.insert(event.tx_id.clone(), basis);
                 }
             }
             "transfer_in" => {
@@ -275,7 +280,7 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
                         entry,
                         method,
                         event.quantity_scaled,
-                        event.book_value_minor.max(0),
+                        moved.get(&event.tx_id).copied().unwrap_or(event.book_value_minor).max(0),
                         event.price_scaled,
                         &event.settlement_currency,
                         &event.cost_currency,
@@ -502,6 +507,7 @@ fn replay_events(book: &LoroMapValue, events: &[SecurityEvent]) -> CostReplay {
         positions,
         lots,
         realized,
+        moved,
     }
 }
 
@@ -868,26 +874,31 @@ pub(super) fn set_cost_basis(
         .insert("cost_basis", method.as_str())
         .map_err(|error| error.to_string())?;
     if has_history {
-        recompute_realized(book, account_id)?;
+        recompute_realized(book)?;
     }
     Ok(())
 }
 
-pub(super) fn recompute_realized(book: &LoroMap, account_id: &str) -> Result<(), String> {
+/// For commands it is `recompute_realized`, which a batch puts off.
+pub(super) fn derive_gains(book: &LoroMap) -> Result<(), String> {
     let deep = book.get_deep_value();
     let book_value = deep.as_map().ok_or("the book is not a map")?;
-    let mut events = security_events(book_value);
-    events.retain(|event| event.account_id == account_id);
+    // All accounts: what left one took its cost along to another.
+    let events = security_events(book_value);
     let replay = replay_events(book_value, &events);
     let postings = book
         .ensure_mergeable_map("postings")
         .map_err(|error| error.to_string())?;
     let mut quantities = BTreeMap::new();
     for event in &events {
-        let held = quantities.entry(&event.instrument_id).or_insert(0i64);
+        let held = quantities.entry((&event.account_id, &event.instrument_id)).or_insert(0i64);
         *held += event.quantity_scaled;
         let gain = replay.realized.get(&event.tx_id).copied();
         let trade = matches!(event.action.as_str(), "buy" | "sell");
+        if let (false, Some(basis)) = (trade, replay.moved.get(&event.tx_id)) {
+            rewrite_moved(book, &postings, event, *basis)?;
+            continue;
+        }
         if !trade && gain.is_none() {
             continue;
         }
@@ -943,6 +954,36 @@ pub(super) fn recompute_realized(book: &LoroMap, account_id: &str) -> Result<(),
         } else {
             let currency = map_string(&security, "currency").ok_or("证券缺少币种")?;
             write_gain_posting(&postings, &event.tx_id, suffix, &currency, gain)?;
+        }
+    }
+    Ok(())
+}
+
+/// Gives one side of a transfer the cost the units have by now.
+fn rewrite_moved(book: &LoroMap, postings: &LoroMap, event: &SecurityEvent, basis: i64) -> Result<(), String> {
+    let signed = basis * event.quantity_scaled.signum();
+    if event.book_value_minor != signed {
+        let security = postings
+            .get(&event.key)
+            .and_then(ValueExt::map)
+            .ok_or("证券动作的交易记录不存在")?;
+        let currency = map_string(&security, "currency").ok_or("证券缺少币种")?;
+        let units = price_units_per_minor(currency_scale_in(book, &currency)) * QUANTITY_SCALE as i128;
+        let each = rounded_ratio(
+            basis as i128 * units,
+            event.quantity_scaled.unsigned_abs() as i128 * map_int(&security, "multiplier").max(1) as i128,
+        ) as i64;
+        for (key, value) in [("book_value_minor", signed), ("amount_minor", signed), ("price_scaled", each)] {
+            security.insert(key, json!(value)).map_err(|error| error.to_string())?;
+        }
+    }
+    // What a position given up without a counterpart was weighed against.
+    let category = postings.get(&format!("{}-1", event.tx_id)).and_then(ValueExt::map);
+    if let Some(category) = category.filter(|row| map_string(row, "target_type").as_deref() == Some("category")) {
+        if map_int(&category, "amount_minor") != -signed {
+            for key in ["amount_minor", "book_value_minor"] {
+                category.insert(key, json!(-signed)).map_err(|error| error.to_string())?;
+            }
         }
     }
     Ok(())

@@ -2,8 +2,9 @@
 // positions and cash of a public address.
 
 import { t } from "nsh/i18n";
-import { accountKeys, type Adapter, type BrokerFields, type BrokerPosition } from "./adapter";
+import { accountKeys, type Adapter, type BrokerFields, type BrokerPosition, type History, type Movement } from "./adapter";
 import { tokenBalance } from "./blockchain";
+import { valueOf } from "./coins";
 import { closesLine, dailyCloses, outcomeOf, outcomePosition, outcomeQuote, outcomeTicker } from "./events";
 import { amountOf, brokerFetch, listOf, publicJson, readJson, unreadable } from "./http";
 
@@ -84,6 +85,42 @@ async function fetchAccount(fields: BrokerFields) {
   };
 }
 
+/** What an outcome paid once its market closed; null while it has not. */
+async function settled(ticker: string): Promise<number | null> {
+  const found = await find(ticker);
+  if (!found?.market.closed) return null;
+  const price = Number(list(found.market.outcomePrices)[found.index]);
+  return price === 0 || price === 1 || price === 0.5 ? price : null;
+}
+
+async function accountHistory(fields: BrokerFields, since: number | null): Promise<History> {
+  const from = since ?? 0;
+  const movements: Movement[] = [];
+  let cursor = "";
+  for (;;) {
+    const body = await readJson<{ data?: unknown; pagination?: { next_cursor?: string | null } }>(
+      await brokerFetch(`${DATA}/trades?user=${encodeURIComponent(fields.address)}&limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, {}),
+    );
+    const rows = listOf<{ side: string; token_id: string; size: number; price: number; timestamp: number; title: string; slug: string; outcome: string; transaction_hash: string }>(body.data);
+    for (const row of rows) {
+      const at = row.timestamp * 1000;
+      if (at < from) continue;
+      const [buy, quantity] = [row.side === "BUY", amountOf(row.size)];
+      const sign = buy ? 1 : -1;
+      movements.push({
+        id: `${row.transaction_hash}:${row.token_id.slice(0, 12)}:${row.side}:${quantity}`, at, kind: "trade",
+        legs: [
+          { code: outcomeTicker(row.slug, row.outcome), name: `${row.title} · ${row.outcome}`, type: "event", mic: VENUE, currency: "USD", amount: sign * quantity },
+          { code: "USD", amount: -sign * valueOf(quantity, amountOf(row.price)) },
+        ],
+      });
+    }
+    cursor = body.pagination?.next_cursor ?? "";
+    if (!cursor || rows.every((row) => row.timestamp * 1000 < from)) break;
+  }
+  return { movements, from: since ?? Math.min(Date.now(), ...movements.map((item) => item.at)) };
+}
+
 export const POLYMARKET: Adapter = {
   id: "polymarket",
   name: "Polymarket",
@@ -127,5 +164,7 @@ export const POLYMARKET: Adapter = {
     inputs: [{ field: "address", testID: "address", placeholder: () => t("broker.address", { example: "0x…" }) }],
     tracks: ["event"],
     fetch: fetchAccount,
+    history: accountHistory,
+    settled,
   },
 };

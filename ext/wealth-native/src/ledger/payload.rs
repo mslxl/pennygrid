@@ -692,6 +692,8 @@ pub(super) enum CommandPayload {
     },
     /// Transfers units of an investment asset between two investment accounts
     /// (crypto withdrawal or broker transfer), carrying over cost basis with no realized P/L.
+    /// One side may be the account of entries that name none: units that come
+    /// from or go to a place the book does not keep.
     TransferHolding {
         from_account_id: String,
         to_account_id: String,
@@ -701,6 +703,9 @@ pub(super) enum CommandPayload {
         /// Optional network/transfer fee in units of the same asset, scaled by 1e8.
         #[serde(default)]
         fee_quantity_scaled: i64,
+        /// What the units cost, when they come from no account.
+        #[serde(default)]
+        cost_minor: i64,
         occurred_on: String,
         #[serde(default)]
         description: String,
@@ -748,9 +753,13 @@ pub(super) enum CommandPayload {
         account_id: String,
         #[serde(default)]
         instrument_id: String,
-        /// `dividend`, `reinvest` or `interest`.
+        /// `dividend`, `reinvest`, `interest`, or `reward` for interest and
+        /// gifts that come as units of the instrument.
         kind: String,
         gross_minor: i64,
+        /// The units received, when they are known and not worked out from a price.
+        #[serde(default)]
+        quantity_scaled: i64,
         #[serde(default)]
         tax_minor: i64,
         /// Reinvestment price per unit; ignored for the other kinds.
@@ -760,16 +769,29 @@ pub(super) enum CommandPayload {
         occurred_on: String,
         #[serde(default)]
         description: String,
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
-    /// A fee or commission charged against the investment cash bucket. Fees
-    /// are expenses, not cost basis.
+    /// A fee or commission charged against the investment cash bucket, or any
+    /// expense paid in units of a holding, which are then sold at
+    /// `amount_minor`. Fees are expenses, not cost basis.
     RecordInvestmentFee {
         account_id: String,
         amount_minor: i64,
         currency: String,
+        #[serde(default)]
+        instrument_id: String,
+        /// The units paid with, scaled by 1e8.
+        #[serde(default)]
+        quantity_scaled: i64,
+        /// What it was for; empty: an investment fee.
+        #[serde(default)]
+        category_id: String,
         occurred_on: String,
         #[serde(default)]
         description: String,
+        #[serde(flatten)]
+        extras: EntryExtras,
     },
     /// Selects the instrument every investment performance card compares
     /// against. An empty id clears the benchmark.

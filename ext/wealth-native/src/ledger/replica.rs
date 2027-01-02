@@ -388,20 +388,10 @@ fn settle_occurrences(book: &LoroMap) -> Result<(), String> {
 }
 
 fn settle_gains(book: &LoroMap) {
-    let deep = book.get_deep_value();
-    let Some(value) = deep.as_map() else {
-        return;
-    };
-    let accounts: BTreeSet<String> = security_events(value)
-        .into_iter()
-        .map(|event| event.account_id)
-        .collect();
-    for account in accounts {
-        // Two devices may together have sold more than there was. The data
-        // health check names it; the rest of the Book still settles.
-        if let Err(error) = recompute_realized(book, &account) {
-            log::warn!("realized gains could not be derived again: {error}");
-        }
+    // Two devices may together have sold more than there was. The data
+    // health check names it; the rest of the Book still settles.
+    if let Err(error) = recompute_realized(book) {
+        log::warn!("realized gains could not be derived again: {error}");
     }
 }
 

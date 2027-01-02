@@ -22,6 +22,7 @@ type AppHandle = Awaited<ReturnType<typeof open>>;
 const TAB_LABELS: Record<string, string> = {
   home: "概览",
   activity: "流水",
+  review: "待审核",
   analytics: "分析",
   plans: "规划",
   assets: "资产",
@@ -2673,9 +2674,9 @@ test("syncs Alpaca trades, dividends and cash idempotently", async () => {
 
   await app.press("id:broker-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("同步完成")));
-  expect(app.texts().some((text) => text.includes("新增 4 笔，重复 0 笔"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("券商现金 $4,000.75"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("持仓差异"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("新增 3 笔，重复 0 笔"))).toBe(true);
+  // From where the money came is not said: it waits, and nothing is written.
+  expect(app.texts().some((text) => text.includes("有 1 笔需要你在「待审核」中确认"))).toBe(true);
 
   expect(app.shows("id:broker-remember")).toBe(false);
   expect(JSON.stringify(app.storage()).includes("PKTESTKEY")).toBe(false);
@@ -2688,6 +2689,13 @@ test("syncs Alpaca trades, dividends and cash idempotently", async () => {
   expect(app.texts()).toContain("-$1.25");
   await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("10 股");
+  expect(app.texts()).toContain("-$999.25");
+  await tab(app, "home");
+  await app.press("id:home-review");
+  await app.press("id:movement-USD-outside");
+  await app.press("id:movement-confirm-USD");
+  await app.waitFor("id:review-empty");
+  await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("$4,000.75");
 
   // A second sync finds every activity already imported and does not duplicate
@@ -2695,7 +2703,7 @@ test("syncs Alpaca trades, dividends and cash idempotently", async () => {
   await openAccount(app, "美股券商", "settings");
   await app.waitFor("id:broker-sync");
   await app.press("id:broker-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("重复 4 笔")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("重复 3 笔")));
   await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("10 股");
   expect(app.texts()).toContain("$4,000.75");
@@ -2747,6 +2755,10 @@ test("charts prices, returns by month, realized gains and target weights from ca
   await app.type("id:broker-secret", "test-secret");
   await app.press("id:broker-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("同步完成")));
+  await tab(app, "review");
+  await app.press("id:movement-USD-outside");
+  await app.press("id:movement-confirm-USD");
+  await app.waitFor("id:review-empty");
 
   await openInvestment(app, "美股券商");
   await app.press("id:position-AAPL");
@@ -2805,7 +2817,7 @@ test("shows Alpaca auth and rate-limit errors without writing to the ledger", as
   await app.waitFor("¥0.00");
 });
 
-test("syncs Alpaca positions and prices when enabled, or warns when compare-only", async () => {
+test("syncs Alpaca positions and prices and asks about a position no activity explains", async () => {
   const app = await openWithInvestmentAccount(
     alpacaStubs({
       positions: {
@@ -2827,26 +2839,21 @@ test("syncs Alpaca positions and prices when enabled, or warns when compare-only
   await app.type("id:broker-key-id", "PKTESTKEY");
   await app.type("id:broker-secret", "test-secret");
 
-  // With sync-positions off, Alpaca compares without altering the holding (still updates live price).
-  await app.press("id:broker-sync-positions");
   await app.press("id:broker-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("持仓差异")));
-  expect(
-    app.texts().some((text) => text.includes("持仓差异：AAPL 券商 12，账本 10")),
-  ).toBe(true);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("有 2 笔需要你在「待审核」中确认")));
   await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("10 股");
   expect(app.texts()).toContain("$1,500.00");
 
-  // Turn sync-positions back on: reconciles AAPL to 12 shares without touching cash.
-  await openAccount(app, "美股券商", "settings");
-  await app.press("id:broker-sync-positions");
-  await app.press("id:broker-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  // The other 2 shares were there before, at the broker's average price.
+  await tab(app, "review");
+  await app.press("id:movement-AAPL-outside");
+  await app.clear("id:movement-AAPL-cost");
+  await app.type("id:movement-AAPL-cost", "1400");
+  await app.press("id:movement-confirm-AAPL");
   await openInvestment(app, "美股券商");
-  expect(app.texts()).toContain("12 股");
+  await app.waitFor("12 股");
   expect(app.texts()).toContain("$1,800.00");
-  expect(app.texts()).toContain("$4,000.00");
 });
 
 test("syncs IBKR Flex trades, dividends, open positions and mark prices idempotently", async () => {
@@ -2886,18 +2893,18 @@ test("syncs IBKR Flex trades, dividends, open positions and mark prices idempote
   await app.type("id:ibkr-token", "FLEXTOKEN");
   await app.type("id:ibkr-query-id", "998877");
   await app.press("id:ibkr-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("有 1 笔需要你在「待审核」中确认")));
   await openInvestment(app, "盈透");
   expect(app.texts()).toContain("5 股");
   expect(app.texts()).toContain("$700.00");
-  expect(app.texts()).toContain("3 份");
-  expect(app.texts()).toContain("$1,560.00");
+  // No trade tells of the fund.
+  expect(app.shows("3 份")).toBe(false);
 
-  // Second sync is idempotent: no duplicate trades or extra position syncs.
+  // Second sync is idempotent: no duplicate trades or questions.
   await openAccount(app, "盈透", "settings");
   await app.press("id:ibkr-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("重复 2 笔")));
-  expect(app.texts().some((text) => text.includes("已同步 1 个仓位"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("有 1 笔需要你在「待审核」中确认"))).toBe(true);
 });
 
 test("syncs a broker on its own once a sync succeeded, until its key is refused", async () => {
@@ -2929,13 +2936,13 @@ test("syncs a broker on its own once a sync succeeded, until its key is refused"
   await pass(61);
   expect(calls).toBe(0);
   await app.press("id:broker-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("新增 2 笔")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("新增 1 笔")));
 
   activities = ALPACA_TRADES;
   await pass(30);
   expect(calls).toBe(1);
   await pass(32);
-  await app.waitUntil(() => app.texts().some((text) => text.includes("新增 2 笔，重复 2 笔")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("新增 2 笔，重复 1 笔")));
   expect(calls).toBe(2);
 
   await app.press("id:broker-auto");
@@ -2955,7 +2962,7 @@ test("keeps the holdings when the broker returns no positions", async () => {
   await app.type("id:broker-key-id", "PKTESTKEY");
   await app.type("id:broker-secret", "test-secret");
   await app.press("id:broker-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("券商没有返回任何持仓")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("笔需要你在「待审核」中确认")));
   await openInvestment(app, "美股券商");
   expect(app.texts()).toContain("10 股");
 });
@@ -2975,7 +2982,7 @@ test("keeps a broker sync made right after a launch", async () => {
   await second.type("id:broker-key-id", "PKTESTKEY");
   await second.type("id:broker-secret", "test-secret");
   await second.press("id:broker-sync");
-  await second.waitUntil(() => second.texts().some((text) => text.includes("新增 4 笔")));
+  await second.waitUntil(() => second.texts().some((text) => text.includes("新增 3 笔")));
   await second.wait(300);
   const third = await launch(second.storage());
   await openInvestment(third, "美股券商");
@@ -3000,47 +3007,156 @@ async function openExchange(
   return app;
 }
 
-test("syncs an exchange's balances as one position per coin, priced in the book's currency", async () => {
+/** What Binance says of an account that trades `coin`; a list not given is empty. */
+function binanceStubs(lists: Record<string, () => unknown>, coin = "BTC"): Record<string, AlpacaStub> {
+  const reply = (name: string, empty: unknown) => () => ({ body: lists[name]?.() ?? empty });
+  const api = "https://api.binance.com";
+  return {
+    "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7, EUR: 0.5 } } },
+    [`${api}/api/v3/ticker/price`]: reply("prices", [{ symbol: `${coin}USDT`, price: "50000" }]),
+    [`${api}/api/v3/exchangeInfo`]: { body: { symbols: [{ status: "TRADING", baseAsset: coin, quoteAsset: "USDT" }] } },
+    [`${api}/api/v3/account?*`]: reply("account", { balances: [] }),
+    [`${api}/api/v3/myTrades?*`]: reply("trades", []),
+    [`POST ${api}/sapi/v1/asset/get-funding-asset?*`]: { body: [] },
+    [`${api}/sapi/v1/simple-earn/locked/position?*`]: { body: { rows: [] } },
+    [`${api}/sapi/v1/capital/deposit/hisrec?*`]: reply("deposits", []),
+    [`${api}/sapi/v1/capital/withdraw/history?*`]: reply("withdrawals", []),
+    [`${api}/sapi/v1/asset/assetDividend?*`]: { body: { rows: [] } },
+    [`${api}/sapi/v1/convert/tradeFlow?*`]: { body: { list: [] } },
+    [`${api}/sapi/v1/c2c/orderMatch/listUserOrderHistory?*`]: { body: { data: [] } },
+    [`${api}/sapi/v1/fiat/orders?*`]: { body: { data: [] } },
+    [`${api}/sapi/v1/fiat/payments?*`]: { body: { data: [] } },
+    [`${api}/sapi/v1/asset/dribblet?*`]: { body: { userAssetDribblets: [] } },
+  };
+}
+
+test("writes an exchange's trades and matched transfers, and asks about the rest", async () => {
+  const hour = 3_600_000;
+  const now = Date.now();
+  const hash = `0x${"5".repeat(64)}`;
+  const utc = (at: number) => new Date(at).toISOString().slice(0, 19).replace("T", " ");
+  const spot = (balances: Record<string, string>) => ({ balances: Object.entries(balances).map(([asset, free]) => ({ asset, free, locked: "0" })) });
   const asked: StubRequest[] = [];
-  let bitcoin = "0.5";
-  const app = await openExchange(
-    "Binance",
-    {
-      "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7, EUR: 0.5 } } },
-      "https://api.binance.com/api/v3/ticker/price": { body: [{ symbol: "BTCUSDT", price: "40000" }] },
-      "https://api.binance.com/api/v3/account?*": (request: StubRequest) => {
-        asked.push(request);
-        return {
-          body: {
-            balances: [
-              { asset: "BTC", free: bitcoin, locked: "0.1" },
-              { asset: "LDBTC", free: "0.4", locked: "0" },
-              { asset: "USDT", free: "100", locked: "0" },
-              { asset: "EUR", free: "12.5", locked: "0" },
-            ],
-          },
-        };
-      },
+  const stubs = binanceStubs({
+    account: () => spot({ USDT: "500", BTC: "0.00499", EUR: "12.5" }),
+    deposits: () => [{ id: "d1", coin: "USDT", amount: "1000", txId: "Off-chain transfer 1", insertTime: now - 5 * hour }],
+    trades: () => [
+      // One order in two fills, the fee in what was bought.
+      { symbol: "BTCUSDT", id: 1, orderId: 9, qty: "0.004", quoteQty: "200", commission: "0.000004", commissionAsset: "BTC", time: now - 4 * hour, isBuyer: true },
+      { symbol: "BTCUSDT", id: 2, orderId: 9, qty: "0.006", quoteQty: "300", commission: "0.000006", commissionAsset: "BTC", time: now - 4 * hour, isBuyer: true },
+    ],
+    withdrawals: () => [{ id: "w1", coin: "BTC", amount: "0.0049", transactionFee: "0.0001", address: "bc1qsomewhere", txId: hash, applyTime: utc(now - 3 * hour) }],
+  });
+  const account = stubs["https://api.binance.com/api/v3/account?*"] as () => StubResponse;
+  const app = await openExchange("Binance", {
+    ...stubs,
+    "https://api.binance.com/api/v3/account?*": (request: StubRequest) => { asked.push(request); return account(); },
+    "https://www.okx.com/api/v5/account/balance": { body: { code: "0", data: [{ details: [] }] } },
+    "https://www.okx.com/api/v5/asset/balances": { body: { code: "0", data: [{ ccy: "BTC", bal: "0.0049" }] } },
+    "https://www.okx.com/api/v5/asset/deposit-history?*": {
+      body: { code: "0", data: [{ depId: "o1", ccy: "BTC", amt: "0.0049", txId: hash, state: "2", ts: String(now - 2 * hour) }] },
     },
-    { key: "BINANCEKEY", secret: "binance-secret" },
-  );
+    "https://www.okx.com/api/v5/*": { body: { code: "0", data: [] } },
+  }, { key: "BINANCEKEY", secret: "binance-secret" });
   await app.press("id:binance-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 2 个仓位")));
-  expect(app.texts().some((text) => text.includes("已同步 1 项现金"))).toBe(true);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("有 3 笔需要你在「待审核」中确认")));
   expect(asked[0].url).toMatch(/&timestamp=\d+&signature=[0-9a-f]{64}$/);
   expect(asked[0].url).not.toContain("binance-secret");
-  await openInvestment(app, "交易所");
-  await app.waitFor("1 BTC");
-  await app.waitFor("100 USDT");
-  // 1 × 40,000 + 100 dollars, and 12.5 euros of 2 dollars each, at 7.
-  await app.waitFor("≈ ¥280,875.00");
+  // The purchase used dollars of unknown origin, so it waits with them.
+  expect(app.texts().some((text) => text.includes("有 1 笔交易在等待"))).toBe(true);
+  await tab(app, "activity");
+  expect(app.texts().some((text) => text.includes("BTC") || text.includes("USDT"))).toBe(false);
 
-  bitcoin = "0";
+  // The dashboard leads to them. The dollars were bought with ¥7,200 of cash.
+  await tab(app, "home");
+  await app.waitFor("3 条待审核");
+  await app.press("id:home-review");
+  await app.press("id:movement-USDT-money");
+  await app.press("id:movement-USDT-other");
+  await app.press("id:movement-USDT-other-acc-cash");
+  await app.type("id:movement-USDT-paid", "7200");
+  await app.press("id:movement-confirm-USDT");
+  await app.waitFor("id:movement-USDT", { state: "gone" });
+  // The euros were there before.
+  await app.press("id:movement-EUR-outside");
+  await app.press("id:movement-confirm-EUR");
+  await app.waitFor("id:movement-EUR", { state: "gone" });
+  await openInvestment(app, "交易所");
+  // The purchase followed by itself. The coins sent away are still here.
+  await app.waitFor("500 USDT");
+  await app.waitFor("0.00999 BTC");
+  expect(app.texts()).toContain("€12.50");
+
+  // OKX got them, as the transaction on the chain says: no one has to be asked.
+  await createAccount(app, "另一家", "crypto", undefined, "OKX");
+  await openAccount(app, "另一家", "settings");
+  await app.press("id:okx-enable");
+  for (const field of ["key", "secret", "passphrase"]) await app.type(`id:okx-${field}`, "x");
+  await app.press("id:okx-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已入账 1 笔")));
+  await openInvestment(app, "另一家");
+  await app.waitFor("0.0049 BTC");
+  await openInvestment(app, "交易所");
+  await app.waitFor("0.00499 BTC");
+  await tab(app, "home");
+  await app.waitFor("id:home-review", { state: "gone" });
+
+  // 500 USDT had cost ¥3,600 and bought ¥3,500 worth; the transfer made no gain.
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
+  await app.waitFor("-¥100.00");
+  await tab(app, "home");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("支出 ¥0.00  |  收入 ¥0.00")));
+
+  // A later sync knows all of it again.
   await openAccount(app, "交易所", "settings");
   await app.press("id:binance-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位")));
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith("同步完成")) && !app.texts().some((text) => text.includes("同步中")));
+  expect(app.texts().some((text) => text.includes("已入账") || text.includes("待审核」"))).toBe(false);
+});
+
+test("books what a swap between coins made, its fee in a third coin, and leaves out what it is told to", async () => {
+  const hour = 3_600_000;
+  const now = Date.now();
+  // SOL is all sold again: only the dollars tell that something is missing.
+  const app = await openExchange("Binance", binanceStubs({
+    account: () => ({ balances: [{ asset: "USDT", free: "1400", locked: "0" }, { asset: "BNB", free: "0.99", locked: "0" }] }),
+    prices: () => [{ symbol: "SOLUSDT", price: "60000" }, { symbol: "BNBUSDT", price: "500" }],
+    deposits: () => [
+      { id: "d1", coin: "USDT", amount: "1000", insertTime: now - 6 * hour },
+      { id: "d2", coin: "BNB", amount: "1", insertTime: now - 6 * hour },
+      { id: "d3", coin: "USDT", amount: "200", insertTime: now - hour },
+    ],
+    trades: () => [
+      { symbol: "SOLUSDT", id: 1, orderId: 1, qty: "0.02", quoteQty: "1000", commission: "0", commissionAsset: "BNB", time: now - 4 * hour, isBuyer: true },
+      { symbol: "SOLUSDT", id: 2, orderId: 2, qty: "0.02", quoteQty: "1200", commission: "0.01", commissionAsset: "BNB", time: now - 3 * hour, isBuyer: false },
+    ],
+  }, "SOL"), { key: "BINANCEKEY", secret: "binance-secret" });
+  await app.press("id:binance-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("有 3 笔需要你在「待审核」中确认")));
+  await tab(app, "review");
+  // The latest first: the 200 are left out, the rest had been a gift.
+  await app.press("id:movement-ignore-USDT >> nth=0");
+  await app.press("id:movement-BNB-income");
+  await app.press("id:movement-confirm-BNB");
+  await app.waitFor("id:movement-BNB", { state: "gone" });
+  await app.press("id:movement-USDT-income");
+  await app.press("id:movement-confirm-USDT");
+  await app.waitFor("id:review-empty");
   await openInvestment(app, "交易所");
-  await app.waitFor("0.5 BTC");
+  await app.waitFor("1200 USDT");
+  await app.waitFor("0.99 BNB");
+  // Bought for 1,000 dollars, sold for 1,200.
+  await tab(app, "analytics");
+  await app.press("id:seg-investment");
+  await app.waitFor("¥1,400.00");
+
+  // What was left out is not asked about again.
+  await openAccount(app, "交易所", "settings");
+  await app.press("id:binance-sync");
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith("同步完成")) && !app.texts().some((text) => text.includes("「待审核」")));
+  await openInvestment(app, "交易所");
+  await app.waitFor("1200 USDT");
 });
 
 test("keeps the holdings when an exchange's answer is no account", async () => {
@@ -3051,6 +3167,14 @@ test("keeps the holdings when an exchange's answer is no account", async () => {
       "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } },
       "POST https://api.hyperliquid.xyz/info": (request: StubRequest) => {
         const { type } = JSON.parse(String(request.body)) as { type: string };
+        if (type === "spotMetaAndAssetCtxs") return { body: [{ tokens: [], universe: [] }, []] };
+        if (type === "userFillsByTime") {
+          return { body: [{ coin: "BTC", px: "93000", sz: "0.01", side: "A", time: Date.now() - 7_200_000, tid: 1, oid: 1, fee: "0", feeToken: "USDC" }] };
+        }
+        if (type === "userFunding") return { body: [] };
+        if (type === "userNonFundingLedgerUpdates") {
+          return { body: [{ time: Date.now() - 10_800_000, hash: `0x${"6".repeat(64)}`, delta: { type: "deposit", usdc: "100" } }] };
+        }
         if (type === "userAbstraction") return { body: JSON.stringify("default") };
         if (down) return { body: "null" };
         if (type === "spotClearinghouseState") return { body: { balances: [{ coin: "USDC", total: "10" }, { coin: "+10", total: "5" }] } };
@@ -3065,26 +3189,27 @@ test("keeps the holdings when an exchange's answer is no account", async () => {
     { address: "0xabc" },
   );
   await app.press("id:hyperliquid-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 2 个仓位")));
+  // The short is written from its fill; the 10 in the wallet and the deposit wait.
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已入账 1 笔")));
+  expect(app.texts().some((text) => text.includes("有 2 笔需要你在「待审核」中确认"))).toBe(true);
   // An address is no secret: there is nothing to remember.
   expect(app.shows("id:hyperliquid-remember")).toBe(false);
   await openInvestment(app, "交易所");
-  // The short's 900 are in the dollars and owed by the position: together they
-  // make the 10 in the wallet and the 130 of equity, at 7.
-  await app.waitFor("1040 USDC");
   await app.waitFor("-0.01 张");
-  expect(app.texts().join(" ")).toContain("¥980.00");
+  // Sold at 93,000: the dollars for it are here, and owed.
+  expect(app.texts()).toContain("$930.00");
 
   down = true;
   await openAccount(app, "交易所", "settings");
   await app.press("id:hyperliquid-sync");
   await app.waitUntil(() => app.texts().some((text) => text.includes("无法解析")));
   await openInvestment(app, "交易所");
-  await app.waitFor("1040 USDC");
+  await app.waitFor("-0.01 张");
 });
 
-test("syncs a prediction market's outcomes and cash, and lets go of a settled one", async () => {
+test("books the bets of a prediction market and what they paid, or did not", async () => {
   let settled = false;
+  const placed = Math.floor(Date.now() / 1000) - 7_200;
   const app = await openExchange(
     "Polymarket",
     {
@@ -3092,10 +3217,31 @@ test("syncs a prediction market's outcomes and cash, and lets go of a settled on
         body: {
           data: settled
             ? []
-            : [{ slug: "rain-tomorrow", title: "Rain tomorrow?", outcome: "Yes", current_size: 100, avg_price: 0.4, current_price: 0.55 }],
+            : [
+                { slug: "rain-tomorrow", title: "Rain tomorrow?", outcome: "Yes", current_size: 100, avg_price: 0.4, current_price: 0.55 },
+                { slug: "snow-tomorrow", title: "Snow tomorrow?", outcome: "Yes", current_size: 50, avg_price: 0.2, current_price: 0.1 },
+              ],
           pagination: { next_cursor: null },
         },
       }),
+      "https://data-api.polymarket.com/v2/trades?*": {
+        body: {
+          data: [
+            { side: "BUY", token_id: "111111111111111", size: 100, price: 0.4, timestamp: placed, title: "Rain tomorrow?", slug: "rain-tomorrow", outcome: "Yes", transaction_hash: "0xa" },
+            { side: "BUY", token_id: "222222222222222", size: 50, price: 0.2, timestamp: placed, title: "Snow tomorrow?", slug: "snow-tomorrow", outcome: "Yes", transaction_hash: "0xb" },
+          ],
+          pagination: { next_cursor: null },
+        },
+      },
+      "https://gamma-api.polymarket.com/markets?*": (request: StubRequest) => {
+        const slug = /slug=([a-z-]+)/.exec(request.url)?.[1] ?? "";
+        const prices = !settled ? ["0.55", "0.45"] : slug.startsWith("rain") ? ["1", "0"] : ["0", "1"];
+        return {
+          body: request.url.includes(`closed=${settled}`)
+            ? [{ slug, question: slug, closed: settled, outcomes: '["Yes","No"]', outcomePrices: JSON.stringify(prices), clobTokenIds: '["1","2"]' }]
+            : [],
+        };
+      },
       // 20 dollars and nothing of the older one, then what the outcome paid.
       "POST https://polygon-bor-rpc.publicnode.com/": (request: StubRequest) => {
         const ours = String(request.body).includes("0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB");
@@ -3107,19 +3253,28 @@ test("syncs a prediction market's outcomes and cash, and lets go of a settled on
     "investment",
   );
   await app.press("id:polymarket-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位 · 已同步 1 项现金")));
+  // The bets are certain; where the 70 dollars for them came from is not.
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已入账 2 笔")));
+  await tab(app, "review");
+  await app.press("id:movement-USD-outside");
+  await app.press("id:movement-confirm-USD");
+  await app.waitFor("id:review-empty");
   await openInvestment(app, "交易所");
   await app.waitFor("100 份");
+  await app.waitFor("50 份");
   expect(app.texts()).toContain("$55.00");
   expect(app.texts()).toContain("$20.00");
 
+  // One paid a dollar each, the other nothing: +60 and -10.
   settled = true;
   await openAccount(app, "交易所", "settings");
   await app.press("id:polymarket-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 1 个仓位 · 已同步 1 项现金")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已入账 2 笔")));
+  expect(app.texts().some((text) => text.includes("「待审核」中确认"))).toBe(false);
   await openInvestment(app, "交易所");
   await app.waitFor("$120.00");
   expect(app.shows("100 份")).toBe(false);
+  expect(app.shows("50 份")).toBe(false);
 });
 
 test("leaves alone what a wallet holds that its sync cannot see", async () => {
@@ -3131,7 +3286,7 @@ test("leaves alone what a wallet holds that its sync cannot see", async () => {
   const nodes = ["ethereum", "arbitrum-one", "base", "optimism", "polygon-bor"].map((name) => [`POST https://${name}-rpc.publicnode.com/`, zero]);
   const app = await openExchange("Ledger", {
     "https://open.er-api.com/v6/latest/USD": { body: { result: "success", rates: { USD: 1, CNY: 7 } } },
-    "https://api.binance.com/api/v3/ticker/price": { body: [{ symbol: "ETHUSDT", price: "2000" }, { symbol: "POLUSDT", price: "0.5" }] },
+    "https://api.binance.com/api/v3/ticker/price": { body: [{ symbol: "ETHUSDT", price: "2000" }, { symbol: "POLUSDT", price: "5" }] },
     ...Object.fromEntries(nodes),
   }, {}, "crypto", "blockchain");
   // Bought by hand before: bitcoin is on no chain asked here.
@@ -3149,7 +3304,10 @@ test("leaves alone what a wallet holds that its sync cannot see", async () => {
   await openAccount(app, "交易所", "settings");
   await app.type("id:blockchain-address", `0x${"ab".repeat(20)}`);
   await app.press("id:blockchain-sync");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已同步 2 个仓位")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("有 2 笔需要你在「待审核」中确认")));
+  await tab(app, "review");
+  await app.press("id:movement-openings");
+  await app.waitFor("id:review-empty");
   await openInvestment(app, "交易所");
   await app.waitFor("4 ETH");
   await app.waitFor("1 POL");

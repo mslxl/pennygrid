@@ -3,7 +3,7 @@
 
 import { t } from "nsh/i18n";
 import { BROKER_CREDENTIALS } from "../settings/security";
-import type { Adapter, BrokerData, BrokerFields, BrokerPosition } from "./adapter";
+import type { Adapter, BrokerData, BrokerFields, BrokerPosition, Movement } from "./adapter";
 import { BrokerError, brokerCsv, brokerFetch, fromScaled, listOf, readJson, toScaled } from "./http";
 
 type AlpacaAccount = {
@@ -143,8 +143,10 @@ function activityRows(
   assets: Map<string, AlpacaAsset | null>,
   source: string,
   currency: string,
-): { rows: string[][]; skipped: number } {
+): { rows: string[][]; movements: Movement[]; skipped: number } {
   const rows: string[][] = [];
+  // From or to where money went is not said, so the user is asked.
+  const movements: Movement[] = [];
   let skipped = 0;
   for (const activity of activities) {
     const type = (activity.activity_type ?? "").trim().toUpperCase();
@@ -181,14 +183,16 @@ function activityRows(
       const tax = absScaled(activity.tax);
       add(type === "DIV" ? "股息 DIV" : "利息 INT", "", fromScaled(net + tax), tax > 0 ? fromScaled(tax) : "");
     } else if (type === "CSD" || type === "CSW") {
-      add(type === "CSD" ? "入金 CSD" : "出金 CSW", "", fromScaled(net));
+      const at = Date.parse(activity.transaction_time ?? `${date}T12:00:00`);
+      const into = type === "CSD";
+      movements.push({ id: `cash:${activity.id ?? `${date}:${net}`}`, at, kind: into ? "in" : "out", legs: [{ code: currency, amount: into ? net : -net }] });
     } else if (type === "FEE") {
       add("费用 FEE", "", fromScaled(net));
     } else {
       skipped += 1;
     }
   }
-  return { rows, skipped };
+  return { rows, movements, skipped };
 }
 
 function readPosition(position: AlpacaPosition, asset: AlpacaAsset | null, currency: string): BrokerPosition[] {
@@ -220,7 +224,7 @@ async function fetchAlpaca(fields: BrokerFields): Promise<BrokerData> {
   const number = (account.account_number ?? "").trim();
   const source = number ? `Alpaca ${number}` : "Alpaca";
   const currency = (account.currency ?? "USD").toUpperCase();
-  const { rows, skipped } = activityRows(activities, assets, source, currency);
+  const { rows, movements, skipped } = activityRows(activities, assets, source, currency);
   const warnings = warning ? [warning] : [];
   if (account.status && account.status.toUpperCase() !== "ACTIVE") {
     warnings.push(t("broker.warning.accountStatus", { status: account.status }));
@@ -228,9 +232,10 @@ async function fetchAlpaca(fields: BrokerFields): Promise<BrokerData> {
   return {
     csv: brokerCsv(CSV_HEADER, rows),
     skipped,
+    movements,
+    balances: [{ code: currency, amount: toScaled(account.cash) ?? 0 }],
     positions: positions.flatMap((item) => readPosition(item, assets.get(symbolOf(item)) ?? null, currency)),
     warnings,
-    cash: { source, currency, amount: account.cash ?? "0" },
   };
 }
 

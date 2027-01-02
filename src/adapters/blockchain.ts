@@ -3,12 +3,13 @@
 // address, and most are junk, so what else the user holds is left alone.
 
 import { t } from "nsh/i18n";
-import { accountKeys, type Adapter, type BrokerFields, type CoinBalance } from "./adapter";
+import { accountKeys, type Adapter, type BrokerFields, type CoinBalance, type History, type Movement } from "./adapter";
 import { coinAccount } from "./coins";
-import { BrokerError, brokerFetch, unreadable } from "./http";
+import { BrokerError, brokerFetch, readJson, refused, unreadable, venueError } from "./http";
 
 interface Chain {
   url: string;
+  id: number;
   /** What fees are paid in. */
   coin: string;
   /** Contract, coin and decimals; a bridged coin counts as the coin itself. */
@@ -17,6 +18,7 @@ interface Chain {
 
 const CHAINS = {
   ethereum: {
+    id: 1,
     url: "https://ethereum-rpc.publicnode.com",
     coin: "ETH",
     tokens: [
@@ -32,6 +34,7 @@ const CHAINS = {
     ],
   },
   arbitrum: {
+    id: 42161,
     url: "https://arbitrum-one-rpc.publicnode.com",
     coin: "ETH",
     tokens: [
@@ -44,6 +47,7 @@ const CHAINS = {
     ],
   },
   base: {
+    id: 8453,
     url: "https://base-rpc.publicnode.com",
     coin: "ETH",
     tokens: [
@@ -52,6 +56,7 @@ const CHAINS = {
     ],
   },
   optimism: {
+    id: 10,
     url: "https://optimism-rpc.publicnode.com",
     coin: "ETH",
     tokens: [
@@ -62,6 +67,7 @@ const CHAINS = {
     ],
   },
   polygon: {
+    id: 137,
     url: "https://polygon-bor-rpc.publicnode.com",
     coin: "POL",
     tokens: [
@@ -132,6 +138,79 @@ async function fetchAccount(fields: BrokerFields) {
   return { ...coinAccount(balances), covers: [...new Set(balances.map((item) => item.code))] };
 }
 
+const EXPLORER = "https://api.etherscan.io/v2/api";
+/** Its free keys may ask three times a second. */
+const PAUSE_MS = 350;
+
+interface Row {
+  hash: string; timeStamp: string; from: string; to: string; value: string; isError?: string; gasUsed?: string; gasPrice?: string; contractAddress?: string;
+}
+
+/** All rows of one of the explorer's lists; null on a chain the key's plan has not. */
+async function explorerRows(fields: BrokerFields, chain: Chain, action: string, from: number): Promise<Row[] | null> {
+  const out: Row[] = [];
+  for (let page = 1; ; page += 1) {
+    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+    const query = `chainid=${chain.id}&module=account&action=${action}&address=${fields.address}&page=${page}&offset=1000&sort=desc&apikey=${encodeURIComponent(fields.explorerKey)}`;
+    const body = await readJson<{ status?: string; message?: string; result?: unknown }>(await brokerFetch(`${EXPLORER}?${query}`, {}));
+    if (!Array.isArray(body.result)) {
+      const said = String(body.result ?? body.message);
+      if (/free api|upgrade|plan/i.test(said)) return null;
+      if (/invalid api key/i.test(said)) throw refused();
+      throw venueError(said);
+    }
+    const rows = body.result as Row[];
+    out.push(...rows.filter((row) => Number(row.timeStamp) * 1000 >= from));
+    // It tells no more than 10,000.
+    if (rows.length < 1000 || page === 10 || Number(rows[rows.length - 1].timeStamp) * 1000 < from) return out;
+  }
+}
+
+/** What the wallet's transactions changed of the coins listed here. One that
+ * took a coin and gave another is a trade. */
+async function history(fields: BrokerFields, since: number | null): Promise<History> {
+  // Without a key for the explorer only the balances are known.
+  if (!fields.explorerKey) return { movements: [], from: Date.now() };
+  const own = checked(fields.address).toLowerCase();
+  const from = since ?? 0;
+  const movements: Movement[] = [];
+  for (const chain of Object.values<Chain>(CHAINS)) {
+    const tokens = new Map(chain.tokens.map(([contract, code, decimals]) => [contract.toLowerCase(), { code, decimals }]));
+    const native = await explorerRows(fields, chain, "txlist", from);
+    const inner = native && (await explorerRows(fields, chain, "txlistinternal", from));
+    const moved = native && (await explorerRows(fields, chain, "tokentx", from));
+    if (!native || !inner || !moved) continue;
+    const byHash = new Map<string, { at: number; fee: number; legs: Map<string, number>; other: string }>();
+    const note = (row: Row, code: string, decimals: number) => {
+      const entry = byHash.get(row.hash) ?? { at: Number(row.timeStamp) * 1000, fee: 0, legs: new Map<string, number>(), other: "" };
+      byHash.set(row.hash, entry);
+      const [sender, receiver] = [row.from.toLowerCase(), row.to.toLowerCase()];
+      const amount = row.isError === "1" ? 0 : scaled(row.value, decimals);
+      if (amount !== 0 && sender !== receiver) {
+        entry.legs.set(code, (entry.legs.get(code) ?? 0) + (receiver === own ? amount : -amount));
+        entry.other = receiver === own ? sender : receiver;
+      }
+      return entry;
+    };
+    for (const row of native) {
+      const entry = note(row, chain.coin, 18);
+      if (row.from.toLowerCase() === own) entry.fee = scaled((BigInt(row.gasUsed ?? 0) * BigInt(row.gasPrice ?? 0)).toString(), 18);
+    }
+    for (const row of inner) note(row, chain.coin, 18);
+    for (const row of moved) {
+      const token = tokens.get(row.contractAddress?.toLowerCase() ?? "");
+      if (token) note(row, token.code, token.decimals);
+    }
+    for (const [hash, { at, fee, legs, other }] of byHash) {
+      const changed = [...legs].filter(([, amount]) => amount !== 0).map(([code, amount]) => ({ code, amount }));
+      if (fee > 0) movements.push({ id: `${hash}:gas`, at, kind: "fee", legs: [{ code: chain.coin, amount: -fee }], note: "gas" });
+      if (changed.length === 2 && changed[0].amount * changed[1].amount < 0) movements.push({ id: hash, at, kind: "trade", legs: changed });
+      else for (const leg of changed) movements.push({ id: `${hash}:${leg.code}`, at, kind: leg.amount > 0 ? "in" : "out", legs: [leg], hash, address: other });
+    }
+  }
+  return { movements, from: since ?? Math.min(Date.now(), ...movements.map((item) => item.at)) };
+}
+
 export const BLOCKCHAIN: Adapter = {
   id: "blockchain",
   name: "Ethereum",
@@ -140,9 +219,13 @@ export const BLOCKCHAIN: Adapter = {
     ...accountKeys("blockchain"),
     service: "Ethereum / L2",
     settings: { address: "" },
-    credentials: [],
-    inputs: [{ field: "address", testID: "address", placeholder: () => t("broker.address", { example: "0x…" }) }],
+    credentials: ["explorerKey"],
+    inputs: [
+      { field: "address", testID: "address", placeholder: () => t("broker.address", { example: "0x…" }) },
+      { field: "explorerKey", testID: "explorer-key", placeholder: () => t("broker.explorerKey"), masked: true, optional: true },
+    ],
     tracks: ["crypto"],
     fetch: fetchAccount,
+    history,
   },
 };

@@ -372,6 +372,17 @@ export function apply(command: string): boolean {
   }
 }
 
+/** Signs and applies several payloads under their own ids. One the ledger
+ * refuses does not stop the rest: what it said of each, empty when applied. */
+export function applyAll(commands: { id: string; payload: object }[]): string[] {
+  if (commands.length === 0) return [];
+  const result = Wealth.dispatchAll(JSON.stringify(commands), new Date().toISOString());
+  portfolio.set(result.snapshot);
+  preview.set(null);
+  void save();
+  return result.errors;
+}
+
 /** Marks the recovery code as backed up. Returns a message on failure. */
 export function confirmRecovery(): string | null {
   try {

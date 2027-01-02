@@ -3,7 +3,7 @@
 // tax, interest, fees, cash flows), open positions and market prices.
 
 import { t } from "nsh/i18n";
-import { accountKeys, type Adapter, type BrokerData, type BrokerFields, type BrokerPosition } from "./adapter";
+import { accountKeys, type Adapter, type BrokerData, type BrokerFields, type BrokerPosition, type Movement } from "./adapter";
 import { BrokerError, brokerCsv, brokerFetch, fromScaled, toScaled } from "./http";
 
 const SEND_URL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest";
@@ -108,8 +108,10 @@ function decimal(text: string | undefined): string {
 
 /** Turns trades and cash transactions into the broker rows the Rust importer
  * already reads. */
-function activityRows(xml: string, sourceLabel: string): { rows: string[][]; skipped: number } {
+function activityRows(xml: string, sourceLabel: string): { rows: string[][]; movements: Movement[]; skipped: number } {
   const rows: string[][] = [];
+  // From or to where money went is not said, so the user is asked.
+  const movements: Movement[] = [];
   let skipped = 0;
 
   for (const trade of xmlElements(xml, "Trade")) {
@@ -176,7 +178,8 @@ function activityRows(xml: string, sourceLabel: string): { rows: string[][]; ski
     } else if (kindRaw.includes("interest")) {
       action = amount > 0 ? "利息 INT" : "费用 FEE";
     } else if (kindRaw.includes("deposit") || kindRaw.includes("withdrawal")) {
-      action = amount > 0 ? "入金 CSD" : "出金 CSW";
+      movements.push({ id: `cash:${id}`, at: Date.parse(`${day}T12:00:00`), kind: amount > 0 ? "in" : "out", legs: [{ code: currency, amount: toScaled(cash.amount) ?? 0 }] });
+      continue;
     } else if (kindRaw.includes("fee") || kindRaw.includes("commission")) {
       action = "费用 FEE";
     } else {
@@ -204,7 +207,7 @@ function activityRows(xml: string, sourceLabel: string): { rows: string[][]; ski
     ]);
   }
 
-  return { rows, skipped };
+  return { rows, movements, skipped };
 }
 
 function readPosition(position: Record<string, string>): BrokerPosition[] {
@@ -271,10 +274,11 @@ async function fetchStatement(fields: BrokerFields): Promise<string> {
 
 async function fetchIbkr(fields: BrokerFields): Promise<BrokerData> {
   const statement = await fetchStatement(fields);
-  const { rows, skipped } = activityRows(statement, `IBKR (${fields.queryId})`);
+  const { rows, movements, skipped } = activityRows(statement, `IBKR (${fields.queryId})`);
   return {
     csv: brokerCsv(CSV_HEADER, rows),
     skipped,
+    movements,
     positions: xmlElements(statement, "OpenPosition").flatMap(readPosition),
     warnings: [],
   };

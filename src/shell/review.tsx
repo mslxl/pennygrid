@@ -1,6 +1,7 @@
 // The review page: all that waits for the user before it enters the ledger.
 // Automatic capture guesses, so each of its records is checked in the record
-// form; what agents ask for is complete and can be approved here.
+// form; what agents ask for is complete and can be approved here; what came or
+// went in a synced account is written once the user says from or to where.
 
 import { Scroll, Text, View } from "nsh";
 import { t } from "nsh/i18n";
@@ -10,12 +11,14 @@ import { AgentQueue, approveAll, readyRequests, RecentRequests } from "../agent/
 import { amountsMasked } from "../settings/security";
 import { captureNotice, CaptureQueue, pendingCaptures, pickScreenshots } from "../transactions/capture";
 import { aiSees } from "../transactions/captureAi";
+import { MovementQueue } from "../brokers/review";
+import { pendingMovements } from "../brokers/movements";
 import { Quiet } from "../ui/reviewRow";
 import { Action, pad } from "../ui/ui";
 import { openSetting } from "./links";
 
 /** How many things wait for the user. */
-export const waitingCount = () => pendingCaptures().length + pendingRequests().length;
+export const waitingCount = () => pendingCaptures().length + pendingRequests().length + pendingMovements().length;
 
 export function ReviewPage() {
   return (
@@ -46,6 +49,7 @@ export function ReviewPage() {
         <If when={waitingCount() === 0}>
           <Text testID="review-empty" class="text-sm text-muted-foreground">{t("app.review.none")}</Text>
         </If>
+        <MovementQueue />
         <CaptureQueue />
         <AgentQueue />
         <RecentRequests />

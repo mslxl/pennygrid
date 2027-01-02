@@ -1,8 +1,8 @@
 // OKX: spot markets, prices and candles, and the trading and funding accounts
 // with the user's own API key.
 
-import { accountKeys, type Adapter, type BrokerFields, type CandleInterval, type CryptoBar } from "./adapter";
-import { coinAccount, marketList, priceList, toBar } from "./coins";
+import { accountKeys, type Adapter, type BrokerFields, type CandleInterval, type CryptoBar, type History, type Movement } from "./adapter";
+import { chainHash, coinAccount, DAY_MS, marketList, priceList, toBar, tradeLegs, valueOf } from "./coins";
 import { amountOf, amountOrZero, brokerFetch, listOf, publicJson, readJson, refused, venueError } from "./http";
 import { hmac, toBase64, utf8 } from "./signing";
 
@@ -47,7 +47,9 @@ async function read<T>(fields: BrokerFields, path: string): Promise<T[]> {
 async function fetchAccount(fields: BrokerFields) {
   const [trading] = await read<{ details?: unknown }>(fields, "/api/v5/account/balance");
   const funding = await read<{ ccy: string; bal: string }>(fields, "/api/v5/asset/balances");
+  const savings = await read<{ ccy: string; amt: string }>(fields, "/api/v5/finance/savings/balance");
   return coinAccount([
+    ...savings.map((item) => ({ code: item.ccy, amount: amountOf(item.amt) })),
     // The equity without what open positions stand to win or lose.
     ...listOf<{ ccy: string; eq: string; upl?: string }>(trading?.details).map((item) => ({
       code: item.ccy,
@@ -55,6 +57,60 @@ async function fetchAccount(fields: BrokerFields) {
     })),
     ...funding.map((item) => ({ code: item.ccy, amount: amountOf(item.bal) })),
   ]);
+}
+
+/** It keeps fills for three months. */
+const KEPT_MS = 89 * DAY_MS;
+
+/** A list page by page, each after the last row of the one before. */
+async function pages<T extends object>(fields: BrokerFields, path: string, after: (row: T) => string, from: number): Promise<T[]> {
+  const out: T[] = [];
+  let cursor = "";
+  for (;;) {
+    const rows = await read<T & { ts: string }>(fields, `${path}${path.includes("?") ? "&" : "?"}limit=100${cursor ? `&after=${cursor}` : ""}`);
+    out.push(...rows.filter((row) => Number(row.ts) >= from));
+    const last = rows[rows.length - 1];
+    if (rows.length < 100 || Number(last.ts) < from) return out;
+    cursor = after(last);
+  }
+}
+
+async function history(fields: BrokerFields, since: number | null): Promise<History> {
+  const from = Math.max(since ?? 0, Date.now() - KEPT_MS);
+  const byTime = (row: { ts: string }) => row.ts;
+  const movements: Movement[] = [];
+  for (const item of await pages<{ depId: string; ccy: string; amt: string; txId?: string; from?: string; state: string; ts: string }>(fields, "/api/v5/asset/deposit-history", byTime, from)) {
+    if (item.state !== "2") continue;
+    movements.push({ id: `deposit:${item.depId}`, at: Number(item.ts), kind: "in", legs: [{ code: item.ccy, amount: amountOf(item.amt) }], hash: chainHash(item.txId), address: item.from || undefined });
+  }
+  for (const item of await pages<{ wdId: string; ccy: string; amt: string; fee?: string; txId?: string; to?: string; state: string; ts: string }>(fields, "/api/v5/asset/withdrawal-history", byTime, from)) {
+    if (item.state !== "2") continue;
+    const fee = amountOrZero(item.fee);
+    movements.push({
+      id: `withdraw:${item.wdId}`, at: Number(item.ts), kind: "out", legs: [{ code: item.ccy, amount: -(amountOf(item.amt) + fee) }],
+      fees: [{ code: item.ccy, amount: fee }], hash: chainHash(item.txId), address: item.to || undefined,
+    });
+  }
+  for (const fill of await pages<{ billId: string; instId: string; ordId: string; side: string; fillPx: string; fillSz: string; fee?: string; feeCcy: string; ts: string }>(
+    fields, "/api/v5/trade/fills-history?instType=SPOT", (row) => row.billId, from,
+  )) {
+    const [base, quote] = fill.instId.split("-");
+    const quantity = amountOf(fill.fillSz);
+    movements.push({
+      id: `fill:${fill.billId}`, at: Number(fill.ts), kind: "trade", order: fill.ordId,
+      legs: tradeLegs(fill.side === "buy", base, quantity, quote, valueOf(quantity, amountOf(fill.fillPx))),
+      // What is taken is negative.
+      fees: [{ code: fill.feeCcy, amount: -amountOrZero(fill.fee) }],
+    });
+  }
+  for (const item of await pages<{ tradeId: string; state: string; side: string; baseCcy: string; quoteCcy: string; fillBaseSz: string; fillQuoteSz: string; ts: string }>(fields, "/api/v5/asset/convert/history", byTime, from)) {
+    if (item.state !== "filled") continue;
+    movements.push({ id: `convert:${item.tradeId}`, at: Number(item.ts), kind: "trade", legs: tradeLegs(item.side === "buy", item.baseCcy, amountOf(item.fillBaseSz), item.quoteCcy, amountOf(item.fillQuoteSz)) });
+  }
+  for (const item of await pages<{ ccy: string; earnings: string; ts: string }>(fields, "/api/v5/finance/savings/lending-history", byTime, from)) {
+    movements.push({ id: `savings:${item.ccy}:${item.ts}`, at: Number(item.ts), kind: "reward", legs: [{ code: item.ccy, amount: amountOf(item.earnings) }] });
+  }
+  return { movements, from };
 }
 
 export const OKX: Adapter = {
@@ -96,5 +152,6 @@ export const OKX: Adapter = {
     ],
     tracks: ["crypto"],
     fetch: fetchAccount,
+    history,
   },
 };
